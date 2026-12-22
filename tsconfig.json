@@ -1,11 +1,6 @@
-// Today's bot in src/. It moves into packages/core and apps/bot during phase 0a,
-// after which this file only references those projects.
+// The solution: `tsc -b` builds every workspace in dependency order. Shared
+// compiler options live in tsconfig.base.json; the tests have test/tsconfig.json.
 {
-  "extends": "./tsconfig.base.json",
-  "compilerOptions": {
-    "outDir": "dist",
-    "rootDir": "src",
-    "declaration": false
-  },
-  "include": ["src/**/*.ts"]
+  "files": [],
+  "references": [{ "path": "packages/core" }, { "path": "apps/bot" }]
 }

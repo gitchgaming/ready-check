@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeGuild, describeGuilds } from "../../src/lib/guilds.js";
+import { describeGuild, describeGuilds } from "../../apps/bot/src/lib/guilds.js";
 
 const guild = (name: string, id: string, joinedAt: string | null, memberCount = 10) => ({
   id,

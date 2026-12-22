@@ -8,8 +8,8 @@ import {
   memberRaidType,
   offSpecMarker,
   raidTypeIcon,
-} from "../../src/lib/classes.js";
-import { loadAppEmojis } from "../../src/lib/emojis.js";
+} from "@ready-check/core/classes.js";
+import { loadAppEmojis } from "@ready-check/core/emojis.js";
 import { fakeClient, fakeMember } from "../discord.js";
 
 const member = (...roles: string[]) => fakeMember({ name: "Someone", roles });

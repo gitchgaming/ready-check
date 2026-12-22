@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { MessageFlags } from "discord.js";
-import { handleAttendanceControl, isAttendanceControl } from "../../src/interactions/attendanceControls.js";
-import { setUserTimezone } from "../../src/lib/userSettings.js";
+import { handleAttendanceControl, isAttendanceControl } from "../../apps/bot/src/interactions/attendanceControls.js";
+import { setUserTimezone } from "@ready-check/core/userSettings.js";
 import { ROLE_ID, callOut, makeRaid, makeTeam, prisma } from "../db.js";
 import { fakeButton, fakeSelect, flattenComponents, payloadText, raider } from "../discord.js";
 import { isEphemeral, onlyReply, useDbAndClock, world } from "./world.js";

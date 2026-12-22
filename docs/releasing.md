@@ -87,14 +87,14 @@ If `staging.db` has a migration the branch lacks (the branch is behind
 with staging's data. Changes made on the branch lane (call-outs, new teams) are
 discarded when main comes back, and main re-renders the schedule posts.
 
-How the container picks the lane (`src/lib/lanes.ts`, run by `docker-start.sh`
+How the container picks the lane (`apps/bot/src/lib/lanes.ts`, run by `docker-start.sh`
 before migrations): `deploy:branch` uploads a `deploy-info.json` marker; the
 main lane needs a GitHub deploy of `main` (`RAILWAY_GIT_BRANCH=main`) and no
 marker, and anything else runs on the copy, so a misdetection can only cost
 test data. Production doesn't set `DEPLOY_LANES` and always uses its
 `DATABASE_URL`.
 
-Local `npm run dev` keeps its own `prisma/dev.db`, so a team set up there
+Local `npm run dev` keeps its own `packages/core/prisma/dev.db`, so a team set up there
 doesn't exist on staging. If both post a schedule to the same channel, the
 stopped bot's post goes stale, so use a separate channel for local testing.
 Slash commands follow whichever copy started last (each registers to the
@@ -152,7 +152,7 @@ Actions → **Release** → Run workflow (from `main`), pick `patch`, `minor`, o
    applying any migrations, `Registered N commands globally`, then
    `Logged in as ready-check#2607`. The bot's status then shows the release
    (e.g. `v0.1.0`): the build reads it from the release commit's
-   `release.json` (`src/lib/release.ts`), with no network lookup. A commit
+   `release.json` (`apps/bot/src/lib/release.ts`), with no network lookup. A commit
    without one (a release from before v0.5.0) shows the short commit. A failed command registration makes
    Railway retry the boot.
 2. In the raid guild, check the schedule post looks right and a call-out
@@ -197,12 +197,12 @@ Each environment's SQLite database is one file on its Railway volume
 ### Automatic backups
 
 Railway's own volume backups are Pro-only, so the bot backs itself up to a
-Railway bucket (`src/lib/backup.ts`), taking a consistent copy each time:
+Railway bucket (`apps/bot/src/lib/backup.ts`), taking a consistent copy each time:
 
-- **Before every deploy's migrations** (`src/backup-before-deploy.ts`, run by
+- **Before every deploy's migrations** (`apps/bot/src/backup-before-deploy.ts`, run by
   `docker-start.sh`): `prod/deploys/<UTC time>.db`, one per deploy, never
   overwritten. This is the copy to restore after a bad migration.
-- **On every boot, then daily** (`src/index.ts`): `prod/daily/<weekday>.db`
+- **On every boot, then daily** (`apps/bot/src/index.ts`): `prod/daily/<weekday>.db`
   and `prod/monthly/<MM>.db`. Names repeat, so the bucket holds the last 7
   days and the latest copy of each of the last 12 months.
 

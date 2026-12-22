@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { branchDbPath, chooseLane, deployLabel, lanesEnabled, sqlitePath, type DeployInfo } from "../../src/lib/lanes.js";
+import { branchDbPath, chooseLane, deployLabel, lanesEnabled, sqlitePath, type DeployInfo } from "../../apps/bot/src/lib/lanes.js";
 
 const info: DeployInfo = {
   branch: "my-branch",

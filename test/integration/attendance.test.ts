@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { MessageFlags } from "discord.js";
-import { raidDateAutocomplete, setAttendance, type AttendanceChange } from "../../src/lib/attendance.js";
+import { raidDateAutocomplete, setAttendance, type AttendanceChange } from "../../apps/bot/src/lib/attendance.js";
 import {
   nightChoices,
   cancelChoices,
   teamsForMember,
   viewableTeams,
-} from "../../src/lib/pickers.js";
+} from "@ready-check/core/pickers.js";
 import { DateTime } from "luxon";
 import { ROLE_ID, callOut, makeRaid, makeSlot, makeTeam, prisma } from "../db.js";
 import { fakeAutocomplete, fakeChatInput, fakeRole, payloadText, raider, teamRole } from "../discord.js";

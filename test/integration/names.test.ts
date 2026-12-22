@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import * as name from "../../src/commands/name.js";
-import * as raidlead from "../../src/commands/raidlead/index.js";
-import * as roster from "../../src/commands/roster.js";
-import { RESET_NAME, teamNames } from "../../src/lib/raiderNames.js";
+import * as name from "../../apps/bot/src/commands/name.js";
+import * as raidlead from "../../apps/bot/src/commands/raidlead/index.js";
+import * as roster from "../../apps/bot/src/commands/roster.js";
+import { RESET_NAME, teamNames } from "@ready-check/core/raiderNames.js";
 import { ROLE_ID, makeRaid, makeTeam } from "../db.js";
 import { fakeAutocomplete, fakeChatInput, fakeRole, payloadText, raider, teamRole } from "../discord.js";
 import { onlyReply, useDbAndClock, world } from "./world.js";

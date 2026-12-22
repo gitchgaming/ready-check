@@ -195,7 +195,7 @@ needed, with no local setup.
    ```bash
    npx prisma migrate dev --name init
    ```
-   This creates `prisma/migrations/`, which **must be committed** — production
+   This creates `packages/core/prisma/migrations/`, which **must be committed** — production
    uses it to set up its own database.
 4. Register slash commands: `npm run deploy-commands`
 5. Run the tests: `npm test` (Vitest; `npm run test:coverage` for coverage).

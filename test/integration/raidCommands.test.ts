@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { DateTime } from "luxon";
-import * as raidlead from "../../src/commands/raidlead/index.js";
+import * as raidlead from "../../apps/bot/src/commands/raidlead/index.js";
 import { CHANNEL_ID, GUILD_ID, ROLE_ID, callOut, makeRaid, makeSlot, makeTeam, prisma } from "../db.js";
 import { fakeAutocomplete, fakeButton, fakeChannel, fakeChatInput, fakeClient, fakeGuild, fakeMember, fakeRole, payloadText, teamRole, type FakeChannel } from "../discord.js";
 import { onlyReply, useDbAndClock } from "./world.js";
-import { syncRaidTeam } from "../../src/lib/scheduler.js";
-import { routeInteraction } from "../../src/interactions/router.js";
+import { syncRaidTeam } from "../../apps/bot/src/lib/scheduler.js";
+import { routeInteraction } from "../../apps/bot/src/interactions/router.js";
 
 useDbAndClock(); // Tue Oct 6 2026, 7:00 AM in Chicago
 

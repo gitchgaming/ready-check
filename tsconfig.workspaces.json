@@ -1,5 +1,0 @@
-// Builds or type-checks every workspace in dependency order: `npx tsc -b tsconfig.workspaces.json`.
-{
-  "files": [],
-  "references": [{ "path": "packages/core" }, { "path": "apps/bot" }]
-}

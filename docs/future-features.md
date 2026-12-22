@@ -6,7 +6,7 @@ here (git history keeps the record).
 ## Officer-set raid sizes and role targets
 
 Teams pick a raid size (20 or 25) and get fixed role targets (`roleTargets` in
-`src/lib/classes.ts`). Possible later: a `/raidlead` setting for custom role
+`packages/core/src/classes.ts`). Possible later: a `/raidlead` setting for custom role
 targets per team, more sizes, and a size per night or per raid for a team
 that runs several sizes from one roster.
 

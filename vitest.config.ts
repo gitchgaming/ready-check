@@ -1,30 +1,38 @@
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
+// Tests run the workspaces' TypeScript sources directly, so core's package
+// name resolves to its src/ rather than its built dist/.
+const coreSrc = fileURLToPath(new URL("./packages/core/src/", import.meta.url));
+
 export default defineConfig({
+  resolve: {
+    alias: [{ find: /^@ready-check\/core\/(.*)\.js$/, replacement: `${coreSrc}$1.ts` }],
+  },
   test: {
     include: ["test/**/*.test.ts"],
     // One SQLite file shared by every test file, so files run one at a time.
-    env: { DATABASE_URL: "file:./prisma/test.db" },
+    env: { DATABASE_URL: "file:./packages/core/prisma/test.db" },
     globalSetup: ["test/globalSetup.ts"],
     fileParallelism: false,
     coverage: {
       provider: "v8",
-      include: ["src/**/*.ts"],
+      include: ["packages/core/src/**/*.ts", "apps/bot/src/**/*.ts"],
       // Generated client, and entry points that need a live Discord connection.
       exclude: [
-        "src/generated/**",
-        "src/index.ts",
-        "src/check-staging.ts",
-        "src/clear-global-commands.ts",
-        "src/deploy-commands.ts",
-        "src/deploy-emojis.ts",
-        "src/deploy-branch.ts",
-        "src/deploy-staging.ts",
-        "src/stop-staging.ts",
-        "src/prepare-db.ts",
-        "src/backup-before-deploy.ts",
-        "src/write-release-info.ts",
-        "src/lib/railway.ts",
+        "packages/core/src/generated/**",
+        "apps/bot/src/index.ts",
+        "apps/bot/src/check-staging.ts",
+        "apps/bot/src/clear-global-commands.ts",
+        "apps/bot/src/deploy-commands.ts",
+        "apps/bot/src/deploy-emojis.ts",
+        "apps/bot/src/deploy-branch.ts",
+        "apps/bot/src/deploy-staging.ts",
+        "apps/bot/src/stop-staging.ts",
+        "apps/bot/src/prepare-db.ts",
+        "apps/bot/src/backup-before-deploy.ts",
+        "apps/bot/src/write-release-info.ts",
+        "apps/bot/src/lib/railway.ts",
       ],
       reporter: ["text", "html"],
     },

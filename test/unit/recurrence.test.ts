@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { DateTime } from "luxon";
-import { nextOccurrence, nextOccurrences } from "../../src/lib/scheduler.js";
+import { nextOccurrence, nextOccurrences } from "@ready-check/core/scheduler.js";
 import { freezeTime } from "./fixtures.js";
 
 const CHICAGO = "America/Chicago";

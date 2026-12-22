@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DateTime } from "luxon";
-import { handleNavButton, isNavButton } from "../../src/interactions/navButton.js";
+import { handleNavButton, isNavButton } from "../../apps/bot/src/interactions/navButton.js";
 import { makeRaid, makeTeam } from "../db.js";
 import { fakeButton, flattenComponents, payloadText } from "../discord.js";
 import { NOW, useDbAndClock, world } from "./world.js";

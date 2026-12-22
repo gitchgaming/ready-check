@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { handleTeamDeleteButton, isTeamDeleteButton } from "../../src/interactions/teamDeleteButton.js";
+import { handleTeamDeleteButton, isTeamDeleteButton } from "../../apps/bot/src/interactions/teamDeleteButton.js";
 import { callOut, makeRaid, makeSlot, makeTeam, prisma } from "../db.js";
 import { fakeButton } from "../discord.js";
 import { useDbAndClock, world } from "./world.js";

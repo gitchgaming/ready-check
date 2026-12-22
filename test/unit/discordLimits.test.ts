@@ -7,7 +7,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { Collection, ComponentType, type Client, type GuildMember } from "discord.js";
-import { commands } from "../../src/commands/index.js";
+import { commands } from "../../apps/bot/src/commands/index.js";
 import {
   MAX_COMING_UP,
   MAX_PUBLIC_DAYS,
@@ -18,10 +18,10 @@ import {
   buildPublicMessage,
   buildRaidRosterCard,
   buildTeamRosterCard,
-} from "../../src/lib/embeds.js";
-import { CLASSES, OFF_SPECS, RAID_TYPES, offSpecMarker, raidTypeIcon } from "../../src/lib/classes.js";
-import { EMOJI_DIR, appEmoji, loadAppEmojis, versionedEmojiName } from "../../src/lib/emojis.js";
-import { PAGE_SIZE } from "../../src/lib/scheduler.js";
+} from "../../apps/bot/src/lib/embeds.js";
+import { CLASSES, OFF_SPECS, RAID_TYPES, offSpecMarker, raidTypeIcon } from "@ready-check/core/classes.js";
+import { EMOJI_DIR, appEmoji, loadAppEmojis, versionedEmojiName } from "@ready-check/core/emojis.js";
+import { PAGE_SIZE } from "@ready-check/core/scheduler.js";
 import { flattenComponents, raider } from "../discord.js";
 import { cuid, freezeTime, team, weeklyRaids, type RaidRow } from "./fixtures.js";
 

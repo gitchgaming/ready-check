@@ -1,6 +1,6 @@
 import { DateTime } from "luxon";
-import { prisma } from "../src/lib/db.js";
-import type { RaidTeam } from "../src/generated/prisma/client.js";
+import { prisma } from "@ready-check/core/db.js";
+import type { RaidTeam } from "@ready-check/core/generated/prisma/client.js";
 
 export { prisma };
 

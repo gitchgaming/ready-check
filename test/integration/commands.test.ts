@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { MessageFlags } from "discord.js";
-import * as attendance from "../../src/commands/attendance.js";
-import * as howitworks from "../../src/commands/howitworks.js";
-import * as raidlead from "../../src/commands/raidlead/index.js";
-import * as roster from "../../src/commands/roster.js";
-import * as schedule from "../../src/commands/schedule.js";
+import * as attendance from "../../apps/bot/src/commands/attendance.js";
+import * as howitworks from "../../apps/bot/src/commands/howitworks.js";
+import * as raidlead from "../../apps/bot/src/commands/raidlead/index.js";
+import * as roster from "../../apps/bot/src/commands/roster.js";
+import * as schedule from "../../apps/bot/src/commands/schedule.js";
 import { ROLE_ID, callOut, makeRaid, makeSlot, makeTeam, prisma } from "../db.js";
-import { setUserTimezone } from "../../src/lib/userSettings.js";
-import { routeInteraction } from "../../src/interactions/router.js";
+import { setUserTimezone } from "@ready-check/core/userSettings.js";
+import { routeInteraction } from "../../apps/bot/src/interactions/router.js";
 import { fakeAutocomplete, fakeButton, fakeChatInput, fakeRole, flattenComponents, payloadText, raider, teamRole } from "../discord.js";
 import { isEphemeral, onlyReply, useDbAndClock, world } from "./world.js";
 

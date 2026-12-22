@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { appEmoji, emojiBaseName, loadAppEmojis, planEmojiSync, versionedEmojiName } from "../../src/lib/emojis.js";
-import { confirmation, statusMark } from "../../src/lib/embeds.js";
+import { appEmoji, emojiBaseName, loadAppEmojis, planEmojiSync, versionedEmojiName } from "@ready-check/core/emojis.js";
+import { confirmation, statusMark } from "../../apps/bot/src/lib/embeds.js";
 import { fakeClient } from "../discord.js";
 
 beforeEach(async () => {

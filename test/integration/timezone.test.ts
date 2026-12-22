@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import * as timezone from "../../src/commands/timezone.js";
-import { RESET_ZONE } from "../../src/commands/timezone.js";
-import { userTimezone } from "../../src/lib/userSettings.js";
+import * as timezone from "../../apps/bot/src/commands/timezone.js";
+import { RESET_ZONE } from "../../apps/bot/src/commands/timezone.js";
+import { userTimezone } from "@ready-check/core/userSettings.js";
 import { fakeAutocomplete, fakeChatInput } from "../discord.js";
 import { isEphemeral, onlyReply, useDbAndClock, world } from "./world.js";
 

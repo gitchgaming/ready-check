@@ -11,7 +11,7 @@ import {
   timezoneChoices,
   teamsForMember,
   upcomingDateChoices,
-} from "../../src/lib/pickers.js";
+} from "@ready-check/core/pickers.js";
 import { DateTime } from "luxon";
 import { fakeAutocomplete, fakeGuild, fakeRole, raider, teamRole } from "../discord.js";
 import { freezeTime, team } from "./fixtures.js";

@@ -10,8 +10,8 @@ import {
   buildPublicMessage,
   buildRaidRosterCard,
   buildTeamRosterCard,
-} from "../../src/lib/embeds.js";
-import { loadAppEmojis } from "../../src/lib/emojis.js";
+} from "../../apps/bot/src/lib/embeds.js";
+import { loadAppEmojis } from "@ready-check/core/emojis.js";
 import { fakeClient, flattenComponents, payloadText, raider } from "../discord.js";
 import { TEAM_ID, cuid, freezeTime, raid, team, weeklyRaids, type RaidRow } from "./fixtures.js";
 

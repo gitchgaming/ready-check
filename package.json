@@ -12,16 +12,16 @@
     "apps/*"
   ],
   "scripts": {
-    "dev": "tsx src/check-staging.ts && tsx watch src/index.ts",
-    "check-staging": "tsx src/check-staging.ts",
-    "stop-staging": "tsx src/stop-staging.ts",
-    "deploy:branch": "tsx src/deploy-branch.ts",
-    "deploy:staging": "tsx src/deploy-staging.ts",
-    "build": "tsc",
-    "start": "node dist/index.js",
-    "deploy-commands": "tsx src/deploy-commands.ts",
-    "deploy-emojis": "tsx src/deploy-emojis.ts",
-    "clear-global-commands": "tsx src/clear-global-commands.ts",
+    "dev": "tsx --conditions=source apps/bot/src/check-staging.ts && tsx watch --conditions=source apps/bot/src/index.ts",
+    "check-staging": "tsx --conditions=source apps/bot/src/check-staging.ts",
+    "stop-staging": "tsx --conditions=source apps/bot/src/stop-staging.ts",
+    "deploy:branch": "tsx --conditions=source apps/bot/src/deploy-branch.ts",
+    "deploy:staging": "tsx --conditions=source apps/bot/src/deploy-staging.ts",
+    "build": "tsc -b",
+    "start": "node apps/bot/dist/index.js",
+    "deploy-commands": "tsx --conditions=source apps/bot/src/deploy-commands.ts",
+    "deploy-emojis": "tsx --conditions=source apps/bot/src/deploy-emojis.ts",
+    "clear-global-commands": "tsx --conditions=source apps/bot/src/clear-global-commands.ts",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:deploy": "prisma migrate deploy",
@@ -29,7 +29,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "typecheck:workspaces": "tsc -b tsconfig.workspaces.json"
+    "typecheck:workspaces": "tsc -b"
   },
   "dependencies": {
     "@prisma/adapter-better-sqlite3": "^7.10.0",

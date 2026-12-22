@@ -1,6 +1,5 @@
-// Compiler options shared by every TypeScript project in the repo: the root
-// project (today's bot in src/, until it moves into the workspaces) and the
-// workspaces in packages/ and apps/.
+// Compiler options shared by every TypeScript project in the repo: the
+// workspaces in packages/ and apps/, and the tests (test/tsconfig.json).
 {
   "compilerOptions": {
     "target": "ES2022",

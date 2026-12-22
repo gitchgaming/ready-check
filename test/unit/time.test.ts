@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { discordTime, formatClock, parseTime, raidTime, readTimes, timeValue, zoneAbbrev, zoneGenericName } from "../../src/lib/time.js";
+import { discordTime, formatClock, parseTime, raidTime, readTimes, timeValue, zoneAbbrev, zoneGenericName } from "@ready-check/core/time.js";
 
 describe("readTimes and parseTime", () => {
   it.each([

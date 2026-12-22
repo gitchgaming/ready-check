@@ -10,9 +10,9 @@ import {
   renderTeamMessage,
   syncAllRaidTeams,
   syncRaidTeam,
-} from "../../src/lib/scheduler.js";
+} from "../../apps/bot/src/lib/scheduler.js";
 import { CHANNEL_ID, callOut, makeRaid, makeSlot, makeTeam, prisma } from "../db.js";
-import { setUserTimezone } from "../../src/lib/userSettings.js";
+import { setUserTimezone } from "@ready-check/core/userSettings.js";
 import { fakeChannel, fakeClient, fakeGuild, fakeMember, flattenComponents, payloadText, raider, teamRole } from "../discord.js";
 import { NOW, useDbAndClock, world } from "./world.js";
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { isOfficer } from "../../src/lib/access.js";
-import { WEEKDAY_CHOICES, weekdayName } from "../../src/lib/weekdays.js";
+import { isOfficer } from "@ready-check/core/access.js";
+import { WEEKDAY_CHOICES, weekdayName } from "@ready-check/core/weekdays.js";
 import { fakeButton, fakeChatInput, fakeGuild } from "../discord.js";
 
 describe("isOfficer", () => {

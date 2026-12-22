@@ -4,12 +4,12 @@ dist/
 *.log
 
 # SQLite
-prisma/*.db
-prisma/*.db-journal
+packages/core/prisma/*.db
+packages/core/prisma/*.db-journal
 
 # Prisma generated client (regenerated via postinstall)
 generated/
-src/generated/
+packages/core/src/generated/
 
 # Test coverage report
 coverage/
