@@ -56,18 +56,13 @@ sessions, and a branch deploy to staging is the way to try a change live.
 
 ### Testing a branch on staging
 
-> **Being rebuilt for Postgres (phase 0b-1 of the Forever raiding rework).**
-> The database is Postgres now. Until branch deploys get a database of their
-> own (task B5), the branch lane stops at boot rather than use staging's; the
-> table and steps below describe the SQLite lanes, and B5 rewrites them.
-
 Staging is one Railway service that runs in one of two **lanes**, and a
 service has one active deployment, so the lanes can never run at once:
 
 | Lane | Deployed by | Database |
 | --- | --- | --- |
-| main | a merge to `main`, or `npm run deploy:staging` | `/data/staging.db` |
-| branch | `npm run deploy:branch` (any working tree, uncommitted changes included) | `/data/dev.db`, a fresh copy of `staging.db` |
+| main | a merge to `main`, or `npm run deploy:staging` | staging's Postgres database (`DATABASE_URL`) |
+| branch | `npm run deploy:branch` (any working tree, uncommitted changes included) | `<that database>_branch` on the same server, a fresh copy of staging's |
 
 1. On your branch, `npm run deploy:branch`. It type-checks, runs the tests
    (`-- --skip-checks` skips them; `railway up` bypasses Wait for CI), then
@@ -75,107 +70,29 @@ service has one active deployment, so the lanes can never run at once:
    live (`🌿 main @ <commit>` on the main lane).
 2. Test in the test server. The branch starts from staging's teams and nights,
    and edits the same schedule posts, since it's the same Discord app.
-3. Fix and redeploy as often as needed. Each new deploy recopies `staging.db`,
-   so test data from the previous deploy is gone; a restart of the same
-   deploy keeps it.
+3. Fix and redeploy as often as needed. Each new deploy recopies staging's
+   database, so test data from the previous deploy is gone; a restart of the
+   same deploy keeps it (the branch database's comment holds the deployment id).
 4. Merge the PR (the merge puts staging back on main), or abandon the branch
    and run `npm run deploy:staging`.
 
 Branch migrations only ever run on the copy, so editing or squashing them
-mid-branch is safe, and `staging.db` only sees migrations that reached `main`.
-If `staging.db` has a migration the branch lacks (the branch is behind
-`main`), the branch lane starts with an empty database; merge `main` in to test
-with staging's data. Changes made on the branch lane (call-outs, new teams) are
-discarded when main comes back, and main re-renders the schedule posts.
+mid-branch is safe, and staging's database only sees migrations that reached
+`main`. The copy is `CREATE DATABASE … TEMPLATE`, run from the server's
+`postgres` database: it only reads staging's database, but needs it to have no
+other sessions, so the boot waits up to a minute for the previous deployment
+to let go, and starts the branch empty if it doesn't. It also starts empty
+when staging has a migration the branch lacks (the branch is behind `main`);
+merge `main` in to test with staging's data. Changes made on the branch lane
+(call-outs, new teams) are discarded when main comes back, and main
+re-renders the schedule posts.
 
 How the container picks the lane (`apps/bot/src/lib/lanes.ts`, run by `docker-start.sh`
 before migrations): `deploy:branch` uploads a `deploy-info.json` marker; the
 main lane needs a GitHub deploy of `main` (`RAILWAY_GIT_BRANCH=main`) and no
 marker, and anything else runs on the copy, so a misdetection can only cost
 test data. Production doesn't set `DEPLOY_LANES` and always uses its
-`DATABASE_URL`.
-
-
-## Releasing
-
-### Before you run it
-
-1. See what will ship: `git fetch --tags && git log --oneline $(git describe
-   --tags --abbrev=0 origin/main)..origin/main` (on the first release, all of
-   `main`).
-2. Check for migrations: `git diff --stat <last tag>..origin/main --
-   prisma/migrations`. Migrations run on boot against `/data/prod.db` and
-   don't roll back.
-3. If there are migrations, check after the deploy that its boot log shows
-   `Database backed up to prod/deploys/…` before migrating
-   ([automatic backups](#automatic-backups)). It's the only way back from a
-   migration that goes wrong. A release with no migrations
-   doesn't touch the schema, and the volume keeps the data across the
-   redeploy either way.
-4. Pick a quiet time: with a volume attached, Railway stops the old
-   container before starting the new one, so the bot is briefly offline and
-   buttons pressed then fail.
-
-### Run it
-
-Actions → **Release** → Run workflow (from `main`), pick `patch`, `minor`, or
-`major`, or type an exact version. The workflow:
-
-1. Re-runs CI on the exact `main` commit.
-2. Works out the next version from the latest `v*` tag and refuses if there's
-   nothing new, the tag exists, or `production` has commits that aren't on `main`
-   (other than earlier release commits).
-3. Makes a release commit: the `main` commit plus `release.json` holding the
-   version (with `production` as a second parent when it holds an earlier
-   release commit, so it only ever fast-forwards). Tags it `vX.Y.Z`,
-   fast-forwards `production` to it, and runs CI on it. Railway deploys
-   `production`.
-4. Publishes a GitHub Release with notes generated from the merged PRs: one
-   line per PR title, grouped by `.github/release.yml` into "For raiders and
-   officers" (PRs labelled `user-facing`) and "Behind the scenes". Fix a bad
-   title or label on the PR before releasing, or edit the notes on the
-   release page afterwards.
-
-### After it finishes
-
-1. Watch the deploy: Railway → production → Deployments, or
-   `railway logs -s ready-check` (the cloud session's `RAILWAY_TOKEN` is the
-   production project token). Boot logs show `prisma migrate deploy`
-   applying any migrations, `Registered N commands globally`, then
-   `Logged in as ready-check#2607`. The bot's status then shows the release
-   (e.g. `v0.1.0`): the build reads it from the release commit's
-   `release.json` (`apps/bot/src/lib/release.ts`), with no network lookup. A commit
-   without one (a release from before v0.5.0) shows the short commit. A failed command registration makes
-   Railway retry the boot.
-2. In the raid guild, check the schedule post looks right and a call-out
-   button still toggles (press it twice to undo).
-3. If something's wrong, [roll back](#rolling-back); if a migration damaged
-   data, [put the backup back](#database-backup-and-restore).
-
-Version numbers ([SemVer](https://semver.org)) for a bot:
-
-- **major** — something raiders or officers must relearn: a command removed or
-  renamed, a breaking data change.
-- **minor** — new commands, options, or features.
-- **patch** — fixes and visual tweaks.
-
-Git tags are the source of truth for the version; `package.json`'s `version`
-isn't bumped. Each tag sits on its release commit, which only `production`
-carries, so `release.json` never appears on `main`.
-
-## Hotfixes
-
-Fix forward: PR the fix into `main`, merge, run Release with `patch`. If `main`
-has unreleased work you don't want to ship yet, either ship it with the fix or
-revert it on `main` first. Long-lived release branches aren't worth it for one
-deployed app.
-
-## Rolling back
-
-Actions → **Rollback** → enter an earlier tag (e.g. `v1.2.0`). It points
-`production` back at that tag and Railway redeploys. Railway's own **Redeploy**
-on an earlier deployment also works for a quick revert, but leaves
-`production` out of step with what's running, so prefer the workflow.
+`DATABASE_URL`. Boot logs show database URLs with the password hidden.
 
 Migrations don't roll back. Before rolling back past a release that added a
 migration, check that the older code works with the newer schema.

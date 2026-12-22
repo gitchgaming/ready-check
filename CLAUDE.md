@@ -9,8 +9,7 @@ the user-facing command reference.
 Node 26 + TypeScript 7 (ESM, NodeNext) + discord.js v14 + Prisma 7 on Postgres 18
 (`@prisma/adapter-pg` driver adapter) + Luxon. Postgres arrived in phase 0b-1
 of the Forever raiding rework, with one baseline migration and no data carried
-over from SQLite; until its tasks B5 and B7 land, the staging branch lane stops
-at boot and backups are paused.
+over from SQLite; until its task B7 lands, backups are paused.
 
 - `npm run deploy:branch` — the only way to try a change live (there's no
   local bot): type-check, test, then `railway up` this working
@@ -340,10 +339,12 @@ import the bot.
   Postgres code reaches `main`, staging's `DATABASE_URL` must become
   `${{Postgres.DATABASE_URL}}` in the same step, or staging fails to boot.
   It also takes ad hoc branch deploys (`npm run deploy:branch`): one service,
-  two lanes, so they replace each other. On Postgres the branch lane stops at
-  boot until it gets a database of its own (task B5), so branch migrations
-  never touch staging's (`apps/bot/src/lib/lanes.ts`, `docs/releasing.md` →
-  Testing a branch on staging). A merge to `main` replaces a branch deploy.
+  two lanes, so they replace each other. The branch lane runs on
+  `<staging database>_branch`, a fresh `CREATE DATABASE … TEMPLATE` copy of
+  staging's per deploy (kept across a restart of the same deploy), so branch
+  migrations never touch staging's (`apps/bot/src/lib/lanes.ts`,
+  `docs/releasing.md` → Testing a branch on staging). A merge to `main`
+  replaces a branch deploy.
 - There's no local bot: all testing runs remotely (CI, and Claude cloud
   sessions), and branch deploys to staging are the only way to try a change
   live. When the user asks to deploy a branch to staging, that is permission
