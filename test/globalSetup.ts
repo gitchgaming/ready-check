@@ -1,31 +1,22 @@
 import { execFileSync } from "node:child_process";
 import pg from "pg";
-import { TEST_DATABASE_URL } from "./testDatabase.js";
+import { FILE_DB_PREFIX, TEMPLATE_DB, TEST_DATABASE_URL, dropDatabase, withServer } from "./testDatabase.js";
 
 /**
- * Rebuilds the test database from the committed migrations once per run:
- * creates it if it's missing, empties it (a fresh `public` schema), then
- * applies every migration.
+ * Once per run: rebuilds the template database from the committed migrations,
+ * and drops any per-file copies a crashed run left behind. (Prisma refuses
+ * `migrate reset` from an AI agent, so this recreates the database itself.)
  */
 export default async function setup() {
-  const url = new URL(TEST_DATABASE_URL);
-  const name = decodeURIComponent(url.pathname.slice(1));
-  const server = new pg.Client({ connectionString: Object.assign(new URL(url), { pathname: "/postgres" }).toString() });
-  await server.connect();
-  try {
-    const { rowCount } = await server.query("SELECT 1 FROM pg_database WHERE datname = $1", [name]);
-    if (!rowCount) await server.query(`CREATE DATABASE ${pg.escapeIdentifier(name)}`);
-  } finally {
-    await server.end();
-  }
-
-  const db = new pg.Client({ connectionString: TEST_DATABASE_URL });
-  await db.connect();
-  try {
-    await db.query("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
-  } finally {
-    await db.end();
-  }
+  await withServer(async (server) => {
+    const leftovers = await server.query<{ datname: string }>(
+      "SELECT datname FROM pg_database WHERE starts_with(datname, $1)",
+      [FILE_DB_PREFIX],
+    );
+    for (const { datname } of leftovers.rows) await dropDatabase(server, datname);
+    await dropDatabase(server, TEMPLATE_DB);
+    await server.query(`CREATE DATABASE ${pg.escapeIdentifier(TEMPLATE_DB)}`);
+  });
 
   execFileSync("npx", ["prisma", "migrate", "deploy"], {
     env: { ...process.env, DATABASE_URL: TEST_DATABASE_URL },

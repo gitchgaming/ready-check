@@ -1,6 +1,5 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
-import { TEST_DATABASE_URL } from "./test/testDatabase.js";
 
 // Tests run the workspaces' TypeScript sources directly, so core's package
 // name resolves to its src/ rather than its built dist/.
@@ -14,10 +13,10 @@ export default defineConfig({
     // Each workspace keeps its tests in its own test/; the shared harness
     // (database factories, discord.js fakes, the test world) is in test/.
     include: ["packages/*/test/**/*.test.ts", "apps/*/test/**/*.test.ts"],
-    // One Postgres database shared by every test file, so files run one at a time.
-    env: { DATABASE_URL: TEST_DATABASE_URL },
+    // Each test file gets its own Postgres database, copied from a template that
+    // globalSetup migrates once per run, so files run in parallel.
     globalSetup: ["test/globalSetup.ts"],
-    fileParallelism: false,
+    setupFiles: ["test/databasePerFile.ts"],
     coverage: {
       provider: "v8",
       include: ["packages/core/src/**/*.ts", "apps/bot/src/**/*.ts"],

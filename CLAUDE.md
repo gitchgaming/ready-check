@@ -242,12 +242,13 @@ at boot and backups are paused.
   installs the Node major in `.nvmrc` into `~/.local/bin` and runs `npm install`;
   bump `.nvmrc` (and `engines`) together when moving to a new Node major.
 - The tests need a Postgres server: `TEST_DATABASE_URL`, default
-  `postgresql://postgres@127.0.0.1:5432/ready_check_test`
+  `postgresql://postgres@127.0.0.1:5432/ready_check_test`, whose database name
+  is the template the per-file copies are named after
   (`test/testDatabase.ts`); CI runs a `postgres:18` service. dotenv never
   overrides existing vars, so a stale `DATABASE_URL` in the environment wins
   over `.env`. Check `echo $DATABASE_URL`.
 - Prisma refuses `migrate reset` when an AI agent runs it, so `test/globalSetup.ts`
-  drops and recreates the `public` schema itself, then runs `migrate deploy`.
+  drops and recreates the template database itself, then runs `migrate deploy`.
 - Prisma 7 generates the client into `packages/core/src/generated/prisma/`
   (gitignored;
   `npm install` regenerates it). Import Prisma types from there, not
@@ -271,9 +272,11 @@ import the bot.
   `discordLimits.test.ts`, which pins Discord's hard limits (40 components and
   4,000 text characters per V2 message, select/choice/customId lengths, command
   definitions) at worst-case rosters.
-- `integration/` (all in the bot so far) — real Postgres (one database, rebuilt from the
-  migrations once per run by `test/globalSetup.ts`; files run one at a time):
-  scheduler, attendance, buttons/selects, every command, the router.
+- `integration/` — real Postgres. `test/globalSetup.ts` migrates a template
+  database once per run; `test/databasePerFile.ts` (a setup file) gives each
+  test file its own copy and drops it after, so files run in parallel and
+  never see each other's rows. Bot: scheduler, attendance, buttons/selects,
+  every command, the router. Core: the harness's own isolation check.
 - The harness in `test/`: `world.ts` resets the DB and freezes the clock at
   Tue 2026-10-06 12:00Z; `fixtures.ts` builds plain Prisma-shaped rows;
   `db.ts` has `resetDb` and factories; `discord.ts` has minimal discord.js
