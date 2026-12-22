@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { MessageFlags } from "discord.js";
-import { handleAttendanceControl, isAttendanceControl } from "../../apps/bot/src/interactions/attendanceControls.js";
+import { handleAttendanceControl, isAttendanceControl } from "../../src/interactions/attendanceControls.js";
 import { setUserTimezone } from "@ready-check/core/userSettings.js";
-import { ROLE_ID, callOut, makeRaid, makeTeam, prisma } from "../db.js";
-import { fakeButton, fakeSelect, flattenComponents, payloadText, raider } from "../discord.js";
-import { isEphemeral, onlyReply, useDbAndClock, world } from "./world.js";
+import { ROLE_ID, callOut, makeRaid, makeTeam, prisma } from "../../../../test/db.js";
+import { fakeButton, fakeSelect, flattenComponents, payloadText, raider } from "../../../../test/discord.js";
+import { isEphemeral, onlyReply, useDbAndClock, world } from "../../../../test/world.js";
 
 /** Under a Status reply for someone who hasn't set a zone (the test team is on Central Time). */
 const TIP = "-# Menus and pickers show times in Central Time. Set yours with `/timezone`.";

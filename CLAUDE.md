@@ -82,7 +82,8 @@ Node 26 + TypeScript 7 (ESM, NodeNext) + discord.js v14 + Prisma 7 on SQLite
 - `apps/bot/src/prepare-db.ts` + `docker-start.sh` — the container boot; the
   other top-level `apps/bot/src/*.ts` files are the npm scripts' entry points.
 - `assets/emojis/` — images uploaded as application emojis by `deploy-emojis`.
-- `test/` — the Vitest suite (see Testing).
+- `test/` — the shared test harness; each workspace's tests are in its own
+  `test/` (see Testing).
 - `branding/` — the app icon (PNG + SVG); upload it as each Discord app's icon.
 
 ## Decisions to keep
@@ -254,19 +255,24 @@ Node 26 + TypeScript 7 (ESM, NodeNext) + discord.js v14 + Prisma 7 on SQLite
 
 ## Testing
 
-Vitest, in `test/`; it runs in CI and gates production deploys. Manual Discord
-testing is for look and feel only.
+Vitest, one config (`vitest.config.ts`) over every workspace: each keeps its
+tests beside its code in `<workspace>/test/unit` and `/integration`, and the
+shared harness lives in the root `test/`. It runs in CI and gates production
+deploys. Manual Discord testing is for look and feel only. Core's tests never
+import the bot.
 
-- `test/unit/` — pure tests, no database: pickers, recurrence (including DST),
-  classes, emojis, roster membership, message builders (with snapshots), and
+- `unit/` — pure tests, no database. Core: pickers, recurrence (including
+  DST), classes, time, access, roster membership. Bot: emojis, message
+  builders (with snapshots), and
   `discordLimits.test.ts`, which pins Discord's hard limits (40 components and
   4,000 text characters per V2 message, select/choice/customId lengths, command
-  definitions) at worst-case rosters. `fixtures.ts` builds plain Prisma-shaped rows.
-- `test/integration/` — real SQLite (`packages/core/prisma/test.db`, rebuilt from the
+  definitions) at worst-case rosters.
+- `integration/` (all in the bot so far) — real SQLite (`packages/core/prisma/test.db`, rebuilt from the
   migrations once per run by `test/globalSetup.ts`; files run one at a time):
   scheduler, attendance, buttons/selects, every command, the router.
-  `world.ts` resets the DB and freezes the clock at Tue 2026-10-06 12:00Z.
-- `test/db.ts` — `resetDb` and factories. `test/discord.ts` — minimal discord.js
+- The harness in `test/`: `world.ts` resets the DB and freezes the clock at
+  Tue 2026-10-06 12:00Z; `fixtures.ts` builds plain Prisma-shaped rows;
+  `db.ts` has `resetDb` and factories; `discord.ts` has minimal discord.js
   fakes (guild, members, channel, client, interactions) that record replies,
   updates, autocomplete responses and posted/edited messages for assertions.
 - Fake only `Date` (`vi.useFakeTimers({ toFake: ["Date"] })`) so Prisma's timers work.

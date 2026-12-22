@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MessageFlags } from "discord.js";
-import { raidDateAutocomplete, setAttendance, type AttendanceChange } from "../../apps/bot/src/lib/attendance.js";
+import { raidDateAutocomplete, setAttendance, type AttendanceChange } from "../../src/lib/attendance.js";
 import {
   nightChoices,
   cancelChoices,
@@ -8,9 +8,9 @@ import {
   viewableTeams,
 } from "@ready-check/core/pickers.js";
 import { DateTime } from "luxon";
-import { ROLE_ID, callOut, makeRaid, makeSlot, makeTeam, prisma } from "../db.js";
-import { fakeAutocomplete, fakeChatInput, fakeRole, payloadText, raider, teamRole } from "../discord.js";
-import { NOW, onlyReply, useDbAndClock, world } from "./world.js";
+import { ROLE_ID, callOut, makeRaid, makeSlot, makeTeam, prisma } from "../../../../test/db.js";
+import { fakeAutocomplete, fakeChatInput, fakeRole, payloadText, raider, teamRole } from "../../../../test/discord.js";
+import { NOW, onlyReply, useDbAndClock, world } from "../../../../test/world.js";
 
 useDbAndClock();
 

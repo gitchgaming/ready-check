@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { backupConfig, dailyKeys, deployKey, objectUrl } from "../../apps/bot/src/lib/backup.js";
+import { backupConfig, dailyKeys, deployKey, objectUrl } from "../../src/lib/backup.js";
 
 const env = {
   BACKUP_BUCKET: "ready-check-backups-abc",

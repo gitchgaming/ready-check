@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import * as timezone from "../../apps/bot/src/commands/timezone.js";
-import { RESET_ZONE } from "../../apps/bot/src/commands/timezone.js";
+import * as timezone from "../../src/commands/timezone.js";
+import { RESET_ZONE } from "../../src/commands/timezone.js";
 import { userTimezone } from "@ready-check/core/userSettings.js";
-import { fakeAutocomplete, fakeChatInput } from "../discord.js";
-import { isEphemeral, onlyReply, useDbAndClock, world } from "./world.js";
+import { fakeAutocomplete, fakeChatInput } from "../../../../test/discord.js";
+import { isEphemeral, onlyReply, useDbAndClock, world } from "../../../../test/world.js";
 
 useDbAndClock(); // Tue Oct 6 2026, 12:00Z: 7:00 AM in Chicago, 2:00 PM in Berlin
 

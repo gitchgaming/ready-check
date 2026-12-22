@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { DateTime } from "luxon";
 import { nextOccurrence, nextOccurrences } from "@ready-check/core/scheduler.js";
-import { freezeTime } from "./fixtures.js";
+import { freezeTime } from "../../../../test/fixtures.js";
 
 const CHICAGO = "America/Chicago";
 const at = (isoLocal: string, zone = CHICAGO) => DateTime.fromISO(isoLocal, { zone });

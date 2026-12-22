@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import type { Command } from "../../apps/bot/src/commands/index.js";
-import { routeInteraction } from "../../apps/bot/src/interactions/router.js";
-import { makeRaid, makeTeam, prisma } from "../db.js";
-import { fakeAutocomplete, fakeButton, fakeChatInput, fakeSelect, raider } from "../discord.js";
-import { isEphemeral, onlyReply, useDbAndClock, world } from "./world.js";
+import type { Command } from "../../src/commands/index.js";
+import { routeInteraction } from "../../src/interactions/router.js";
+import { makeRaid, makeTeam, prisma } from "../../../../test/db.js";
+import { fakeAutocomplete, fakeButton, fakeChatInput, fakeSelect, raider } from "../../../../test/discord.js";
+import { isEphemeral, onlyReply, useDbAndClock, world } from "../../../../test/world.js";
 
 useDbAndClock();
 

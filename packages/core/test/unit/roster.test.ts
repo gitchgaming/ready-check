@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { ensureMembersCached, fetchRosterMembers, rosterMemberIds } from "@ready-check/core/roster.js";
-import { fakeGuild, fakeMember, raider, teamRole } from "../discord.js";
+import { fakeGuild, fakeMember, raider, teamRole } from "../../../../test/discord.js";
 
 // Team names come from the database, which unit tests don't use (names.test.ts covers them).
 vi.mock("@ready-check/core/raiderNames.js", () => ({ teamNames: async () => new Map() }));

@@ -10,7 +10,7 @@ import {
   raidTypeIcon,
 } from "@ready-check/core/classes.js";
 import { loadAppEmojis } from "@ready-check/core/emojis.js";
-import { fakeClient, fakeMember } from "../discord.js";
+import { fakeClient, fakeMember } from "../../../../test/discord.js";
 
 const member = (...roles: string[]) => fakeMember({ name: "Someone", roles });
 const type = (label: string) => RAID_TYPES.find((t) => t.label === label)!;

@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { readReleaseVersion, releaseLabel } from "../../apps/bot/src/lib/release.js";
+import { readReleaseVersion, releaseLabel } from "../../src/lib/release.js";
 
 const SHA = "1a2b3c4d5e6f7a8b9c0d";
 

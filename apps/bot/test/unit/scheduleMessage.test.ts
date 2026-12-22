@@ -10,10 +10,10 @@ import {
   buildPublicMessage,
   buildRaidRosterCard,
   buildTeamRosterCard,
-} from "../../apps/bot/src/lib/embeds.js";
+} from "../../src/lib/embeds.js";
 import { loadAppEmojis } from "@ready-check/core/emojis.js";
-import { fakeClient, flattenComponents, payloadText, raider } from "../discord.js";
-import { TEAM_ID, cuid, freezeTime, raid, team, weeklyRaids, type RaidRow } from "./fixtures.js";
+import { fakeClient, flattenComponents, payloadText, raider } from "../../../../test/discord.js";
+import { TEAM_ID, cuid, freezeTime, raid, team, weeklyRaids, type RaidRow } from "../../../../test/fixtures.js";
 
 const NOW = "2026-10-06T12:00:00Z"; // Tue 7 AM in Chicago; first raid is Wed Oct 7, 8 PM.
 

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { appEmoji, emojiBaseName, loadAppEmojis, planEmojiSync, versionedEmojiName } from "@ready-check/core/emojis.js";
-import { confirmation, statusMark } from "../../apps/bot/src/lib/embeds.js";
-import { fakeClient } from "../discord.js";
+import { confirmation, statusMark } from "../../src/lib/embeds.js";
+import { fakeClient } from "../../../../test/discord.js";
 
 beforeEach(async () => {
   await loadAppEmojis(fakeClient({ emojis: [] }));

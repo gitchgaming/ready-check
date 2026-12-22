@@ -6,7 +6,7 @@
 import { afterEach, vi } from "vitest";
 import { DateTime } from "luxon";
 import type { Attendance, RaidInstance, RaidTeam } from "@ready-check/core/generated/prisma/client.js";
-import { GUILD_ID, ROLE_ID, CHANNEL_ID } from "../db.js";
+import { GUILD_ID, ROLE_ID, CHANNEL_ID } from "./db.js";
 
 export type RaidRow = RaidInstance & { attendance: Attendance[] };
 

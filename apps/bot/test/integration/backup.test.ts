@@ -1,7 +1,7 @@
 import Database from "better-sqlite3";
 import { describe, expect, it } from "vitest";
-import { backupConfig, runBackup } from "../../apps/bot/src/lib/backup.js";
-import { makeTeam, resetDb } from "../db.js";
+import { backupConfig, runBackup } from "../../src/lib/backup.js";
+import { makeTeam, resetDb } from "../../../../test/db.js";
 
 const config = backupConfig({
   BACKUP_BUCKET: "backups",

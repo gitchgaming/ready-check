@@ -1,8 +1,8 @@
 /** Shared setup for the integration tests: a fake clock and a guild/channel/client trio. */
 import { afterEach, beforeEach, vi } from "vitest";
 import { MessageFlags, type GuildMember } from "discord.js";
-import { resetDb } from "../db.js";
-import { fakeChannel, fakeClient, fakeGuild, payloadText, teamRole, type FakeRole } from "../discord.js";
+import { resetDb } from "./db.js";
+import { fakeChannel, fakeClient, fakeGuild, payloadText, teamRole, type FakeRole } from "./discord.js";
 
 /** A Tuesday, 7:00 AM in America/Chicago (CDT, UTC−5). */
 export const NOW = new Date("2026-10-06T12:00:00Z");

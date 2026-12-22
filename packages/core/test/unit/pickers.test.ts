@@ -13,8 +13,8 @@ import {
   upcomingDateChoices,
 } from "@ready-check/core/pickers.js";
 import { DateTime } from "luxon";
-import { fakeAutocomplete, fakeGuild, fakeRole, raider, teamRole } from "../discord.js";
-import { freezeTime, team } from "./fixtures.js";
+import { fakeAutocomplete, fakeGuild, fakeRole, raider, teamRole } from "../../../../test/discord.js";
+import { freezeTime, team } from "../../../../test/fixtures.js";
 
 const CHICAGO = "America/Chicago";
 const iso = (d: DateTime | null) => d?.toISODate() ?? null;

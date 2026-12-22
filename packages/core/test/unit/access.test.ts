@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { isOfficer } from "@ready-check/core/access.js";
 import { WEEKDAY_CHOICES, weekdayName } from "@ready-check/core/weekdays.js";
-import { fakeButton, fakeChatInput, fakeGuild } from "../discord.js";
+import { fakeButton, fakeChatInput, fakeGuild } from "../../../../test/discord.js";
 
 describe("isOfficer", () => {
   const guild = fakeGuild({ ownerId: "owner-1" });

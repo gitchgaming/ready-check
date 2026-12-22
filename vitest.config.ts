@@ -10,7 +10,9 @@ export default defineConfig({
     alias: [{ find: /^@ready-check\/core\/(.*)\.js$/, replacement: `${coreSrc}$1.ts` }],
   },
   test: {
-    include: ["test/**/*.test.ts"],
+    // Each workspace keeps its tests in its own test/; the shared harness
+    // (database factories, discord.js fakes, the test world) is in test/.
+    include: ["packages/*/test/**/*.test.ts", "apps/*/test/**/*.test.ts"],
     // One SQLite file shared by every test file, so files run one at a time.
     env: { DATABASE_URL: "file:./packages/core/prisma/test.db" },
     globalSetup: ["test/globalSetup.ts"],

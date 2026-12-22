@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { prepareBranchDb } from "../../apps/bot/src/lib/lanes.js";
+import { prepareBranchDb } from "../../src/lib/lanes.js";
 
 // The "staging" database is a copy of packages/core/prisma/test.db, which globalSetup builds
 // from the real migrations. Earlier test files may leave rows in it, so these
