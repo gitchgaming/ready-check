@@ -1,12 +1,4 @@
-import {
-  branchDbPath,
-  chooseLane,
-  deployLabel,
-  lanesEnabled,
-  prepareBranchDb,
-  readDeployInfo,
-  sqlitePath,
-} from "./lib/lanes.js";
+import { chooseLane, deployLabel, lanesEnabled, readDeployInfo } from "./lib/lanes.js";
 
 // Runs first in the container (docker-start.sh) and prints the DATABASE_URL
 // the rest of the boot uses. Without DEPLOY_LANES=1 (production) it passes
@@ -30,16 +22,13 @@ async function main() {
     return;
   }
 
-  const stagingPath = sqlitePath(url);
-  const devPath = branchDbPath(stagingPath);
-  const note = await prepareBranchDb(
-    stagingPath,
-    devPath,
-    "packages/core/prisma/migrations",
-    process.env.RAILWAY_DEPLOYMENT_ID,
+  // The SQLite lane copied staging's database file; on Postgres the branch
+  // lane needs a database of its own (task B5 of the rework). Until then it
+  // stops here, so a branch deploy can never migrate staging's database.
+  throw new Error(
+    `Branch lane (${label}): branch deploys have no database of their own on Postgres yet, ` +
+      "so this one stops rather than use staging's. Put main back with `npm run deploy:staging`.",
   );
-  console.error(`Branch lane (${label}): ${note}`);
-  process.stdout.write(`file:${devPath}`);
 }
 
 main().catch((err: unknown) => {

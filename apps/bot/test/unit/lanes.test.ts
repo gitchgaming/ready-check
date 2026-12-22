@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { branchDbPath, chooseLane, deployLabel, lanesEnabled, sqlitePath, type DeployInfo } from "../../src/lib/lanes.js";
+import { chooseLane, deployLabel, lanesEnabled, type DeployInfo } from "../../src/lib/lanes.js";
 
 const info: DeployInfo = {
   branch: "my-branch",
@@ -41,15 +41,5 @@ describe("lanesEnabled", () => {
   it("is on only with DEPLOY_LANES=1", () => {
     expect(lanesEnabled({ DEPLOY_LANES: "1" })).toBe(true);
     expect(lanesEnabled({})).toBe(false);
-  });
-});
-
-describe("database paths", () => {
-  it("puts the branch database next to the staging one", () => {
-    expect(branchDbPath(sqlitePath("file:/data/staging.db"))).toBe("/data/dev.db");
-  });
-
-  it("rejects non-file URLs", () => {
-    expect(() => sqlitePath("postgres://x")).toThrow(/file: URL/);
   });
 });

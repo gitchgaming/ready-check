@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
+import { TEST_DATABASE_URL } from "./test/testDatabase.js";
 
 // Tests run the workspaces' TypeScript sources directly, so core's package
 // name resolves to its src/ rather than its built dist/.
@@ -13,8 +14,8 @@ export default defineConfig({
     // Each workspace keeps its tests in its own test/; the shared harness
     // (database factories, discord.js fakes, the test world) is in test/.
     include: ["packages/*/test/**/*.test.ts", "apps/*/test/**/*.test.ts"],
-    // One SQLite file shared by every test file, so files run one at a time.
-    env: { DATABASE_URL: "file:./packages/core/prisma/test.db" },
+    // One Postgres database shared by every test file, so files run one at a time.
+    env: { DATABASE_URL: TEST_DATABASE_URL },
     globalSetup: ["test/globalSetup.ts"],
     fileParallelism: false,
     coverage: {

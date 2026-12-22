@@ -3,10 +3,6 @@ dist/
 .env
 *.log
 
-# SQLite
-packages/core/prisma/*.db
-packages/core/prisma/*.db-journal
-
 # Prisma generated client (regenerated via postinstall)
 generated/
 packages/core/src/generated/

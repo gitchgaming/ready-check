@@ -6,8 +6,11 @@ the user-facing command reference.
 
 ## Stack and commands
 
-Node 26 + TypeScript 7 (ESM, NodeNext) + discord.js v14 + Prisma 7 on SQLite
-(`better-sqlite3` driver adapter) + Luxon.
+Node 26 + TypeScript 7 (ESM, NodeNext) + discord.js v14 + Prisma 7 on Postgres 18
+(`@prisma/adapter-pg` driver adapter) + Luxon. Postgres arrived in phase 0b-1
+of the Forever raiding rework, with one baseline migration and no data carried
+over from SQLite; until its tasks B5 and B7 land, the staging branch lane stops
+at boot and backups are paused.
 
 - `npm run deploy:branch` — the only way to try a change live (there's no
   local bot): type-check, test, then `railway up` this working
@@ -238,11 +241,13 @@ Node 26 + TypeScript 7 (ESM, NodeNext) + discord.js v14 + Prisma 7 on SQLite
 - Claude Code cloud sessions start on Node 22. `.claude/hooks/session-start.sh`
   installs the Node major in `.nvmrc` into `~/.local/bin` and runs `npm install`;
   bump `.nvmrc` (and `engines`) together when moving to a new Node major.
-- A relative SQLite `file:` URL resolves from the repo root (Prisma 7 CLI and
-  the runtime adapter both), so `.env` uses `DATABASE_URL="file:./packages/core/prisma/dev.db"`.
-  If the bot sees an empty database or a stray `dev.db` appears at the root, a
-  stale `DATABASE_URL` env var may be overriding `.env` (dotenv never overrides
-  existing vars). Check `echo $DATABASE_URL`.
+- The tests need a Postgres server: `TEST_DATABASE_URL`, default
+  `postgresql://postgres@127.0.0.1:5432/ready_check_test`
+  (`test/testDatabase.ts`); CI runs a `postgres:18` service. dotenv never
+  overrides existing vars, so a stale `DATABASE_URL` in the environment wins
+  over `.env`. Check `echo $DATABASE_URL`.
+- Prisma refuses `migrate reset` when an AI agent runs it, so `test/globalSetup.ts`
+  drops and recreates the `public` schema itself, then runs `migrate deploy`.
 - Prisma 7 generates the client into `packages/core/src/generated/prisma/`
   (gitignored;
   `npm install` regenerates it). Import Prisma types from there, not
@@ -266,7 +271,7 @@ import the bot.
   `discordLimits.test.ts`, which pins Discord's hard limits (40 components and
   4,000 text characters per V2 message, select/choice/customId lengths, command
   definitions) at worst-case rosters.
-- `integration/` (all in the bot so far) — real SQLite (`packages/core/prisma/test.db`, rebuilt from the
+- `integration/` (all in the bot so far) — real Postgres (one database, rebuilt from the
   migrations once per run by `test/globalSetup.ts`; files run one at a time):
   scheduler, attendance, buttons/selects, every command, the router.
 - The harness in `test/`: `world.ts` resets the DB and freezes the clock at
@@ -320,12 +325,16 @@ import the bot.
   The dev bot lives only in a private test server; keep it out of the raid guild.
 - Staging is a Railway environment that deploys `main` (Wait for CI on) with
   the dev bot's token, `DISCORD_GUILD_ID` = the test server, `DEPLOY_LANES=1`
-  and its own volume (`file:/data/staging.db`). It also takes ad hoc branch
-  deploys (`npm run deploy:branch`): one service, two lanes, so they replace
-  each other. The branch lane runs on `/data/dev.db`, a fresh copy of
-  `staging.db` per deploy, so branch migrations never touch `staging.db`
-  (`apps/bot/src/lib/lanes.ts`, `docs/releasing.md` → Testing a branch on staging).
-  A merge to `main` replaces a branch deploy.
+  and, until the Postgres work merges, its own SQLite volume
+  (`file:/data/staging.db`). It also has a Postgres service (private network
+  only, Postgres 18), referenced from the bot as `POSTGRES_URL`; when the
+  Postgres code reaches `main`, staging's `DATABASE_URL` must become
+  `${{Postgres.DATABASE_URL}}` in the same step, or staging fails to boot.
+  It also takes ad hoc branch deploys (`npm run deploy:branch`): one service,
+  two lanes, so they replace each other. On Postgres the branch lane stops at
+  boot until it gets a database of its own (task B5), so branch migrations
+  never touch staging's (`apps/bot/src/lib/lanes.ts`, `docs/releasing.md` →
+  Testing a branch on staging). A merge to `main` replaces a branch deploy.
 - There's no local bot: all testing runs remotely (CI, and Claude cloud
   sessions), and branch deploys to staging are the only way to try a change
   live. When the user asks to deploy a branch to staging, that is permission
@@ -333,7 +342,8 @@ import the bot.
 - Live since 2026-10-04 as `ready-check#2607` (production app; the dev bot is
   `ready-check#7940`). Railway: Hobby plan, Dockerfile build, volume at
   `/data` (attached 2026-10-10; before that the database lived on the
-  container disk), `DATABASE_URL=file:/data/prod.db`, one replica, no public
+  container disk), `DATABASE_URL=file:/data/prod.db` (SQLite until the first
+  release with Postgres, which needs a production Postgres first), one replica, no public
   domain. Railway's volume backups are Pro-only, so the bot uploads its own
   to a bucket in the production environment via the `BACKUP_*` variables
   (`docs/releasing.md` → Automatic backups); staging has none.

@@ -225,9 +225,10 @@ rollbacks. First-time setup:
 
 1. New Railway project → **Deploy from GitHub repo** → pick this repo. It
    will build from the `Dockerfile` automatically.
-2. Add a **volume**, mounted at `/data`.
+2. Add a **Postgres** database (**+ New → Database → PostgreSQL**), private
+   network only.
 3. Set environment variables: `DISCORD_TOKEN`, `DISCORD_CLIENT_ID`, and
-   `DATABASE_URL=file:/data/prod.db`. Leave `DISCORD_GUILD_ID` unset, so
+   `DATABASE_URL=${{Postgres.DATABASE_URL}}` (the private-network URL). Leave `DISCORD_GUILD_ID` unset, so
    commands register globally.
 4. Deploy. On every boot the container applies the committed migrations
    (`prisma migrate deploy`), registers the slash commands
@@ -236,8 +237,7 @@ rollbacks. First-time setup:
 
 ## Notes
 
-- Everything lives in SQLite — fine at this scale (single guild, a
-  few hundred interactions a week at most).
+- Everything lives in one Postgres database per environment.
 - Timezones are per raid team (set in `/raidlead team setup`, changed in
   `team settings`), so a team's raid times stay correct across daylight
   saving changes.

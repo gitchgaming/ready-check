@@ -1,6 +1,6 @@
 // The connection URL lives in prisma.config.ts (CLI) and packages/core/src/db.ts (runtime).
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
 }
 
 // Generated into src/ so tsc compiles it into dist/ with the rest of the core.

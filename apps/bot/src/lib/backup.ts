@@ -1,9 +1,8 @@
-import { readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { AwsClient } from "aws4fetch";
-import Database from "better-sqlite3";
-import { sqlitePath } from "./lanes.js";
+
+// The bucket side of backups: where they go and how they upload. Taking the
+// copy itself (pg_dump, encrypted) arrives with task B7 of the rework; until
+// then the boot and the daily timer skip backups (see backupsPaused).
 
 /** Where backups go: a Railway bucket (S3-compatible), wired in through BACKUP_* variables. */
 export interface BackupConfig {
@@ -59,27 +58,18 @@ export function objectUrl(config: BackupConfig, key: string): string {
   return endpoint.toString();
 }
 
-/** A consistent copy of the live database, taken while the bot keeps writing. */
-export async function snapshotDatabase(dbPath: string): Promise<Buffer> {
-  const tmp = join(tmpdir(), `ready-check-backup-${process.pid}-${Date.now()}.db`);
-  const db = new Database(dbPath, { readonly: true, fileMustExist: true });
-  try {
-    await db.backup(tmp);
-    return await readFile(tmp);
-  } finally {
-    db.close();
-    await rm(tmp, { force: true });
-  }
-}
+/** Why backups are skipped until they're rebuilt for Postgres (task B7). */
+export const backupsPaused =
+  "Backups are paused: the SQLite copy is gone and the Postgres one (encrypted pg_dump) isn't built yet.";
 
-/** Snapshots the database and uploads it under each of `keys`. */
-export async function runBackup(
+/** Uploads a backup under each of `keys`. */
+export async function uploadBackup(
   config: BackupConfig,
-  databaseUrl: string,
+  body: Uint8Array,
   keys: string[],
+  contentType: string,
   fetchImpl: typeof fetch = fetch,
 ): Promise<void> {
-  const body = await snapshotDatabase(sqlitePath(databaseUrl));
   const aws = new AwsClient({
     accessKeyId: config.accessKeyId,
     secretAccessKey: config.secretAccessKey,
@@ -90,7 +80,7 @@ export async function runBackup(
     const request = await aws.sign(objectUrl(config, key), {
       method: "PUT",
       body,
-      headers: { "Content-Type": "application/vnd.sqlite3" },
+      headers: { "Content-Type": contentType },
     });
     const res = await fetchImpl(request);
     if (!res.ok) throw new Error(`Backup upload of ${key} failed: ${res.status} ${await res.text()}`);

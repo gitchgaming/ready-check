@@ -1,8 +1,7 @@
 FROM node:26-alpine AS build
 WORKDIR /app
-# openssl: Prisma's migration engine. python3/make/g++: fallback for building
-# better-sqlite3's native module if no prebuilt binary matches this platform.
-RUN apk add --no-cache openssl python3 make g++
+# openssl: Prisma's migration engine.
+RUN apk add --no-cache openssl
 COPY package*.json prisma.config.ts ./
 # npm ci needs every workspace's package.json (see "workspaces" in package.json).
 COPY packages/core/package.json ./packages/core/
@@ -38,6 +37,6 @@ COPY --from=build /app/deploy ./deploy
 COPY --from=build /app/docker-start.sh ./
 COPY assets ./assets
 
-# Railway: mount a volume at /data and set DATABASE_URL=file:/data/prod.db
-# (staging: file:/data/staging.db and DEPLOY_LANES=1).
+# Railway: set DATABASE_URL to the environment's Postgres, over the private
+# network (staging also sets DEPLOY_LANES=1).
 CMD ["sh", "docker-start.sh"]

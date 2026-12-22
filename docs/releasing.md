@@ -42,7 +42,7 @@ one commit on `main`; the PR title becomes the commit message and the release no
 - **Staging** — a Railway environment that tracks `main`, so every merge is live
   in the private test server within minutes. It runs the dev Discord app
   (`ready-check#7940`) with `DISCORD_GUILD_ID` set to the test server, and its
-  own volume (`DATABASE_URL=file:/data/staging.db`, `DEPLOY_LANES=1`).
+  own Postgres database (`DATABASE_URL`, `DEPLOY_LANES=1`).
   Staging also takes ad hoc **branch deploys** (below).
 - **Production** — the Railway environment that tracks `production`, in the raid
   guild. Only a release changes it.
@@ -55,6 +55,11 @@ There's no local bot: all testing runs remotely, in CI and Claude cloud
 sessions, and a branch deploy to staging is the way to try a change live.
 
 ### Testing a branch on staging
+
+> **Being rebuilt for Postgres (phase 0b-1 of the Forever raiding rework).**
+> The database is Postgres now. Until branch deploys get a database of their
+> own (task B5), the branch lane stops at boot rather than use staging's; the
+> table and steps below describe the SQLite lanes, and B5 rewrites them.
 
 Staging is one Railway service that runs in one of two **lanes**, and a
 service has one active deployment, so the lanes can never run at once:
@@ -176,6 +181,11 @@ Migrations don't roll back. Before rolling back past a release that added a
 migration, check that the older code works with the newer schema.
 
 ## Database backup and restore
+
+> **Being rebuilt for Postgres (phase 0b-1 of the Forever raiding rework).**
+> Backups are paused (the boot logs say so) until encrypted `pg_dump` backups
+> and a restore workflow arrive (task B7), which rewrites this section. What
+> follows describes the SQLite backups.
 
 Each environment's SQLite database is one file on its Railway volume
 (`/data/prod.db`, `/data/staging.db`; the default rollback journal, so no

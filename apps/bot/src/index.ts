@@ -1,7 +1,7 @@
 import "dotenv/config";
 import { ActivityType, Client, Events, GatewayIntentBits } from "discord.js";
 import { routeInteraction } from "./interactions/router.js";
-import { backupConfig, dailyKeys, runBackup } from "./lib/backup.js";
+import { backupConfig, backupsPaused } from "./lib/backup.js";
 import { prisma } from "@ready-check/core/db.js";
 import { loadAppEmojis } from "@ready-check/core/emojis.js";
 import { describeGuild, describeGuilds } from "./lib/guilds.js";
@@ -16,7 +16,6 @@ if (!token) {
 }
 
 const SYNC_INTERVAL_MS = 60 * 60 * 1000; // re-check schedules hourly
-const BACKUP_INTERVAL_MS = 24 * 60 * 60 * 1000; // back up the database daily, and on each boot
 const GUILD_LOG_INTERVAL_MS = 24 * 60 * 60 * 1000; // list the servers daily, so any week of logs has the list
 
 const client = new Client({
@@ -83,17 +82,10 @@ client.once(Events.ClientReady, async (readyClient) => {
 });
 
 // Production only: set the BACKUP_* variables to a Railway bucket (docs/releasing.md).
+// Paused until backups are rebuilt for Postgres (task B7 of the rework), which
+// brings back the daily copy and the copy on each boot.
 function startBackups() {
-  const config = backupConfig(process.env);
-  if (!config) return;
-  const backUp = () => {
-    const keys = dailyKeys(config.prefix, new Date());
-    return runBackup(config, process.env.DATABASE_URL!, keys)
-      .then(() => console.log(`Database backed up to ${keys.join(", ")}`))
-      .catch((err) => console.error("Database backup failed:", err));
-  };
-  void backUp();
-  setInterval(backUp, BACKUP_INTERVAL_MS);
+  if (backupConfig(process.env)) console.log(backupsPaused);
 }
 
 client.on(Events.InteractionCreate, (interaction) => routeInteraction(interaction, client));
