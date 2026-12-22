@@ -1,18 +1,6 @@
+// The solution: `tsc -b` builds every workspace in dependency order. Shared
+// compiler options live in tsconfig.base.json; the tests have test/tsconfig.json.
 {
-  "compilerOptions": {
-    "target": "ES2022",
-    "module": "NodeNext",
-    "moduleResolution": "NodeNext",
-    "lib": ["ES2022"],
-    "outDir": "dist",
-    "rootDir": "src",
-    "strict": true,
-    "esModuleInterop": true,
-    "skipLibCheck": true,
-    "forceConsistentCasingInFileNames": true,
-    "resolveJsonModule": true,
-    "declaration": false,
-    "sourceMap": true
-  },
-  "include": ["src/**/*.ts"]
+  "files": [],
+  "references": [{ "path": "packages/core" }, { "path": "apps/bot" }]
 }

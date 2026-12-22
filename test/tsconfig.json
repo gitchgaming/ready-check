@@ -1,9 +1,17 @@
-// Type-checks the tests (and the src they import) without emitting: `npx tsc -p test`.
+// Type-checks every workspace's tests, the shared harness here and the code
+// they import, without emitting: `npx tsc -p test`.
 {
-  "extends": "../tsconfig.json",
+  "extends": "../tsconfig.base.json",
   "compilerOptions": {
     "noEmit": true,
     "rootDir": ".."
   },
-  "include": ["**/*.ts", "../src/**/*.ts", "../vitest.config.ts"]
+  "include": [
+    "**/*.ts",
+    "../packages/*/src/**/*.ts",
+    "../packages/*/test/**/*.ts",
+    "../apps/*/src/**/*.ts",
+    "../apps/*/test/**/*.ts",
+    "../vitest.config.ts"
+  ]
 }

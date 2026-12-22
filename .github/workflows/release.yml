@@ -85,7 +85,7 @@ jobs:
           done
 
       # Bake the version into the commit Railway builds, so the bot's status
-      # needs no GitHub lookup (src/lib/release.ts). The release commit is the
+      # needs no GitHub lookup (apps/bot/src/lib/release.ts). The release commit is the
       # CI-checked main commit plus release.json; it also has production as a
       # parent when production holds an earlier release commit, so production
       # always fast-forwards. The tag goes on it, so a rollback keeps it too.

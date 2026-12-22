@@ -9,36 +9,36 @@ the user-facing command reference.
 Node 26 + TypeScript 7 (ESM, NodeNext) + discord.js v14 + Prisma 7 on SQLite
 (`better-sqlite3` driver adapter) + Luxon.
 
-- `npm run dev` — run the bot with `tsx watch`, after `npm run check-staging`
-  (refuses while Railway staging, which shares the dev bot's token, is up)
-- `npm run deploy:branch` — type-check, test, then `railway up` this working
+- `npm run deploy:branch` — the only way to try a change live (there's no
+  local bot): type-check, test, then `railway up` this working
   tree to staging's branch lane (`-- --skip-checks` skips the checks);
   `npm run deploy:staging` puts `main` back; `npm run stop-staging` stops
   staging (either lane). All need `RAILWAY_STAGING_TOKEN`.
-- `npx tsc --noEmit` — type-check; run before every commit, with `npx tsc -p test`
-  (the tests) and `npm test`
+- `npm run typecheck:workspaces` — type-check (`tsc -b`, which also builds each
+  workspace's `dist/`); run before every commit, with `npx tsc -p test` (the
+  tests) and `npm test`
 - `npm test` — the Vitest suite (see Testing); `npm run test:watch`,
   `npm run test:coverage` (text summary, HTML report in `coverage/`)
 - `npx prisma migrate dev --name <change>` — after any schema change; commit the
-  new folder under `prisma/migrations/` (production applies them on boot)
+  new folder under `packages/core/prisma/migrations/` (production applies them on boot)
 - `npm run deploy-commands` — re-register slash commands after any change to a
   command's name, options, or descriptions. Uses `DISCORD_GUILD_ID` if set
   (instant, one guild), otherwise global.
 - `npm run clear-global-commands` — remove stale global registrations
 - `npm run deploy-emojis` — sync `assets/emojis/` to the application's emojis:
   uploads new and changed images (named `<file>_<hash>`, looked up by file
-  name) and removes old versions and unused ones. Container starts run it;
-  locally, restart the bot after, since it only loads emojis at startup.
+  name) and removes old versions and unused ones. Container starts run it,
+  before the bot, which only loads emojis at startup.
 
 ## Layout
 
-- `src/commands/` — `attendance` (call-outs; toggles with a date), `schedule`, `roster` (read-only; raider),
-  `timezone` (a raider's own zone, `src/lib/userSettings.ts`), `name` (a
-  raider's per-team name, `src/lib/raiderNames.ts`), `howitworks`
+- `apps/bot/src/commands/` — `attendance` (call-outs; toggles with a date), `schedule`, `roster` (read-only; raider),
+  `timezone` (a raider's own zone, core's `userSettings.ts`), `name` (a
+  raider's per-team name, core's `raiderNames.ts`), `howitworks`
   (the guide, `buildHowItWorksMessage`), and
   `raidlead/` (officer): `index.ts` builds the command and routes by
   "group sub" key; `team.ts`, `nights.ts`, `raid.ts` hold the handlers.
-- `src/interactions/` — `router.ts` (routes every interaction by command name
+- `apps/bot/src/interactions/` — `router.ts` (routes every interaction by command name
   or customId prefix; `index.ts` only sets up the client), then the select and
   button handlers. State lives in the customId:
   `attendance:btn:<teamId>:<raidId>` (public date buttons),
@@ -61,18 +61,28 @@ Node 26 + TypeScript 7 (ESM, NodeNext) + discord.js v14 + Prisma 7 on SQLite
   without its call-outs) and `raidlead:att:<raidId>:<userId>:<out|in>`
   (officers' Undo buttons on `raid add`, `raid cancel`, `raid remove` and
   `/raidlead attendance`; each sets the named state, never toggles).
-- `src/lib/` — `scheduler.ts` (instance generation, hourly sync, schedule
-  message render), `embeds.ts`, `roster.ts`, `attendance.ts`, `pickers.ts`
+- npm workspaces (phase 0a of the Forever raiding rework). Bot code imports
+  core by package name, a file at a time (`@ready-check/core/time.js`); core
+  never imports the bot. Shared compiler options live in `tsconfig.base.json`,
+  and the root `tsconfig.json` only references the workspaces. Tests and `tsx`
+  scripts run core from `src/` (a Vitest alias; the `source` export
+  condition), the built bot from `dist/`.
+- `packages/core/` — `prisma/` (schema and migrations) and, in `src/`, `db.ts`,
+  `scheduler.ts` (instance generation and paging), `roster.ts`, `pickers.ts`
   (all autocomplete), `access.ts`, `classes.ts` (class/type role names),
-  `emojis.ts` (loads application emojis by name), `lanes.ts` (staging's
-  main/branch lane and database choice), `railway.ts` (staging CLI helper),
-  `backup.ts` (database backups to a Railway bucket), `release.ts`
-  (production's version, baked in at build from the release commit's
-  `release.json`).
-- `src/prepare-db.ts` + `docker-start.sh` — the container boot; the other
-  top-level `src/*.ts` files are the npm scripts' entry points.
+  `emojis.ts` (loads application emojis by name), `time.ts`, `weekdays.ts`,
+  `userSettings.ts`, `raiderNames.ts`.
+- `apps/bot/src/lib/` — `scheduler.ts` (re-exports core's, plus the hourly
+  sync's re-render and the schedule message render), `embeds.ts`,
+  `attendance.ts`, `lanes.ts` (staging's main/branch lane and database
+  choice), `railway.ts` (staging CLI helper), `backup.ts` (database backups to
+  a Railway bucket), `release.ts` (production's version, baked in at build
+  from the release commit's `release.json`), `guilds.ts`.
+- `apps/bot/src/prepare-db.ts` + `docker-start.sh` — the container boot; the
+  other top-level `apps/bot/src/*.ts` files are the npm scripts' entry points.
 - `assets/emojis/` — images uploaded as application emojis by `deploy-emojis`.
-- `test/` — the Vitest suite (see Testing).
+- `test/` — the shared test harness; each workspace's tests are in its own
+  `test/` (see Testing).
 - `branding/` — the app icon (PNG + SVG); upload it as each Discord app's icon.
 
 ## Decisions to keep
@@ -229,11 +239,12 @@ Node 26 + TypeScript 7 (ESM, NodeNext) + discord.js v14 + Prisma 7 on SQLite
   installs the Node major in `.nvmrc` into `~/.local/bin` and runs `npm install`;
   bump `.nvmrc` (and `engines`) together when moving to a new Node major.
 - A relative SQLite `file:` URL resolves from the repo root (Prisma 7 CLI and
-  the runtime adapter both), so `.env` uses `DATABASE_URL="file:./prisma/dev.db"`.
+  the runtime adapter both), so `.env` uses `DATABASE_URL="file:./packages/core/prisma/dev.db"`.
   If the bot sees an empty database or a stray `dev.db` appears at the root, a
   stale `DATABASE_URL` env var may be overriding `.env` (dotenv never overrides
   existing vars). Check `echo $DATABASE_URL`.
-- Prisma 7 generates the client into `src/generated/prisma/` (gitignored;
+- Prisma 7 generates the client into `packages/core/src/generated/prisma/`
+  (gitignored;
   `npm install` regenerates it). Import Prisma types from there, not
   `@prisma/client`. The CLI reads `prisma.config.ts`, which loads `.env` itself.
 - In discord.js 14.16+, `isTextBased()` includes group DMs, which have no
@@ -243,19 +254,24 @@ Node 26 + TypeScript 7 (ESM, NodeNext) + discord.js v14 + Prisma 7 on SQLite
 
 ## Testing
 
-Vitest, in `test/`; it runs in CI and gates production deploys. Manual Discord
-testing is for look and feel only.
+Vitest, one config (`vitest.config.ts`) over every workspace: each keeps its
+tests beside its code in `<workspace>/test/unit` and `/integration`, and the
+shared harness lives in the root `test/`. It runs in CI and gates production
+deploys. Manual Discord testing is for look and feel only. Core's tests never
+import the bot.
 
-- `test/unit/` — pure tests, no database: pickers, recurrence (including DST),
-  classes, emojis, roster membership, message builders (with snapshots), and
+- `unit/` — pure tests, no database. Core: pickers, recurrence (including
+  DST), classes, time, access, roster membership. Bot: emojis, message
+  builders (with snapshots), and
   `discordLimits.test.ts`, which pins Discord's hard limits (40 components and
   4,000 text characters per V2 message, select/choice/customId lengths, command
-  definitions) at worst-case rosters. `fixtures.ts` builds plain Prisma-shaped rows.
-- `test/integration/` — real SQLite (`prisma/test.db`, rebuilt from the
+  definitions) at worst-case rosters.
+- `integration/` (all in the bot so far) — real SQLite (`packages/core/prisma/test.db`, rebuilt from the
   migrations once per run by `test/globalSetup.ts`; files run one at a time):
   scheduler, attendance, buttons/selects, every command, the router.
-  `world.ts` resets the DB and freezes the clock at Tue 2026-10-06 12:00Z.
-- `test/db.ts` — `resetDb` and factories. `test/discord.ts` — minimal discord.js
+- The harness in `test/`: `world.ts` resets the DB and freezes the clock at
+  Tue 2026-10-06 12:00Z; `fixtures.ts` builds plain Prisma-shaped rows;
+  `db.ts` has `resetDb` and factories; `discord.ts` has minimal discord.js
   fakes (guild, members, channel, client, interactions) that record replies,
   updates, autocomplete responses and posted/edited messages for assertions.
 - Fake only `Date` (`vi.useFakeTimers({ toFake: ["Date"] })`) so Prisma's timers work.
@@ -269,9 +285,6 @@ testing is for look and feel only.
 - `docs/future-features.md`: ideas and open questions to pick up later (officer-set
   role targets, image size). Add new ones
   there; remove them once built.
-- Staging is live and verified (2026-10-09), except one guard path: with
-  staging stopped, `check-staging` should report it stopped and let
-  `npm run dev` start. Confirm it the first time the user asks to run dev.
 
 ## Production hosting (Railway)
 
@@ -311,17 +324,12 @@ testing is for look and feel only.
   deploys (`npm run deploy:branch`): one service, two lanes, so they replace
   each other. The branch lane runs on `/data/dev.db`, a fresh copy of
   `staging.db` per deploy, so branch migrations never touch `staging.db`
-  (`src/lib/lanes.ts`, `docs/releasing.md` → Testing a branch on staging).
+  (`apps/bot/src/lib/lanes.ts`, `docs/releasing.md` → Testing a branch on staging).
   A merge to `main` replaces a branch deploy.
-- Local `npm run dev` shares the dev token, so it and staging must never run
-  at once. When the user asks to run dev, that is permission to stop staging:
-  check it (`npm run check-staging`), stop it if it's up
-  (`npm run stop-staging`), then start the local bot. Offer to bring staging
-  back (`npm run deploy:staging`) when they're done. When the user asks to
-  deploy a branch to staging, that is permission to run `deploy:branch` (stop
-  the local bot first if it ran this session), and later `deploy:staging` to
-  put main back. Before merging a PR into `main`, stop the local bot if it
-  ran this session, since the merge redeploys staging.
+- There's no local bot: all testing runs remotely (CI, and Claude cloud
+  sessions), and branch deploys to staging are the only way to try a change
+  live. When the user asks to deploy a branch to staging, that is permission
+  to run `deploy:branch`, and later `deploy:staging` to put main back.
 - Live since 2026-10-04 as `ready-check#2607` (production app; the dev bot is
   `ready-check#7940`). Railway: Hobby plan, Dockerfile build, volume at
   `/data` (attached 2026-10-10; before that the database lived on the
@@ -338,10 +346,13 @@ testing is for look and feel only.
   `RAILWAY_STAGING_TOKEN` covers staging (`RAILWAY_TOKEN=$RAILWAY_STAGING_TOKEN
   railway status`). Claude may read status, deployments and logs freely, but
   must ask the user before any redeploy, restart, rollback, variable change or
-  other mutation, in either environment. The exceptions: stopping staging
-  when the user asks to run dev, and branch deploys they ask for (above).
+  other mutation, in either environment. The exception: branch deploys they
+  ask for (above).
 - Production leaves `DISCORD_GUILD_ID` unset, so commands register globally
   (the bot may serve a second server). Dev sets it for instant updates.
-- CI (`.github/workflows/ci.yml`) runs `prisma validate` and `tsc --noEmit` on
-  PRs and pushes to `main`, then type-checks the tests and runs `npm test`. Railway's **Wait for CI** is on, so a
+- CI (`.github/workflows/ci.yml`) runs `prisma validate` and `tsc -b` on
+  PRs and pushes to `main`, then type-checks the tests and runs `npm test`;
+  a second job builds the Docker image and runs its boot steps up to the
+  bot (database choice, migrations on a scratch database, loading the
+  commands), since cloud sessions can't run Docker. Railway's **Wait for CI** is on, so a
   `production` deploy waits for those checks to pass.

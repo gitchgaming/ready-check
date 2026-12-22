@@ -182,27 +182,22 @@ works for someone on that team. Raiders can set their own with `/name`.
   join, or leave, and hourly as a safety net.
 - A raid moves into history a few hours after its start time.
 
-## Development (GitHub Codespaces)
+## Development
 
-This repo has a `.devcontainer` so Codespaces gives you Node 26 + everything
-needed, with no local setup.
+There's no local bot. All testing runs remotely: CI on every pull request,
+and Claude cloud sessions (or a GitHub Codespace, from the repo's
+`.devcontainer`) for type-checks and tests. To try a change live, deploy its
+branch to staging.
 
-1. On GitHub: **Code → Codespaces → Create codespace on main**.
-2. Once it opens, copy the env template: `cp .env.example .env` and fill in
-   `DISCORD_TOKEN` / `DISCORD_CLIENT_ID` (see below) and, optionally,
-   `DISCORD_GUILD_ID` for instant command updates in your test server.
-3. First time only — create the database and its migration files:
-   ```bash
-   npx prisma migrate dev --name init
-   ```
-   This creates `prisma/migrations/`, which **must be committed** — production
-   uses it to set up its own database.
-4. Register slash commands: `npm run deploy-commands`
-5. Run the tests: `npm test` (Vitest; `npm run test:coverage` for coverage).
-6. Run the bot: `npm run dev`. It first checks that Railway staging, which
-   runs the same dev bot, is stopped (see `docs/releasing.md` → Environments).
-   To test a branch on staging instead, `npm run deploy:branch` (see
-   `docs/releasing.md` → Testing a branch on staging).
+1. Install: `npm install` (Node 26; it also generates the Prisma client).
+2. Type-check and test: `npm run typecheck:workspaces`, `npx tsc -p test`
+   and `npm test` (Vitest; `npm run test:coverage` for coverage).
+3. After a schema change, create its migration with a scratch database:
+   `cp .env.example .env`, then `npx prisma migrate dev --name <change>`.
+   This adds a folder under `packages/core/prisma/migrations/`, which **must
+   be committed**: every environment applies the migrations on boot.
+4. Try it live: `npm run deploy:branch` (see `docs/releasing.md` → Testing a
+   branch on staging); `npm run deploy:staging` puts `main` back.
 
 If old or duplicate commands linger in Discord after a reload, they may have
 been registered globally at some point. `npm run clear-global-commands` lists

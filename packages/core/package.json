@@ -1,0 +1,17 @@
+{
+  "name": "@ready-check/core",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The database schema and every feature, shared by the bot, the site and the agent.",
+  "type": "module",
+  "exports": {
+    "./*.js": {
+      "source": "./src/*.ts",
+      "types": "./src/*.ts",
+      "default": "./dist/*.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b"
+  }
+}
