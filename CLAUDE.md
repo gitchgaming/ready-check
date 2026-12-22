@@ -16,7 +16,8 @@ Node 26 + TypeScript 7 (ESM, NodeNext) + discord.js v14 + Prisma 7 on SQLite
   `npm run deploy:staging` puts `main` back; `npm run stop-staging` stops
   staging (either lane). All need `RAILWAY_STAGING_TOKEN`.
 - `npx tsc --noEmit` — type-check; run before every commit, with `npx tsc -p test`
-  (the tests) and `npm test`
+  (the tests), `npm run typecheck:workspaces` (the `packages/` and `apps/`
+  workspaces) and `npm test`
 - `npm test` — the Vitest suite (see Testing); `npm run test:watch`,
   `npm run test:coverage` (text summary, HTML report in `coverage/`)
 - `npx prisma migrate dev --name <change>` — after any schema change; commit the
@@ -69,6 +70,10 @@ Node 26 + TypeScript 7 (ESM, NodeNext) + discord.js v14 + Prisma 7 on SQLite
   `backup.ts` (database backups to a Railway bucket), `release.ts`
   (production's version, baked in at build from the release commit's
   `release.json`).
+- `packages/core` and `apps/bot` — npm workspaces (phase 0a of the Forever raiding rework),
+  empty so far; today's code moves into them from
+  `src/`. Shared compiler options live in `tsconfig.base.json`; the Dockerfile
+  copies each workspace's `package.json` before `npm ci`.
 - `src/prepare-db.ts` + `docker-start.sh` — the container boot; the other
   top-level `src/*.ts` files are the npm scripts' entry points.
 - `assets/emojis/` — images uploaded as application emojis by `deploy-emojis`.

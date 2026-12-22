@@ -33,4 +33,5 @@ jobs:
       - run: npx prisma validate
       - run: npx tsc --noEmit
       - run: npx tsc -p test
+      - run: npm run typecheck:workspaces
       - run: npm test

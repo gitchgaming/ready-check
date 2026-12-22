@@ -4,6 +4,9 @@ WORKDIR /app
 # better-sqlite3's native module if no prebuilt binary matches this platform.
 RUN apk add --no-cache openssl python3 make g++
 COPY package*.json prisma.config.ts ./
+# npm ci needs every workspace's package.json (see "workspaces" in package.json).
+COPY packages/core/package.json ./packages/core/
+COPY apps/bot/package.json ./apps/bot/
 COPY prisma ./prisma
 RUN npm ci
 COPY . .
