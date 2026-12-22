@@ -5,3 +5,4 @@ dist
 .git
 .devcontainer
 packages/core/src/generated
+.postgres

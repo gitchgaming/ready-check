@@ -20,7 +20,8 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    # The tests' Postgres, on the same major version as Railway's.
+    # The tests' Postgres, on the same major version as Railway's (and as the
+    # embedded-postgres package the tests start for themselves elsewhere).
     services:
       postgres:
         image: postgres:18

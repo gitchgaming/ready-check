@@ -1,12 +1,20 @@
 import pg from "pg";
 
-// The tests' Postgres. TEST_DATABASE_URL overrides it (CI sets it to its
-// Postgres service); the default is a server on this machine. Its database
-// name is the template: globalSetup migrates it once per run, and each test
-// file gets its own copy (`<template>_f_<id>`, see databasePerFile.ts), so
-// files can run in parallel without seeing each other's rows.
+// The tests' Postgres. TEST_DATABASE_URL points them at a server (CI sets it
+// to its Postgres service); without it they start their own on this machine
+// (localPostgres.ts). Its database name is the template: globalSetup migrates
+// it once per run, and each test file gets its own copy (`<template>_f_<id>`,
+// see databasePerFile.ts), so files can run in parallel without seeing each
+// other's rows.
+
+/** The Postgres the tests start for themselves when TEST_DATABASE_URL isn't set. */
+export const LOCAL_POSTGRES = { host: "127.0.0.1", port: 54329, user: "postgres", password: "postgres" };
+
+export const USES_LOCAL_POSTGRES = !process.env.TEST_DATABASE_URL;
+
 export const TEST_DATABASE_URL =
-  process.env.TEST_DATABASE_URL ?? "postgresql://postgres@127.0.0.1:5432/ready_check_test";
+  process.env.TEST_DATABASE_URL ??
+  `postgresql://${LOCAL_POSTGRES.user}:${LOCAL_POSTGRES.password}@${LOCAL_POSTGRES.host}:${LOCAL_POSTGRES.port}/ready_check_test`;
 
 export const TEMPLATE_DB = decodeURIComponent(new URL(TEST_DATABASE_URL).pathname.slice(1));
 

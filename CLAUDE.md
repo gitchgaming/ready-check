@@ -241,10 +241,16 @@ at boot and backups are paused.
 - Claude Code cloud sessions start on Node 22. `.claude/hooks/session-start.sh`
   installs the Node major in `.nvmrc` into `~/.local/bin` and runs `npm install`;
   bump `.nvmrc` (and `engines`) together when moving to a new Node major.
-- The tests need a Postgres server: `TEST_DATABASE_URL`, default
-  `postgresql://postgres@127.0.0.1:5432/ready_check_test`, whose database name
-  is the template the per-file copies are named after
-  (`test/testDatabase.ts`); CI runs a `postgres:18` service. dotenv never
+- The tests bring their own Postgres: without `TEST_DATABASE_URL`,
+  `test/localPostgres.ts` starts the `embedded-postgres` package's binaries
+  (a dev dependency, same major as Railway's, data in `.postgres/`) on port
+  54329 and stops it when the run ends, so `npm install` then `npm test` works
+  in a cloud session, a Codespace, Windows or a Mac with nothing else
+  installed. CI sets `TEST_DATABASE_URL` to its `postgres:18` service. Its
+  database name is the template the per-file copies are named after
+  (`test/testDatabase.ts`). When Railway's Postgres major changes, bump the
+  CI image and `embedded-postgres` together. Its binaries' install script is
+  denied in `allowScripts`; it recreates their symlinks itself. dotenv never
   overrides existing vars, so a stale `DATABASE_URL` in the environment wins
   over `.env`. Check `echo $DATABASE_URL`.
 - Prisma refuses `migrate reset` when an AI agent runs it, so `test/globalSetup.ts`

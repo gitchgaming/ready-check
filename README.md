@@ -189,11 +189,14 @@ and Claude cloud sessions (or a GitHub Codespace, from the repo's
 `.devcontainer`) for type-checks and tests. To try a change live, deploy its
 branch to staging.
 
-1. Install: `npm install` (Node 26; it also generates the Prisma client).
+1. Install: `npm install` (Node 26; it also generates the Prisma client and
+   fetches a Postgres for the tests).
 2. Type-check and test: `npm run typecheck:workspaces`, `npx tsc -p test`
-   and `npm test` (Vitest; `npm run test:coverage` for coverage).
-3. After a schema change, create its migration with a scratch database:
-   `cp .env.example .env`, then `npx prisma migrate dev --name <change>`.
+   and `npm test` (Vitest; `npm run test:coverage` for coverage). The tests
+   start and stop their own Postgres; set `TEST_DATABASE_URL` to use another.
+3. After a schema change, create its migration against a scratch Postgres
+   (`DATABASE_URL` in `.env`, from `.env.example`):
+   `npx prisma migrate dev --name <change>`.
    This adds a folder under `packages/core/prisma/migrations/`, which **must
    be committed**: every environment applies the migrations on boot.
 4. Try it live: `npm run deploy:branch` (see `docs/releasing.md` → Testing a

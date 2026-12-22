@@ -70,4 +70,6 @@ fi
 echo "Using $(railway --version)"
 
 echo "Using node $(node --version), npm $(npm --version)"
+# Also brings the tests' own Postgres (the embedded-postgres package), which
+# they start themselves; nothing else to install.
 npm install --no-audit --no-fund
