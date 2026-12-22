@@ -41,6 +41,15 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      # pg_dump, pg_restore and psql for the backup and restore tests, on the
+      # server's major version (pg_dump refuses a newer server). Those tests
+      # fail rather than skip in CI without them.
+      - name: Postgres 18 client tools
+        run: |
+          sudo apt-get install -y -q postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -q postgresql-client-18
+          echo "PG_BIN=/usr/lib/postgresql/18/bin" >> "$GITHUB_ENV"
       - run: npx prisma validate
       - run: npm run typecheck:workspaces
       - run: npx tsc -p test
@@ -48,7 +57,8 @@ jobs:
 
   # Builds the production image and runs its boot steps up to the bot itself
   # (which needs a Discord token): the database choice, the migrations on a
-  # scratch database, and loading every command. Cloud sessions can't run
+  # scratch database, and loading every command; then a backup and a restore
+  # with the image's own pg_dump, pg_restore and psql (the bucket faked). Cloud sessions can't run
   # Docker, so this is where a broken Dockerfile shows up before staging.
   docker:
     runs-on: ubuntu-latest
@@ -71,4 +81,17 @@ jobs:
             export DATABASE_URL
             npx prisma migrate deploy
             node -e "import(\"./apps/bot/dist/commands/index.js\").then((m) => console.log(m.commands.length, \"commands load\"))"
+            pg_dump --version
+            node apps/bot/dist/restore-from-backup.js
+            node --input-type=module -e "
+              import { generateHybridIdentity, identityToRecipient } from \"age-encryption\";
+              import { dumpDatabase, encryptBackup } from \"./apps/bot/dist/lib/backup.js\";
+              import { runRestore } from \"./apps/bot/dist/lib/restore.js\";
+              const identity = await generateHybridIdentity();
+              const backup = await encryptBackup(await dumpDatabase(process.env.DATABASE_URL), await identityToRecipient(identity));
+              const bucket = async () => new Response(backup);
+              const config = { bucket: \"b\", endpoint: \"https://storage.example.com\", region: \"auto\", accessKeyId: \"k\", secretAccessKey: \"s\", prefix: \"prod\" };
+              const request = { target: \"scratch\", key: \"prod/daily/tue.dump.age\", identity };
+              console.log(await runRestore(request, config, process.env.DATABASE_URL, \"ci\", bucket));
+            "
           '

@@ -17,11 +17,11 @@ describe("uploadBackup", () => {
     }) as typeof fetch;
     const body = new TextEncoder().encode("backup bytes");
 
-    await uploadBackup(config, body, ["prod/daily/tue.db", "prod/monthly/10.db"], "application/octet-stream", fakeFetch);
+    await uploadBackup(config, body, ["prod/daily/tue.dump.age", "prod/monthly/10.dump.age"], "application/octet-stream", fakeFetch);
 
     expect(requests.map((r) => [r.method, r.url])).toEqual([
-      ["PUT", "https://backups.storage.example.com/prod/daily/tue.db"],
-      ["PUT", "https://backups.storage.example.com/prod/monthly/10.db"],
+      ["PUT", "https://backups.storage.example.com/prod/daily/tue.dump.age"],
+      ["PUT", "https://backups.storage.example.com/prod/monthly/10.dump.age"],
     ]);
     expect(requests[0].headers.get("authorization")).toMatch(/^AWS4-HMAC-SHA256 Credential=key\//);
     expect(requests[0].headers.get("content-type")).toBe("application/octet-stream");
@@ -31,7 +31,7 @@ describe("uploadBackup", () => {
   it("fails loudly when the bucket rejects an upload", async () => {
     const rejecting = (async () => new Response("AccessDenied", { status: 403 })) as typeof fetch;
     await expect(
-      uploadBackup(config, new Uint8Array(1), ["prod/daily/tue.db"], "application/octet-stream", rejecting),
+      uploadBackup(config, new Uint8Array(1), ["prod/daily/tue.dump.age"], "application/octet-stream", rejecting),
     ).rejects.toThrow(/failed: 403 AccessDenied/);
   });
 });

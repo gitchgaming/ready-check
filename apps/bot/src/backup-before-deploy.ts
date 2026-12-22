@@ -1,8 +1,14 @@
 import "dotenv/config";
-import { backupConfig, backupsPaused } from "./lib/backup.js";
+import { backupConfig, deployKey, runBackup } from "./lib/backup.js";
 
-// Runs in the container before `prisma migrate deploy` (docker-start.sh), so
-// every deploy leaves a copy from before its migrations. Does nothing without
-// the BACKUP_* variables (staging). Paused until backups are rebuilt for
-// Postgres (task B7 of the rework).
-if (backupConfig(process.env)) console.log(backupsPaused);
+// Runs in the container before a restore and `prisma migrate deploy`
+// (docker-start.sh), so every deploy leaves a copy from before its migrations
+// (and before a restore replaces anything). Does nothing without the
+// BACKUP_* variables (staging).
+const config = backupConfig(process.env);
+const url = process.env.DATABASE_URL;
+if (config && url) {
+  const key = deployKey(config.prefix, new Date());
+  await runBackup(config, url, [key]);
+  console.log(`Database backed up to ${key} before migrating.`);
+}

@@ -99,83 +99,105 @@ migration, check that the older code works with the newer schema.
 
 ## Database backup and restore
 
-> **Being rebuilt for Postgres (phase 0b-1 of the Forever raiding rework).**
-> Backups are paused (the boot logs say so) until encrypted `pg_dump` backups
-> and a restore workflow arrive (task B7), which rewrites this section. What
-> follows describes the SQLite backups.
-
-Each environment's SQLite database is one file on its Railway volume
-(`/data/prod.db`, `/data/staging.db`; the default rollback journal, so no
-`-wal` file).
+Each environment's database is a Postgres 18 service on Railway's private
+network (no public address), so nothing outside Railway can connect to it.
+Backups and restores both run inside the bot's own container.
 
 ### Automatic backups
 
 Railway's own volume backups are Pro-only, so the bot backs itself up to a
-Railway bucket (`apps/bot/src/lib/backup.ts`), taking a consistent copy each time:
+Railway bucket (`apps/bot/src/lib/backup.ts`). Each backup is a `pg_dump`
+custom-format archive (compressed; `pg_dump` reads one consistent snapshot
+while the bot keeps writing), encrypted with [age](https://age-encryption.org)
+before it leaves the container, named `….dump.age`:
 
 - **Before every deploy's migrations** (`apps/bot/src/backup-before-deploy.ts`, run by
-  `docker-start.sh`): `prod/deploys/<UTC time>.db`, one per deploy, never
+  `docker-start.sh`): `prod/deploys/<UTC time>.dump.age`, one per deploy, never
   overwritten. This is the copy to restore after a bad migration.
-- **On every boot, then daily** (`apps/bot/src/index.ts`): `prod/daily/<weekday>.db`
-  and `prod/monthly/<MM>.db`. Names repeat, so the bucket holds the last 7
+- **On every boot, then daily** (`apps/bot/src/index.ts`): `prod/daily/<weekday>.dump.age`
+  and `prod/monthly/<MM>.dump.age`. Names repeat, so the bucket holds the last 7
   days and the latest copy of each of the last 12 months.
 
 Times and weekdays are UTC. Uploads log `Database backed up to …`; a failure
 logs and the bot carries on (boot included).
 
-It runs only where the `BACKUP_*` variables are set (production). Setup,
-once: in the production environment, create a bucket (**+ New → Bucket**),
-then add these to the `ready-check` service as references to the bucket's
-variables: `BACKUP_BUCKET=${{<bucket>.BUCKET}}`, and likewise `ENDPOINT`,
+**The backup key.** Backups are encrypted to the public half of an age key
+pair (a post-quantum one), committed in `apps/bot/src/lib/backupRecipient.ts`.
+The bot can make backups but can't open them, so a leaked bucket credential
+or a broken-into bot exposes nothing. The private half (`AGE-SECRET-KEY-…`)
+lives in the owner's password manager and in the `BACKUP_AGE_PRIVATE_KEY`
+GitHub Actions secret, which only the Restore workflow reads. Lose both and
+the backups can't be opened by anyone. To change keys: make a new pair
+(`age-keygen`), replace the recipient and the secret in one change, and keep
+the old private key for as long as its backups matter.
+
+**Setup**, once per environment: create a bucket (**+ New → Bucket**), then add
+these to the `ready-check` service as references to the bucket's variables:
+`BACKUP_BUCKET=${{<bucket>.BUCKET}}`, and likewise `ENDPOINT`,
 `ACCESS_KEY_ID` and `SECRET_ACCESS_KEY` (`railway variable set ...
 --skip-deploys` avoids a redeploy). Leave `BACKUP_REGION` unset or `auto`:
 the bucket's `REGION` is its location (`sjc`), not the signing region its
 credentials use. Optional `BACKUP_PREFIX` changes the `prod/` folder.
-Production's bucket is `ready-check-backups` (set up 2026-10-10).
+Production's bucket is `ready-check-backups` (set up 2026-10-10). Staging has
+none, so it makes no backups.
 
 Cloud sessions can't reach the bucket (the network policy blocks it), but
 `railway bucket info -b ready-check-backups` shows its object count, and the
 boot log shows each upload.
 
-To restore one, download it with any S3 client and the bucket's credentials
-(Railway → the bucket → Credentials), for example
-`aws s3 cp s3://<bucket>/prod/daily/tue.db prod-snapshot.db --endpoint-url <endpoint>`,
-then [put it back](#put-one-back).
+### Restoring a backup
+
+Run the **Restore** workflow (GitHub → Actions → Restore → Run workflow):
+
+- **environment**: production or staging.
+- **backup**: the backup's name in the bucket, e.g. `prod/daily/tue.dump.age`
+  (boot logs name each upload).
+- **target**: `scratch` (the default) restores into `<database>_restore`
+  beside the live database and leaves the live one alone: the way to check
+  that a backup opens and holds what it should, or to look at old data.
+  `live` replaces the live database, and only runs with **confirm** set to
+  `replace live database`.
+
+The database is private, so the workflow can't reach it. Instead it hands the
+service two temporary variables, `RESTORE_BACKUP` (`<target>:<backup>`) and
+`RESTORE_AGE_IDENTITY` (the private key, from the secret), which starts a
+deployment. That boot (`docker-start.sh`) first backs the live database up as
+usual, then restores (`apps/bot/src/restore-from-backup.ts`, `lib/restore.ts`)
+before migrations: it downloads and decrypts the backup, then loads it in
+**one transaction** (the public schema dropped and recreated, then the dump),
+so a restore that fails partway leaves the database exactly as it was. It logs
+`Restore finished: … (rows: <table> <count>, …)` or `Restore failed: …`; the
+workflow waits for that line, then deletes both variables and redeploys, so
+the key never stays on the service. A failed restore doesn't stop the bot.
+
+After a live restore, `prisma migrate deploy` brings the restored copy up to
+the current schema, as on any boot. Anything written after the backup was
+taken is lost, though the pre-restore backup (`prod/deploys/…`) still has it.
+A restart of the deployment that restored doesn't restore again (the database
+is marked with the deployment's id). A scratch database stays until the next
+scratch restore replaces it; nothing reads it.
+
+It needs these GitHub Actions secrets: `BACKUP_AGE_PRIVATE_KEY`, and a Railway
+project token for each environment it restores into, `RAILWAY_PRODUCTION_TOKEN`
+and `RAILWAY_STAGING_TOKEN` (Railway → project settings → Tokens, one per
+environment).
 
 ### By hand
 
-These commands worked when production moved onto its volume (2026-10-10).
-They run on your machine with `railway login`, an SSH key
-registered with `railway ssh keys add`, and the folder linked with
-`railway link` to the right environment; Claude cloud sessions can't use
-`railway ssh`.
+To open a backup on your own machine (for example to inspect it with
+`pg_restore --list`), download it with any S3 client and the bucket's
+credentials (Railway → the bucket → Credentials), then decrypt it with the
+private key:
 
-**Copy the database out.** In a shell in the container
-(`railway ssh -s ready-check`):
-```sh
-cd /app
-node -e 'const D=require("better-sqlite3");const db=new D("/data/prod.db",{readonly:true});db.backup("/tmp/snap.db").then(()=>db.close())'
-sha256sum /tmp/snap.db
-```
-`backup` takes a consistent copy while the bot runs. Then, on your machine:
 ```bash
-railway ssh -s ready-check -- base64 /tmp/snap.db > snap.b64
-tr -d '\r' < snap.b64 | base64 -d > prod-snapshot.db
-shasum -a 256 prod-snapshot.db   # must match
+aws s3 cp s3://<bucket>/prod/daily/tue.dump.age . --endpoint-url <endpoint>
+age -d -i <file holding the AGE-SECRET-KEY line> tue.dump.age > tue.dump
+pg_restore --list tue.dump
 ```
 
-#### Put one back
-
-Upload it next to the live file, swap it in, restart:
-```bash
-railway volume files -v <volume name> upload prod-snapshot.db /prod.db.restore
-railway ssh -s ready-check     # then: sha256sum /data/prod.db.restore
-                               #       mv /data/prod.db.restore /data/prod.db
-railway restart -s ready-check
-```
-Volume paths are relative to the volume (`/prod.db.restore` lands at
-`/data/prod.db.restore`). The bot keeps the old file open until the restart,
-so anything written between the `mv` and the restart is lost.
+Delete the key file and the decrypted dump afterwards. `railway ssh` isn't
+needed for any of this, and Claude cloud sessions can't use it anyway (no SSH
+client, and project tokens can't register SSH keys).
 
 ## Servers the bot is in
 

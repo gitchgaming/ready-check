@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import pg from "pg";
+import { databaseName, maintenanceUrl, withClient, withDatabaseName } from "./postgres.js";
 
 // Staging runs one Railway service in two lanes. The main lane is Railway's
 // GitHub deploy of `main` and uses the staging database. The branch lane is a
@@ -44,39 +45,15 @@ export function deployLabel(env: NodeJS.ProcessEnv, info: DeployInfo | null): st
   return `${env.RAILWAY_GIT_BRANCH ?? "unknown branch"} @ ${sha}`;
 }
 
-/** A database URL with its password hidden, for logs. */
-export function redactUrl(url: string): string {
-  const parsed = new URL(url);
-  if (parsed.password) parsed.password = "***";
-  return parsed.toString();
-}
-
 /** The branch lane's database: staging's, with `_branch` on its name, on the same server. */
 export function branchDatabaseUrl(stagingUrl: string): string {
-  const url = new URL(stagingUrl);
-  const name = decodeURIComponent(url.pathname.slice(1));
-  if (!name) throw new Error("DATABASE_URL must name its database.");
-  url.pathname = `/${encodeURIComponent(`${name}_branch`)}`;
-  return url.toString();
+  return withDatabaseName(stagingUrl, `${databaseName(stagingUrl)}_branch`);
 }
-
-const databaseName = (url: string) => decodeURIComponent(new URL(url).pathname.slice(1));
 
 /** Postgres's "object in use": the template database has other sessions. */
 const OBJECT_IN_USE = "55006";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-/** Runs `fn` with a session on `url`, closed afterwards. */
-async function withClient<T>(url: string, fn: (client: pg.Client) => Promise<T>): Promise<T> {
-  const client = new pg.Client({ connectionString: url });
-  await client.connect();
-  try {
-    return await fn(client);
-  } finally {
-    await client.end();
-  }
-}
 
 export interface CopyOptions {
   /** How long to keep retrying while staging's database still has sessions (the previous deployment draining). */
@@ -105,9 +82,8 @@ export async function prepareBranchDb(
   const branch = databaseName(branchUrl);
   if (branch === staging) throw new Error("The branch database can't be staging's.");
   const id = pg.escapeIdentifier;
-  const maintenanceUrl = Object.assign(new URL(stagingUrl), { pathname: "/postgres" }).toString();
 
-  return withClient(maintenanceUrl, async (server) => {
+  return withClient(maintenanceUrl(stagingUrl), async (server) => {
     if (deploymentId) {
       const { rows } = await server.query<{ comment: string | null }>(
         "SELECT shobj_description(oid, 'pg_database') AS comment FROM pg_database WHERE datname = $1",

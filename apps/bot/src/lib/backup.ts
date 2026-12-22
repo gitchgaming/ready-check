@@ -1,8 +1,12 @@
 import { AwsClient } from "aws4fetch";
+import { Decrypter, Encrypter } from "age-encryption";
+import { BACKUP_RECIPIENT } from "./backupRecipient.js";
+import { pgTool, runTool } from "./postgres.js";
 
-// The bucket side of backups: where they go and how they upload. Taking the
-// copy itself (pg_dump, encrypted) arrives with task B7 of the rework; until
-// then the boot and the daily timer skip backups (see backupsPaused).
+// Database backups: a pg_dump of the whole database, encrypted with age to
+// the backup key's public half (backupRecipient.ts), uploaded to a Railway
+// bucket. The bot can make backups but can't read them; restore.ts opens one
+// with the private half, which only the Restore workflow hands it.
 
 /** Where backups go: a Railway bucket (S3-compatible), wired in through BACKUP_* variables. */
 export interface BackupConfig {
@@ -29,6 +33,9 @@ export function backupConfig(env: NodeJS.ProcessEnv): BackupConfig | null {
   };
 }
 
+/** A pg_dump custom-format archive, age-encrypted. */
+export const BACKUP_SUFFIX = ".dump.age";
+
 const WEEKDAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 
 /**
@@ -38,7 +45,7 @@ const WEEKDAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
  */
 export function dailyKeys(prefix: string, now: Date): string[] {
   const month = String(now.getUTCMonth() + 1).padStart(2, "0");
-  return [`${prefix}/daily/${WEEKDAYS[now.getUTCDay()]}.db`, `${prefix}/monthly/${month}.db`];
+  return [`${prefix}/daily/${WEEKDAYS[now.getUTCDay()]}${BACKUP_SUFFIX}`, `${prefix}/monthly/${month}${BACKUP_SUFFIX}`];
 }
 
 /**
@@ -47,7 +54,7 @@ export function dailyKeys(prefix: string, now: Date): string[] {
  * overwrite the last copy from before a migration.
  */
 export function deployKey(prefix: string, now: Date): string {
-  return `${prefix}/deploys/${now.toISOString().slice(0, 19).replaceAll(":", "-")}Z.db`;
+  return `${prefix}/deploys/${now.toISOString().slice(0, 19).replaceAll(":", "-")}Z${BACKUP_SUFFIX}`;
 }
 
 /** Virtual-hosted-style object URL (https://<bucket>.<endpoint host>/<key>). */
@@ -58,9 +65,65 @@ export function objectUrl(config: BackupConfig, key: string): string {
   return endpoint.toString();
 }
 
-/** Why backups are skipped until they're rebuilt for Postgres (task B7). */
-export const backupsPaused =
-  "Backups are paused: the SQLite copy is gone and the Postgres one (encrypted pg_dump) isn't built yet.";
+/**
+ * The whole database as a pg_dump custom-format archive (compressed, and
+ * restorable table by table). pg_dump reads one consistent snapshot while
+ * the bot keeps writing. Ownership and grants are left out, so it restores
+ * into any database whatever its owner.
+ */
+export function dumpDatabase(databaseUrl: string): Promise<Buffer> {
+  return runTool(pgTool("pg_dump"), ["--format=custom", "--no-owner", "--no-acl", `--dbname=${databaseUrl}`]);
+}
+
+/** Encrypts a backup so that only the backup key's private half opens it. */
+export async function encryptBackup(plain: Uint8Array, recipient = BACKUP_RECIPIENT): Promise<Uint8Array> {
+  const encrypter = new Encrypter();
+  encrypter.addRecipient(recipient);
+  return encrypter.encrypt(plain);
+}
+
+/** Opens a backup with the private key (an `AGE-SECRET-KEY-…` line). */
+export async function decryptBackup(encrypted: Uint8Array, identity: string): Promise<Uint8Array> {
+  const decrypter = new Decrypter();
+  decrypter.addIdentity(identity.trim());
+  try {
+    return await decrypter.decrypt(encrypted);
+  } catch (err) {
+    throw new Error(`Couldn't decrypt the backup (is it the right private key?): ${(err as Error).message}`);
+  }
+}
+
+/** Dumps the database, encrypts it and uploads it under each of `keys`. */
+export async function runBackup(
+  config: BackupConfig,
+  databaseUrl: string,
+  keys: string[],
+  fetchImpl: typeof fetch = fetch,
+): Promise<void> {
+  const encrypted = await encryptBackup(await dumpDatabase(databaseUrl));
+  await uploadBackup(config, encrypted, keys, "application/octet-stream", fetchImpl);
+}
+
+function bucketClient(config: BackupConfig): AwsClient {
+  return new AwsClient({
+    accessKeyId: config.accessKeyId,
+    secretAccessKey: config.secretAccessKey,
+    region: config.region,
+    service: "s3",
+  });
+}
+
+/** Downloads one backup, still encrypted. */
+export async function downloadBackup(
+  config: BackupConfig,
+  key: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<Uint8Array> {
+  const request = await bucketClient(config).sign(objectUrl(config, key), { method: "GET" });
+  const res = await fetchImpl(request);
+  if (!res.ok) throw new Error(`Backup download of ${key} failed: ${res.status} ${await res.text()}`);
+  return new Uint8Array(await res.arrayBuffer());
+}
 
 /** Uploads a backup under each of `keys`. */
 export async function uploadBackup(
@@ -70,12 +133,7 @@ export async function uploadBackup(
   contentType: string,
   fetchImpl: typeof fetch = fetch,
 ): Promise<void> {
-  const aws = new AwsClient({
-    accessKeyId: config.accessKeyId,
-    secretAccessKey: config.secretAccessKey,
-    region: config.region,
-    service: "s3",
-  });
+  const aws = bucketClient(config);
   for (const key of keys) {
     const request = await aws.sign(objectUrl(config, key), {
       method: "PUT",

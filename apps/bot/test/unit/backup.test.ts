@@ -33,22 +33,22 @@ describe("backupConfig", () => {
 describe("dailyKeys", () => {
   it("writes one copy per UTC weekday and one per month, so old ones get overwritten", () => {
     // Tue 2026-10-06 in UTC, though it's already Wednesday east of UTC+1.
-    expect(dailyKeys("prod", new Date("2026-10-06T23:30:00Z"))).toEqual(["prod/daily/tue.db", "prod/monthly/10.db"]);
-    expect(dailyKeys("prod", new Date("2027-01-03T00:00:00Z"))).toEqual(["prod/daily/sun.db", "prod/monthly/01.db"]);
+    expect(dailyKeys("prod", new Date("2026-10-06T23:30:00Z"))).toEqual(["prod/daily/tue.dump.age", "prod/monthly/10.dump.age"]);
+    expect(dailyKeys("prod", new Date("2027-01-03T00:00:00Z"))).toEqual(["prod/daily/sun.dump.age", "prod/monthly/01.dump.age"]);
   });
 });
 
 describe("deployKey", () => {
   it("gives every deploy its own copy, named by UTC time", () => {
-    expect(deployKey("prod", new Date("2026-10-06T23:30:05.123Z"))).toBe("prod/deploys/2026-10-06T23-30-05Z.db");
+    expect(deployKey("prod", new Date("2026-10-06T23:30:05.123Z"))).toBe("prod/deploys/2026-10-06T23-30-05Z.dump.age");
   });
 });
 
 describe("objectUrl", () => {
   it("puts the bucket in the host name", () => {
     const config = backupConfig(env)!;
-    expect(objectUrl(config, "prod/daily/tue.db")).toBe(
-      "https://ready-check-backups-abc.storage.example.com/prod/daily/tue.db",
+    expect(objectUrl(config, "prod/daily/tue.dump.age")).toBe(
+      "https://ready-check-backups-abc.storage.example.com/prod/daily/tue.dump.age",
     );
   });
 });

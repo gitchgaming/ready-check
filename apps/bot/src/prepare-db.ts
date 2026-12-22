@@ -5,8 +5,8 @@ import {
   lanesEnabled,
   prepareBranchDb,
   readDeployInfo,
-  redactUrl,
 } from "./lib/lanes.js";
+import { redactUrl } from "./lib/postgres.js";
 
 // Runs first in the container (docker-start.sh) and prints the DATABASE_URL
 // the rest of the boot uses. Without DEPLOY_LANES=1 (production) it passes

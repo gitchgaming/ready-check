@@ -24,7 +24,10 @@ RUN node apps/bot/dist/write-release-info.js
 # @ready-check/core to packages/core), and what migrations need.
 FROM node:26-alpine
 WORKDIR /app
-RUN apk add --no-cache openssl
+# openssl: Prisma's migration engine. postgresql18-client: pg_dump, pg_restore
+# and psql for backups and restores (apps/bot/src/lib/backup.ts, restore.ts);
+# pg_dump must be at least the server's major version (Railway's Postgres 18).
+RUN apk add --no-cache openssl postgresql18-client
 ENV NODE_ENV=production
 COPY --from=build /app/package*.json /app/prisma.config.ts ./
 COPY --from=build /app/node_modules ./node_modules
