@@ -1,5 +1,11 @@
 # Future features
 
+The Forever raiding rework has its own plan, and its "Possible later
+additions" section is the list of ideas for the rework:
+[Forever raiding: attendance and roster rework](https://claude.ai/artifact/M3sUFyTCVdNe8zHe7tWkrB).
+Add new rework ideas there. The ideas below come from before the rework.
+Some of them, such as officer-set role targets, are part of its plan now.
+
 Ideas and open questions to pick up later. When one gets built, remove it from
 here (git history keeps the record).
 

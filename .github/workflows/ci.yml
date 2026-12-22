@@ -1,5 +1,5 @@
-# Type-check and test every PR and every push to main. The Release workflow reuses this
-# job, so nothing reaches production without passing it.
+# Type-check, test and build the Docker image for every PR and every push to main. The Release workflow reuses this
+# workflow, so nothing reaches production without passing it.
 name: CI
 
 on:
@@ -34,3 +34,21 @@ jobs:
       - run: npm run typecheck:workspaces
       - run: npx tsc -p test
       - run: npm test
+
+  # Builds the production image and runs its boot steps up to the bot itself
+  # (which needs a Discord token): the database choice, the migrations on a
+  # scratch database, and loading every command. Cloud sessions can't run
+  # Docker, so this is where a broken Dockerfile shows up before staging.
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker build -t ready-check:ci .
+      - name: Boot steps
+        run: |
+          docker run --rm -e DATABASE_URL=file:/tmp/ci.db ready-check:ci sh -ec '
+            DATABASE_URL="$(node apps/bot/dist/prepare-db.js)"
+            export DATABASE_URL
+            npx prisma migrate deploy
+            node -e "import(\"./apps/bot/dist/commands/index.js\").then((m) => console.log(m.commands.length, \"commands load\"))"
+          '

@@ -9,9 +9,8 @@ the user-facing command reference.
 Node 26 + TypeScript 7 (ESM, NodeNext) + discord.js v14 + Prisma 7 on SQLite
 (`better-sqlite3` driver adapter) + Luxon.
 
-- `npm run dev` — run the bot with `tsx watch`, after `npm run check-staging`
-  (refuses while Railway staging, which shares the dev bot's token, is up)
-- `npm run deploy:branch` — type-check, test, then `railway up` this working
+- `npm run deploy:branch` — the only way to try a change live (there's no
+  local bot): type-check, test, then `railway up` this working
   tree to staging's branch lane (`-- --skip-checks` skips the checks);
   `npm run deploy:staging` puts `main` back; `npm run stop-staging` stops
   staging (either lane). All need `RAILWAY_STAGING_TOKEN`.
@@ -28,8 +27,8 @@ Node 26 + TypeScript 7 (ESM, NodeNext) + discord.js v14 + Prisma 7 on SQLite
 - `npm run clear-global-commands` — remove stale global registrations
 - `npm run deploy-emojis` — sync `assets/emojis/` to the application's emojis:
   uploads new and changed images (named `<file>_<hash>`, looked up by file
-  name) and removes old versions and unused ones. Container starts run it;
-  locally, restart the bot after, since it only loads emojis at startup.
+  name) and removes old versions and unused ones. Container starts run it,
+  before the bot, which only loads emojis at startup.
 
 ## Layout
 
@@ -286,9 +285,6 @@ import the bot.
 - `docs/future-features.md`: ideas and open questions to pick up later (officer-set
   role targets, image size). Add new ones
   there; remove them once built.
-- Staging is live and verified (2026-10-09), except one guard path: with
-  staging stopped, `check-staging` should report it stopped and let
-  `npm run dev` start. Confirm it the first time the user asks to run dev.
 
 ## Production hosting (Railway)
 
@@ -330,15 +326,10 @@ import the bot.
   `staging.db` per deploy, so branch migrations never touch `staging.db`
   (`apps/bot/src/lib/lanes.ts`, `docs/releasing.md` → Testing a branch on staging).
   A merge to `main` replaces a branch deploy.
-- Local `npm run dev` shares the dev token, so it and staging must never run
-  at once. When the user asks to run dev, that is permission to stop staging:
-  check it (`npm run check-staging`), stop it if it's up
-  (`npm run stop-staging`), then start the local bot. Offer to bring staging
-  back (`npm run deploy:staging`) when they're done. When the user asks to
-  deploy a branch to staging, that is permission to run `deploy:branch` (stop
-  the local bot first if it ran this session), and later `deploy:staging` to
-  put main back. Before merging a PR into `main`, stop the local bot if it
-  ran this session, since the merge redeploys staging.
+- There's no local bot: all testing runs remotely (CI, and Claude cloud
+  sessions), and branch deploys to staging are the only way to try a change
+  live. When the user asks to deploy a branch to staging, that is permission
+  to run `deploy:branch`, and later `deploy:staging` to put main back.
 - Live since 2026-10-04 as `ready-check#2607` (production app; the dev bot is
   `ready-check#7940`). Railway: Hobby plan, Dockerfile build, volume at
   `/data` (attached 2026-10-10; before that the database lived on the
@@ -355,10 +346,13 @@ import the bot.
   `RAILWAY_STAGING_TOKEN` covers staging (`RAILWAY_TOKEN=$RAILWAY_STAGING_TOKEN
   railway status`). Claude may read status, deployments and logs freely, but
   must ask the user before any redeploy, restart, rollback, variable change or
-  other mutation, in either environment. The exceptions: stopping staging
-  when the user asks to run dev, and branch deploys they ask for (above).
+  other mutation, in either environment. The exception: branch deploys they
+  ask for (above).
 - Production leaves `DISCORD_GUILD_ID` unset, so commands register globally
   (the bot may serve a second server). Dev sets it for instant updates.
 - CI (`.github/workflows/ci.yml`) runs `prisma validate` and `tsc -b` on
-  PRs and pushes to `main`, then type-checks the tests and runs `npm test`. Railway's **Wait for CI** is on, so a
+  PRs and pushes to `main`, then type-checks the tests and runs `npm test`;
+  a second job builds the Docker image and runs its boot steps up to the
+  bot (database choice, migrations on a scratch database, loading the
+  commands), since cloud sessions can't run Docker. Railway's **Wait for CI** is on, so a
   `production` deploy waits for those checks to pass.

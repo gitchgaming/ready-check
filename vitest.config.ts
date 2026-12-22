@@ -24,7 +24,6 @@ export default defineConfig({
       exclude: [
         "packages/core/src/generated/**",
         "apps/bot/src/index.ts",
-        "apps/bot/src/check-staging.ts",
         "apps/bot/src/clear-global-commands.ts",
         "apps/bot/src/deploy-commands.ts",
         "apps/bot/src/deploy-emojis.ts",

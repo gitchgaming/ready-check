@@ -12,8 +12,6 @@
     "apps/*"
   ],
   "scripts": {
-    "dev": "tsx --conditions=source apps/bot/src/check-staging.ts && tsx watch --conditions=source apps/bot/src/index.ts",
-    "check-staging": "tsx --conditions=source apps/bot/src/check-staging.ts",
     "stop-staging": "tsx --conditions=source apps/bot/src/stop-staging.ts",
     "deploy:branch": "tsx --conditions=source apps/bot/src/deploy-branch.ts",
     "deploy:staging": "tsx --conditions=source apps/bot/src/deploy-staging.ts",

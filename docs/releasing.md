@@ -13,8 +13,7 @@ feature branch ──(npm run deploy:branch, ad hoc)──▶ staging bot, branc
 
 ## The manual flow, start to finish
 
-1. **Try the branch on staging.** Stop the local bot if it's running, then
-   `npm run deploy:branch`. Wait for the bot's status to read
+1. **Try the branch on staging.** Run `npm run deploy:branch`. Wait for the bot's status to read
    `🧪 <branch> @ <commit>` and test in the test server
    ([details](#testing-a-branch-on-staging)).
 2. **Put staging back on main.** Merging the PR does it; if you abandon the
@@ -34,7 +33,8 @@ feature branch ──(npm run deploy:branch, ad hoc)──▶ staging bot, branc
 | `production` | A pointer to the release that is live. Never committed to. | The Release and Rollback workflows only |
 
 Every change goes through a pull request into `main`. CI (`.github/workflows/ci.yml`)
-runs `prisma validate` and `tsc --noEmit` on the PR. Squash-merge so each PR is
+runs `prisma validate`, the type-checks and the tests on the PR, and builds
+the Docker image and runs its boot steps. Squash-merge so each PR is
 one commit on `main`; the PR title becomes the commit message and the release note.
 
 ## Environments
@@ -44,19 +44,15 @@ one commit on `main`; the PR title becomes the commit message and the release no
   (`ready-check#7940`) with `DISCORD_GUILD_ID` set to the test server, and its
   own volume (`DATABASE_URL=file:/data/staging.db`, `DEPLOY_LANES=1`).
   Staging also takes ad hoc **branch deploys** (below).
-- **Local** — `npm run dev` with the same dev app. A bot token must run in
-  only one place, or both copies answer every interaction, so stop staging
-  first (`npm run stop-staging`) and bring it back when you're done
-  (`npm run deploy:staging`). `npm run dev` runs `npm run check-staging` first
-  and refuses to start while staging is up. A merge to `main` redeploys
-  staging, so stop the local bot before merging.
 - **Production** — the Railway environment that tracks `production`, in the raid
   guild. Only a release changes it.
 
 The staging scripts need `RAILWAY_STAGING_TOKEN` (a Railway project token for
-staging) in `.env` or the environment; `check-staging` only warns without it
-(`SKIP_STAGING_CHECK=1` bypasses it). `STAGING_SERVICE` overrides the service
-name if it isn't `ready-check`.
+staging) in `.env` or the environment. `STAGING_SERVICE` overrides the
+service name if it isn't `ready-check`.
+
+There's no local bot: all testing runs remotely, in CI and Claude cloud
+sessions, and a branch deploy to staging is the way to try a change live.
 
 ### Testing a branch on staging
 
@@ -94,15 +90,6 @@ marker, and anything else runs on the copy, so a misdetection can only cost
 test data. Production doesn't set `DEPLOY_LANES` and always uses its
 `DATABASE_URL`.
 
-Local `npm run dev` keeps its own `packages/core/prisma/dev.db`, so a team set up there
-doesn't exist on staging. If both post a schedule to the same channel, the
-stopped bot's post goes stale, so use a separate channel for local testing.
-Slash commands follow whichever copy started last (each registers to the
-test server on boot); `npm run deploy:staging` restores `main`'s.
-
-If the stop/start routine between staging and local dev becomes a nuisance,
-the alternative is a separate staging Discord app, at the cost of a third app
-to manage.
 
 ## Releasing
 
