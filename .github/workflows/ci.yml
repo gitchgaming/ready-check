@@ -50,6 +50,12 @@ jobs:
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
           sudo apt-get install -y -q postgresql-client-18
           echo "PG_BIN=/usr/lib/postgresql/18/bin" >> "$GITHUB_ENV"
+      # Workflows that only run by hand (Restore, Rollback) would otherwise
+      # show a broken file only when someone needs them.
+      - name: Lint the workflows
+        run: |
+          curl -sSL https://github.com/rhysd/actionlint/releases/download/v1.7.7/actionlint_1.7.7_linux_amd64.tar.gz | tar xz actionlint
+          ./actionlint -color
       - run: npx prisma validate
       - run: npm run typecheck:workspaces
       - run: npx tsc -p test
