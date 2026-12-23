@@ -8,6 +8,7 @@ import { describeGuild, describeGuilds } from "./lib/guilds.js";
 import { deployLabel, lanesEnabled, readDeployInfo } from "./lib/lanes.js";
 import { readReleaseInfo, releaseLabel } from "./lib/release.js";
 import { ensureMembersCached } from "@ready-check/core/roster.js";
+import { markMembersCached } from "./lib/memberDirectory.js";
 import { renderTeamMessage, syncAllRaidTeams } from "./lib/scheduler.js";
 
 const token = process.env.DISCORD_TOKEN;
@@ -70,7 +71,9 @@ client.once(Events.ClientReady, async (readyClient) => {
   }
   await loadAppEmojis(readyClient).catch((err) => console.error("Loading application emojis failed:", err));
   for (const guild of readyClient.guilds.cache.values()) {
-    await ensureMembersCached(guild).catch((err) => console.error("Member cache warmup failed:", err));
+    await ensureMembersCached(guild)
+      .then(() => markMembersCached(guild.id))
+      .catch((err) => console.error("Member cache warmup failed:", err));
   }
   await syncAllRaidTeams(readyClient).catch((err) => console.error("Initial raid sync failed:", err));
   setInterval(() => {

@@ -235,17 +235,20 @@ enum Commitment {
 
 // One person's membership of one guild. Asking again reuses the row.
 model GuildMember {
-  id          String           @id @default(uuid()) @db.Uuid
-  guildId     String           @db.Uuid
-  personId    String           @db.Uuid
-  status      MembershipStatus @default(PENDING)
-  commitment  Commitment       @default(EVERY_RAID)
+  id                   String           @id @default(uuid()) @db.Uuid
+  guildId              String           @db.Uuid
+  personId             String           @db.Uuid
+  status               MembershipStatus @default(PENDING)
+  commitment           Commitment       @default(EVERY_RAID)
   // The note to officers they can add when they ask to join.
-  joinNote    String?
-  requestedAt DateTime         @default(now())
-  decidedById String?          @db.Uuid
-  decidedAt   DateTime?
-  leftAt      DateTime?
+  joinNote             String?
+  requestedAt          DateTime         @default(now())
+  decidedById          String?          @db.Uuid
+  decidedAt            DateTime?
+  leftAt               DateTime?
+  // When the guild leader confirmed them as an officer; only counts while the
+  // guild\'s leaderConfirmsOfficers setting is on.
+  confirmedAsOfficerAt DateTime?
 
   guild     Guild   @relation(fields: [guildId], references: [id], onDelete: Cascade)
   person    Person  @relation("member", fields: [personId], references: [id])

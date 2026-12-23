@@ -85,6 +85,16 @@ over from SQLite.
   `partialIndexes` preview feature, so `migrate dev` keeps them. Their rule
   tests are in `packages/core/test/integration/schema/`, and their factories
   (fixed UUIDs) in `test/forever.ts`.
+- Access for the Forever model (C2) is core's `accessControl.ts`: one
+  action table (`ACTION_RULES`), deny by default. `guildStanding` ranks a
+  person in a guild (outsider, visitor, pending, member, officer, guild
+  leader) from their `GuildMember` row, the guild's `GuildRole` mappings (only
+  in the guild's own server) and a `MemberDirectory`, which the bot builds
+  from its member cache (`apps/bot/src/lib/memberDirectory.ts`). While a
+  server's cache isn't complete, only an actor's own-data actions pass. The
+  server owner may only create guilds and map the guild leader role. Today's
+  commands keep `access.ts`'s `isOfficer` until C4 replaces them. The access
+  matrix test is in `packages/core/test/integration/access/`.
 - `apps/bot/src/lib/` — `scheduler.ts` (re-exports core's, plus the hourly
   sync's re-render and the schedule message render), `embeds.ts`,
   `attendance.ts`, `lanes.ts` (staging's main/branch lane and database
