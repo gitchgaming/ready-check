@@ -18,6 +18,10 @@ RUN mkdir -p deploy && if [ -f deploy-info.json ]; then mv deploy-info.json depl
 # the commit on GitHub deploys.
 ARG RAILWAY_GIT_COMMIT_SHA
 RUN node apps/bot/dist/write-release-info.js
+# A release build (release.json, only on production's release commits) is
+# locked against ghost test raiders, whatever its variables say
+# (packages/core/src/ghosts.ts, GHOST_LOCK_PATH).
+RUN if [ -f release.json ]; then touch deploy/no-ghosts; fi
 
 # Runtime image: only production dependencies (already compiled for this
 # platform in the build stage), the compiled core and bot (node_modules links

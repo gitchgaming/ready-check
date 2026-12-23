@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { prisma } from "./db.js";
 import { authorize, type Actor, type MemberDirectory } from "./accessControl.js";
 import { withAudit, type Tx } from "./audit.js";
@@ -27,18 +28,38 @@ export function isGhostId(discordId: string): boolean {
 type Env = Record<string, string | undefined>;
 
 /**
- * Ghosts are allowed only with both an explicit switch and staging's
- * environment name, so neither a copied variable nor a renamed environment
- * turns them on in production.
+ * The lock baked into release images. The Dockerfile writes it when the
+ * checkout has release.json, which only the Release workflow's commits on
+ * `production` have, so production's image can never allow ghosts, whatever
+ * its variables say.
  */
-export function ghostsAllowed(env: Env = process.env): boolean {
-  return env.GHOSTS_ENABLED === "1" && env.RAILWAY_ENVIRONMENT_NAME === "staging";
+export const GHOST_LOCK_PATH = "deploy/no-ghosts";
+
+/** Whether this image is a release build, locked against ghosts. */
+export function ghostsLocked(lockPath: string = GHOST_LOCK_PATH): boolean {
+  return existsSync(lockPath);
+}
+
+/**
+ * Ghosts are allowed only in an image that isn't a release build, with both
+ * an explicit switch and staging's environment name, so neither a copied
+ * variable nor a renamed environment turns them on in production.
+ */
+export function ghostsAllowed(env: Env = process.env, lockPath: string = GHOST_LOCK_PATH): boolean {
+  return env.GHOSTS_ENABLED === "1" && env.RAILWAY_ENVIRONMENT_NAME === "staging" && !ghostsLocked(lockPath);
 }
 
 export class GhostsNotAllowed extends Error {
   constructor() {
     super("Ghost test raiders are only allowed on staging.");
     this.name = "GhostsNotAllowed";
+  }
+}
+
+export class GhostsEnabledInRelease extends Error {
+  constructor() {
+    super("GHOSTS_ENABLED is set on a release build, which never allows ghosts. Remove the variable. Refusing to start.");
+    this.name = "GhostsEnabledInRelease";
   }
 }
 
@@ -49,9 +70,13 @@ export class GhostDataOutsideStaging extends Error {
   }
 }
 
-/** Boot calls this: outside staging, any ghost in the database stops the bot. */
-export async function assertNoGhostsOutsideStaging(env: Env = process.env): Promise<void> {
-  if (ghostsAllowed(env)) return;
+/**
+ * Boot calls this. A release build with GHOSTS_ENABLED set stops the bot, so
+ * the slip is seen; and outside staging, any ghost in the database stops it.
+ */
+export async function assertNoGhostsOutsideStaging(env: Env = process.env, lockPath: string = GHOST_LOCK_PATH): Promise<void> {
+  if (ghostsLocked(lockPath) && env.GHOSTS_ENABLED !== undefined) throw new GhostsEnabledInRelease();
+  if (ghostsAllowed(env, lockPath)) return;
   const count = await prisma.person.count({ where: { isTest: true } });
   if (count > 0) throw new GhostDataOutsideStaging(count);
 }
