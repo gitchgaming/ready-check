@@ -103,7 +103,7 @@ over from SQLite.
   `ready_check_app` (`appRole.ts`), which may only add to and read
   `AuditLog`/`AuditText` and only read `_prisma_migrations`. Boot runs
   `grant-app-role` after every migrate, then swaps `DATABASE_URL` for the app
-  user's (`APP_DATABASE_URL`; unset, the bot warns and runs as the owner;
+  user's (`APP_DATABASE_URL`; unset, boot stops unless `ALLOW_OWNER_DATABASE=1`;
   `docs/releasing.md` → Database users). The tests run as the app user too
   (`test/databasePerFile.ts`); `ownerSql` in `test/testDatabase.ts` does what
   only the owner may, such as emptying the audit tables. Their tests are in

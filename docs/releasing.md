@@ -115,8 +115,13 @@ chose (staging's branch copy included) and prints the app user's URL; the bot
 then starts with that URL and without the owner's address. So a new table, a
 restore or a branch copy is always granted, and nothing else needs setting up.
 
-Without `APP_DATABASE_URL` the bot runs as the owner and logs a warning at
-every start. Removing the variable is also the way back.
+Without `APP_DATABASE_URL` boot stops, rather than quietly running as the
+owner. `ALLOW_OWNER_DATABASE=1` is the escape hatch: the bot then runs as the
+owner, and the boot log says so (`Database user: the owner`). Either way the
+log names the user the bot connects as. The bot's service should hold no
+other copy of the owner's credentials (`PGPASSWORD`, `PGUSER`,
+`DATABASE_PUBLIC_URL`), or unsetting `DATABASE_URL` wouldn't keep them from
+it.
 
 ## Database backup and restore
 
