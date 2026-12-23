@@ -1,4 +1,6 @@
 import type { AutocompleteInteraction, ChatInputCommandInteraction, Client } from "discord.js";
+import { ghostsAllowed } from "@ready-check/core/ghosts.js";
+import * as ghosts from "./ghosts.js";
 
 export interface Command {
   data: { name: string; toJSON: () => unknown };
@@ -8,5 +10,5 @@ export interface Command {
 
 // Today's raid commands were removed in phase 0 of the Forever raiding rework;
 // phase 2 rebuilds them on the new model. With none here, deploy-commands
-// clears the list Discord shows.
-export const commands: Command[] = [];
+// clears the list Discord shows. /ghosts exists only on staging (C6).
+export const commands: Command[] = ghostsAllowed() ? [ghosts] : [];

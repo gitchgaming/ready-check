@@ -2,8 +2,7 @@ import { prisma } from "./db.js";
 
 // Who may do what in the Forever model (C2): one set of rules for the bot,
 // the site and the agent. Anything not explicitly allowed here is refused.
-// The spec is the "C2: access checks" doc; today's commands keep access.ts's
-// isOfficer (owner or Manage Events) until C4 replaces them.
+// The spec is the "C2: access checks" doc.
 
 /** A person's standing in one guild. Later entries rank higher. */
 export const STANDINGS = ["OUTSIDER", "VISITOR", "PENDING", "MEMBER", "OFFICER", "GUILD_LEADER"] as const;
@@ -82,6 +81,8 @@ export const ACTION_RULES = {
   "team.manage": { atLeast: "OFFICER" },
   "note.view": { atLeast: "OFFICER" },
   "note.write": { atLeast: "OFFICER" },
+  // Staging only (ghosts.ts checks ghostsAllowed first): ghost test raiders.
+  "ghosts.manage": { atLeast: "OFFICER" },
   "guild.settings": { atLeast: "GUILD_LEADER" },
   "guild.mapOfficerRole": { atLeast: "GUILD_LEADER" },
   "officer.confirm": { atLeast: "GUILD_LEADER" },

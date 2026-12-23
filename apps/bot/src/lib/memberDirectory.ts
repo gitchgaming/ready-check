@@ -1,5 +1,6 @@
 import type { Client, Guild } from "discord.js";
 import type { MemberDirectory } from "@ready-check/core/accessControl.js";
+import { withGhosts } from "@ready-check/core/ghosts.js";
 
 /** Servers whose startup member fetch has finished. */
 const cachedServers = new Set<string>();
@@ -29,8 +30,13 @@ export function resetMembersCached(): void {
  * once its startup fetch finished and while it's available, so access fails
  * closed until then. (Comparing the cache's size to memberCount isn't used:
  * on a big server the two can stay unequal and it would never open.)
+ * On staging, ghost test raiders are added as role-less members (withGhosts).
  */
 export function memberDirectory(client: Client): MemberDirectory {
+  return withGhosts(discordDirectory(client));
+}
+
+function discordDirectory(client: Client): MemberDirectory {
   const guild = (serverId: string) => {
     const g = client.guilds.cache.get(serverId);
     return g && g.available !== false ? g : undefined;
