@@ -195,6 +195,14 @@ on any boot. Anything written after the backup was taken is lost, though the
 pre-restore backup (`prod/deploys/…`) still has it. A scratch database stays
 until the next scratch restore replaces it; nothing reads it.
 
+**On staging**, switch the service's **Wait for CI** off (and deploy that
+change) before a restore, and back on after. Staging deploys `main`'s latest
+commit, and the Restore run is a check on that same commit, so with Wait for
+CI on, the restore deployment waits for the run while the run waits for the
+deployment. Production deploys a release commit that isn't on `main`, so it
+never hits this. Staging's first restore (2026-12-23, run 51232449509)
+restored `staging/daily/wed.dump.age` into `railway_restore` this way.
+
 **Setup**, once. The repository is public, so the workflow's secrets live in
 GitHub **Environments** (Settings → Environments), one per Railway
 environment, named `production` and `staging`. Each has:
