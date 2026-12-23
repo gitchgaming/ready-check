@@ -4,6 +4,7 @@
  * a fixed id (`fixedId`), so snapshots and assertions stay stable.
  */
 import { prisma } from "@ready-check/core/db.js";
+import { ownerSql } from "./testDatabase.js";
 import type {
   AuditLog,
   AuditText,
@@ -58,8 +59,8 @@ function nextId(table: Table): string {
 /** Empties the Forever tables, children first, and restarts the fixed ids. */
 export async function resetForever(): Promise<void> {
   counters.clear();
-  await prisma.auditText.deleteMany();
-  await prisma.auditLog.deleteMany();
+  // The app user can't delete audit rows; the owner empties them.
+  await ownerSql('TRUNCATE "AuditText", "AuditLog"');
   await prisma.guildCharacterNote.deleteMany();
   await prisma.rosterCharacter.deleteMany();
   await prisma.characterSpec.deleteMany();

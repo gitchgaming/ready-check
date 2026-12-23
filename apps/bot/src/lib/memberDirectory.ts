@@ -31,5 +31,12 @@ export function memberDirectory(client: Client): MemberDirectory {
     isMember: (serverId, discordId) => guild(serverId)?.members.cache.has(discordId) ?? false,
     roles: (serverId, discordId) => [...(guild(serverId)?.members.cache.get(discordId)?.roles.cache.keys() ?? [])],
     ownerId: (serverId) => guild(serverId)?.ownerId,
+    role: (serverId, roleId) => {
+      const g = guild(serverId);
+      const role = g?.roles.cache.get(roleId);
+      if (!g || !role) return undefined;
+      return { managed: role.managed, everyone: role.id === g.id, position: role.position };
+    },
+    botTopPosition: (serverId) => guild(serverId)?.members.me?.roles.highest.position ?? 0,
   };
 }

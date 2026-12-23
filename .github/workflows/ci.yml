@@ -82,10 +82,13 @@ jobs:
       - run: docker build -t ready-check:ci .
       - name: Boot steps
         run: |
-          docker run --rm --network host -e DATABASE_URL=postgresql://postgres@localhost:5432/boot ready-check:ci sh -ec '
+          docker run --rm --network host -e DATABASE_URL=postgresql://postgres@localhost:5432/boot -e APP_DATABASE_URL=postgresql://ready_check_app:ci@localhost:5432/boot ready-check:ci sh -ec '
             DATABASE_URL="$(node apps/bot/dist/prepare-db.js)"
             export DATABASE_URL
             npx prisma migrate deploy
+            APP_URL="$(node apps/bot/dist/grant-app-role.js)"
+            psql "$APP_URL" -c "SELECT count(*) FROM \"AuditLog\""
+            if psql "$APP_URL" -c "DELETE FROM \"AuditLog\"" 2>/dev/null; then echo "the app user could delete audit rows"; exit 1; fi
             node -e "import(\"./apps/bot/dist/commands/index.js\").then((m) => console.log(m.commands.length, \"commands load\"))"
             pg_dump --version
             node apps/bot/dist/restore-from-backup.js

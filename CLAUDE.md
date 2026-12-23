@@ -95,6 +95,19 @@ over from SQLite.
   server owner may only create guilds and map the guild leader role. Today's
   commands keep `access.ts`'s `isOfficer` until C4 replaces them. The access
   matrix test is in `packages/core/test/integration/access/`.
+- Audit (C3): core's `audit.ts` `withAudit` runs a change and its audit row
+  in one transaction; `guildRoles.ts` maps and unmaps guild roles (the first
+  audited change), refusing @everyone and bot-managed roles (`RoleNotMappable`;
+  position doesn't matter, as the bot only reads them). Postgres has two users: the owner
+  (Railway's) runs migrations, restores and `grant-app-role`; the bot runs as
+  `ready_check_app` (`appRole.ts`), which may only add to and read
+  `AuditLog`/`AuditText` and only read `_prisma_migrations`. Boot runs
+  `grant-app-role` after every migrate, then swaps `DATABASE_URL` for the app
+  user's (`APP_DATABASE_URL`; unset, boot stops unless `ALLOW_OWNER_DATABASE=1`;
+  `docs/releasing.md` → Database users). The tests run as the app user too
+  (`test/databasePerFile.ts`); `ownerSql` in `test/testDatabase.ts` does what
+  only the owner may, such as emptying the audit tables. Their tests are in
+  `packages/core/test/integration/audit/`.
 - `apps/bot/src/lib/` — `scheduler.ts` (re-exports core's, plus the hourly
   sync's re-render and the schedule message render), `embeds.ts`,
   `attendance.ts`, `lanes.ts` (staging's main/branch lane and database
@@ -363,7 +376,8 @@ import the bot.
   a pass-through outside staging), `backup-before-deploy` (production only;
   a failure only logs), `restore-from-backup` (only while the **Restore**
   workflow has set `RESTORE_BACKUP`; a failure only logs), `prisma migrate deploy`, then
-  `deploy-commands`, then `deploy-emojis`, then the bot. A failed command registration stops boot
+  `grant-app-role`, then `deploy-commands`, then `deploy-emojis`, then the bot
+  as the app user. A failed command registration stops boot
   (Railway retries); a failed emoji upload only logs, since icons are cosmetic.
 - Production is a separate Discord application from the dev bot, so the same
   token never runs in two places and neither clobbers the other's commands.

@@ -1,0 +1,65 @@
+import { prisma } from "./db.js";
+import type { Prisma } from "./generated/prisma/client.js";
+import type { Actor } from "./accessControl.js";
+
+// Every change writes its audit row in the same transaction (C3), so a change
+// and its record land together or not at all. AuditLog holds no names and no
+// free text; the words go in AuditText. The app's database user can only add
+// and read both tables (appRole.ts).
+
+export type Tx = Prisma.TransactionClient;
+
+export interface AuditEntry {
+  /** A short fixed name, such as guild.mapRole, that views turn into a sentence. */
+  action: string;
+  guildId?: string;
+  teamId?: string;
+  /** The people it's about. */
+  subjectIds?: string[];
+  /** Every record it touched. */
+  targetIds?: string[];
+  /** Before and after values of fields that aren't personal. */
+  change?: Prisma.InputJsonValue;
+  reasonCode?: string;
+  /** Change fields raiders must not see. */
+  hiddenFields?: string[];
+  texts?: { kind: string; text: string; hidden?: boolean }[];
+}
+
+function actorColumns(actor: Actor) {
+  if (actor.kind === "person") return { actor: "PERSON" as const, actorPersonId: actor.person.id };
+  if (actor.kind === "agent") return { actor: "AGENT" as const, actorPersonId: actor.officer.id };
+  return { actor: "SYSTEM" as const, actorPersonId: null };
+}
+
+/**
+ * Runs `change` and writes its audit row in one transaction. `entry` may be a
+ * function of the change's result, for ids the change creates.
+ */
+export async function withAudit<T>(
+  actor: Actor,
+  entry: AuditEntry | ((result: T) => AuditEntry),
+  change: (tx: Tx) => Promise<T>,
+): Promise<T> {
+  return prisma.$transaction(async (tx) => {
+    const result = await change(tx);
+    const e = typeof entry === "function" ? entry(result) : entry;
+    await tx.auditLog.create({
+      data: {
+        ...actorColumns(actor),
+        action: e.action,
+        guildId: e.guildId,
+        teamId: e.teamId,
+        subjectIds: e.subjectIds ?? [],
+        targetIds: e.targetIds ?? [],
+        change: e.change,
+        reasonCode: e.reasonCode,
+        hiddenFields: e.hiddenFields ?? [],
+        texts: e.texts?.length
+          ? { create: e.texts.map((t) => ({ kind: t.kind, text: t.text, hidden: t.hidden ?? false })) }
+          : undefined,
+      },
+    });
+    return result;
+  });
+}

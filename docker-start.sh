@@ -13,6 +13,18 @@ node apps/bot/dist/restore-from-backup.js || true
 # Nothing after the restore needs its key or request.
 unset RESTORE_AGE_IDENTITY RESTORE_BACKUP
 npx prisma migrate deploy
+# As the owner: give the app user this database (apps/bot/src/grant-app-role.ts).
+# It prints the app user's URL (nothing only with ALLOW_OWNER_DATABASE=1) and
+# stops boot when APP_DATABASE_URL is missing.
+APP_URL="$(node apps/bot/dist/grant-app-role.js)"
+# Everything from here runs as the app user, which can't change or delete
+# audit rows, and never sees the owner's address.
+if [ -n "$APP_URL" ]; then
+  DATABASE_URL="$APP_URL"
+  export DATABASE_URL
+fi
+# Nor any other copy of the owner's credentials a Railway service may carry.
+unset APP_URL APP_DATABASE_URL POSTGRES_URL DATABASE_PUBLIC_URL PGUSER PGPASSWORD
 node apps/bot/dist/deploy-commands.js
 # Icons are cosmetic, so a failed emoji upload doesn't stop boot.
 node apps/bot/dist/deploy-emojis.js || true

@@ -97,6 +97,32 @@ test data. Production doesn't set `DEPLOY_LANES` and always uses its
 Migrations don't roll back. Before rolling back past a release that added a
 migration, check that the older code works with the newer schema.
 
+## Database users
+
+The bot connects to Postgres as an app user, `ready_check_app`, that can read
+and write every table but only add to and read the audit tables (`AuditLog`,
+`AuditText`): Postgres itself refuses to change, delete or truncate their
+rows. Railway's own user stays the owner, which runs migrations, restores and
+the grant step.
+
+Each environment needs one variable, `APP_DATABASE_URL`: the same Postgres
+with the app user's name and a password of its own, for example
+`postgresql://ready_check_app:<password>@${{Postgres.PGHOST}}:${{Postgres.PGPORT}}/${{Postgres.PGDATABASE}}`.
+Generate the password once (`openssl rand -hex 24`) and keep it only in that
+variable. At every start, after migrations, `grant-app-role` (as the owner)
+creates the user or updates its password, grants it the database the boot
+chose (staging's branch copy included) and prints the app user's URL; the bot
+then starts with that URL and without the owner's address. So a new table, a
+restore or a branch copy is always granted, and nothing else needs setting up.
+
+Without `APP_DATABASE_URL` boot stops, rather than quietly running as the
+owner. `ALLOW_OWNER_DATABASE=1` is the escape hatch: the bot then runs as the
+owner, and the boot log says so (`Database user: the owner`). Either way the
+log names the user the bot connects as. The bot's service should hold no
+other copy of the owner's credentials (`PGPASSWORD`, `PGUSER`,
+`DATABASE_PUBLIC_URL`), or unsetting `DATABASE_URL` wouldn't keep them from
+it.
+
 ## Database backup and restore
 
 Each environment's database is a Postgres 18 service on Railway's private
