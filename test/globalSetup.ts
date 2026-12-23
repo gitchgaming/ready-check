@@ -26,7 +26,10 @@ export default async function setup() {
     );
     for (const { datname } of leftovers.rows) await dropDatabase(server, datname);
     await dropDatabase(server, TEMPLATE_DB);
-    await server.query(`CREATE DATABASE ${pg.escapeIdentifier(TEMPLATE_DB)}`);
+    // UTF8 like Railway's: embedded-postgres's server defaults to SQL_ASCII,
+    // where lower() and the pg_c_utf8 collation that character names use
+    // don't work.
+    await server.query(`CREATE DATABASE ${pg.escapeIdentifier(TEMPLATE_DB)} ENCODING 'UTF8' LOCALE 'C' TEMPLATE template0`);
   });
 
   execFileSync("npx", ["prisma", "migrate", "deploy"], {

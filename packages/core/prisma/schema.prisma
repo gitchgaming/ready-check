@@ -7,6 +7,8 @@ datasource db {
 generator client {
   provider            = "prisma-client"
   output              = "../src/generated/prisma"
+  // For the partial unique indexes on TeamMember and RosterCharacter.
+  previewFeatures     = ["partialIndexes"]
   moduleFormat        = "esm"
   importFileExtension = "js"
 }
@@ -25,14 +27,14 @@ model RaidTeam {
   createdAt DateTime @default(now())
 
   // The one persistent, non-scrolling schedule message for this team.
-  messageId String?
+  messageId     String?
   // How many raids the public message lists under Coming Up, after the Next Up
   // raid (the `coming-up` option, default 3). Personal scrolling happens only
   // through /schedule, which is ephemeral and never affects this message.
-  displayCount Int @default(3)
+  displayCount  Int     @default(3)
   // Players the raid is built for (20 or 25, the `size` option). Sets each
   // role's targets and the attendance bar's colors (RAID_SIZES in classes.ts).
-  raidSize Int @default(25)
+  raidSize      Int     @default(25)
   // The team's last raid day ("yyyy-MM-dd" in team time), set with
   // /raidlead team final-raid. Nothing is generated after it and the sync removes
   // open raids after it; closed raids keep their attendance as history.
@@ -113,4 +115,351 @@ model UserSetting {
   userId    String   @id
   timezone  String
   updatedAt DateTime @updatedAt
+}
+
+// ─── Forever raiding (C1) ────────────────────────────────────────────────────
+// The tables below are the new model (docs: the C1 database outline). They sit
+// beside today's six until C4 removes today's commands and views and drops
+// those. Nothing uses them yet: phases 0c and 1 build the code.
+//
+// Ids are random UUIDs; Discord ids are text; times are UTC. Rules Prisma
+// can't express are hand-written SQL in the migration that adds them
+// (20261223000000_forever_core), each named in a "Rule:" comment here, and
+// each has a test in packages/core/test/integration/schema/.
+
+// One Discord user who has taken part. Created only when someone signs in,
+// runs a command that saves something, or is named in a record. No avatar,
+// email or Discord token is stored. Access never sits here: it comes from the
+// Discord roles a guild maps (GuildRole), read from the member cache.
+model Person {
+  id          String    @id @default(uuid()) @db.Uuid
+  // "Forget me" replaces it with a random one, so the row no longer points at
+  // a Discord account.
+  discordId   String    @unique
+  displayName String
+  // Set with /timezone; null means views use guild time.
+  timezone    String?
+  // When they asked to be forgotten. Nothing happens on a timer.
+  forgottenAt DateTime?
+  createdAt   DateTime  @default(now())
+
+  sessions         Session[]
+  characters       Character[]
+  guildMembers     GuildMember[] @relation("member")
+  decidedMembers   GuildMember[] @relation("decidedBy")
+  teamMembers      TeamMember[]  @relation("member")
+  addedTeamMembers TeamMember[]  @relation("addedBy")
+  mappedRoles      GuildRole[]
+}
+
+// One signed-in browser. Only a hash of the session id is stored.
+// Rule session_lifetime: expiresAt is at most 90 days after createdAt. The
+// 30-day idle window (refreshed at most hourly) is the site's to apply.
+model Session {
+  id         String   @id @default(uuid()) @db.Uuid
+  tokenHash  String   @unique
+  personId   String   @db.Uuid
+  createdAt  DateTime @default(now())
+  lastUsedAt DateTime @default(now())
+  expiresAt  DateTime
+
+  person Person @relation(fields: [personId], references: [id], onDelete: Cascade)
+
+  @@index([personId])
+}
+
+// One guild in one Discord server (a server holds one or more, usually one).
+// Each setting has its column now, so later phases need no migration.
+// Rule guild_weekly_reset: the reset's weekday is 1–7 (Luxon's, 1 = Monday)
+// and its hour and minute a real time.
+model Guild {
+  id                     String   @id @default(uuid()) @db.Uuid
+  serverId               String
+  name                   String
+  timezone               String
+  // Weekly lockout reset, default Tuesday 15:00 UTC.
+  resetWeekday           Int      @default(2)
+  resetHour              Int      @default(15)
+  resetMinute            Int      @default(0)
+  resetTimezone          String   @default("UTC")
+  // Where join requests and officer-role alerts are posted.
+  alertsChannelId        String?
+  // Settings, all off by default.
+  autoApprove            Boolean  @default(false)
+  // A Discord role given to approved members; null means off.
+  approvedRoleId         String?
+  membersSeeAuditLog     Boolean  @default(false)
+  leaderConfirmsOfficers Boolean  @default(false)
+  createdAt              DateTime @default(now())
+
+  roles          GuildRole[]
+  members        GuildMember[]
+  teams          Team[]
+  characterNotes GuildCharacterNote[]
+
+  @@unique([serverId, name])
+}
+
+enum GuildRoleLevel {
+  GUILD_LEADER
+  OFFICER
+}
+
+// One Discord role mapped for a guild. A guild can map several per level. The
+// server owner needs no row.
+model GuildRole {
+  id         String         @id @default(uuid()) @db.Uuid
+  guildId    String         @db.Uuid
+  roleId     String
+  level      GuildRoleLevel
+  mappedById String         @db.Uuid
+  mappedAt   DateTime       @default(now())
+
+  guild    Guild  @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  mappedBy Person @relation(fields: [mappedById], references: [id])
+
+  @@unique([guildId, roleId])
+}
+
+enum MembershipStatus {
+  PENDING
+  APPROVED
+  DECLINED
+  LEFT
+}
+
+enum Commitment {
+  EVERY_RAID
+  WHEN_FREE
+}
+
+// One person's membership of one guild. Asking again reuses the row.
+model GuildMember {
+  id          String           @id @default(uuid()) @db.Uuid
+  guildId     String           @db.Uuid
+  personId    String           @db.Uuid
+  status      MembershipStatus @default(PENDING)
+  commitment  Commitment       @default(EVERY_RAID)
+  // The note to officers they can add when they ask to join.
+  joinNote    String?
+  requestedAt DateTime         @default(now())
+  decidedById String?          @db.Uuid
+  decidedAt   DateTime?
+  leftAt      DateTime?
+
+  guild     Guild   @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  person    Person  @relation("member", fields: [personId], references: [id])
+  decidedBy Person? @relation("decidedBy", fields: [decidedById], references: [id])
+
+  @@unique([guildId, personId])
+}
+
+// One raid team in a guild, with one roster.
+model Team {
+  id        String   @id @default(uuid()) @db.Uuid
+  guildId   String   @db.Uuid
+  name      String
+  // Where its schedule is posted.
+  channelId String?
+  messageId String?
+  createdAt DateTime @default(now())
+
+  guild   Guild        @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  members TeamMember[]
+
+  @@unique([guildId, name])
+}
+
+enum TeamMemberType {
+  RAIDER
+  TRIAL
+  FREE_LANCER
+}
+
+// One player's place on one team: sign-ups, call-outs and attendance point
+// here, so a call-out covers all their characters.
+// At most one row per person per team with no endedAt (TeamMember_active_key),
+// so ended rows don't block a rejoin.
+// Rule team_member_name: nameOnTeam is at most 32 characters (Discord's
+// nickname limit).
+model TeamMember {
+  id         String         @id @default(uuid()) @db.Uuid
+  teamId     String         @db.Uuid
+  personId   String         @db.Uuid
+  type       TeamMemberType
+  // The name shown on this team's views (today's /name); null means their
+  // display name.
+  nameOnTeam String?
+  addedById  String         @db.Uuid
+  addedAt    DateTime       @default(now())
+  endedAt    DateTime?
+
+  team       Team              @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  person     Person            @relation("member", fields: [personId], references: [id])
+  addedBy    Person            @relation("addedBy", fields: [addedById], references: [id])
+  characters RosterCharacter[]
+
+  // The target of RosterCharacter's same-person link.
+  @@unique([id, teamId, personId])
+  @@unique([teamId, personId], map: "TeamMember_active_key", where: raw("\"endedAt\" IS NULL"))
+  @@index([teamId])
+  @@index([personId])
+}
+
+// One of a player's characters on their team's roster, the roster main or an
+// alt. teamId and personId are copies of the team member's, so the database
+// can check the rules below.
+// Rule roster_character_same_person: the character belongs to the team
+// member's person (both links include personId).
+// A character is on a team's roster once among rows with no endedAt
+// (RosterCharacter_active_key), and a team member has at most one active
+// roster main (RosterCharacter_main_key).
+model RosterCharacter {
+  id           String    @id @default(uuid()) @db.Uuid
+  teamMemberId String    @db.Uuid
+  teamId       String    @db.Uuid
+  personId     String    @db.Uuid
+  characterId  String    @db.Uuid
+  isMain       Boolean
+  addedAt      DateTime  @default(now())
+  endedAt      DateTime?
+
+  teamMember TeamMember @relation(fields: [teamMemberId, teamId, personId], references: [id, teamId, personId], onDelete: Cascade)
+  character  Character  @relation(fields: [characterId, personId], references: [id, personId], onDelete: Cascade)
+
+  @@unique([teamId, characterId], map: "RosterCharacter_active_key", where: raw("\"endedAt\" IS NULL"))
+  @@unique([teamMemberId], map: "RosterCharacter_main_key", where: raw("\"isMain\" AND \"endedAt\" IS NULL"))
+  @@index([teamMemberId])
+  @@index([characterId])
+}
+
+enum WowClass {
+  DRUID
+  HUNTER
+  MAGE
+  PALADIN
+  PRIEST
+  ROGUE
+  SHAMAN
+  WARLOCK
+  WARRIOR
+}
+
+// One WoW character, shared across guilds. Forever gives every character a
+// first and a last name, 2 to 12 letters each; views choose which to show.
+// Names aren't unique here: within a guild, no two members' characters share
+// a full name (ignoring capitals, not accents), which core checks, since it
+// spans tables.
+model Character {
+  id        String   @id @default(uuid()) @db.Uuid
+  personId  String   @db.Uuid
+  firstName String
+  lastName  String
+  realm     String
+  class     WowClass
+  createdAt DateTime @default(now())
+
+  person  Person               @relation(fields: [personId], references: [id])
+  specs   CharacterSpec[]
+  rosters RosterCharacter[]
+  notes   GuildCharacterNote[]
+
+  // The target of RosterCharacter's same-person link.
+  @@unique([id, personId])
+  @@index([personId])
+}
+
+enum SpecRole {
+  TANK
+  HEALER
+  DAMAGE
+}
+
+enum SpecSlot {
+  MAIN
+  OFF
+}
+
+// A character's main spec or off-spec (Dual Spec). Specs come from a list in
+// the code. That every character has a main spec is core's to check.
+model CharacterSpec {
+  id          String   @id @default(uuid()) @db.Uuid
+  characterId String   @db.Uuid
+  spec        String
+  role        SpecRole
+  slot        SpecSlot
+
+  character Character @relation(fields: [characterId], references: [id], onDelete: Cascade)
+
+  @@unique([characterId, slot])
+  @@unique([characterId, spec])
+}
+
+// One guild's officer note on one character. Notes belong to the guild that
+// wrote them, never to the character, which is shared across guilds.
+model GuildCharacterNote {
+  guildId     String   @db.Uuid
+  characterId String   @db.Uuid
+  officerNote String
+  updatedAt   DateTime @updatedAt
+
+  guild     Guild     @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  character Character @relation(fields: [characterId], references: [id], onDelete: Cascade)
+
+  @@id([guildId, characterId])
+}
+
+enum AuditActor {
+  PERSON
+  AGENT
+  SYSTEM
+}
+
+// One change, written in the same transaction as the change (C3 does the
+// writing; C3's grants make it add-and-read only for the app role). It holds
+// no names and no free text. It has no foreign keys, so a record outlives
+// what it describes and nothing can cascade into it.
+// Rule audit_actor: a PERSON or AGENT entry names a person (for the agent,
+// the officer it acted for); a SYSTEM entry names none.
+model AuditLog {
+  id            String     @id @default(uuid()) @db.Uuid
+  at            DateTime   @default(now())
+  // None for a person's own characters, which belong to no guild.
+  guildId       String?    @db.Uuid
+  teamId        String?    @db.Uuid
+  actor         AuditActor
+  actorPersonId String?    @db.Uuid
+  // A short fixed name, such as raider.approve, that the site turns into a
+  // sentence.
+  action        String
+  // The people it's about, so each can be shown the entries about themselves.
+  subjectIds    String[]   @db.Uuid
+  // The ids of every record it touched.
+  targetIds     String[]   @db.Uuid
+  // Before and after values of fields that aren't personal.
+  change        Json?
+  // The suggester's reason code, such as bench.rotation.
+  reasonCode    String?
+  // The change fields raiders must not see.
+  hiddenFields  String[]
+
+  texts AuditText[]
+
+  @@index([guildId, at])
+  @@index([subjectIds], type: Gin)
+}
+
+// The free text of one audit entry: an officer's reason, a note, or the
+// agent's reasoning. It points at its entry, never the other way round.
+model AuditText {
+  id         String  @id @default(uuid()) @db.Uuid
+  auditLogId String  @db.Uuid
+  kind       String
+  text       String
+  // Raiders must not see it.
+  hidden     Boolean @default(false)
+
+  auditLog AuditLog @relation(fields: [auditLogId], references: [id])
+
+  @@index([auditLogId])
 }

@@ -1,6 +1,7 @@
 import { DateTime } from "luxon";
 import { prisma } from "@ready-check/core/db.js";
 import type { RaidTeam } from "@ready-check/core/generated/prisma/client.js";
+import { resetForever } from "./forever.js";
 
 export { prisma };
 
@@ -10,6 +11,7 @@ export const CHANNEL_ID = "channel-1";
 
 /** Empties every table, children first. Call in `beforeEach` of any DB test. */
 export async function resetDb(): Promise<void> {
+  await resetForever();
   await prisma.attendance.deleteMany();
   await prisma.userSetting.deleteMany();
   await prisma.raiderName.deleteMany();
