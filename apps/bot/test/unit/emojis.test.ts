@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { appEmoji, emojiBaseName, loadAppEmojis, planEmojiSync, versionedEmojiName } from "@ready-check/core/emojis.js";
-import { confirmation, statusMark } from "../../src/lib/embeds.js";
 import { fakeClient } from "../../../../test/discord.js";
 
 beforeEach(async () => {
@@ -23,18 +22,6 @@ describe("appEmoji", () => {
   it("matches names exactly", async () => {
     await loadAppEmojis(fakeClient({ emojis: ["warrior"] }));
     expect(appEmoji("Warrior", "x")).toBe("x");
-  });
-});
-
-describe("statusMark", () => {
-  it("uses the small check and X once loaded, else ✅ and ❌", async () => {
-    expect(statusMark(false)).toBe("✅");
-    expect(statusMark(true)).toBe("❌");
-    await loadAppEmojis(fakeClient({ emojis: ["mark_in", "mark_out"] }));
-    expect(statusMark(false)).toBe("<:mark_in:9000>");
-    expect(statusMark(true)).toBe("<:mark_out:9001>");
-    const notice = confirmation(true, new Date("2026-10-15T01:00:00Z"), "t1", "r1", "s");
-    expect(typeof notice === "string" ? notice : notice.text).toBe("<:mark_out:9001> You're out for **<t:1792026000:s>**.");
   });
 });
 

@@ -2,53 +2,23 @@ import "dotenv/config";
 import { ActivityType, Client, Events, GatewayIntentBits } from "discord.js";
 import { routeInteraction } from "./interactions/router.js";
 import { backupConfig, dailyKeys, runBackup } from "./lib/backup.js";
-import { prisma } from "@ready-check/core/db.js";
 import { loadAppEmojis } from "@ready-check/core/emojis.js";
 import { describeGuild, describeGuilds } from "./lib/guilds.js";
 import { deployLabel, lanesEnabled, readDeployInfo } from "./lib/lanes.js";
 import { readReleaseInfo, releaseLabel } from "./lib/release.js";
-import { ensureMembersCached } from "@ready-check/core/roster.js";
-import { markMembersCached } from "./lib/memberDirectory.js";
-import { renderTeamMessage, syncAllRaidTeams } from "./lib/scheduler.js";
+import { ensureMembersCached, markMembersCached } from "./lib/memberDirectory.js";
 
 const token = process.env.DISCORD_TOKEN;
 if (!token) {
   throw new Error("DISCORD_TOKEN must be set (see .env.example).");
 }
 
-const SYNC_INTERVAL_MS = 60 * 60 * 1000; // re-check schedules hourly
 const GUILD_LOG_INTERVAL_MS = 24 * 60 * 60 * 1000; // list the servers daily, so any week of logs has the list
 const BACKUP_INTERVAL_MS = 24 * 60 * 60 * 1000; // back the database up daily
 
 const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers],
 });
-
-const MEMBER_REFRESH_DEBOUNCE_MS = 3000;
-const memberRefreshTimers = new Map<string, NodeJS.Timeout>();
-
-// Role changes often arrive in bursts, so refresh each guild's schedule posts (which show the roster) once things settle.
-function scheduleMemberRefresh(guildId: string) {
-  const existing = memberRefreshTimers.get(guildId);
-  if (existing) clearTimeout(existing);
-
-  memberRefreshTimers.set(
-    guildId,
-    setTimeout(async () => {
-      memberRefreshTimers.delete(guildId);
-      const teams = await prisma.raidTeam.findMany({ where: { guildId }, select: { id: true } });
-      for (const team of teams) {
-        await renderTeamMessage(client, team.id).catch((err) =>
-          console.error("Schedule refresh failed:", err),
-        );
-      }
-    }, MEMBER_REFRESH_DEBOUNCE_MS),
-  );
-}
-
-client.on(Events.GuildMemberUpdate, (_oldMember, newMember) => scheduleMemberRefresh(newMember.guild.id));
-client.on(Events.GuildMemberAdd, (member) => scheduleMemberRefresh(member.guild.id));
-client.on(Events.GuildMemberRemove, (member) => scheduleMemberRefresh(member.guild.id));
 
 // A weekly check of the production logs looks for these (docs/releasing.md → Servers the bot is in).
 client.on(Events.GuildCreate, (guild) => console.log(`Joined server ${describeGuild(guild)}`));
@@ -75,10 +45,6 @@ client.once(Events.ClientReady, async (readyClient) => {
       .then(() => markMembersCached(guild.id))
       .catch((err) => console.error("Member cache warmup failed:", err));
   }
-  await syncAllRaidTeams(readyClient).catch((err) => console.error("Initial raid sync failed:", err));
-  setInterval(() => {
-    syncAllRaidTeams(readyClient).catch((err) => console.error("Scheduled raid sync failed:", err));
-  }, SYNC_INTERVAL_MS);
   const logGuilds = () => console.log(describeGuilds(readyClient.guilds.cache.values()));
   logGuilds();
   setInterval(logGuilds, GUILD_LOG_INTERVAL_MS);

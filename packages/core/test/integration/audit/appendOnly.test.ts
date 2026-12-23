@@ -125,9 +125,9 @@ describe("every other table, as the app user", () => {
     return rows.map((r) => r.tablename).filter((t) => !(AUDIT_TABLES as readonly string[]).includes(t) && t !== "_prisma_migrations");
   }
 
-  it("covers today's and the Forever tables, read from the catalog so a new table is covered too", async () => {
+  it("covers every table, read from the catalog so a new table is covered too", async () => {
     const tables = await otherTables();
-    expect(tables).toEqual(expect.arrayContaining(["Person", "Guild", "TeamMember", "RosterCharacter", "RaidTeam", "Attendance"]));
+    expect(tables).toEqual(expect.arrayContaining(["Person", "Guild", "TeamMember", "RosterCharacter", "Character", "Session"]));
   });
 
   it("can be read, added to, changed and deleted from", async () => {

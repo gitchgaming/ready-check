@@ -1,11 +1,10 @@
-import { describe, expect, it, vi } from "vitest";
-import type { Command } from "../../src/commands/index.js";
-import { routeInteraction } from "../../src/interactions/router.js";
-import { makeRaid, makeTeam, prisma } from "../../../../test/db.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { commands, type Command } from "../../src/commands/index.js";
+import { RETIRED_VIEW_REPLY, routeInteraction } from "../../src/interactions/router.js";
 import { fakeAutocomplete, fakeButton, fakeChatInput, fakeSelect, raider } from "../../../../test/discord.js";
-import { isEphemeral, onlyReply, useDbAndClock, world } from "../../../../test/world.js";
+import { onlyReply, world } from "../../../../test/world.js";
 
-useDbAndClock();
+afterEach(() => vi.restoreAllMocks());
 
 const ERROR_TEXT = "Something went wrong handling that.";
 
@@ -23,31 +22,41 @@ function throwingCommand(name = "boom"): Command {
 
 const quietErrors = () => vi.spyOn(console, "error").mockImplementation(() => {});
 
-async function setup() {
-  const team = await makeTeam();
-  const raid = await makeRaid(team.id, "2026-10-07T01:00:00Z");
+function setup() {
   const w = world({ members: [raider("Alice", [], "u-alice")] });
-  return { team, raid, ...w, base: { guild: w.guild, userId: "u-alice" } };
+  return { ...w, base: { guild: w.guild, userId: "u-alice" } };
 }
 
+const echo = (name: string): Command => ({
+  data: { name, toJSON: () => ({}) },
+  execute: async (i) => {
+    await i.reply({ content: `ran ${name}`, flags: 64 });
+  },
+  autocomplete: async (i) => {
+    await i.respond([{ name: "choice", value: "1" }]);
+  },
+});
+
 describe("routeInteraction: commands", () => {
-  it("sends a slash command to its command's execute", async () => {
-    const { client, guild } = await setup();
-    const run = fakeChatInput({ commandName: "schedule", guild, userId: "u-stranger" });
-    await routeInteraction(run, client);
-    expect(onlyReply(run)).toBe("You're not on any raid team.");
+  it("registers no commands while the views are rebuilt", () => {
+    expect(commands).toEqual([]);
   });
 
-  it("sends autocomplete to its command's autocomplete", async () => {
-    const { client, guild, team } = await setup();
-    const ac = fakeAutocomplete({ commandName: "schedule", guild, userId: "u-alice", focused: "team" });
-    await routeInteraction(ac, client);
-    expect(ac.responses).toEqual([[{ name: "Main Raid", value: team.id }]]);
+  it("sends a slash command and its autocomplete to the command", async () => {
+    const { client, guild } = setup();
+    const map = new Map([["echo", echo("echo")]]);
+    const run = fakeChatInput({ commandName: "echo", guild });
+    await routeInteraction(run, client, map);
+    expect(onlyReply(run)).toBe("ran echo");
+
+    const ac = fakeAutocomplete({ commandName: "echo", guild, focused: "x" });
+    await routeInteraction(ac, client, map);
+    expect(ac.responses).toEqual([[{ name: "choice", value: "1" }]]);
   });
 
   it("ignores unknown commands, and autocomplete for commands without it", async () => {
-    const { client, guild } = await setup();
-    const run = fakeChatInput({ commandName: "nope", guild });
+    const { client, guild } = setup();
+    const run = fakeChatInput({ commandName: "schedule", guild });
     await routeInteraction(run, client);
     expect(run.replies).toHaveLength(0);
 
@@ -56,72 +65,51 @@ describe("routeInteraction: commands", () => {
     await routeInteraction(ac, client, new Map([["plain", executeOnly]]));
     expect(ac.responses).toHaveLength(0);
   });
-
-  it("uses the given command map instead of the registered commands", async () => {
-    const { client, guild } = await setup();
-    const run = fakeChatInput({ commandName: "schedule", guild });
-    await routeInteraction(run, client, new Map());
-    expect(run.replies).toHaveLength(0);
-  });
 });
 
-describe("routeInteraction: components", () => {
-  it("sends attendance buttons and selects to the attendance handler", async () => {
-    const { client, team, raid, base } = await setup();
-    const click = fakeButton(`attendance:btn:${team.id}:${raid.id}`, base);
+describe("routeInteraction: components from retired views", () => {
+  // The old views' customIds, as their posts and open private views still carry them.
+  const OLD_BUTTONS = [
+    "attendance:btn:team-1:raid-1",
+    "attendance:in:team-1:raid-1:t",
+    "attendance:undo:team-1:raid-1:out:s",
+    "attendance:ros:team-1:raid-1",
+    "mynav:later:team-1:0",
+    "teamdelete:confirm:team-1",
+    "raidlead:cancel:raid-1:1",
+    "raidlead:att:raid-1:u-bob:out",
+    "something:else",
+  ];
+  const OLD_SELECTS = ["attendance:pub:team-1", "attendance:help:team-1", "attendance:cal:team-1:0"];
+
+  it.each(OLD_BUTTONS)("answers the button %s privately that the view was retired", async (customId) => {
+    const { client, base } = setup();
+    const click = fakeButton(customId, base);
     await routeInteraction(click, client);
-    expect(onlyReply(click)).toMatch(/^❌ You're out for \*\*<t:1791334800:s>\*\*\.\n/);
-    expect(await prisma.attendance.count()).toBe(1);
+    expect(onlyReply(click)).toBe(RETIRED_VIEW_REPLY);
+    expect(click.updates).toHaveLength(0);
+  });
 
-    const more = fakeSelect(`attendance:pub:${team.id}`, ["more"], base);
-    await routeInteraction(more, client);
-    expect(more.replies).toHaveLength(1);
-    expect(isEphemeral(more.replies[0])).toBe(true);
-
-    const pick = fakeSelect(`attendance:cal:${team.id}:0`, [raid.id], base);
+  it.each(OLD_SELECTS)("answers the select %s privately that the view was retired", async (customId) => {
+    const { client, base } = setup();
+    const pick = fakeSelect(customId, ["more"], base);
     await routeInteraction(pick, client);
-    expect(pick.updates).toHaveLength(1);
-    expect(await prisma.attendance.count()).toBe(0);
+    expect(onlyReply(pick)).toBe(RETIRED_VIEW_REPLY);
   });
 
-  it("sends mynav buttons to the nav handler, but not selects with that prefix", async () => {
-    const { client, team, base } = await setup();
-    const click = fakeButton(`mynav:later:${team.id}:0`, base);
-    await routeInteraction(click, client);
-    expect(click.updates).toHaveLength(1);
-
-    const select = fakeSelect(`mynav:later:${team.id}:0`, ["x"], base);
-    await routeInteraction(select, client);
-    expect(select.updates).toHaveLength(0);
-    expect(select.replies).toHaveLength(0);
-  });
-
-  it("sends teamdelete buttons to the team-delete handler, but not selects with that prefix", async () => {
-    const { client, team, guild } = await setup();
-    const select = fakeSelect(`teamdelete:confirm:${team.id}`, ["x"], { guild, officer: true });
-    await routeInteraction(select, client);
-    expect(select.updates).toHaveLength(0);
-    expect(await prisma.raidTeam.count()).toBe(1);
-
-    const click = fakeButton(`teamdelete:confirm:${team.id}`, { guild, officer: true });
-    await routeInteraction(click, client);
-    expect(click.updates[0].content).toBe("🗑️ Deleted **Main Raid**.");
-    expect(await prisma.raidTeam.count()).toBe(0);
-  });
-
-  it("ignores unknown customIds", async () => {
-    const { client, base } = await setup();
-    for (const interaction of [fakeButton("other:thing", base), fakeSelect("other:thing", ["x"], base)]) {
-      await routeInteraction(interaction, client);
-      expect(interaction.replies).toHaveLength(0);
-      expect(interaction.updates).toHaveLength(0);
-    }
+  it("gives the generic error if the retired reply fails, without rejecting", async () => {
+    const { client, base } = setup();
+    quietErrors();
+    const click = fakeButton("attendance:btn:team-1:raid-1", base);
+    const reply = vi.spyOn(click, "reply").mockRejectedValueOnce(new Error("Unknown interaction"));
+    await expect(routeInteraction(click, client)).resolves.toBeUndefined();
+    expect(reply).toHaveBeenLastCalledWith({ content: ERROR_TEXT, flags: 64 });
   });
 });
 
 describe("routeInteraction: errors", () => {
   it("replies privately with an error when a command throws", async () => {
-    const { client, guild } = await setup();
+    const { client, guild } = setup();
     const errors = quietErrors();
     const run = fakeChatInput({ commandName: "boom", guild });
     await routeInteraction(run, client, new Map([["boom", throwingCommand()]]));
@@ -129,18 +117,8 @@ describe("routeInteraction: errors", () => {
     expect(errors).toHaveBeenCalledWith("Error handling interaction:", expect.any(Error));
   });
 
-  it("replies with an error when a component handler throws", async () => {
-    const { client, base } = await setup();
-    quietErrors();
-    // The team's guild isn't one the client can fetch, so paging throws.
-    const stray = await makeTeam({ guildId: "guild-unreachable" });
-    const click = fakeButton(`mynav:later:${stray.id}:0`, base);
-    await routeInteraction(click, client);
-    expect(onlyReply(click)).toBe(ERROR_TEXT);
-  });
-
   it("doesn't reply again when the handler already replied or deferred", async () => {
-    const { client, guild } = await setup();
+    const { client, guild } = setup();
     quietErrors();
     const repliedFirst: Command = {
       data: { name: "late", toJSON: () => ({}) },
@@ -163,7 +141,7 @@ describe("routeInteraction: errors", () => {
   });
 
   it("swallows errors from autocomplete, which can't be replied to", async () => {
-    const { client, guild } = await setup();
+    const { client, guild } = setup();
     const errors = quietErrors();
     const ac = fakeAutocomplete({ commandName: "boom", guild, focused: "x" });
     const replySpy = vi.spyOn(ac as unknown as { reply: () => Promise<void> }, "reply");
@@ -173,7 +151,7 @@ describe("routeInteraction: errors", () => {
   });
 
   it("doesn't reject when the error reply itself fails", async () => {
-    const { client, guild } = await setup();
+    const { client, guild } = setup();
     quietErrors();
     const run = fakeChatInput({ commandName: "boom", guild });
     vi.spyOn(run, "reply").mockRejectedValue(new Error("Unknown interaction"));

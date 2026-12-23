@@ -25,7 +25,7 @@ async function query<T extends pg.QueryResultRow>(url: string, sql: string, para
 }
 
 const teams = async (url: string) =>
-  (await query<{ name: string }>(url, `SELECT name FROM "RaidTeam" ORDER BY name`)).map((r) => r.name);
+  (await query<{ name: string }>(url, `SELECT name FROM "Guild" ORDER BY name`)).map((r) => r.name);
 
 beforeEach(async () => {
   staging = `${FILE_DB_PREFIX}lanes_${randomUUID().replaceAll("-", "").slice(0, 8)}`;
@@ -35,7 +35,7 @@ beforeEach(async () => {
   );
   await query(
     stagingUrl,
-    `INSERT INTO "RaidTeam" (id, "guildId", "roleId", name, timezone, "channelId") VALUES ('t1', 'g', 'r', 'Staging Team', 'America/New_York', 'c')`,
+    `INSERT INTO "Guild" (id, "serverId", name, timezone) VALUES (gen_random_uuid(), 'g', 'Staging Team', 'America/New_York')`,
   );
 });
 
@@ -61,14 +61,14 @@ describe("prepareBranchDb", () => {
     const branchUrl = branchDatabaseUrl(stagingUrl);
     expect(await teams(branchUrl)).toEqual(["Staging Team"]);
 
-    await query(branchUrl, `UPDATE "RaidTeam" SET name = 'Changed on the branch'`);
+    await query(branchUrl, `UPDATE "Guild" SET name = 'Changed on the branch'`);
     expect(await teams(stagingUrl)).toEqual(["Staging Team"]);
   });
 
   it("keeps the branch database when the same deployment restarts", async () => {
     await prepareBranchDb(stagingUrl, MIGRATIONS, "dep-1");
     const branchUrl = branchDatabaseUrl(stagingUrl);
-    await query(branchUrl, `UPDATE "RaidTeam" SET name = 'Branch test data'`);
+    await query(branchUrl, `UPDATE "Guild" SET name = 'Branch test data'`);
 
     expect(await prepareBranchDb(stagingUrl, MIGRATIONS, "dep-1")).toMatch(/^kept/);
     expect(await teams(branchUrl)).toEqual(["Branch test data"]);
@@ -77,7 +77,7 @@ describe("prepareBranchDb", () => {
   it("recopies for a new deployment", async () => {
     await prepareBranchDb(stagingUrl, MIGRATIONS, "dep-1");
     const branchUrl = branchDatabaseUrl(stagingUrl);
-    await query(branchUrl, `UPDATE "RaidTeam" SET name = 'Branch test data'`);
+    await query(branchUrl, `UPDATE "Guild" SET name = 'Branch test data'`);
 
     expect(await prepareBranchDb(stagingUrl, MIGRATIONS, "dep-2")).toMatch(/^copied/);
     expect(await teams(branchUrl)).toEqual(["Staging Team"]);
@@ -120,7 +120,7 @@ describe("prepareBranchDb", () => {
     try {
       const note = await prepareBranchDb(stagingUrl, MIGRATIONS, "dep-1", { waitMs: 300, retryMs: 100 });
       expect(note).toMatch(/stayed busy/);
-      expect((await lingering.query(`SELECT name FROM "RaidTeam"`)).rows).toEqual([{ name: "Staging Team" }]);
+      expect((await lingering.query(`SELECT name FROM "Guild"`)).rows).toEqual([{ name: "Staging Team" }]);
     } finally {
       await lingering.end();
     }

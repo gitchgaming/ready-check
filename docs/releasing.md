@@ -68,8 +68,8 @@ service has one active deployment, so the lanes can never run at once:
    (`-- --skip-checks` skips them; `railway up` bypasses Wait for CI), then
    uploads the tree. The bot's status shows `🧪 <branch> @ <commit>` once it's
    live (`🌿 main @ <commit>` on the main lane).
-2. Test in the test server. The branch starts from staging's teams and nights,
-   and edits the same schedule posts, since it's the same Discord app.
+2. Test in the test server. The branch starts from staging's data, and it's
+   the same Discord app, so its commands replace staging's while it runs.
 3. Fix and redeploy as often as needed. Each new deploy recopies staging's
    database, so test data from the previous deploy is gone; a restart of the
    same deploy keeps it (the branch database's comment holds the deployment id).
@@ -84,8 +84,8 @@ other sessions, so the boot waits up to a minute for the previous deployment
 to let go, and starts the branch empty if it doesn't. It also starts empty
 when staging has a migration the branch lacks (the branch is behind `main`);
 merge `main` in to test with staging's data. Changes made on the branch lane
-(call-outs, new teams) are discarded when main comes back, and main
-re-renders the schedule posts.
+are discarded when main comes back, and main registers its own commands
+again.
 
 How the container picks the lane (`apps/bot/src/lib/lanes.ts`, run by `docker-start.sh`
 before migrations): `deploy:branch` uploads a `deploy-info.json` marker; the

@@ -44,8 +44,8 @@ export async function expectRefused(write: Promise<unknown>, code: string): Prom
   expect(postgresCode(error), String(error)).toBe(code);
 }
 
-/** Empties every table, the C1 ones included. */
-export { resetDb as resetC1 } from "../../../../../test/db.js";
+/** Empties every table. */
+export { resetForever as resetC1 } from "../../../../../test/forever.js";
 
 let serial = 0;
 const next = () => ++serial;
