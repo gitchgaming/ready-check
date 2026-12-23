@@ -1,12 +1,12 @@
 import {
-  branchDbPath,
+  branchDatabaseUrl,
   chooseLane,
   deployLabel,
   lanesEnabled,
   prepareBranchDb,
   readDeployInfo,
-  sqlitePath,
 } from "./lib/lanes.js";
+import { redactUrl } from "./lib/postgres.js";
 
 // Runs first in the container (docker-start.sh) and prints the DATABASE_URL
 // the rest of the boot uses. Without DEPLOY_LANES=1 (production) it passes
@@ -25,21 +25,14 @@ async function main() {
   const info = readDeployInfo();
   const label = deployLabel(process.env, info);
   if (chooseLane(process.env, info) === "main") {
-    console.error(`Main lane (${label}): using ${url}`);
+    console.error(`Main lane (${label}): using ${redactUrl(url)}`);
     process.stdout.write(url);
     return;
   }
 
-  const stagingPath = sqlitePath(url);
-  const devPath = branchDbPath(stagingPath);
-  const note = await prepareBranchDb(
-    stagingPath,
-    devPath,
-    "packages/core/prisma/migrations",
-    process.env.RAILWAY_DEPLOYMENT_ID,
-  );
+  const note = await prepareBranchDb(url, "packages/core/prisma/migrations", process.env.RAILWAY_DEPLOYMENT_ID);
   console.error(`Branch lane (${label}): ${note}`);
-  process.stdout.write(`file:${devPath}`);
+  process.stdout.write(branchDatabaseUrl(url));
 }
 
 main().catch((err: unknown) => {

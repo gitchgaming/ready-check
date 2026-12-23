@@ -2,8 +2,7 @@ node_modules
 dist
 .env
 *.log
-packages/core/prisma/*.db
-packages/core/prisma/*.db-journal
 .git
 .devcontainer
 packages/core/src/generated
+.postgres

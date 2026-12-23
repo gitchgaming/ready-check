@@ -1,0 +1,166 @@
+# Put a database backup back (docs/releasing.md → Restoring a backup).
+#
+# The long-term private key never leaves this job: it opens the chosen
+# backup here, re-encrypts it to a key made for this one run, and uploads that
+# copy as <prefix>/restore/<run id>.dump.age (apps/bot/src/stage-restore.ts).
+# The database is on Railway's private network, so this can't reach it: it
+# hands the bot's service the copy's name and the one-run key (two temporary
+# variables), and the service's next boot restores it before migrations
+# (apps/bot/src/lib/restore.ts). Then this deletes the copy and both
+# variables and redeploys, so no key stays on the service.
+#
+# "scratch" restores into <database>_restore beside the live database, which
+# it leaves alone: the way to check a backup, or to look at old data. "live"
+# replaces the live database (a backup of it is taken first, as on every
+# deploy), and only runs when confirmed.
+#
+# Secrets live in GitHub Environments named after the Railway environments
+# (production, staging), limited to main and needing the owner's approval:
+# RAILWAY_TOKEN (that environment's project token), BACKUP_AGE_PRIVATE_KEY,
+# and the bucket's BACKUP_BUCKET, BACKUP_ENDPOINT, BACKUP_ACCESS_KEY_ID and
+# BACKUP_SECRET_ACCESS_KEY; optionally the variable BACKUP_PREFIX (default prod).
+# This repository is public, and so are these logs: nothing here prints a
+# secret or a backup's contents.
+name: Restore
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Which Railway environment
+        type: choice
+        options: [production, staging]
+        default: production
+      backup:
+        description: The backup, e.g. prod/daily/tue.dump.age (the boot logs name each one as it's made)
+        required: true
+      target:
+        description: "scratch: into a copy beside the live database. live: replaces the live database."
+        type: choice
+        options: [scratch, live]
+        default: scratch
+      confirm:
+        description: 'For live only: type "replace live database"'
+        required: false
+
+# One at a time, and never during a release.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Its secrets, and the owner's approval before anything runs.
+    environment: ${{ inputs.environment }}
+    env:
+      RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+      SERVICE: ready-check
+      BACKUP: ${{ inputs.backup }}
+      TARGET: ${{ inputs.target }}
+      BACKUP_PREFIX: ${{ vars.BACKUP_PREFIX || 'prod' }}
+      KEY_FILE: ${{ runner.temp }}/one-run-key
+    steps:
+      - name: Check the request
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+          HAVE_KEY: ${{ secrets.BACKUP_AGE_PRIVATE_KEY != '' }}
+        run: |
+          case "$BACKUP" in
+            "$BACKUP_PREFIX"/*.dump.age) ;;
+            *) echo "::error::Name a backup under $BACKUP_PREFIX/, like $BACKUP_PREFIX/daily/tue.dump.age"; exit 1 ;;
+          esac
+          if [ "$TARGET" = live ] && [ "$CONFIRM" != "replace live database" ]; then
+            echo "::error::A live restore replaces the live database: type \"replace live database\" in confirm."
+            exit 1
+          fi
+          [ -n "$RAILWAY_TOKEN" ] || { echo "::error::No RAILWAY_TOKEN secret in the ${{ inputs.environment }} environment"; exit 1; }
+          [ "$HAVE_KEY" = true ] || { echo "::error::No BACKUP_AGE_PRIVATE_KEY secret in the ${{ inputs.environment }} environment"; exit 1; }
+          echo "Restoring $BACKUP into the $TARGET database on ${{ inputs.environment }}."
+
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      # No secrets in this step's environment: install scripts never see them.
+      - run: npm ci
+      - run: npm install -g @railway/cli@5
+
+      - name: Re-encrypt the backup to a one-run key
+        env:
+          BACKUP_AGE_PRIVATE_KEY: ${{ secrets.BACKUP_AGE_PRIVATE_KEY }}
+          BACKUP_BUCKET: ${{ secrets.BACKUP_BUCKET }}
+          BACKUP_ENDPOINT: ${{ secrets.BACKUP_ENDPOINT }}
+          BACKUP_ACCESS_KEY_ID: ${{ secrets.BACKUP_ACCESS_KEY_ID }}
+          BACKUP_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_SECRET_ACCESS_KEY }}
+        run: |
+          staged=$(npx tsx --conditions=source apps/bot/src/stage-restore.ts stage "$BACKUP" "$GITHUB_RUN_ID" "$KEY_FILE")
+          echo "STAGED=$staged" >> "$GITHUB_ENV"
+          echo "Staged $staged"
+
+      - name: Hand the service the copy and its key
+        run: |
+          latest() { railway deployment list -s "$SERVICE" --json | jq -r '.[0].id'; }
+          before=$(latest)
+          railway variable set RESTORE_AGE_IDENTITY --stdin --skip-deploys -s "$SERVICE" < "$KEY_FILE" > /dev/null
+          rm -f "$KEY_FILE"
+          # Run id and time: the service refuses a run that already restored, or
+          # one over an hour old, so a later redeploy can't restore it again.
+          # Setting this one without --skip-deploys starts the deployment that restores.
+          railway variable set "RESTORE_BACKUP=$TARGET:$STAGED:$GITHUB_RUN_ID:$(date +%s)" -s "$SERVICE" > /dev/null
+          for _ in $(seq 60); do
+            id=$(latest)
+            if [ "$id" != "$before" ]; then echo "DEPLOYMENT=$id" >> "$GITHUB_ENV"; echo "Restoring in deployment $id"; exit 0; fi
+            sleep 5
+          done
+          echo "::error::No new deployment started"; exit 1
+
+      - name: Wait for the restore
+        run: |
+          for _ in $(seq 90); do
+            # Only this line: the details of a failure (which can quote rows)
+            # stay in Railway's logs, never in these public ones.
+            line=$(railway logs "$DEPLOYMENT" -s "$SERVICE" --deployment --lines 1000 2>/dev/null | grep -m1 -E 'Restore (finished|failed)' || true)
+            case "$line" in
+              *"Restore finished:"*) echo "$line"; exit 0 ;;
+              *"Restore failed"*) echo "::error::$line"; exit 1 ;;
+            esac
+            sleep 10
+          done
+          echo "::error::The deployment didn't report a restore within 15 minutes; check its logs on Railway."
+          exit 1
+
+      - name: Take the copy and its key back off the service
+        if: always()
+        env:
+          BACKUP_BUCKET: ${{ secrets.BACKUP_BUCKET }}
+          BACKUP_ENDPOINT: ${{ secrets.BACKUP_ENDPOINT }}
+          BACKUP_ACCESS_KEY_ID: ${{ secrets.BACKUP_ACCESS_KEY_ID }}
+          BACKUP_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_SECRET_ACCESS_KEY }}
+        run: |
+          rm -f "$KEY_FILE"
+          status=0
+          if [ -d node_modules ]; then
+            npx tsx --conditions=source apps/bot/src/stage-restore.ts unstage "$GITHUB_RUN_ID" ||
+              { echo "::error::Couldn't delete $BACKUP_PREFIX/restore/$GITHUB_RUN_ID.dump.age: delete it from the bucket by hand."; status=1; }
+          fi
+          command -v railway > /dev/null || exit $status
+          latest() { railway deployment list -s "$SERVICE" --json | jq -r '.[0].id'; }
+          before=$(latest)
+          railway variable delete RESTORE_BACKUP -s "$SERVICE" > /dev/null || true
+          railway variable delete RESTORE_AGE_IDENTITY -s "$SERVICE" > /dev/null || true
+          # Deleting a variable may start a deployment by itself; if not, start one,
+          # so no running container keeps the key in its environment.
+          sleep 20
+          if [ "$(latest)" = "$before" ]; then railway redeploy -y -s "$SERVICE" > /dev/null; fi
+          if railway variable list -s "$SERVICE" --json | jq -e 'has("RESTORE_AGE_IDENTITY") or has("RESTORE_BACKUP")' > /dev/null; then
+            echo "::error::The restore variables are still set on $SERVICE: delete them on Railway by hand."
+            exit 1
+          fi
+          echo "Restore variables removed; the service is redeploying without them."
+          exit $status

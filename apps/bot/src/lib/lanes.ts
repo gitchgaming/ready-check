@@ -1,11 +1,13 @@
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import Database from "better-sqlite3";
+import pg from "pg";
+import { databaseName, maintenanceUrl, withClient, withDatabaseName } from "./postgres.js";
 
 // Staging runs one Railway service in two lanes. The main lane is Railway's
 // GitHub deploy of `main` and uses the staging database. The branch lane is a
 // `railway up` of any working tree (`npm run deploy:branch`) and uses a
-// throwaway copy of it, so branch migrations never touch the staging database.
+// throwaway copy of it, a database of its own on the same Postgres server
+// (`<staging>_branch`), so branch migrations never touch the staging database.
 // Only one lane runs at a time: a service has one active deployment.
 // Lanes apply only where DEPLOY_LANES=1 (staging); production ignores them.
 
@@ -43,62 +45,110 @@ export function deployLabel(env: NodeJS.ProcessEnv, info: DeployInfo | null): st
   return `${env.RAILWAY_GIT_BRANCH ?? "unknown branch"} @ ${sha}`;
 }
 
-export function sqlitePath(url: string): string {
-  if (!url.startsWith("file:")) throw new Error(`DATABASE_URL must be a file: URL, got "${url}"`);
-  return url.slice("file:".length);
+/** The branch lane's database: staging's, with `_branch` on its name, on the same server. */
+export function branchDatabaseUrl(stagingUrl: string): string {
+  return withDatabaseName(stagingUrl, `${databaseName(stagingUrl)}_branch`);
 }
 
-export function branchDbPath(stagingPath: string): string {
-  return join(stagingPath, "..", "dev.db");
+/** Postgres's "object in use": the template database has other sessions. */
+const OBJECT_IN_USE = "55006";
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export interface CopyOptions {
+  /** How long to keep retrying while staging's database still has sessions (the previous deployment draining). */
+  waitMs?: number;
+  retryMs?: number;
 }
 
 /**
  * Replaces the branch database with a fresh copy of the staging one, once per
- * deployment: a restart of the same deployment keeps its test data. Starts it
- * empty instead when there's no staging database yet, or when staging has a
- * migration the branch lacks (the branch is behind `main`), since the branch
- * couldn't migrate that copy. Returns a note for the boot log.
+ * deployment: a restart of the same deployment keeps its test data (the
+ * deployment id is the branch database's comment). Starts it empty instead
+ * when staging has a migration the branch lacks (the branch is behind
+ * `main`), since the branch couldn't migrate that copy, or when staging's
+ * database stays busy too long to copy. Never writes to staging's database:
+ * it only reads its migration list, then clones it from the server's
+ * maintenance database. Returns a note for the boot log.
  */
 export async function prepareBranchDb(
-  stagingPath: string,
-  devPath: string,
+  stagingUrl: string,
   migrationsDir: string,
   deploymentId?: string,
+  { waitMs = 60_000, retryMs = 2_000 }: CopyOptions = {},
 ): Promise<string> {
-  const stampPath = `${devPath}.deployment`;
-  if (deploymentId && existsSync(devPath) && existsSync(stampPath)) {
-    if (readFileSync(stampPath, "utf8") === deploymentId) return `kept ${devPath} (same deployment restarted)`;
-  }
-  const note = await copyStagingDb(stagingPath, devPath, migrationsDir);
-  if (deploymentId) writeFileSync(stampPath, deploymentId);
-  return note;
+  const branchUrl = branchDatabaseUrl(stagingUrl);
+  const staging = databaseName(stagingUrl);
+  const branch = databaseName(branchUrl);
+  if (branch === staging) throw new Error("The branch database can't be staging's.");
+  const id = pg.escapeIdentifier;
+
+  return withClient(maintenanceUrl(stagingUrl), async (server) => {
+    if (deploymentId) {
+      const { rows } = await server.query<{ comment: string | null }>(
+        "SELECT shobj_description(oid, 'pg_database') AS comment FROM pg_database WHERE datname = $1",
+        [branch],
+      );
+      if (rows[0]?.comment === deploymentId) return `kept ${branch} (same deployment restarted)`;
+    }
+
+    const missing = await withClient(stagingUrl, (db) => migrationsMissingHere(db, migrationsDir));
+    await server.query(`DROP DATABASE IF EXISTS ${id(branch)} WITH (FORCE)`);
+
+    let note: string;
+    if (missing.length > 0) {
+      await server.query(`CREATE DATABASE ${id(branch)}`);
+      note =
+        `staging has migrations this branch lacks (${missing.join(", ")}), so the branch starts ` +
+        "empty. Merge main into the branch to test with staging's data.";
+    } else if (await copyByTemplate(server, staging, branch, waitMs, retryMs)) {
+      note = `copied ${staging} to ${branch}`;
+    } else {
+      await server.query(`CREATE DATABASE ${id(branch)}`);
+      note = `${staging} stayed busy for ${Math.round(waitMs / 1000)}s, so the branch starts empty`;
+    }
+    if (deploymentId) {
+      await server.query(`COMMENT ON DATABASE ${id(branch)} IS ${pg.escapeLiteral(deploymentId)}`);
+    }
+    return note;
+  });
 }
 
-async function copyStagingDb(stagingPath: string, devPath: string, migrationsDir: string): Promise<string> {
-  for (const suffix of ["", "-wal", "-shm", "-journal"]) rmSync(devPath + suffix, { force: true });
-  if (!existsSync(stagingPath)) return "no staging database yet, so the branch starts empty";
+/** The migrations staging has applied that this tree doesn't have. */
+async function migrationsMissingHere(db: pg.Client, migrationsDir: string): Promise<string[]> {
+  const { rows } = await db.query<{ present: boolean }>(
+    "SELECT to_regclass('public._prisma_migrations') IS NOT NULL AS present",
+  );
+  if (!rows[0]?.present) return [];
+  const applied = await db.query<{ migration_name: string }>(
+    "SELECT migration_name FROM _prisma_migrations WHERE rolled_back_at IS NULL",
+  );
+  return applied.rows.map((r) => r.migration_name).filter((name) => !existsSync(join(migrationsDir, name)));
+}
 
-  const staging = new Database(stagingPath, { readonly: true, fileMustExist: true });
-  try {
-    const hasMigrations = staging
-      .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '_prisma_migrations'")
-      .get();
-    const applied = hasMigrations
-      ? (staging
-          .prepare("SELECT migration_name FROM _prisma_migrations WHERE rolled_back_at IS NULL")
-          .pluck()
-          .all() as string[])
-      : [];
-    const missing = applied.filter((name) => !existsSync(join(migrationsDir, name)));
-    if (missing.length > 0) {
-      return (
-        `staging has migrations this branch lacks (${missing.join(", ")}), so the branch starts ` +
-        "empty. Merge main into the branch to test with staging's data."
-      );
+/**
+ * Copies `source` to `target` with CREATE DATABASE … TEMPLATE: a file-level
+ * clone that only reads `source`, but needs it to have no other sessions. The
+ * previous deployment may still be draining, so this retries until `waitMs`
+ * (Postgres itself also waits up to 5 seconds per attempt); false if `source`
+ * is still busy then.
+ */
+async function copyByTemplate(
+  server: pg.Client,
+  source: string,
+  target: string,
+  waitMs: number,
+  retryMs: number,
+): Promise<boolean> {
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    try {
+      await server.query(`CREATE DATABASE ${pg.escapeIdentifier(target)} TEMPLATE ${pg.escapeIdentifier(source)}`);
+      return true;
+    } catch (err) {
+      if ((err as { code?: string }).code !== OBJECT_IN_USE) throw err;
+      if (Date.now() >= deadline) return false;
+      await sleep(retryMs);
     }
-    await staging.backup(devPath);
-    return `copied ${stagingPath} to ${devPath}`;
-  } finally {
-    staging.close();
   }
 }

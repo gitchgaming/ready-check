@@ -42,7 +42,7 @@ one commit on `main`; the PR title becomes the commit message and the release no
 - **Staging** — a Railway environment that tracks `main`, so every merge is live
   in the private test server within minutes. It runs the dev Discord app
   (`ready-check#7940`) with `DISCORD_GUILD_ID` set to the test server, and its
-  own volume (`DATABASE_URL=file:/data/staging.db`, `DEPLOY_LANES=1`).
+  own Postgres database (`DATABASE_URL`, `DEPLOY_LANES=1`).
   Staging also takes ad hoc **branch deploys** (below).
 - **Production** — the Railway environment that tracks `production`, in the raid
   guild. Only a release changes it.
@@ -61,8 +61,8 @@ service has one active deployment, so the lanes can never run at once:
 
 | Lane | Deployed by | Database |
 | --- | --- | --- |
-| main | a merge to `main`, or `npm run deploy:staging` | `/data/staging.db` |
-| branch | `npm run deploy:branch` (any working tree, uncommitted changes included) | `/data/dev.db`, a fresh copy of `staging.db` |
+| main | a merge to `main`, or `npm run deploy:staging` | staging's Postgres database (`DATABASE_URL`) |
+| branch | `npm run deploy:branch` (any working tree, uncommitted changes included) | `<that database>_branch` on the same server, a fresh copy of staging's |
 
 1. On your branch, `npm run deploy:branch`. It type-checks, runs the tests
    (`-- --skip-checks` skips them; `railway up` bypasses Wait for CI), then
@@ -70,185 +70,164 @@ service has one active deployment, so the lanes can never run at once:
    live (`🌿 main @ <commit>` on the main lane).
 2. Test in the test server. The branch starts from staging's teams and nights,
    and edits the same schedule posts, since it's the same Discord app.
-3. Fix and redeploy as often as needed. Each new deploy recopies `staging.db`,
-   so test data from the previous deploy is gone; a restart of the same
-   deploy keeps it.
+3. Fix and redeploy as often as needed. Each new deploy recopies staging's
+   database, so test data from the previous deploy is gone; a restart of the
+   same deploy keeps it (the branch database's comment holds the deployment id).
 4. Merge the PR (the merge puts staging back on main), or abandon the branch
    and run `npm run deploy:staging`.
 
 Branch migrations only ever run on the copy, so editing or squashing them
-mid-branch is safe, and `staging.db` only sees migrations that reached `main`.
-If `staging.db` has a migration the branch lacks (the branch is behind
-`main`), the branch lane starts with an empty database; merge `main` in to test
-with staging's data. Changes made on the branch lane (call-outs, new teams) are
-discarded when main comes back, and main re-renders the schedule posts.
+mid-branch is safe, and staging's database only sees migrations that reached
+`main`. The copy is `CREATE DATABASE … TEMPLATE`, run from the server's
+`postgres` database: it only reads staging's database, but needs it to have no
+other sessions, so the boot waits up to a minute for the previous deployment
+to let go, and starts the branch empty if it doesn't. It also starts empty
+when staging has a migration the branch lacks (the branch is behind `main`);
+merge `main` in to test with staging's data. Changes made on the branch lane
+(call-outs, new teams) are discarded when main comes back, and main
+re-renders the schedule posts.
 
 How the container picks the lane (`apps/bot/src/lib/lanes.ts`, run by `docker-start.sh`
 before migrations): `deploy:branch` uploads a `deploy-info.json` marker; the
 main lane needs a GitHub deploy of `main` (`RAILWAY_GIT_BRANCH=main`) and no
 marker, and anything else runs on the copy, so a misdetection can only cost
 test data. Production doesn't set `DEPLOY_LANES` and always uses its
-`DATABASE_URL`.
-
-
-## Releasing
-
-### Before you run it
-
-1. See what will ship: `git fetch --tags && git log --oneline $(git describe
-   --tags --abbrev=0 origin/main)..origin/main` (on the first release, all of
-   `main`).
-2. Check for migrations: `git diff --stat <last tag>..origin/main --
-   prisma/migrations`. Migrations run on boot against `/data/prod.db` and
-   don't roll back.
-3. If there are migrations, check after the deploy that its boot log shows
-   `Database backed up to prod/deploys/…` before migrating
-   ([automatic backups](#automatic-backups)). It's the only way back from a
-   migration that goes wrong. A release with no migrations
-   doesn't touch the schema, and the volume keeps the data across the
-   redeploy either way.
-4. Pick a quiet time: with a volume attached, Railway stops the old
-   container before starting the new one, so the bot is briefly offline and
-   buttons pressed then fail.
-
-### Run it
-
-Actions → **Release** → Run workflow (from `main`), pick `patch`, `minor`, or
-`major`, or type an exact version. The workflow:
-
-1. Re-runs CI on the exact `main` commit.
-2. Works out the next version from the latest `v*` tag and refuses if there's
-   nothing new, the tag exists, or `production` has commits that aren't on `main`
-   (other than earlier release commits).
-3. Makes a release commit: the `main` commit plus `release.json` holding the
-   version (with `production` as a second parent when it holds an earlier
-   release commit, so it only ever fast-forwards). Tags it `vX.Y.Z`,
-   fast-forwards `production` to it, and runs CI on it. Railway deploys
-   `production`.
-4. Publishes a GitHub Release with notes generated from the merged PRs: one
-   line per PR title, grouped by `.github/release.yml` into "For raiders and
-   officers" (PRs labelled `user-facing`) and "Behind the scenes". Fix a bad
-   title or label on the PR before releasing, or edit the notes on the
-   release page afterwards.
-
-### After it finishes
-
-1. Watch the deploy: Railway → production → Deployments, or
-   `railway logs -s ready-check` (the cloud session's `RAILWAY_TOKEN` is the
-   production project token). Boot logs show `prisma migrate deploy`
-   applying any migrations, `Registered N commands globally`, then
-   `Logged in as ready-check#2607`. The bot's status then shows the release
-   (e.g. `v0.1.0`): the build reads it from the release commit's
-   `release.json` (`apps/bot/src/lib/release.ts`), with no network lookup. A commit
-   without one (a release from before v0.5.0) shows the short commit. A failed command registration makes
-   Railway retry the boot.
-2. In the raid guild, check the schedule post looks right and a call-out
-   button still toggles (press it twice to undo).
-3. If something's wrong, [roll back](#rolling-back); if a migration damaged
-   data, [put the backup back](#database-backup-and-restore).
-
-Version numbers ([SemVer](https://semver.org)) for a bot:
-
-- **major** — something raiders or officers must relearn: a command removed or
-  renamed, a breaking data change.
-- **minor** — new commands, options, or features.
-- **patch** — fixes and visual tweaks.
-
-Git tags are the source of truth for the version; `package.json`'s `version`
-isn't bumped. Each tag sits on its release commit, which only `production`
-carries, so `release.json` never appears on `main`.
-
-## Hotfixes
-
-Fix forward: PR the fix into `main`, merge, run Release with `patch`. If `main`
-has unreleased work you don't want to ship yet, either ship it with the fix or
-revert it on `main` first. Long-lived release branches aren't worth it for one
-deployed app.
-
-## Rolling back
-
-Actions → **Rollback** → enter an earlier tag (e.g. `v1.2.0`). It points
-`production` back at that tag and Railway redeploys. Railway's own **Redeploy**
-on an earlier deployment also works for a quick revert, but leaves
-`production` out of step with what's running, so prefer the workflow.
+`DATABASE_URL`. Boot logs show database URLs with the password hidden.
 
 Migrations don't roll back. Before rolling back past a release that added a
 migration, check that the older code works with the newer schema.
 
 ## Database backup and restore
 
-Each environment's SQLite database is one file on its Railway volume
-(`/data/prod.db`, `/data/staging.db`; the default rollback journal, so no
-`-wal` file).
+Each environment's database is a Postgres 18 service on Railway's private
+network (no public address), so nothing outside Railway can connect to it.
+Backups and restores both run inside the bot's own container.
 
 ### Automatic backups
 
 Railway's own volume backups are Pro-only, so the bot backs itself up to a
-Railway bucket (`apps/bot/src/lib/backup.ts`), taking a consistent copy each time:
+Railway bucket (`apps/bot/src/lib/backup.ts`). Each backup is a `pg_dump`
+custom-format archive (compressed; `pg_dump` reads one consistent snapshot
+while the bot keeps writing), encrypted with [age](https://age-encryption.org)
+before it leaves the container, named `….dump.age`:
 
 - **Before every deploy's migrations** (`apps/bot/src/backup-before-deploy.ts`, run by
-  `docker-start.sh`): `prod/deploys/<UTC time>.db`, one per deploy, never
+  `docker-start.sh`): `prod/deploys/<UTC time>.dump.age`, one per deploy, never
   overwritten. This is the copy to restore after a bad migration.
-- **On every boot, then daily** (`apps/bot/src/index.ts`): `prod/daily/<weekday>.db`
-  and `prod/monthly/<MM>.db`. Names repeat, so the bucket holds the last 7
+- **On every boot, then daily** (`apps/bot/src/index.ts`): `prod/daily/<weekday>.dump.age`
+  and `prod/monthly/<MM>.dump.age`. Names repeat, so the bucket holds the last 7
   days and the latest copy of each of the last 12 months.
 
 Times and weekdays are UTC. Uploads log `Database backed up to …`; a failure
 logs and the bot carries on (boot included).
 
-It runs only where the `BACKUP_*` variables are set (production). Setup,
-once: in the production environment, create a bucket (**+ New → Bucket**),
-then add these to the `ready-check` service as references to the bucket's
-variables: `BACKUP_BUCKET=${{<bucket>.BUCKET}}`, and likewise `ENDPOINT`,
+**The backup key.** Backups are encrypted to the public half of an age key
+pair (a post-quantum one), committed in `apps/bot/src/lib/backupRecipient.ts`.
+The bot can make backups but can't open them, so a leaked bucket credential
+or a broken-into bot exposes nothing. The private half (`AGE-SECRET-KEY-…`)
+lives in the owner's password manager and in the `BACKUP_AGE_PRIVATE_KEY`
+GitHub Actions secret, which only the Restore workflow reads. Lose both and
+the backups can't be opened by anyone. To change keys: make a new pair
+(`age-keygen`), replace the recipient and the secret in one change, and keep
+the old private key for as long as its backups matter.
+
+**Setup**, once per environment: create a bucket (**+ New → Bucket**), then add
+these to the `ready-check` service as references to the bucket's variables:
+`BACKUP_BUCKET=${{<bucket>.BUCKET}}`, and likewise `ENDPOINT`,
 `ACCESS_KEY_ID` and `SECRET_ACCESS_KEY` (`railway variable set ...
 --skip-deploys` avoids a redeploy). Leave `BACKUP_REGION` unset or `auto`:
 the bucket's `REGION` is its location (`sjc`), not the signing region its
 credentials use. Optional `BACKUP_PREFIX` changes the `prod/` folder.
-Production's bucket is `ready-check-backups` (set up 2026-10-10).
+Production's bucket is `ready-check-backups` (set up 2026-10-10). Staging has
+its own bucket in the staging environment, with `BACKUP_PREFIX=staging`, so
+staging backs itself up too and the Restore workflow can be tried there.
+Never give staging production's bucket credentials: with one backup key for
+both environments, separate buckets are what keep production's data out of
+staging.
 
 Cloud sessions can't reach the bucket (the network policy blocks it), but
 `railway bucket info -b ready-check-backups` shows its object count, and the
 boot log shows each upload.
 
-To restore one, download it with any S3 client and the bucket's credentials
-(Railway → the bucket → Credentials), for example
-`aws s3 cp s3://<bucket>/prod/daily/tue.db prod-snapshot.db --endpoint-url <endpoint>`,
-then [put it back](#put-one-back).
+### Restoring a backup
+
+Run the **Restore** workflow (GitHub → Actions → Restore → Run workflow), then
+approve it when GitHub asks (its secrets sit in a protected Environment):
+
+- **environment**: production or staging.
+- **backup**: the backup's name in the bucket, e.g. `prod/daily/tue.dump.age`
+  (boot logs name each upload). Only this environment's folder is accepted.
+- **target**: `scratch` (the default) restores into `<database>_restore`
+  beside the live database and leaves the live one alone: the way to check
+  that a backup opens and holds what it should, or to look at old data.
+  `live` replaces the live database, and only runs with **confirm** set to
+  `replace live database`.
+
+What happens:
+
+1. **In Actions**, the only place the long-term private key is used
+   (`apps/bot/src/stage-restore.ts`): the backup is downloaded, decrypted,
+   re-encrypted to a key made for this one run, and uploaded as
+   `prod/restore/<run id>.dump.age`. A leak on Railway during a restore can
+   then expose only that one copy, never the other backups.
+2. **On Railway**: the database is private, so the workflow can't reach it.
+   It sets two temporary variables on the service, `RESTORE_BACKUP`
+   (`<target>:<copy>:<run id>:<unix time>`) and `RESTORE_AGE_IDENTITY` (the
+   one-run key), which starts a deployment. That boot (`docker-start.sh`)
+   backs the live database up as usual, then restores
+   (`apps/bot/src/restore-from-backup.ts`, `lib/restore.ts`) before
+   migrations, and unsets both variables before anything else runs. The
+   restore loads the dump in **one transaction** (the public schema dropped
+   and recreated, then the dump), so a restore that fails partway leaves the
+   database exactly as it was. It logs `Restore finished: … (rows: <table>
+   <count>, …)`, or `Restore failed at the <step> step` with the details on
+   the next line, which the workflow doesn't copy: Actions logs are public,
+   and a database error can quote rows.
+3. **Clean-up**, whatever happened: the workflow deletes the one-run copy and
+   both variables and redeploys, so no key stays on the service.
+
+A request is refused once its run has restored (each database's comment
+lists the last 20 Restore runs that restored into it) or once it's over an
+hour old, so a later redeploy or rollback that brings the variables back can
+never restore an old backup over newer data. After a live restore,
+`prisma migrate deploy` brings the restored copy up to the current schema, as
+on any boot. Anything written after the backup was taken is lost, though the
+pre-restore backup (`prod/deploys/…`) still has it. A scratch database stays
+until the next scratch restore replaces it; nothing reads it.
+
+**Setup**, once. The repository is public, so the workflow's secrets live in
+GitHub **Environments** (Settings → Environments), one per Railway
+environment, named `production` and `staging`. Each has:
+
+- Deployment branches: `main` only, so a workflow changed on another branch
+  can't read them. Required reviewers: the owner, so every run waits for
+  approval.
+- Secrets: `RAILWAY_TOKEN` (a project token for that Railway environment:
+  Railway → project settings → Tokens), `BACKUP_AGE_PRIVATE_KEY`, and the
+  bucket's `BACKUP_BUCKET`, `BACKUP_ENDPOINT`, `BACKUP_ACCESS_KEY_ID` and
+  `BACKUP_SECRET_ACCESS_KEY` (the same values the service has).
+- Optional variable `BACKUP_PREFIX`, if the service sets one (default `prod`).
+
+Backups are kept for up to 12 months (the monthly copies), including data of
+raiders who have since left or been anonymized; the website's privacy page
+should say so.
 
 ### By hand
 
-These commands worked when production moved onto its volume (2026-10-10).
-They run on your machine with `railway login`, an SSH key
-registered with `railway ssh keys add`, and the folder linked with
-`railway link` to the right environment; Claude cloud sessions can't use
-`railway ssh`.
+To open a backup on your own machine (for example to inspect it with
+`pg_restore --list`), download it with any S3 client and the bucket's
+credentials (Railway → the bucket → Credentials), then decrypt it with the
+private key:
 
-**Copy the database out.** In a shell in the container
-(`railway ssh -s ready-check`):
-```sh
-cd /app
-node -e 'const D=require("better-sqlite3");const db=new D("/data/prod.db",{readonly:true});db.backup("/tmp/snap.db").then(()=>db.close())'
-sha256sum /tmp/snap.db
-```
-`backup` takes a consistent copy while the bot runs. Then, on your machine:
 ```bash
-railway ssh -s ready-check -- base64 /tmp/snap.db > snap.b64
-tr -d '\r' < snap.b64 | base64 -d > prod-snapshot.db
-shasum -a 256 prod-snapshot.db   # must match
+aws s3 cp s3://<bucket>/prod/daily/tue.dump.age . --endpoint-url <endpoint>
+age -d -i <file holding the AGE-SECRET-KEY line> tue.dump.age > tue.dump
+pg_restore --list tue.dump
 ```
 
-#### Put one back
-
-Upload it next to the live file, swap it in, restart:
-```bash
-railway volume files -v <volume name> upload prod-snapshot.db /prod.db.restore
-railway ssh -s ready-check     # then: sha256sum /data/prod.db.restore
-                               #       mv /data/prod.db.restore /data/prod.db
-railway restart -s ready-check
-```
-Volume paths are relative to the volume (`/prod.db.restore` lands at
-`/data/prod.db.restore`). The bot keeps the old file open until the restart,
-so anything written between the `mv` and the restart is lost.
+Delete the key file and the decrypted dump afterwards. `railway ssh` isn't
+needed for any of this, and Claude cloud sessions can't use it anyway (no SSH
+client, and project tokens can't register SSH keys).
 
 ## Servers the bot is in
 
@@ -273,8 +252,11 @@ Set these once in the web UIs (they aren't stored in the repo):
   and turn on "Automatically delete head branches".
 - **Railway → production service → Settings**: branch `production`, **Wait for
   CI** on.
-- **Railway → staging environment**: branch `main`, **Wait for CI** on, a volume
-  at `/data`, and the dev app's `DISCORD_TOKEN` and `DISCORD_CLIENT_ID`,
-  `DISCORD_GUILD_ID` = the test server, `DATABASE_URL=file:/data/staging.db`,
-  `DEPLOY_LANES=1`. Create a project token for it and set it as `RAILWAY_STAGING_TOKEN` in your
+- **Railway → staging environment**: branch `main`, **Wait for CI** on, a
+  Postgres 18 service (private network only), its own backup bucket, and on
+  the `ready-check` service the dev app's `DISCORD_TOKEN` and
+  `DISCORD_CLIENT_ID`, `DISCORD_GUILD_ID` = the test server,
+  `DATABASE_URL=${{Postgres.DATABASE_URL}}`, `DEPLOY_LANES=1`, and the
+  `BACKUP_*` references to its bucket with `BACKUP_PREFIX=staging`. (Its
+  `/data` volume held the SQLite database and is no longer used.) Create a project token for it and set it as `RAILWAY_STAGING_TOKEN` in your
   `.env` and in the Claude Code cloud environment.

@@ -1,14 +1,37 @@
 import { execFileSync } from "node:child_process";
-import { rmSync } from "node:fs";
+import pg from "pg";
+import { startLocalPostgres } from "./localPostgres.js";
+import {
+  FILE_DB_PREFIX,
+  TEMPLATE_DB,
+  TEST_DATABASE_URL,
+  USES_LOCAL_POSTGRES,
+  dropDatabase,
+  withServer,
+} from "./testDatabase.js";
 
-const TEST_DB = "packages/core/prisma/test.db";
+/**
+ * Once per run: starts the local Postgres if the tests use their own, rebuilds
+ * the template database from the committed migrations, and drops any per-file
+ * copies a crashed run left behind. (Prisma refuses `migrate reset` from an AI
+ * agent, so this recreates the database itself.) Returns the teardown.
+ */
+export default async function setup() {
+  const stopPostgres = USES_LOCAL_POSTGRES ? await startLocalPostgres() : async () => {};
 
-/** Rebuilds the test database from the committed migrations once per run. */
-export default function setup() {
-  const url = `file:./${TEST_DB}`;
-  for (const suffix of ["", "-journal"]) rmSync(`${TEST_DB}${suffix}`, { force: true });
+  await withServer(async (server) => {
+    const leftovers = await server.query<{ datname: string }>(
+      "SELECT datname FROM pg_database WHERE starts_with(datname, $1)",
+      [FILE_DB_PREFIX],
+    );
+    for (const { datname } of leftovers.rows) await dropDatabase(server, datname);
+    await dropDatabase(server, TEMPLATE_DB);
+    await server.query(`CREATE DATABASE ${pg.escapeIdentifier(TEMPLATE_DB)}`);
+  });
+
   execFileSync("npx", ["prisma", "migrate", "deploy"], {
-    env: { ...process.env, DATABASE_URL: url },
+    env: { ...process.env, DATABASE_URL: TEST_DATABASE_URL },
     stdio: "pipe",
   });
+  return stopPostgres;
 }

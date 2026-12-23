@@ -6,8 +6,10 @@ the user-facing command reference.
 
 ## Stack and commands
 
-Node 26 + TypeScript 7 (ESM, NodeNext) + discord.js v14 + Prisma 7 on SQLite
-(`better-sqlite3` driver adapter) + Luxon.
+Node 26 + TypeScript 7 (ESM, NodeNext) + discord.js v14 + Prisma 7 on Postgres 18
+(`@prisma/adapter-pg` driver adapter) + Luxon. Postgres arrived in phase 0b-1
+of the Forever raiding rework, with one baseline migration and no data carried
+over from SQLite.
 
 - `npm run deploy:branch` — the only way to try a change live (there's no
   local bot): type-check, test, then `railway up` this working
@@ -75,8 +77,11 @@ Node 26 + TypeScript 7 (ESM, NodeNext) + discord.js v14 + Prisma 7 on SQLite
 - `apps/bot/src/lib/` — `scheduler.ts` (re-exports core's, plus the hourly
   sync's re-render and the schedule message render), `embeds.ts`,
   `attendance.ts`, `lanes.ts` (staging's main/branch lane and database
-  choice), `railway.ts` (staging CLI helper), `backup.ts` (database backups to
-  a Railway bucket), `release.ts` (production's version, baked in at build
+  choice), `railway.ts` (staging CLI helper), `backup.ts` (encrypted `pg_dump`
+  backups to a Railway bucket), `restore.ts` (a backup back, at boot, while
+  the Restore workflow asks; once per run, refused after an hour),
+  `stageRestore.ts` (the workflow's re-encryption to a one-run key), `postgres.ts` (database URLs and Postgres's
+  client tools), `release.ts` (production's version, baked in at build
   from the release commit's `release.json`), `guilds.ts`.
 - `apps/bot/src/prepare-db.ts` + `docker-start.sh` — the container boot; the
   other top-level `apps/bot/src/*.ts` files are the npm scripts' entry points.
@@ -238,11 +243,29 @@ Node 26 + TypeScript 7 (ESM, NodeNext) + discord.js v14 + Prisma 7 on SQLite
 - Claude Code cloud sessions start on Node 22. `.claude/hooks/session-start.sh`
   installs the Node major in `.nvmrc` into `~/.local/bin` and runs `npm install`;
   bump `.nvmrc` (and `engines`) together when moving to a new Node major.
-- A relative SQLite `file:` URL resolves from the repo root (Prisma 7 CLI and
-  the runtime adapter both), so `.env` uses `DATABASE_URL="file:./packages/core/prisma/dev.db"`.
-  If the bot sees an empty database or a stray `dev.db` appears at the root, a
-  stale `DATABASE_URL` env var may be overriding `.env` (dotenv never overrides
-  existing vars). Check `echo $DATABASE_URL`.
+- The tests bring their own Postgres: without `TEST_DATABASE_URL`,
+  `test/localPostgres.ts` starts the `embedded-postgres` package's binaries
+  (a dev dependency, same major as Railway's, data in `.postgres/`) on port
+  54329 and stops it when the run ends, so `npm install` then `npm test` works
+  in a cloud session, a Codespace, Windows or a Mac with nothing else
+  installed. CI sets `TEST_DATABASE_URL` to its `postgres:18` service. Its
+  database name is the template the per-file copies are named after
+  (`test/testDatabase.ts`). When Railway's Postgres major changes, bump the
+  CI image and `embedded-postgres` together. Its binaries' install script is
+  denied in `allowScripts`; it recreates their symlinks itself. dotenv never
+  overrides existing vars, so a stale `DATABASE_URL` in the environment wins
+  over `.env`. Check `echo $DATABASE_URL`.
+- The backup and restore tests (`apps/bot/test/integration/backupRestore.test.ts`)
+  need Postgres's client tools at version 18 (`pg_dump`, `pg_restore`, `psql`),
+  from `PG_BIN` or PATH. embedded-postgres doesn't ship them and Ubuntu 24.04's
+  are 16, so without them the tests skip, except in CI (which installs
+  `postgresql-client-18`), where they fail instead. In a cloud session,
+  conda-forge has them: download micromamba from its GitHub releases, run
+  `micromamba create -p /tmp/pg18 -c conda-forge postgresql=18`, then
+  `PG_BIN=/tmp/pg18/bin npm test`. When Railway's Postgres major changes,
+  bump the image's `postgresql18-client` and CI's client too.
+- Prisma refuses `migrate reset` when an AI agent runs it, so `test/globalSetup.ts`
+  drops and recreates the template database itself, then runs `migrate deploy`.
 - Prisma 7 generates the client into `packages/core/src/generated/prisma/`
   (gitignored;
   `npm install` regenerates it). Import Prisma types from there, not
@@ -266,9 +289,11 @@ import the bot.
   `discordLimits.test.ts`, which pins Discord's hard limits (40 components and
   4,000 text characters per V2 message, select/choice/customId lengths, command
   definitions) at worst-case rosters.
-- `integration/` (all in the bot so far) — real SQLite (`packages/core/prisma/test.db`, rebuilt from the
-  migrations once per run by `test/globalSetup.ts`; files run one at a time):
-  scheduler, attendance, buttons/selects, every command, the router.
+- `integration/` — real Postgres. `test/globalSetup.ts` migrates a template
+  database once per run; `test/databasePerFile.ts` (a setup file) gives each
+  test file its own copy and drops it after, so files run in parallel and
+  never see each other's rows. Bot: scheduler, attendance, buttons/selects,
+  every command, the router. Core: the harness's own isolation check.
 - The harness in `test/`: `world.ts` resets the DB and freezes the clock at
   Tue 2026-10-06 12:00Z; `fixtures.ts` builds plain Prisma-shaped rows;
   `db.ts` has `resetDb` and factories; `discord.ts` has minimal discord.js
@@ -312,20 +337,25 @@ import the bot.
   `production` by hand. Only release when the user asks.
 - The container (`docker-start.sh`) runs `prepare-db` (picks the database;
   a pass-through outside staging), `backup-before-deploy` (production only;
-  a failure only logs), `prisma migrate deploy`, then
+  a failure only logs), `restore-from-backup` (only while the **Restore**
+  workflow has set `RESTORE_BACKUP`; a failure only logs), `prisma migrate deploy`, then
   `deploy-commands`, then `deploy-emojis`, then the bot. A failed command registration stops boot
   (Railway retries); a failed emoji upload only logs, since icons are cosmetic.
 - Production is a separate Discord application from the dev bot, so the same
   token never runs in two places and neither clobbers the other's commands.
   The dev bot lives only in a private test server; keep it out of the raid guild.
 - Staging is a Railway environment that deploys `main` (Wait for CI on) with
-  the dev bot's token, `DISCORD_GUILD_ID` = the test server, `DEPLOY_LANES=1`
-  and its own volume (`file:/data/staging.db`). It also takes ad hoc branch
-  deploys (`npm run deploy:branch`): one service, two lanes, so they replace
-  each other. The branch lane runs on `/data/dev.db`, a fresh copy of
-  `staging.db` per deploy, so branch migrations never touch `staging.db`
-  (`apps/bot/src/lib/lanes.ts`, `docs/releasing.md` → Testing a branch on staging).
-  A merge to `main` replaces a branch deploy.
+  the dev bot's token, `DISCORD_GUILD_ID` = the test server, `DEPLOY_LANES=1`,
+  its own Postgres 18 service (private network only,
+  `DATABASE_URL=${{Postgres.DATABASE_URL}}`) and its own backup bucket
+  (`BACKUP_PREFIX=staging`; never production's credentials).
+  It also takes ad hoc branch deploys (`npm run deploy:branch`): one service,
+  two lanes, so they replace each other. The branch lane runs on
+  `<staging database>_branch`, a fresh `CREATE DATABASE … TEMPLATE` copy of
+  staging's per deploy (kept across a restart of the same deploy), so branch
+  migrations never touch staging's (`apps/bot/src/lib/lanes.ts`,
+  `docs/releasing.md` → Testing a branch on staging). A merge to `main`
+  replaces a branch deploy.
 - There's no local bot: all testing runs remotely (CI, and Claude cloud
   sessions), and branch deploys to staging are the only way to try a change
   live. When the user asks to deploy a branch to staging, that is permission
@@ -333,14 +363,24 @@ import the bot.
 - Live since 2026-10-04 as `ready-check#2607` (production app; the dev bot is
   `ready-check#7940`). Railway: Hobby plan, Dockerfile build, volume at
   `/data` (attached 2026-10-10; before that the database lived on the
-  container disk), `DATABASE_URL=file:/data/prod.db`, one replica, no public
+  container disk), `DATABASE_URL=file:/data/prod.db` (SQLite until the first
+  release with Postgres, which needs a production Postgres first), one replica, no public
   domain. Railway's volume backups are Pro-only, so the bot uploads its own
   to a bucket in the production environment via the `BACKUP_*` variables
-  (`docs/releasing.md` → Automatic backups); staging has none.
+  (`docs/releasing.md` → Automatic backups); staging has its own. Backups are
+  `pg_dump` archives encrypted with age to the public key in
+  `backupRecipient.ts`; the private key is only in the owner's password
+  manager and the `BACKUP_AGE_PRIVATE_KEY` secret of the `production` and
+  `staging` GitHub Environments (limited to `main`, owner approval), so never
+  ask for it, and never let it reach Railway or a log: the **Restore**
+  workflow (`restore.yml`) re-encrypts the backup to a one-run key in Actions
+  (`stage-restore.ts`) and hands the service only that. The repository and
+  its Actions logs are public. Like any Railway mutation, only run a restore
+  when the user asks.
 - `railway ssh` can't run from a Claude cloud session (no SSH client, and
-  project tokens can't register SSH keys), so anything that needs a shell in
-  a container runs on the user's Mac; see `docs/releasing.md` → Database
-  backup and restore.
+  project tokens can't register SSH keys). Nothing needs it any more:
+  backups and restores run in the container itself (`docs/releasing.md` →
+  Database backup and restore).
 - Cloud sessions get the Railway CLI from the SessionStart hook, authenticated
   by `RAILWAY_TOKEN` (a project token for the production environment);
   `RAILWAY_STAGING_TOKEN` covers staging (`RAILWAY_TOKEN=$RAILWAY_STAGING_TOKEN

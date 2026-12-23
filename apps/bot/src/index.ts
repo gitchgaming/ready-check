@@ -16,8 +16,8 @@ if (!token) {
 }
 
 const SYNC_INTERVAL_MS = 60 * 60 * 1000; // re-check schedules hourly
-const BACKUP_INTERVAL_MS = 24 * 60 * 60 * 1000; // back up the database daily, and on each boot
 const GUILD_LOG_INTERVAL_MS = 24 * 60 * 60 * 1000; // list the servers daily, so any week of logs has the list
+const BACKUP_INTERVAL_MS = 24 * 60 * 60 * 1000; // back the database up daily
 
 const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers],

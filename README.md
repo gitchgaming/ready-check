@@ -189,11 +189,14 @@ and Claude cloud sessions (or a GitHub Codespace, from the repo's
 `.devcontainer`) for type-checks and tests. To try a change live, deploy its
 branch to staging.
 
-1. Install: `npm install` (Node 26; it also generates the Prisma client).
+1. Install: `npm install` (Node 26; it also generates the Prisma client and
+   fetches a Postgres for the tests).
 2. Type-check and test: `npm run typecheck:workspaces`, `npx tsc -p test`
-   and `npm test` (Vitest; `npm run test:coverage` for coverage).
-3. After a schema change, create its migration with a scratch database:
-   `cp .env.example .env`, then `npx prisma migrate dev --name <change>`.
+   and `npm test` (Vitest; `npm run test:coverage` for coverage). The tests
+   start and stop their own Postgres; set `TEST_DATABASE_URL` to use another.
+3. After a schema change, create its migration against a scratch Postgres
+   (`DATABASE_URL` in `.env`, from `.env.example`):
+   `npx prisma migrate dev --name <change>`.
    This adds a folder under `packages/core/prisma/migrations/`, which **must
    be committed**: every environment applies the migrations on boot.
 4. Try it live: `npm run deploy:branch` (see `docs/releasing.md` → Testing a
@@ -225,9 +228,10 @@ rollbacks. First-time setup:
 
 1. New Railway project → **Deploy from GitHub repo** → pick this repo. It
    will build from the `Dockerfile` automatically.
-2. Add a **volume**, mounted at `/data`.
+2. Add a **Postgres** database (**+ New → Database → PostgreSQL**), private
+   network only.
 3. Set environment variables: `DISCORD_TOKEN`, `DISCORD_CLIENT_ID`, and
-   `DATABASE_URL=file:/data/prod.db`. Leave `DISCORD_GUILD_ID` unset, so
+   `DATABASE_URL=${{Postgres.DATABASE_URL}}` (the private-network URL). Leave `DISCORD_GUILD_ID` unset, so
    commands register globally.
 4. Deploy. On every boot the container applies the committed migrations
    (`prisma migrate deploy`), registers the slash commands
@@ -236,8 +240,7 @@ rollbacks. First-time setup:
 
 ## Notes
 
-- Everything lives in SQLite — fine at this scale (single guild, a
-  few hundred interactions a week at most).
+- Everything lives in one Postgres database per environment.
 - Timezones are per raid team (set in `/raidlead team setup`, changed in
   `team settings`), so a team's raid times stay correct across daylight
   saving changes.

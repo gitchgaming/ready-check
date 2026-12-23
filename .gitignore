@@ -1,11 +1,9 @@
 node_modules/
 dist/
 .env
+# The tests' own Postgres (test/localPostgres.ts)
+.postgres/
 *.log
-
-# SQLite
-packages/core/prisma/*.db
-packages/core/prisma/*.db-journal
 
 # Prisma generated client (regenerated via postinstall)
 generated/
