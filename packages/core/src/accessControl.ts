@@ -37,7 +37,7 @@ export interface ActorPerson {
 export type Actor =
   | { kind: "person"; person: ActorPerson }
   | { kind: "agent"; officer: ActorPerson }
-  | { kind: "system"; job: SystemJob };
+  | { kind: "system"; job: string };
 
 /** The background jobs the system actor runs. */
 export const SYSTEM_JOBS = ["raid.sync", "person.forget"] as const;
@@ -125,9 +125,11 @@ const rank = (s: Standing) => STANDINGS.indexOf(s);
  */
 export async function guildStanding(
   directory: MemberDirectory,
-  person: ActorPerson,
+  actor: Actor,
   guildId: string,
 ): Promise<GuildStanding> {
+  const person = actingPerson(actor);
+  if (!person) return { standing: "OUTSIDER", serverOwner: false, cacheReady: false };
   const guild = await prisma.guild.findUnique({ where: { id: guildId }, include: { roles: true } });
   if (!guild) return { standing: "OUTSIDER", serverOwner: false, cacheReady: false };
   const membership = await prisma.guildMember.findUnique({
@@ -158,7 +160,7 @@ export async function guildStanding(
 export async function authorize(
   directory: MemberDirectory,
   actor: Actor,
-  action: Action,
+  action: Action | string,
   target: Target = {},
 ): Promise<void> {
   const refusal = await refuse(directory, actor, action, target);
@@ -169,7 +171,7 @@ export async function authorize(
 export async function checkAccess(
   directory: MemberDirectory,
   actor: Actor,
-  action: Action,
+  action: Action | string,
   target: Target = {},
 ): Promise<boolean> {
   return (await refuse(directory, actor, action, target)) === undefined;
@@ -181,18 +183,29 @@ export function systemMayRun(actor: Actor, job: string): boolean {
 }
 
 /** Why `action` is refused, or undefined when it's allowed. */
-async function refuse(directory: MemberDirectory, actor: Actor, action: Action, target: Target) {
-  const rule: Rule | undefined = Object.hasOwn(ACTION_RULES, action) ? ACTION_RULES[action] : undefined;
+async function refuse(directory: MemberDirectory, actor: Actor, action: string, target: Target) {
+  const rule: Rule | undefined = Object.hasOwn(ACTION_RULES, action)
+    ? ACTION_RULES[action as Action]
+    : undefined;
   if (!rule) return "unknown-action";
   const person = actingPerson(actor);
   // The system runs named jobs, never the actions requests ask for.
   if (!person) return "system-actor";
 
+  // A team must belong to the guild named with it, whatever the action.
+  let guildId = target.guildId;
+  if (target.teamId !== undefined) {
+    const team = await prisma.team.findUnique({ where: { id: target.teamId } });
+    if (!team) return "no-team";
+    if (guildId !== undefined && team.guildId !== guildId) return "team-not-in-guild";
+    guildId = team.guildId;
+  }
+
   if (rule === "self") {
     if (target.personId !== undefined && target.personId !== person.id) return "not-self";
-    if (action === "membership.viewOwn" && target.guildId !== undefined) {
+    if (action === "membership.viewOwn" && guildId !== undefined) {
       const row = await prisma.guildMember.findUnique({
-        where: { guildId_personId: { guildId: target.guildId, personId: person.id } },
+        where: { guildId_personId: { guildId, personId: person.id } },
       });
       if (!row) return "no-membership";
     }
@@ -205,17 +218,9 @@ async function refuse(directory: MemberDirectory, actor: Actor, action: Action, 
     return directory.ownerId(target.serverId) === person.discordId ? undefined : "not-server-owner";
   }
 
-  // Everything else is about one guild; a team must belong to it.
-  let guildId = target.guildId;
-  if (target.teamId !== undefined) {
-    const team = await prisma.team.findUnique({ where: { id: target.teamId } });
-    if (!team) return "no-team";
-    if (guildId !== undefined && team.guildId !== guildId) return "team-not-in-guild";
-    guildId = team.guildId;
-  }
+  // Everything else is about one guild.
   if (guildId === undefined) return "no-guild";
-
-  const { standing, serverOwner, cacheReady } = await guildStanding(directory, person, guildId);
+  const { standing, serverOwner, cacheReady } = await guildStanding(directory, actor, guildId);
   if (!cacheReady) return "cache-not-ready";
 
   if (rule === "visitor") return standing === "VISITOR" ? undefined : "not-visitor";

@@ -79,7 +79,17 @@ describe("server owner", () => {
   // about a server. Settle the target's shape, then test: allowed for the
   // owner of that server only, refused for its guild leaders and officers,
   // and refused for the owner of another server.
-  it.todo("guild.create: only the server's owner");
+  it("guild.create: only the server's owner, for that server", async () => {
+    const create = (persona: Persona, serverId: string) =>
+      checkAccess(world.directory, asPerson(world, persona), "guild.create", { serverId });
+    expect(await create("owner", SERVER)).toBe(true);
+    expect(await create("owner", OTHER_SERVER)).toBe(false);
+    for (const persona of ["leader", "officer", "member", "visitor"] as const) {
+      expect(await create(persona, SERVER), persona).toBe(false);
+    }
+    // Naming a guild instead of a server isn't enough.
+    expect(await checkAccess(world.directory, asPerson(world, "owner"), "guild.create", { guildId: world.guildA.id })).toBe(false);
+  });
 });
 
 describe("two guilds on one server", () => {
