@@ -63,7 +63,6 @@ jobs:
       BACKUP: ${{ inputs.backup }}
       TARGET: ${{ inputs.target }}
       BACKUP_PREFIX: ${{ vars.BACKUP_PREFIX || 'prod' }}
-      KEY_FILE: ${{ runner.temp }}/one-run-key
     steps:
       - name: Check the request
         env:
@@ -81,6 +80,8 @@ jobs:
           [ -n "$RAILWAY_TOKEN" ] || { echo "::error::No RAILWAY_TOKEN secret in the ${{ inputs.environment }} environment"; exit 1; }
           [ "$HAVE_KEY" = true ] || { echo "::error::No BACKUP_AGE_PRIVATE_KEY secret in the ${{ inputs.environment }} environment"; exit 1; }
           echo "Restoring $BACKUP into the $TARGET database on ${{ inputs.environment }}."
+          # The one-run key's file, outside the checkout (mode 600, removed after use).
+          echo "KEY_FILE=$RUNNER_TEMP/one-run-key" >> "$GITHUB_ENV"
 
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -125,7 +126,8 @@ jobs:
           for _ in $(seq 90); do
             # Only this line: the details of a failure (which can quote rows)
             # stay in Railway's logs, never in these public ones.
-            line=$(railway logs "$DEPLOYMENT" -s "$SERVICE" --deployment --lines 1000 2>/dev/null | grep -m1 -E 'Restore (finished|failed)' || true)
+            logs=$(railway logs "$DEPLOYMENT" -s "$SERVICE" --deployment --lines 1000 2>/dev/null || true)
+            line=$(grep -m1 -E 'Restore (finished|failed)' <<< "$logs" || true)
             case "$line" in
               *"Restore finished:"*) echo "$line"; exit 0 ;;
               *"Restore failed"*) echo "::error::$line"; exit 1 ;;
