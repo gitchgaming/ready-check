@@ -139,7 +139,11 @@ these to the `ready-check` service as references to the bucket's variables:
 the bucket's `REGION` is its location (`sjc`), not the signing region its
 credentials use. Optional `BACKUP_PREFIX` changes the `prod/` folder.
 Production's bucket is `ready-check-backups` (set up 2026-10-10). Staging has
-none, so it makes no backups.
+its own bucket in the staging environment, with `BACKUP_PREFIX=staging`, so
+staging backs itself up too and the Restore workflow can be tried there.
+Never give staging production's bucket credentials: with one backup key for
+both environments, separate buckets are what keep production's data out of
+staging.
 
 Cloud sessions can't reach the bucket (the network policy blocks it), but
 `railway bucket info -b ready-check-backups` shows its object count, and the
@@ -248,8 +252,11 @@ Set these once in the web UIs (they aren't stored in the repo):
   and turn on "Automatically delete head branches".
 - **Railway → production service → Settings**: branch `production`, **Wait for
   CI** on.
-- **Railway → staging environment**: branch `main`, **Wait for CI** on, a volume
-  at `/data`, and the dev app's `DISCORD_TOKEN` and `DISCORD_CLIENT_ID`,
-  `DISCORD_GUILD_ID` = the test server, `DATABASE_URL=file:/data/staging.db`,
-  `DEPLOY_LANES=1`. Create a project token for it and set it as `RAILWAY_STAGING_TOKEN` in your
+- **Railway → staging environment**: branch `main`, **Wait for CI** on, a
+  Postgres 18 service (private network only), its own backup bucket, and on
+  the `ready-check` service the dev app's `DISCORD_TOKEN` and
+  `DISCORD_CLIENT_ID`, `DISCORD_GUILD_ID` = the test server,
+  `DATABASE_URL=${{Postgres.DATABASE_URL}}`, `DEPLOY_LANES=1`, and the
+  `BACKUP_*` references to its bucket with `BACKUP_PREFIX=staging`. (Its
+  `/data` volume held the SQLite database and is no longer used.) Create a project token for it and set it as `RAILWAY_STAGING_TOKEN` in your
   `.env` and in the Claude Code cloud environment.

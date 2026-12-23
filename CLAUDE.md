@@ -345,12 +345,10 @@ import the bot.
   token never runs in two places and neither clobbers the other's commands.
   The dev bot lives only in a private test server; keep it out of the raid guild.
 - Staging is a Railway environment that deploys `main` (Wait for CI on) with
-  the dev bot's token, `DISCORD_GUILD_ID` = the test server, `DEPLOY_LANES=1`
-  and, until the Postgres work merges, its own SQLite volume
-  (`file:/data/staging.db`). It also has a Postgres service (private network
-  only, Postgres 18), referenced from the bot as `POSTGRES_URL`; when the
-  Postgres code reaches `main`, staging's `DATABASE_URL` must become
-  `${{Postgres.DATABASE_URL}}` in the same step, or staging fails to boot.
+  the dev bot's token, `DISCORD_GUILD_ID` = the test server, `DEPLOY_LANES=1`,
+  its own Postgres 18 service (private network only,
+  `DATABASE_URL=${{Postgres.DATABASE_URL}}`) and its own backup bucket
+  (`BACKUP_PREFIX=staging`; never production's credentials).
   It also takes ad hoc branch deploys (`npm run deploy:branch`): one service,
   two lanes, so they replace each other. The branch lane runs on
   `<staging database>_branch`, a fresh `CREATE DATABASE … TEMPLATE` copy of
@@ -369,7 +367,7 @@ import the bot.
   release with Postgres, which needs a production Postgres first), one replica, no public
   domain. Railway's volume backups are Pro-only, so the bot uploads its own
   to a bucket in the production environment via the `BACKUP_*` variables
-  (`docs/releasing.md` → Automatic backups); staging has none. Backups are
+  (`docs/releasing.md` → Automatic backups); staging has its own. Backups are
   `pg_dump` archives encrypted with age to the public key in
   `backupRecipient.ts`; the private key is only in the owner's password
   manager and the `BACKUP_AGE_PRIVATE_KEY` secret of the `production` and
