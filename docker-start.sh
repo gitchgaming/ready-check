@@ -23,7 +23,8 @@ if [ -n "$APP_URL" ]; then
   DATABASE_URL="$APP_URL"
   export DATABASE_URL
 fi
-unset APP_URL APP_DATABASE_URL
+# Nor any other copy of the owner's credentials a Railway service may carry.
+unset APP_URL APP_DATABASE_URL POSTGRES_URL DATABASE_PUBLIC_URL PGUSER PGPASSWORD
 node apps/bot/dist/deploy-commands.js
 # Icons are cosmetic, so a failed emoji upload doesn't stop boot.
 node apps/bot/dist/deploy-emojis.js || true
