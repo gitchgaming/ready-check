@@ -1,3 +1,4 @@
+import { commandList } from "../../src/commands/index.js";
 import { describe, expect, it } from "vitest";
 import { contactableIds, mentionFor } from "../../src/lib/ghostGuard.js";
 
@@ -39,4 +40,10 @@ describe("contactableIds", () => {
 
 // The contract registers /ghosts only when ghostsAllowed(); `commands` is a
 // static list today, so there's no seam to test yet.
-it.todo("registers /ghosts only on staging with GHOSTS_ENABLED=1");
+it("registers /ghosts only on staging with GHOSTS_ENABLED=1", () => {
+  const names = (env: Record<string, string>) => commandList(env).map((c) => c.data.name);
+  expect(names({ GHOSTS_ENABLED: "1", RAILWAY_ENVIRONMENT_NAME: "staging" })).toEqual(["ghosts"]);
+  expect(names({ GHOSTS_ENABLED: "1", RAILWAY_ENVIRONMENT_NAME: "production" })).toEqual([]);
+  expect(names({ RAILWAY_ENVIRONMENT_NAME: "staging" })).toEqual([]);
+  expect(names({})).toEqual([]);
+});

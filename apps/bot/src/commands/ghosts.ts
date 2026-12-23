@@ -51,7 +51,7 @@ export const data = new SlashCommandBuilder()
       .addIntegerOption((o) =>
         o.setName("count").setDescription(`How many (the preset's size if left out)`).setMinValue(1).setMaxValue(GHOST_BATCH_LIMIT),
       )
-      .addIntegerOption((o) => o.setName("seed").setDescription("Same seed, same names"))
+      .addStringOption((o) => o.setName("seed").setDescription("Any word; the same seed gives the same names"))
       .addStringOption((o) => o.setName("team").setDescription("Team name (the only team if left out)")),
   )
   .addSubcommand((sub) => sub.setName("list").setDescription("List this server's ghost raiders"))
@@ -101,7 +101,7 @@ export async function execute(interaction: ChatInputCommandInteraction, client: 
         teamId: team.id,
         preset,
         count: interaction.options.getInteger("count") ?? undefined,
-        seed: interaction.options.getInteger("seed") ?? undefined,
+        seed: interaction.options.getString("seed") ?? undefined,
       });
       return void (await reply(interaction, `👻 Added ${people.length} ghost raiders to **${team.name}** (${PRESET_LABELS[preset]}).`));
     }

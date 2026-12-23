@@ -45,13 +45,14 @@ over from SQLite.
   scripts run core from `src/` (a Vitest alias; the `source` export
   condition), the built bot from `dist/`.
 - `apps/bot/src/commands/index.ts` — the `Command` shape and the registered
-  list, empty since C4.
+  list: empty since C4, except `/ghosts` (`ghosts.ts`) on staging.
 - `apps/bot/src/interactions/router.ts` — routes slash commands and
   autocomplete by command name (`index.ts` only sets up the client). Every
   button or select gets `RETIRED_VIEW_REPLY` privately: the only components
   in Discord are the old views' posts.
 - `packages/core/` — `prisma/` (schema and migrations) and, in `src/`, `db.ts`,
-  `accessControl.ts`, `audit.ts`, `guildRoles.ts`, `appRole.ts`, `emojis.ts`
+  `accessControl.ts`, `audit.ts`, `guildRoles.ts`, `appRole.ts`, `ghosts.ts`,
+  `specs.ts` (each class's specs and their roles), `emojis.ts`
   (loads application emojis by name) and `time.ts` (Discord timestamps,
   time parsing, zone names; kept for phase 2).
 - The schema is the Forever model (C1): `Person`, `Session`, `Guild`,
@@ -88,7 +89,8 @@ over from SQLite.
   (`test/databasePerFile.ts`); `ownerSql` in `test/testDatabase.ts` does what
   only the owner may, such as emptying the audit tables. Their tests are in
   `packages/core/test/integration/audit/`.
-- `apps/bot/src/lib/` — `memberDirectory.ts`, `lanes.ts` (staging's
+- `apps/bot/src/lib/` — `memberDirectory.ts`, `ghostGuard.ts`, `people.ts`
+  (a user's `Person`, made on first use), `lanes.ts` (staging's
   main/branch lane and database choice), `railway.ts` (staging CLI helper),
   `backup.ts` (encrypted `pg_dump` backups to a Railway bucket), `restore.ts`
   (a backup back, at boot, while the Restore workflow asks; once per run,
@@ -145,10 +147,15 @@ over from SQLite.
   `AuditText`. The app's database user can only add and read them.
 - **Forget me** happens only on request (`Person.forgottenAt`), never on a
   timer.
-- **Ghost test raiders** (planned after C5) are staging-only test people:
-  an explicit staging flag that fails closed, `ghost:` ids that can't be
-  real Discord ids, no roles, pings or DMs, and "view as" audited as the
-  owner acting as the ghost.
+- **Ghost test raiders** (C6, core's `ghosts.ts`) are staging-only test
+  people: `GHOSTS_ENABLED=1` plus staging's environment name, in an image
+  that isn't a release build (`deploy/no-ghosts`); boot stops on the switch
+  or on ghost rows anywhere else. Their ids are `ghost:<uuid>` (the
+  `person_test_id` rule), they hold no roles, and `withGhosts` adds them to
+  the member directory. Anything that names a person to Discord goes
+  through `apps/bot/src/lib/ghostGuard.ts`, so a ghost is never mentioned,
+  pinged or messaged. "View as" (with the views) is audited as the owner
+  acting as the ghost. `docs/releasing.md` → Ghost test raiders.
 - Every date or time in message text is a Discord timestamp (`raidTime` in
   `time.ts`), so each viewer sees their own timezone. Never the server
   clock, which is UTC.

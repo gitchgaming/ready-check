@@ -95,7 +95,10 @@ export function withGhosts(base: MemberDirectory, env: Env = process.env): Membe
     ready: (serverId) => base.ready(serverId),
     isMember: (serverId, discordId) => (ghost(discordId) ? true : !isGhostId(discordId) && base.isMember(serverId, discordId)),
     roles: (serverId, discordId) => (isGhostId(discordId) ? [] : base.roles(serverId, discordId)),
-    ownerId: (serverId) => base.ownerId(serverId),
+    ownerId: (serverId) => {
+      const owner = base.ownerId(serverId);
+      return owner && isGhostId(owner) ? undefined : owner;
+    },
     role: (serverId, roleId) => base.role(serverId, roleId),
     botTopPosition: (serverId) => base.botTopPosition(serverId),
   };
@@ -169,11 +172,10 @@ function presetPlans(preset: GhostPreset): GhostPlan[] {
   ];
   switch (preset) {
     case "full40":
-      // A raiding pool: the usual tank and healer mix, a few Trials and Free
-      // Lancers at the end, and two players with an alt.
-      return mix(4, 10, 26).map((main, i) =>
-        raider(main, i >= 38 ? "FREE_LANCER" : i >= 34 ? "TRIAL" : "RAIDER", i === 5 || i === 20 ? [pick(DAMAGE, i + 3)] : []),
-      );
+      // A raiding pool of Raiders: the usual tank and healer mix, every
+      // class, and two players with an alt. (Trials and Free Lancers have
+      // their own preset.)
+      return mix(4, 10, 26).map((main, i) => raider(main, "RAIDER", i === 5 || i === 20 ? [pick(DAMAGE, i + 3)] : []));
     case "shortHealers":
       return mix(4, 5, 31).map((main) => raider(main));
     case "hybrids":
@@ -210,16 +212,31 @@ function seeded(seed: number) {
   };
 }
 
-function nameMaker(seed: number, taken: Set<string>) {
-  const random = seeded(seed);
+// The first names in every batch use these, so each pool has a 12-letter
+// part and an accented one.
+const LONG_LASTS = ["Shadowhammer", "Wintershield", "Thornwhisper", "Stormstrider"];
+const ACCENTED_STARTS = ["Æl", "Lú", "Ér"];
+
+/** A seed given as text becomes a number (FNV-1a), so "wednesday" works as well as 7. */
+function seedNumber(seed: number | string): number {
+  if (typeof seed === "number") return seed;
+  let h = 0x811c9dc5;
+  for (const ch of seed) h = Math.imul(h ^ ch.codePointAt(0)!, 0x01000193) >>> 0;
+  return h;
+}
+
+function nameMaker(seed: number | string, taken: Set<string>) {
+  const random = seeded(seedNumber(seed));
   const from = <T>(list: readonly T[]) => list[Math.floor(random() * list.length)];
+  let made = 0;
   return (): { firstName: string; lastName: string } => {
     for (;;) {
-      const firstName = from(FIRST_STARTS) + from(FIRST_ENDS);
-      const lastName = from(LAST_STARTS) + from(LAST_ENDS);
+      const firstName = (made === 1 ? from(ACCENTED_STARTS) : from(FIRST_STARTS)) + from(FIRST_ENDS);
+      const lastName = made === 0 ? from(LONG_LASTS) : from(LAST_STARTS) + from(LAST_ENDS);
       const key = fullNameKey(firstName, lastName);
       if (!NAME_PART.test(firstName) || !NAME_PART.test(lastName) || taken.has(key)) continue;
       taken.add(key);
+      made++;
       return { firstName, lastName };
     }
   };
@@ -233,7 +250,8 @@ export function fullNameKey(firstName: string, lastName: string): string {
 /** The full names of every character belonging to someone in the guild. */
 async function guildNames(tx: Tx, guildId: string): Promise<Set<string>> {
   const characters = await tx.character.findMany({
-    where: { person: { guildMembers: { some: { guildId } } } },
+    // Removed ghosts are forgotten, which frees their names.
+    where: { person: { forgottenAt: null, guildMembers: { some: { guildId } } } },
     select: { firstName: true, lastName: true },
   });
   return new Set(characters.map((ch) => fullNameKey(ch.firstName, ch.lastName)));
@@ -256,7 +274,7 @@ export interface AddGhostsInput {
   /** How many to make; the preset's own size if left out. Larger than the preset repeats its pattern. */
   count?: number;
   /** The same seed gives the same names. */
-  seed?: number;
+  seed?: number | string;
 }
 
 /**
@@ -268,8 +286,9 @@ export async function addGhosts(
   actor: Actor,
   input: AddGhostsInput,
   env: Env = process.env,
+  lockPath: string = GHOST_LOCK_PATH,
 ): Promise<Person[]> {
-  if (!ghostsAllowed(env)) throw new GhostsNotAllowed();
+  if (!ghostsAllowed(env, lockPath)) throw new GhostsNotAllowed();
   if (!GHOST_PRESETS.includes(input.preset)) throw new RangeError(`Unknown preset: ${input.preset}`);
   const base = presetPlans(input.preset);
   const count = input.count ?? base.length;
@@ -338,8 +357,9 @@ export async function removeGhosts(
   actor: Actor,
   input: { guildId: string; teamId?: string },
   env: Env = process.env,
+  lockPath: string = GHOST_LOCK_PATH,
 ): Promise<number> {
-  if (!ghostsAllowed(env)) throw new GhostsNotAllowed();
+  if (!ghostsAllowed(env, lockPath)) throw new GhostsNotAllowed();
   await authorize(directory, actor, "ghosts.manage", { guildId: input.guildId, teamId: input.teamId });
 
   const ghosts = await prisma.person.findMany({
@@ -413,8 +433,9 @@ export async function setUpTestGuild(
   actor: Actor,
   input: { serverId: string; leaderRoleId: string; guildName?: string; teamName?: string },
   env: Env = process.env,
+  lockPath: string = GHOST_LOCK_PATH,
 ): Promise<{ guildId: string; teamId: string }> {
-  if (!ghostsAllowed(env)) throw new GhostsNotAllowed();
+  if (!ghostsAllowed(env, lockPath)) throw new GhostsNotAllowed();
   const guildName = input.guildName ?? "Test Guild";
   const teamName = input.teamName ?? "Test Team";
 
