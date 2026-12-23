@@ -56,10 +56,10 @@ export class GhostsNotAllowed extends Error {
   }
 }
 
-export class GhostsEnabledInRelease extends Error {
+export class GhostsEnabledOutsideStaging extends Error {
   constructor() {
-    super("GHOSTS_ENABLED is set on a release build, which never allows ghosts. Remove the variable. Refusing to start.");
-    this.name = "GhostsEnabledInRelease";
+    super("GHOSTS_ENABLED is set on a release build or outside staging, which never allow ghosts. Remove the variable. Refusing to start.");
+    this.name = "GhostsEnabledOutsideStaging";
   }
 }
 
@@ -71,11 +71,14 @@ export class GhostDataOutsideStaging extends Error {
 }
 
 /**
- * Boot calls this. A release build with GHOSTS_ENABLED set stops the bot, so
- * the slip is seen; and outside staging, any ghost in the database stops it.
+ * Boot calls this. GHOSTS_ENABLED set on a release build, or anywhere but
+ * staging, stops the bot, so the slip is seen; and outside staging, any
+ * ghost in the database stops it.
  */
 export async function assertNoGhostsOutsideStaging(env: Env = process.env, lockPath: string = GHOST_LOCK_PATH): Promise<void> {
-  if (ghostsLocked(lockPath) && env.GHOSTS_ENABLED !== undefined) throw new GhostsEnabledInRelease();
+  if (env.GHOSTS_ENABLED !== undefined && (ghostsLocked(lockPath) || env.RAILWAY_ENVIRONMENT_NAME !== "staging")) {
+    throw new GhostsEnabledOutsideStaging();
+  }
   if (ghostsAllowed(env, lockPath)) return;
   const count = await prisma.person.count({ where: { isTest: true } });
   if (count > 0) throw new GhostDataOutsideStaging(count);
