@@ -81,16 +81,38 @@ export type Action = keyof typeof ACTION_RULES;
 export const ACTIONS = Object.keys(ACTION_RULES) as Action[];
 
 /**
- * What an action is about. A team must belong to the guild named with it
- * (or the guild is taken from the team); guild.create names the server;
- * the "self" actions may name the person, who must be the actor.
+ * What an action is about. The guild is taken from the records named, never
+ * only from the request: each record must belong to the guild named with it
+ * (or the guild is taken from the record), and records from two guilds are
+ * refused. guild.create names the server; the "self" actions may name the
+ * person or character, which must be the actor's.
  */
 export interface Target {
   guildId?: string;
   teamId?: string;
+  /** A GuildMember row. */
+  memberId?: string;
+  teamMemberId?: string;
+  rosterCharacterId?: string;
+  /**
+   * A character counts for a guild only while it's on one of the guild's
+   * rosters or its owner's request to join the guild is pending.
+   */
+  characterId?: string;
   personId?: string;
   serverId?: string;
 }
+
+/**
+ * Actions the agent never takes, even for someone who may: changing who has
+ * power stays with a person.
+ */
+export const AGENT_REFUSED: readonly Action[] = [
+  "guild.create",
+  "guild.mapLeaderRole",
+  "guild.mapOfficerRole",
+  "officer.confirm",
+];
 
 /** A refusal. `rule` says which check refused, for logs; it never names other people. */
 export class AccessDenied extends Error {
@@ -192,17 +214,19 @@ async function refuse(directory: MemberDirectory, actor: Actor, action: string, 
   // The system runs named jobs, never the actions requests ask for.
   if (!person) return "system-actor";
 
-  // A team must belong to the guild named with it, whatever the action.
-  let guildId = target.guildId;
-  if (target.teamId !== undefined) {
-    const team = await prisma.team.findUnique({ where: { id: target.teamId } });
-    if (!team) return "no-team";
-    if (guildId !== undefined && team.guildId !== guildId) return "team-not-in-guild";
-    guildId = team.guildId;
-  }
+  if (actor.kind === "agent" && AGENT_REFUSED.includes(action as Action)) return "agent-refused";
+
+  // Every record named must belong to the guild named with it, whatever the action.
+  const scope = await resolveGuild(target);
+  if (typeof scope === "object") return scope.refusal;
+  const guildId = scope;
 
   if (rule === "self") {
     if (target.personId !== undefined && target.personId !== person.id) return "not-self";
+    if (target.characterId !== undefined) {
+      const character = await prisma.character.findUnique({ where: { id: target.characterId } });
+      if (character?.personId !== person.id) return "not-self";
+    }
     if (action === "membership.viewOwn" && guildId !== undefined) {
       const row = await prisma.guildMember.findUnique({
         where: { guildId_personId: { guildId, personId: person.id } },
@@ -240,4 +264,55 @@ async function refuse(directory: MemberDirectory, actor: Actor, action: string, 
     return onTeam ? undefined : "not-on-team";
   }
   return rank(standing) >= rank(rule.atLeast) ? undefined : `below-${rule.atLeast.toLowerCase()}`;
+}
+
+/**
+ * The one guild the target's records belong to (undefined when it names
+ * none), or a refusal when a record is missing or from another guild.
+ */
+async function resolveGuild(target: Target): Promise<string | undefined | { refusal: string }> {
+  const found: { guildId: string | undefined; refusal: string }[] = [];
+  if (target.teamId !== undefined) {
+    const team = await prisma.team.findUnique({ where: { id: target.teamId } });
+    found.push({ guildId: team?.guildId, refusal: "team-not-in-guild" });
+  }
+  if (target.memberId !== undefined) {
+    const member = await prisma.guildMember.findUnique({ where: { id: target.memberId } });
+    found.push({ guildId: member?.guildId, refusal: "member-not-in-guild" });
+  }
+  if (target.teamMemberId !== undefined) {
+    const row = await prisma.teamMember.findUnique({ where: { id: target.teamMemberId }, include: { team: true } });
+    found.push({ guildId: row?.team.guildId, refusal: "team-member-not-in-guild" });
+    if (row && target.teamId !== undefined && row.teamId !== target.teamId) return { refusal: "team-member-not-in-team" };
+  }
+  if (target.rosterCharacterId !== undefined) {
+    const row = await prisma.rosterCharacter.findUnique({
+      where: { id: target.rosterCharacterId },
+      include: { teamMember: { include: { team: true } } },
+    });
+    found.push({ guildId: row?.teamMember.team.guildId, refusal: "roster-character-not-in-guild" });
+    if (row && target.teamId !== undefined && row.teamId !== target.teamId) {
+      return { refusal: "roster-character-not-in-team" };
+    }
+  }
+
+  let guildId = target.guildId;
+  for (const record of found) {
+    if (record.guildId === undefined) return { refusal: record.refusal.replace(/-not-in-guild$/, "-missing") };
+    if (guildId !== undefined && record.guildId !== guildId) return { refusal: record.refusal };
+    guildId = record.guildId;
+  }
+
+  if (target.characterId !== undefined && guildId !== undefined) {
+    const character = await prisma.character.findUnique({ where: { id: target.characterId } });
+    if (!character) return { refusal: "character-missing" };
+    const onRoster = await prisma.rosterCharacter.findFirst({
+      where: { characterId: character.id, endedAt: null, teamMember: { team: { guildId } } },
+    });
+    const pending = await prisma.guildMember.findFirst({
+      where: { guildId, personId: character.personId, status: "PENDING" },
+    });
+    if (!onRoster && !pending) return { refusal: "character-not-in-guild" };
+  }
+  return guildId;
 }

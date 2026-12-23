@@ -1,7 +1,13 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@ready-check/core/db.js";
-import { ACTIONS, checkAccess, guildStanding, type Actor, type Standing } from "@ready-check/core/accessControl.js";
-import { makePerson } from "../../../../../test/forever.js";
+import { ACTIONS, AGENT_REFUSED, checkAccess, guildStanding, type Actor, type Standing } from "@ready-check/core/accessControl.js";
+import {
+  makeCharacter,
+  makeGuildMember,
+  makePerson,
+  makeRosterCharacter,
+  makeTeamMember,
+} from "../../../../../test/forever.js";
 import { ALLOWED, asPerson, targetFor } from "./expectations.js";
 import { OTHER_SERVER, PERSONAS, ROLE, SERVER, buildWorld, setGuild, type Persona, type World } from "./world.js";
 
@@ -257,7 +263,9 @@ describe("the agent", () => {
     for (const action of ACTIONS.filter((a) => a !== "guild.create")) {
       const target = targetFor(world, action, persona);
       const asThem = await checkAccess(world.directory, asPerson(world, persona), action, target);
-      expect(await checkAccess(world.directory, agent, action, target), action).toBe(asThem);
+      // Changing who has power stays with a person.
+      const expected = AGENT_REFUSED.includes(action) ? false : asThem;
+      expect(await checkAccess(world.directory, agent, action, target), action).toBe(expected);
     }
   });
 
@@ -277,5 +285,61 @@ describe("the system", () => {
   it.each(ACTIONS)("with a job nobody named is refused %s", async (action) => {
     const system: Actor = { kind: "system", job: "made-up-job" };
     expect(await checkAccess(world.directory, system, action, targetFor(world, action, "leader"))).toBe(false);
+  });
+});
+
+describe("records from another guild", () => {
+  // The guild comes from the records acted on, never only from the request.
+  const asOfficer = () => asPerson(world, "officer");
+
+  it("refuses a member row, team member or roster character from guild B under guild A", async () => {
+    const stranger = await makePerson({ discordId: "stranger-b" });
+    const bMember = await makeGuildMember(world.guildB, stranger);
+    const bTeamMember = await makeTeamMember(world.teamB1, stranger);
+    const bCharacter = await makeCharacter(stranger, { firstName: "Bguy" });
+    const bRoster = await makeRosterCharacter(bTeamMember, bCharacter);
+    const a = world.guildA.id;
+    const officer = asOfficer();
+    expect(await checkAccess(world.directory, officer, "member.remove", { guildId: a, memberId: bMember.id })).toBe(false);
+    expect(await checkAccess(world.directory, officer, "roster.manage", { guildId: a, teamMemberId: bTeamMember.id })).toBe(false);
+    expect(await checkAccess(world.directory, officer, "roster.manage", { guildId: a, rosterCharacterId: bRoster.id })).toBe(false);
+    expect(await checkAccess(world.directory, officer, "note.write", { guildId: a, characterId: bCharacter.id })).toBe(false);
+    // Named on its own, the record's own guild is used: guild A's officer is nobody there.
+    expect(await checkAccess(world.directory, officer, "member.remove", { memberId: bMember.id })).toBe(false);
+    // A team of guild A with a team member of guild B doesn't pass either.
+    expect(
+      await checkAccess(world.directory, officer, "roster.manage", { teamId: world.teamA1.id, teamMemberId: bTeamMember.id }),
+    ).toBe(false);
+  });
+
+  it("allows the same records from guild A", async () => {
+    const raider = world.people.teamMember;
+    const member = await prisma.guildMember.findFirstOrThrow({ where: { guildId: world.guildA.id, personId: raider.id } });
+    const teamMember = await prisma.teamMember.findFirstOrThrow({ where: { teamId: world.teamA1.id, personId: raider.id } });
+    const character = await makeCharacter(raider, { firstName: "Araider" });
+    const roster = await makeRosterCharacter(teamMember, character);
+    const a = world.guildA.id;
+    const officer = asOfficer();
+    expect(await checkAccess(world.directory, officer, "member.remove", { guildId: a, memberId: member.id })).toBe(true);
+    expect(await checkAccess(world.directory, officer, "roster.manage", { guildId: a, teamMemberId: teamMember.id })).toBe(true);
+    expect(await checkAccess(world.directory, officer, "roster.manage", { guildId: a, rosterCharacterId: roster.id })).toBe(true);
+    expect(await checkAccess(world.directory, officer, "note.write", { guildId: a, characterId: character.id })).toBe(true);
+  });
+
+  it("counts a character for a guild while its owner's request to join is pending", async () => {
+    const character = await makeCharacter(world.people.pending, { firstName: "Hopeful" });
+    const target = { guildId: world.guildA.id, characterId: character.id };
+    expect(await checkAccess(world.directory, asOfficer(), "join.decide", target)).toBe(true);
+    // Guild B's officer can't reach it through guild B.
+    const viaB = { guildId: world.guildB.id, characterId: character.id };
+    expect(await checkAccess(world.directory, asPerson(world, "bOfficer"), "note.view", viaB)).toBe(false);
+  });
+
+  it("lets a person manage only their own character", async () => {
+    const mine = await makeCharacter(world.people.member, { firstName: "Mine" });
+    const theirs = await makeCharacter(world.people.officer, { firstName: "Theirs" });
+    const member = asPerson(world, "member");
+    expect(await checkAccess(world.directory, member, "character.manageOwn", { characterId: mine.id })).toBe(true);
+    expect(await checkAccess(world.directory, member, "character.manageOwn", { characterId: theirs.id })).toBe(false);
   });
 });
