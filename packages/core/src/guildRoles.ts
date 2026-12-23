@@ -5,10 +5,13 @@ import type { GuildRole, GuildRoleLevel } from "./generated/prisma/client.js";
 
 // Mapping a Discord role as guild leader or officer (C3), the first audited
 // change. Who may: C2's guild.mapLeaderRole and guild.mapOfficerRole. What
-// may be mapped: never @everyone, a bot-managed role or a role at or above
-// the bot's own, which anyone with Manage Roles could hand out unchecked.
+// may be mapped: never @everyone (everyone holds it) or a bot-managed role
+// (an integration's, held by bots). A role's position doesn't matter here,
+// since the bot only reads these roles (decided 2026-12-23); it matters only
+// for the role the bot hands to approved members, which must sit below the
+// bot's own (directory.botTopPosition).
 
-export type NotMappableReason = "everyone" | "managed" | "above-bot" | "missing";
+export type NotMappableReason = "everyone" | "managed" | "missing";
 
 export class RoleNotMappable extends Error {
   constructor(readonly reason: NotMappableReason) {
@@ -31,7 +34,6 @@ export function mappingRefusal(directory: MemberDirectory, serverId: string, rol
   if (!role) return "missing";
   if (role.everyone) return "everyone";
   if (role.managed) return "managed";
-  if (role.position >= directory.botTopPosition(serverId)) return "above-bot";
   return undefined;
 }
 

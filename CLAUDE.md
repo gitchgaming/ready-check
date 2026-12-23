@@ -97,8 +97,8 @@ over from SQLite.
   matrix test is in `packages/core/test/integration/access/`.
 - Audit (C3): core's `audit.ts` `withAudit` runs a change and its audit row
   in one transaction; `guildRoles.ts` maps and unmaps guild roles (the first
-  audited change), refusing @everyone, bot-managed roles and roles at or above
-  the bot's own (`RoleNotMappable`). Postgres has two users: the owner
+  audited change), refusing @everyone and bot-managed roles (`RoleNotMappable`;
+  position doesn't matter, as the bot only reads them). Postgres has two users: the owner
   (Railway's) runs migrations, restores and `grant-app-role`; the bot runs as
   `ready_check_app` (`appRole.ts`), which may only add to and read
   `AuditLog`/`AuditText` and only read `_prisma_migrations`. Boot runs

@@ -124,8 +124,6 @@ describe("mapping a role", () => {
   it.each([
     ["@everyone", "role-everyone", "everyone"],
     ["a bot-managed role", "role-bot", "managed"],
-    ["a role above the bot's", "role-above", "above-bot"],
-    ["the bot's own top role (the bot can't hand it out)", "role-bots-own", "above-bot"],
     ["a role the server doesn't have", "role-gone", "missing"],
   ] as const)("refuses %s, writing nothing", async (_what, roleId, reason) => {
     for (const level of ["OFFICER", "GUILD_LEADER"] as const) {
@@ -135,6 +133,14 @@ describe("mapping a role", () => {
     }
     expect(await mapped()).toHaveLength(2);
     expect(await audits()).toEqual([]);
+  });
+
+  it("maps a role above the bot's, since the bot only reads these roles", async () => {
+    // Decided 2026-12-23: position matters only for a role the bot hands out.
+    for (const roleId of ["role-above", "role-bots-own"]) {
+      await mapGuildRole(directory, as(leader), { guildId: guild.id, roleId, level: "OFFICER" });
+    }
+    expect(await mapped()).toHaveLength(4);
   });
 
   it("refuses a guild leader of another guild on the same server", async () => {
