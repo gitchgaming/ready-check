@@ -170,7 +170,14 @@ export async function runRestore(
 ): Promise<string> {
   const targetUrl = request.target === "live" ? databaseUrl : scratchDatabaseUrl(databaseUrl);
   const target = databaseName(targetUrl);
-  const before = restoredRuns(await databaseComment(targetUrl).catch(() => null));
+  // The live database always exists, so a failed read there means "can't
+  // tell", and a restore that can't tell must not run. A scratch database
+  // may not exist yet.
+  const comment =
+    request.target === "live"
+      ? await stage("check", () => databaseComment(targetUrl))
+      : await databaseComment(targetUrl).catch(() => null);
+  const before = restoredRuns(comment);
   if (before.includes(request.runId)) return `skipped: run ${request.runId} already restored into ${target}`;
   const marker = restoreMarker(request.runId, before);
 
