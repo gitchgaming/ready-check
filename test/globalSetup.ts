@@ -1,8 +1,10 @@
 import { execFileSync } from "node:child_process";
 import pg from "pg";
+import { grantAppRole } from "../packages/core/src/appRole.js";
 import { startLocalPostgres } from "./localPostgres.js";
 import {
   FILE_DB_PREFIX,
+  APP_PASSWORD,
   TEMPLATE_DB,
   TEST_DATABASE_URL,
   USES_LOCAL_POSTGRES,
@@ -36,5 +38,14 @@ export default async function setup() {
     env: { ...process.env, DATABASE_URL: TEST_DATABASE_URL },
     stdio: "pipe",
   });
+  // As the boot does: the app user gets the template's grants, which each
+  // file's copy keeps.
+  const owner = new pg.Client({ connectionString: TEST_DATABASE_URL });
+  await owner.connect();
+  try {
+    await grantAppRole(owner, APP_PASSWORD);
+  } finally {
+    await owner.end();
+  }
   return stopPostgres;
 }

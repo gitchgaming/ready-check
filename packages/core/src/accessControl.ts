@@ -21,6 +21,18 @@ export interface MemberDirectory {
   /** The role ids this member holds in this server (empty if not a member). */
   roles(serverId: string, discordId: string): readonly string[];
   ownerId(serverId: string): string | undefined;
+  /** What the guard on role mapping needs to know about a role (undefined if it doesn't exist). */
+  role(serverId: string, roleId: string): RoleFacts | undefined;
+  /** The position of the bot's highest role here; it can only manage roles below it. */
+  botTopPosition(serverId: string): number;
+}
+
+export interface RoleFacts {
+  /** Managed by an integration or a bot. */
+  managed: boolean;
+  /** The @everyone role. */
+  everyone: boolean;
+  position: number;
 }
 
 /** The person fields access needs. */

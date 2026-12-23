@@ -1,4 +1,4 @@
-import type { MemberDirectory } from "@ready-check/core/accessControl.js";
+import type { MemberDirectory, RoleFacts } from "@ready-check/core/accessControl.js";
 
 /**
  * A plain stand-in for the bot's member cache: per Discord server, whether
@@ -6,12 +6,15 @@ import type { MemberDirectory } from "@ready-check/core/accessControl.js";
  * checks to stand for Discord events (a role taken away, an outage).
  */
 export class FakeDirectory implements MemberDirectory {
-  private servers = new Map<string, { ready: boolean; ownerId?: string; members: Map<string, Set<string>> }>();
+  private servers = new Map<
+    string,
+    { ready: boolean; ownerId?: string; members: Map<string, Set<string>>; roles: Map<string, RoleFacts>; botTop: number }
+  >();
 
   server(serverId: string) {
     let server = this.servers.get(serverId);
     if (!server) {
-      server = { ready: true, members: new Map() };
+      server = { ready: true, members: new Map(), roles: new Map(), botTop: 100 };
       this.servers.set(serverId, server);
     }
     return server;
@@ -41,6 +44,25 @@ export class FakeDirectory implements MemberDirectory {
   setReady(serverId: string, ready: boolean): this {
     this.server(serverId).ready = ready;
     return this;
+  }
+
+  /** Describes a role, for the role-mapping guard. Ordinary roles default to position 1. */
+  defineRole(serverId: string, roleId: string, facts: Partial<RoleFacts> = {}): this {
+    this.server(serverId).roles.set(roleId, { managed: false, everyone: false, position: 1, ...facts });
+    return this;
+  }
+
+  setBotTop(serverId: string, position: number): this {
+    this.server(serverId).botTop = position;
+    return this;
+  }
+
+  role(serverId: string, roleId: string): RoleFacts | undefined {
+    return this.servers.get(serverId)?.roles.get(roleId);
+  }
+
+  botTopPosition(serverId: string): number {
+    return this.servers.get(serverId)?.botTop ?? 0;
   }
 
   ready(serverId: string): boolean {

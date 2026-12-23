@@ -21,6 +21,33 @@ export const TEMPLATE_DB = decodeURIComponent(new URL(TEST_DATABASE_URL).pathnam
 /** The prefix every per-file copy's name starts with. */
 export const FILE_DB_PREFIX = `${TEMPLATE_DB}_f_`;
 
+/** The app user's password in tests (the user itself is created by globalSetup). */
+export const APP_PASSWORD = "app";
+
+/** The same database as `url`, as the app user (C3), which every test runs as. */
+export function asAppUser(url: string): string {
+  const parsed = new URL(url);
+  parsed.username = "ready_check_app";
+  parsed.password = APP_PASSWORD;
+  return parsed.toString();
+}
+
+/**
+ * Runs one statement on this test file's database as the owner, for what the
+ * app user may not do (emptying the audit tables between tests).
+ */
+export async function ownerSql(query: string, values: unknown[] = []): Promise<pg.QueryResult> {
+  const url = process.env.OWNER_DATABASE_URL;
+  if (!url) throw new Error("OWNER_DATABASE_URL is set by test/databasePerFile.ts.");
+  const client = new pg.Client({ connectionString: url });
+  await client.connect();
+  try {
+    return await client.query(query, values);
+  } finally {
+    await client.end();
+  }
+}
+
 /** The URL of another database on the same server. */
 export function databaseUrl(name: string): string {
   const url = new URL(TEST_DATABASE_URL);
