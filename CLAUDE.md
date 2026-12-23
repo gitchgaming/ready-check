@@ -74,6 +74,17 @@ over from SQLite.
   (all autocomplete), `access.ts`, `classes.ts` (class/type role names),
   `emojis.ts` (loads application emojis by name), `time.ts`, `weekdays.ts`,
   `userSettings.ts`, `raiderNames.ts`.
+- The Forever raiding tables (C1 of the rework; nothing uses them yet) sit in
+  `schema.prisma` beside today's six, which C4 drops: `Person`, `Session`,
+  `Guild`, `GuildRole`, `GuildMember`, `Team`, `TeamMember` (one player's
+  place on a team), `RosterCharacter` (one of their characters on it, main or
+  alt), `Character`, `CharacterSpec`, `GuildCharacterNote`, `AuditLog`,
+  `AuditText`. Rules Prisma can't express are hand-written SQL at the end of
+  their migration (`20261223000000_forever_core`), each named in a `Rule`
+  comment in the schema; the partial unique indexes use Prisma's
+  `partialIndexes` preview feature, so `migrate dev` keeps them. Their rule
+  tests are in `packages/core/test/integration/schema/`, and their factories
+  (fixed UUIDs) in `test/forever.ts`.
 - `apps/bot/src/lib/` — `scheduler.ts` (re-exports core's, plus the hourly
   sync's re-render and the schedule message render), `embeds.ts`,
   `attendance.ts`, `lanes.ts` (staging's main/branch lane and database
@@ -264,6 +275,10 @@ over from SQLite.
   `micromamba create -p /tmp/pg18 -c conda-forge postgresql=18`, then
   `PG_BIN=/tmp/pg18/bin npm test`. When Railway's Postgres major changes,
   bump the image's `postgresql18-client` and CI's client too.
+- Character names compare as `lower(name COLLATE pg_c_utf8)`, which lowers
+  accented letters whatever the database's locale. embedded-postgres's server
+  is SQL_ASCII, where that collation doesn't exist, so `test/globalSetup.ts`
+  creates the template database as UTF8 (as Railway's and CI's are).
 - Prisma refuses `migrate reset` when an AI agent runs it, so `test/globalSetup.ts`
   drops and recreates the template database itself, then runs `migrate deploy`.
 - Prisma 7 generates the client into `packages/core/src/generated/prisma/`

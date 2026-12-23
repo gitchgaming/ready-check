@@ -20,9 +20,10 @@ describe("Guild", () => {
 describe("GuildRole", () => {
   it("maps a role once per guild", async () => {
     const guild = await makeGuild();
-    await prisma.guildRole.create({ data: { guildId: guild.id, roleId: "role-officer", level: "OFFICER" } });
+    const mapper = await makePerson();
+    await prisma.guildRole.create({ data: { guildId: guild.id, roleId: "role-officer", level: "OFFICER", mappedById: mapper.id } });
     await expectRefused(
-      prisma.guildRole.create({ data: { guildId: guild.id, roleId: "role-officer", level: "GUILD_LEADER" } }),
+      prisma.guildRole.create({ data: { guildId: guild.id, roleId: "role-officer", level: "GUILD_LEADER", mappedById: mapper.id } }),
       UNIQUE,
     );
   });
@@ -30,9 +31,10 @@ describe("GuildRole", () => {
   it("maps several roles at one level, and one role for two guilds", async () => {
     const guild = await makeGuild({ serverId: "server-1" });
     const other = await makeGuild({ serverId: "server-1" });
-    await prisma.guildRole.create({ data: { guildId: guild.id, roleId: "role-officer", level: "OFFICER" } });
-    await prisma.guildRole.create({ data: { guildId: guild.id, roleId: "role-raid-lead", level: "OFFICER" } });
-    await prisma.guildRole.create({ data: { guildId: other.id, roleId: "role-officer", level: "OFFICER" } });
+    const mapper = await makePerson();
+    await prisma.guildRole.create({ data: { guildId: guild.id, roleId: "role-officer", level: "OFFICER", mappedById: mapper.id } });
+    await prisma.guildRole.create({ data: { guildId: guild.id, roleId: "role-raid-lead", level: "OFFICER", mappedById: mapper.id } });
+    await prisma.guildRole.create({ data: { guildId: other.id, roleId: "role-officer", level: "OFFICER", mappedById: mapper.id } });
     expect(await prisma.guildRole.count()).toBe(3);
   });
 });

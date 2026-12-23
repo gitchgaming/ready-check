@@ -1,5 +1,5 @@
 -- CreateEnum
-CREATE TYPE "GuildRoleLevel" AS ENUM ('LEADER', 'OFFICER');
+CREATE TYPE "GuildRoleLevel" AS ENUM ('GUILD_LEADER', 'OFFICER');
 
 -- CreateEnum
 CREATE TYPE "MembershipStatus" AS ENUM ('PENDING', 'APPROVED', 'DECLINED', 'LEFT');
@@ -49,7 +49,7 @@ CREATE TABLE "Session" (
 -- CreateTable
 CREATE TABLE "Guild" (
     "id" UUID NOT NULL,
-    "discordGuildId" TEXT NOT NULL,
+    "serverId" TEXT NOT NULL,
     "name" TEXT NOT NULL,
     "timezone" TEXT NOT NULL,
     "resetWeekday" INTEGER NOT NULL DEFAULT 2,
@@ -84,7 +84,7 @@ CREATE TABLE "GuildMember" (
     "guildId" UUID NOT NULL,
     "personId" UUID NOT NULL,
     "status" "MembershipStatus" NOT NULL DEFAULT 'PENDING',
-    "commitment" "Commitment" NOT NULL,
+    "commitment" "Commitment" NOT NULL DEFAULT 'EVERY_RAID',
     "joinNote" TEXT,
     "requestedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "decidedById" UUID,
@@ -141,7 +141,7 @@ CREATE TABLE "Character" (
     "name" TEXT NOT NULL,
     "realm" TEXT NOT NULL,
     "class" "WowClass" NOT NULL,
-    "releasedAt" TIMESTAMP(3),
+    "released" BOOLEAN NOT NULL DEFAULT false,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "Character_pkey" PRIMARY KEY ("id")
@@ -163,7 +163,6 @@ CREATE TABLE "GuildCharacterNote" (
     "guildId" UUID NOT NULL,
     "characterId" UUID NOT NULL,
     "officerNote" TEXT NOT NULL,
-    "updatedById" UUID NOT NULL,
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
     CONSTRAINT "GuildCharacterNote_pkey" PRIMARY KEY ("guildId","characterId")
@@ -208,7 +207,7 @@ CREATE UNIQUE INDEX "Session_tokenHash_key" ON "Session"("tokenHash");
 CREATE INDEX "Session_personId_idx" ON "Session"("personId");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "Guild_discordGuildId_name_key" ON "Guild"("discordGuildId", "name");
+CREATE UNIQUE INDEX "Guild_serverId_name_key" ON "Guild"("serverId", "name");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "GuildRole_guildId_roleId_key" ON "GuildRole"("guildId", "roleId");
@@ -313,9 +312,6 @@ ALTER TABLE "GuildCharacterNote" ADD CONSTRAINT "GuildCharacterNote_guildId_fkey
 ALTER TABLE "GuildCharacterNote" ADD CONSTRAINT "GuildCharacterNote_characterId_fkey" FOREIGN KEY ("characterId") REFERENCES "Character"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "GuildCharacterNote" ADD CONSTRAINT "GuildCharacterNote_updatedById_fkey" FOREIGN KEY ("updatedById") REFERENCES "Person"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
-
--- AddForeignKey
 ALTER TABLE "AuditText" ADD CONSTRAINT "AuditText_auditLogId_fkey" FOREIGN KEY ("auditLogId") REFERENCES "AuditLog"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 
@@ -340,7 +336,7 @@ ALTER TABLE "TeamMember" ADD CONSTRAINT "team_member_name"
 -- accented ones included, whatever the database's own locale.
 CREATE UNIQUE INDEX "character_name_unique" ON "Character"
   (lower("realm" COLLATE pg_c_utf8), lower("name" COLLATE pg_c_utf8))
-  WHERE "releasedAt" IS NULL;
+  WHERE NOT "released";
 
 -- Rule audit_actor: SYSTEM entries name no person; PERSON and AGENT ones do.
 ALTER TABLE "AuditLog" ADD CONSTRAINT "audit_actor"

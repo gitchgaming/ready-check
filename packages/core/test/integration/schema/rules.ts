@@ -44,20 +44,8 @@ export async function expectRefused(write: Promise<unknown>, code: string): Prom
   expect(postgresCode(error), String(error)).toBe(code);
 }
 
-/** Empties the C1 tables, children first. */
-export async function resetC1(): Promise<void> {
-  await prisma.rosterCharacter.deleteMany();
-  await prisma.teamMember.deleteMany();
-  await prisma.guildCharacterNote.deleteMany();
-  await prisma.characterSpec.deleteMany();
-  await prisma.character.deleteMany();
-  await prisma.team.deleteMany();
-  await prisma.guildMember.deleteMany();
-  await prisma.guildRole.deleteMany();
-  await prisma.guild.deleteMany();
-  await prisma.session.deleteMany();
-  await prisma.person.deleteMany();
-}
+/** Empties every table, the C1 ones included. */
+export { resetDb as resetC1 } from "../../../../../test/db.js";
 
 let serial = 0;
 const next = () => ++serial;
@@ -71,7 +59,7 @@ export function makePerson(data: { discordId?: string; displayName?: string } = 
 
 export function makeGuild(data: { serverId?: string; name?: string } = {}) {
   const n = next();
-  return prisma.guild.create({ data: { serverId: data.serverId ?? "server-1", name: data.name ?? `Guild ${n}` } });
+  return prisma.guild.create({ data: { serverId: data.serverId ?? "server-1", name: data.name ?? `Guild ${n}`, timezone: "America/Chicago" } });
 }
 
 export function makeTeam(guildId: string, name = `Team ${next()}`) {
@@ -96,7 +84,7 @@ export function makeCharacter(
 }
 
 export function makeTeamMember(teamId: string, personId: string, data: { endedAt?: Date } = {}) {
-  return prisma.teamMember.create({ data: { teamId, personId, type: "RAIDER", endedAt: data.endedAt } });
+  return prisma.teamMember.create({ data: { teamId, personId, addedById: personId, type: "RAIDER", endedAt: data.endedAt } });
 }
 
 /** One of a team member's characters on the team's roster. */

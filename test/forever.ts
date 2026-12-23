@@ -103,7 +103,7 @@ export async function makeSession(person: Person, over: Over<Session> = {}): Pro
 export async function makeGuild(over: Over<Guild> = {}): Promise<Guild> {
   const id = over.id ?? nextId("Guild");
   return prisma.guild.create({
-    data: { id, discordGuildId: DISCORD_SERVER_ID, name: "Forever", timezone: "America/Chicago", ...over },
+    data: { id, serverId: DISCORD_SERVER_ID, name: "Forever", timezone: "America/Chicago", ...over },
   });
 }
 
@@ -189,11 +189,10 @@ export async function makeRosterCharacter(
 export async function makeCharacterNote(
   guild: Guild,
   character: Character,
-  by: Person,
   officerNote = "Reliable on progression.",
 ): Promise<GuildCharacterNote> {
   return prisma.guildCharacterNote.create({
-    data: { guildId: guild.id, characterId: character.id, updatedById: by.id, officerNote },
+    data: { guildId: guild.id, characterId: character.id, officerNote },
   });
 }
 
