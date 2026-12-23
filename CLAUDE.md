@@ -79,7 +79,8 @@ over from SQLite.
   `attendance.ts`, `lanes.ts` (staging's main/branch lane and database
   choice), `railway.ts` (staging CLI helper), `backup.ts` (encrypted `pg_dump`
   backups to a Railway bucket), `restore.ts` (a backup back, at boot, while
-  the Restore workflow asks), `postgres.ts` (database URLs and Postgres's
+  the Restore workflow asks; once per run, refused after an hour),
+  `stageRestore.ts` (the workflow's re-encryption to a one-run key), `postgres.ts` (database URLs and Postgres's
   client tools), `release.ts` (production's version, baked in at build
   from the release commit's `release.json`), `guilds.ts`.
 - `apps/bot/src/prepare-db.ts` + `docker-start.sh` — the container boot; the
@@ -371,10 +372,13 @@ import the bot.
   (`docs/releasing.md` → Automatic backups); staging has none. Backups are
   `pg_dump` archives encrypted with age to the public key in
   `backupRecipient.ts`; the private key is only in the owner's password
-  manager and the `BACKUP_AGE_PRIVATE_KEY` secret, so never ask for it.
-  Restores go through the **Restore** workflow (`restore.yml`, needing
-  `RAILWAY_PRODUCTION_TOKEN` / `RAILWAY_STAGING_TOKEN` secrets); like any
-  Railway mutation, only run it when the user asks.
+  manager and the `BACKUP_AGE_PRIVATE_KEY` secret of the `production` and
+  `staging` GitHub Environments (limited to `main`, owner approval), so never
+  ask for it, and never let it reach Railway or a log: the **Restore**
+  workflow (`restore.yml`) re-encrypts the backup to a one-run key in Actions
+  (`stage-restore.ts`) and hands the service only that. The repository and
+  its Actions logs are public. Like any Railway mutation, only run a restore
+  when the user asks.
 - `railway ssh` can't run from a Claude cloud session (no SSH client, and
   project tokens can't register SSH keys). Nothing needs it any more:
   backups and restores run in the container itself (`docs/releasing.md` →

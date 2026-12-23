@@ -3,39 +3,66 @@ import { BACKUP_SUFFIX, type BackupConfig, decryptBackup, downloadBackup } from 
 import { databaseName, maintenanceUrl, pgTool, runTool, withClient, withDatabaseName } from "./postgres.js";
 
 // Putting a backup back. The Restore workflow (.github/workflows/restore.yml)
-// sets two variables on the service and redeploys it; the next boot runs this
-// (restore-from-backup.ts) before migrations:
+// first re-encrypts the chosen backup to a key made for that one run and
+// uploads that copy as <prefix>/restore/<run id>.dump.age, so the long-term
+// private key never leaves GitHub. Then it sets two variables on the service,
+// which starts a deployment whose boot runs this (restore-from-backup.ts)
+// before migrations:
 //
-// - RESTORE_BACKUP: where to restore, a colon, and which backup:
-//   `scratch:prod/daily/tue.dump.age` (into `<database>_restore`, beside the
-//   live database, to look at or check) or `live:…` (replaces the live
-//   database).
-// - RESTORE_AGE_IDENTITY: the backup key's private half, the only thing that
-//   opens a backup. The workflow removes both variables and redeploys again
-//   once the restore is done, so the key never stays on the service.
+// - RESTORE_BACKUP: `<target>:<backup>:<run id>:<unix time>`. The target is
+//   `scratch` (into `<database>_restore`, beside the live database, to look
+//   at or check) or `live` (replaces the live database).
+// - RESTORE_AGE_IDENTITY: the one-run key that opens that copy.
+//
+// The workflow then deletes the copy and both variables and redeploys. A
+// request is refused once its run has restored, or once it's an hour old, so
+// a later redeploy or rollback that brings the variables back can't restore
+// an old backup over newer data.
 
 export type RestoreTarget = "scratch" | "live";
 
 export interface RestoreRequest {
   target: RestoreTarget;
-  /** The backup's key in the bucket, e.g. prod/daily/tue.dump.age. */
+  /** The backup's key in the bucket, e.g. prod/restore/123.dump.age. */
   key: string;
+  /** The workflow run that asked, the restore's identity across deployments. */
+  runId: string;
+  /** When the workflow asked. */
+  issuedAt: Date;
   identity: string;
 }
 
-/** Null when no restore was asked for (every normal boot). Throws on a malformed request, naming what's wrong. */
-export function restoreRequest(env: NodeJS.ProcessEnv): RestoreRequest | null {
+/** How long a request stays good: a restore that hasn't started by then never will. */
+export const REQUEST_TTL_MS = 60 * 60 * 1000;
+
+/** True when `key` names a backup in this environment's folder of the bucket. */
+export function isBackupKey(key: string, prefix: string): boolean {
+  return (
+    key.startsWith(`${prefix}/`) && key.endsWith(BACKUP_SUFFIX) && !key.includes("..") && /^[\w./-]+$/.test(key)
+  );
+}
+
+/**
+ * Null when no restore was asked for (every normal boot). Throws on a
+ * malformed, foreign or stale request, naming what's wrong.
+ */
+export function restoreRequest(env: NodeJS.ProcessEnv, prefix: string, now = new Date()): RestoreRequest | null {
   const raw = env.RESTORE_BACKUP?.trim();
   if (!raw) return null;
-  const match = /^(scratch|live):(.+)$/.exec(raw);
-  if (!match) throw new Error(`RESTORE_BACKUP must be "scratch:<backup>" or "live:<backup>", not "${raw}".`);
-  const [, target, key] = match;
-  if (!key.endsWith(BACKUP_SUFFIX) || key.includes("..") || key.startsWith("/")) {
-    throw new Error(`RESTORE_BACKUP must name a backup in the bucket, like prod/daily/tue${BACKUP_SUFFIX}, not "${key}".`);
+  const match = /^(scratch|live):([^:]+):(\d+):(\d+)$/.exec(raw);
+  if (!match) throw new Error("RESTORE_BACKUP must be <scratch|live>:<backup>:<run id>:<unix time>.");
+  const [, target, key, runId, seconds] = match;
+  if (!isBackupKey(key, prefix)) {
+    throw new Error(`RESTORE_BACKUP must name a backup under ${prefix}/ ending in ${BACKUP_SUFFIX}.`);
+  }
+  const issuedAt = new Date(Number(seconds) * 1000);
+  const age = now.getTime() - issuedAt.getTime();
+  if (age > REQUEST_TTL_MS || age < -5 * 60 * 1000) {
+    throw new Error(`the request from run ${runId} was made at ${issuedAt.toISOString()}, too long ago to act on.`);
   }
   const identity = env.RESTORE_AGE_IDENTITY?.trim();
-  if (!identity) throw new Error("RESTORE_AGE_IDENTITY (the backup key's private half) must be set to restore.");
-  return { target: target as RestoreTarget, key, identity };
+  if (!identity) throw new Error("RESTORE_AGE_IDENTITY (the key that opens the backup) must be set to restore.");
+  return { target: target as RestoreTarget, key, runId, issuedAt, identity };
 }
 
 /** The scratch restore's database: the live one's name plus `_restore`, on the same server. */
@@ -43,9 +70,40 @@ export function scratchDatabaseUrl(databaseUrl: string): string {
   return withDatabaseName(databaseUrl, `${databaseName(databaseUrl)}_restore`);
 }
 
-/** What a restore writes as its database's comment, so a restart of the same deployment doesn't restore again. */
-export function restoreMarker(key: string, deploymentId: string | undefined): string {
-  return `restored ${key}${deploymentId ? ` by deployment ${deploymentId}` : ""}`;
+const MARKER_PREFIX = "Restore runs:";
+
+/** The Restore runs that have already restored into a database, read from its comment. */
+export function restoredRuns(comment: string | null): string[] {
+  if (!comment?.startsWith(MARKER_PREFIX)) return [];
+  return comment.slice(MARKER_PREFIX.length).trim().split(/\s+/).filter(Boolean);
+}
+
+/**
+ * The comment a restore leaves on its database: this run added to the ones
+ * before it (the last 20), so no run listed there ever restores again.
+ */
+export function restoreMarker(runId: string, before: string[] = []): string {
+  return `${MARKER_PREFIX} ${[...before.filter((id) => id !== runId), runId].slice(-20).join(" ")}`;
+}
+
+/** The step a restore failed at: all the workflow (whose logs are public) gets to see. */
+export type RestoreStage = "check" | "download" | "decrypt" | "prepare" | "load" | "count";
+
+export class RestoreError extends Error {
+  constructor(
+    readonly stage: RestoreStage,
+    readonly detail: unknown,
+  ) {
+    super(`restore failed at ${stage}: ${detail instanceof Error ? detail.message : String(detail)}`);
+  }
+}
+
+async function stage<T>(name: RestoreStage, fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    throw err instanceof RestoreError ? err : new RestoreError(name, err);
+  }
 }
 
 async function databaseComment(databaseUrl: string): Promise<string | null> {
@@ -100,36 +158,35 @@ export async function tableCounts(databaseUrl: string): Promise<Record<string, n
 /**
  * Runs a restore: downloads and decrypts the backup, then loads it into the
  * scratch database (recreated empty first) or the live one. Once per
- * deployment: a restart of the deployment that already restored skips it,
- * so a crash later in the boot can't restore over newer writes. Returns a
- * line for the boot log.
+ * workflow run, whatever the deployment: a restart, redeploy or rollback that
+ * brings the request back skips it. Returns a line for the boot log; throws a
+ * RestoreError naming the stage that failed.
  */
 export async function runRestore(
   request: RestoreRequest,
   config: BackupConfig,
   databaseUrl: string,
-  deploymentId: string | undefined,
   fetchImpl: typeof fetch = fetch,
 ): Promise<string> {
   const targetUrl = request.target === "live" ? databaseUrl : scratchDatabaseUrl(databaseUrl);
   const target = databaseName(targetUrl);
-  const marker = restoreMarker(request.key, deploymentId);
+  const before = restoredRuns(await databaseComment(targetUrl).catch(() => null));
+  if (before.includes(request.runId)) return `skipped: run ${request.runId} already restored into ${target}`;
+  const marker = restoreMarker(request.runId, before);
 
-  if (deploymentId) {
-    const comment = await databaseComment(targetUrl).catch(() => null);
-    if (comment === marker) return `skipped: ${target} already holds ${request.key} (same deployment restarted)`;
-  }
-
-  const dump = await decryptBackup(await downloadBackup(config, request.key, fetchImpl), request.identity);
+  const encrypted = await stage("download", () => downloadBackup(config, request.key, fetchImpl));
+  const dump = await stage("decrypt", () => decryptBackup(encrypted, request.identity));
   if (request.target === "scratch") {
-    await withClient(maintenanceUrl(databaseUrl), async (server) => {
-      await server.query(`DROP DATABASE IF EXISTS ${pg.escapeIdentifier(target)} WITH (FORCE)`);
-      await server.query(`CREATE DATABASE ${pg.escapeIdentifier(target)}`);
-    });
+    await stage("prepare", () =>
+      withClient(maintenanceUrl(databaseUrl), async (server) => {
+        await server.query(`DROP DATABASE IF EXISTS ${pg.escapeIdentifier(target)} WITH (FORCE)`);
+        await server.query(`CREATE DATABASE ${pg.escapeIdentifier(target)}`);
+      }),
+    );
   }
-  await loadDump(dump, targetUrl, marker);
+  await stage("load", () => loadDump(dump, targetUrl, marker));
 
-  const counts = Object.entries(await tableCounts(targetUrl))
+  const counts = Object.entries(await stage("count", () => tableCounts(targetUrl)))
     .map(([table, n]) => `${table} ${n}`)
     .join(", ");
   return `restored ${request.key} into ${request.target === "live" ? "the live database" : "the scratch database"} ${target} (rows: ${counts || "no tables"})`;

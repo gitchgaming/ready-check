@@ -5,7 +5,8 @@ import { generateHybridIdentity, identityToRecipient } from "age-encryption";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { backupConfig, decryptBackup, dumpDatabase, encryptBackup, runBackup } from "../../src/lib/backup.js";
 import { pgTool } from "../../src/lib/postgres.js";
-import { runRestore, scratchDatabaseUrl, type RestoreRequest } from "../../src/lib/restore.js";
+import { RestoreError, runRestore, scratchDatabaseUrl, type RestoreRequest } from "../../src/lib/restore.js";
+import { stageRestore } from "../../src/lib/stageRestore.js";
 import { FILE_DB_PREFIX, TEMPLATE_DB, databaseUrl, dropDatabase, withServer } from "../../../../test/testDatabase.js";
 
 // Backups and restores end to end, with Postgres's real client tools
@@ -98,9 +99,11 @@ async function backUp(key = "prod/daily/tue.dump.age") {
   return bucket;
 }
 
-const request = (target: RestoreRequest["target"], key = "prod/daily/tue.dump.age"): RestoreRequest => ({
+const request = (target: RestoreRequest["target"], key = "prod/daily/tue.dump.age", runId = "101"): RestoreRequest => ({
   target,
   key,
+  runId,
+  issuedAt: new Date(),
   identity,
 });
 
@@ -119,7 +122,7 @@ describe.skipIf(!haveTools)("backups and restores", { timeout: 30_000 }, () => {
     const bucket = await backUp();
     await addTeam(liveUrl, "t2", "After Backup");
 
-    const note = await runRestore(request("scratch"), config, liveUrl, "dep-1", bucket.fetchImpl);
+    const note = await runRestore(request("scratch"), config, liveUrl, bucket.fetchImpl);
 
     expect(note).toMatch(new RegExp(`into the scratch database ${live}_restore \\(rows: .*RaidTeam 1`));
     expect(await teams(scratchDatabaseUrl(liveUrl))).toEqual(["Before Backup"]);
@@ -131,7 +134,7 @@ describe.skipIf(!haveTools)("backups and restores", { timeout: 30_000 }, () => {
     await addTeam(liveUrl, "t2", "After Backup");
     await query(liveUrl, `CREATE TABLE "AddedLater" (id int)`);
 
-    await runRestore(request("live"), config, liveUrl, "dep-1", bucket.fetchImpl);
+    await runRestore(request("live"), config, liveUrl, bucket.fetchImpl);
 
     expect(await teams(liveUrl)).toEqual(["Before Backup"]);
     const added = await query<{ t: string | null }>(liveUrl, `SELECT to_regclass('public."AddedLater"')::text AS t`);
@@ -141,17 +144,34 @@ describe.skipIf(!haveTools)("backups and restores", { timeout: 30_000 }, () => {
     expect(migrations.length).toBeGreaterThan(0);
   });
 
-  it("doesn't restore again when the same deployment restarts", async () => {
+  it("never lets the same Restore run restore twice, whatever the deployment", async () => {
     const bucket = await backUp();
-    await runRestore(request("live"), config, liveUrl, "dep-1", bucket.fetchImpl);
+    await runRestore(request("live", undefined, "101"), config, liveUrl, bucket.fetchImpl);
     await addTeam(liveUrl, "t2", "Written After Restore");
 
-    const note = await runRestore(request("live"), config, liveUrl, "dep-1", bucket.fetchImpl);
-
-    expect(note).toMatch(/^skipped: .*same deployment restarted/);
+    // A restart, redeploy or rollback that brings run 101's variables back.
+    const note = await runRestore(request("live", undefined, "101"), config, liveUrl, bucket.fetchImpl);
+    expect(note).toBe(`skipped: run 101 already restored into ${live}`);
     expect(await teams(liveUrl)).toEqual(["Before Backup", "Written After Restore"]);
-    // A new deployment restoring the same backup does restore it.
-    await runRestore(request("live"), config, liveUrl, "dep-2", bucket.fetchImpl);
+
+    // A new run does restore; run 101 stays refused after it.
+    await runRestore(request("live", undefined, "102"), config, liveUrl, bucket.fetchImpl);
+    expect(await teams(liveUrl)).toEqual(["Before Backup"]);
+    await addTeam(liveUrl, "t3", "Written Later");
+    expect(await runRestore(request("live", undefined, "101"), config, liveUrl, bucket.fetchImpl)).toMatch(/^skipped/);
+    expect(await teams(liveUrl)).toEqual(["Before Backup", "Written Later"]);
+  });
+
+  it("restores a copy staged for one run, opened only by that run's key", async () => {
+    const longTerm = await backUp();
+    const { key, identity: oneRun } = await stageRestore(config, "prod/daily/tue.dump.age", "103", identity, longTerm.fetchImpl);
+    expect(key).toBe("prod/restore/103.dump.age");
+    await addTeam(liveUrl, "t2", "After Backup");
+
+    await expect(runRestore(request("live", key, "103"), config, liveUrl, longTerm.fetchImpl)).rejects.toThrow(
+      /failed at decrypt/,
+    );
+    await runRestore({ ...request("live", key, "104"), identity: oneRun }, config, liveUrl, longTerm.fetchImpl);
     expect(await teams(liveUrl)).toEqual(["Before Backup"]);
   });
 
@@ -161,17 +181,17 @@ describe.skipIf(!haveTools)("backups and restores", { timeout: 30_000 }, () => {
     const otherKey = await generateHybridIdentity();
 
     await expect(
-      runRestore({ ...request("live"), identity: otherKey }, config, liveUrl, "dep-1", bucket.fetchImpl),
-    ).rejects.toThrow(/right private key/);
+      runRestore({ ...request("live"), identity: otherKey }, config, liveUrl, bucket.fetchImpl),
+    ).rejects.toThrow(/failed at decrypt: .*right private key/);
 
     bucket.objects.set("prod/daily/junk.dump.age", await encryptBackup(new TextEncoder().encode("not a dump"), recipient));
     await expect(
-      runRestore(request("live", "prod/daily/junk.dump.age"), config, liveUrl, "dep-1", bucket.fetchImpl),
-    ).rejects.toThrow(/pg_restore exited/);
+      runRestore(request("live", "prod/daily/junk.dump.age"), config, liveUrl, bucket.fetchImpl),
+    ).rejects.toSatisfy((err) => err instanceof RestoreError && err.stage === "load");
 
     await expect(
-      runRestore(request("live", "prod/daily/missing.dump.age"), config, liveUrl, "dep-1", bucket.fetchImpl),
-    ).rejects.toThrow(/download of prod\/daily\/missing.dump.age failed: 404/);
+      runRestore(request("live", "prod/daily/missing.dump.age"), config, liveUrl, bucket.fetchImpl),
+    ).rejects.toThrow(/failed at download: .*missing.dump.age failed: 404/);
 
     expect(await teams(liveUrl)).toEqual(["After Backup", "Before Backup"]);
   });

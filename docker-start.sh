@@ -10,6 +10,8 @@ node apps/bot/dist/backup-before-deploy.js || true
 # failed restore changes nothing (it's one transaction) and only logs, so the
 # bot still starts on the database it had.
 node apps/bot/dist/restore-from-backup.js || true
+# Nothing after the restore needs its key or request.
+unset RESTORE_AGE_IDENTITY RESTORE_BACKUP
 npx prisma migrate deploy
 node apps/bot/dist/deploy-commands.js
 # Icons are cosmetic, so a failed emoji upload doesn't stop boot.

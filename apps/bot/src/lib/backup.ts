@@ -125,6 +125,13 @@ export async function downloadBackup(
   return new Uint8Array(await res.arrayBuffer());
 }
 
+/** Deletes one object (the Restore workflow's one-run copy). Deleting one that's already gone succeeds. */
+export async function deleteBackup(config: BackupConfig, key: string, fetchImpl: typeof fetch = fetch): Promise<void> {
+  const request = await bucketClient(config).sign(objectUrl(config, key), { method: "DELETE" });
+  const res = await fetchImpl(request);
+  if (!res.ok && res.status !== 404) throw new Error(`Deleting ${key} failed: ${res.status} ${await res.text()}`);
+}
+
 /** Uploads a backup under each of `keys`. */
 export async function uploadBackup(
   config: BackupConfig,

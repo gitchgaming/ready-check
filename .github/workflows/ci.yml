@@ -91,7 +91,7 @@ jobs:
               const backup = await encryptBackup(await dumpDatabase(process.env.DATABASE_URL), await identityToRecipient(identity));
               const bucket = async () => new Response(backup);
               const config = { bucket: \"b\", endpoint: \"https://storage.example.com\", region: \"auto\", accessKeyId: \"k\", secretAccessKey: \"s\", prefix: \"prod\" };
-              const request = { target: \"scratch\", key: \"prod/daily/tue.dump.age\", identity };
-              console.log(await runRestore(request, config, process.env.DATABASE_URL, \"ci\", bucket));
+              const request = { target: \"scratch\", key: \"prod/daily/tue.dump.age\", runId: \"1\", issuedAt: new Date(), identity };
+              console.log(await runRestore(request, config, process.env.DATABASE_URL, bucket));
             "
           '

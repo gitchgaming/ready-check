@@ -147,40 +147,66 @@ boot log shows each upload.
 
 ### Restoring a backup
 
-Run the **Restore** workflow (GitHub → Actions → Restore → Run workflow):
+Run the **Restore** workflow (GitHub → Actions → Restore → Run workflow), then
+approve it when GitHub asks (its secrets sit in a protected Environment):
 
 - **environment**: production or staging.
 - **backup**: the backup's name in the bucket, e.g. `prod/daily/tue.dump.age`
-  (boot logs name each upload).
+  (boot logs name each upload). Only this environment's folder is accepted.
 - **target**: `scratch` (the default) restores into `<database>_restore`
   beside the live database and leaves the live one alone: the way to check
   that a backup opens and holds what it should, or to look at old data.
   `live` replaces the live database, and only runs with **confirm** set to
   `replace live database`.
 
-The database is private, so the workflow can't reach it. Instead it hands the
-service two temporary variables, `RESTORE_BACKUP` (`<target>:<backup>`) and
-`RESTORE_AGE_IDENTITY` (the private key, from the secret), which starts a
-deployment. That boot (`docker-start.sh`) first backs the live database up as
-usual, then restores (`apps/bot/src/restore-from-backup.ts`, `lib/restore.ts`)
-before migrations: it downloads and decrypts the backup, then loads it in
-**one transaction** (the public schema dropped and recreated, then the dump),
-so a restore that fails partway leaves the database exactly as it was. It logs
-`Restore finished: … (rows: <table> <count>, …)` or `Restore failed: …`; the
-workflow waits for that line, then deletes both variables and redeploys, so
-the key never stays on the service. A failed restore doesn't stop the bot.
+What happens:
 
-After a live restore, `prisma migrate deploy` brings the restored copy up to
-the current schema, as on any boot. Anything written after the backup was
-taken is lost, though the pre-restore backup (`prod/deploys/…`) still has it.
-A restart of the deployment that restored doesn't restore again (the database
-is marked with the deployment's id). A scratch database stays until the next
-scratch restore replaces it; nothing reads it.
+1. **In Actions**, the only place the long-term private key is used
+   (`apps/bot/src/stage-restore.ts`): the backup is downloaded, decrypted,
+   re-encrypted to a key made for this one run, and uploaded as
+   `prod/restore/<run id>.dump.age`. A leak on Railway during a restore can
+   then expose only that one copy, never the other backups.
+2. **On Railway**: the database is private, so the workflow can't reach it.
+   It sets two temporary variables on the service, `RESTORE_BACKUP`
+   (`<target>:<copy>:<run id>:<unix time>`) and `RESTORE_AGE_IDENTITY` (the
+   one-run key), which starts a deployment. That boot (`docker-start.sh`)
+   backs the live database up as usual, then restores
+   (`apps/bot/src/restore-from-backup.ts`, `lib/restore.ts`) before
+   migrations, and unsets both variables before anything else runs. The
+   restore loads the dump in **one transaction** (the public schema dropped
+   and recreated, then the dump), so a restore that fails partway leaves the
+   database exactly as it was. It logs `Restore finished: … (rows: <table>
+   <count>, …)`, or `Restore failed at the <step> step` with the details on
+   the next line, which the workflow doesn't copy: Actions logs are public,
+   and a database error can quote rows.
+3. **Clean-up**, whatever happened: the workflow deletes the one-run copy and
+   both variables and redeploys, so no key stays on the service.
 
-It needs these GitHub Actions secrets: `BACKUP_AGE_PRIVATE_KEY`, and a Railway
-project token for each environment it restores into, `RAILWAY_PRODUCTION_TOKEN`
-and `RAILWAY_STAGING_TOKEN` (Railway → project settings → Tokens, one per
-environment).
+A request is refused once its run has restored (each database's comment
+lists the last 20 Restore runs that restored into it) or once it's over an
+hour old, so a later redeploy or rollback that brings the variables back can
+never restore an old backup over newer data. After a live restore,
+`prisma migrate deploy` brings the restored copy up to the current schema, as
+on any boot. Anything written after the backup was taken is lost, though the
+pre-restore backup (`prod/deploys/…`) still has it. A scratch database stays
+until the next scratch restore replaces it; nothing reads it.
+
+**Setup**, once. The repository is public, so the workflow's secrets live in
+GitHub **Environments** (Settings → Environments), one per Railway
+environment, named `production` and `staging`. Each has:
+
+- Deployment branches: `main` only, so a workflow changed on another branch
+  can't read them. Required reviewers: the owner, so every run waits for
+  approval.
+- Secrets: `RAILWAY_TOKEN` (a project token for that Railway environment:
+  Railway → project settings → Tokens), `BACKUP_AGE_PRIVATE_KEY`, and the
+  bucket's `BACKUP_BUCKET`, `BACKUP_ENDPOINT`, `BACKUP_ACCESS_KEY_ID` and
+  `BACKUP_SECRET_ACCESS_KEY` (the same values the service has).
+- Optional variable `BACKUP_PREFIX`, if the service sets one (default `prod`).
+
+Backups are kept for up to 12 months (the monthly copies), including data of
+raiders who have since left or been anonymized; the website's privacy page
+should say so.
 
 ### By hand
 
