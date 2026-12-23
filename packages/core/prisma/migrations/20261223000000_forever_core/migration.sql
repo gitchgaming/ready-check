@@ -138,10 +138,10 @@ CREATE TABLE "RosterCharacter" (
 CREATE TABLE "Character" (
     "id" UUID NOT NULL,
     "personId" UUID NOT NULL,
-    "name" TEXT NOT NULL,
+    "firstName" TEXT NOT NULL,
+    "lastName" TEXT NOT NULL,
     "realm" TEXT NOT NULL,
     "class" "WowClass" NOT NULL,
-    "released" BOOLEAN NOT NULL DEFAULT false,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "Character_pkey" PRIMARY KEY ("id")
@@ -330,13 +330,6 @@ ALTER TABLE "Guild" ADD CONSTRAINT "guild_weekly_reset"
 -- Rule team_member_name: Discord's nickname limit.
 ALTER TABLE "TeamMember" ADD CONSTRAINT "team_member_name"
   CHECK (char_length("nameOnTeam") <= 32);
-
--- Rule character_name_unique: unique per realm among unreleased characters,
--- in lower case without folding accents. pg_c_utf8 lowers every letter,
--- accented ones included, whatever the database's own locale.
-CREATE UNIQUE INDEX "character_name_unique" ON "Character"
-  (lower("realm" COLLATE pg_c_utf8), lower("name" COLLATE pg_c_utf8))
-  WHERE NOT "released";
 
 -- Rule audit_actor: SYSTEM entries name no person; PERSON and AGENT ones do.
 ALTER TABLE "AuditLog" ADD CONSTRAINT "audit_actor"

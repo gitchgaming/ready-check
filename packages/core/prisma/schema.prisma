@@ -345,19 +345,18 @@ enum WowClass {
   WARRIOR
 }
 
-// One WoW character, shared across guilds.
-// Rule character_name_unique: a name is unique per realm among characters
-// that aren't released, compared in lower case without folding accents (Arthás
-// and Arthas are two names). Names are lowered with the pg_c_utf8 collation,
-// so the database's own locale doesn't matter.
+// One WoW character, shared across guilds. Forever gives every character a
+// first and a last name, 2 to 12 letters each; views choose which to show.
+// Names aren't unique here: within a guild, no two members' characters share
+// a full name (ignoring capitals, not accents), which core checks, since it
+// spans tables.
 model Character {
   id        String   @id @default(uuid()) @db.Uuid
   personId  String   @db.Uuid
-  name      String
+  firstName String
+  lastName  String
   realm     String
   class     WowClass
-  // Set by "forget me"; a released character's name is free again.
-  released  Boolean  @default(false)
   createdAt DateTime @default(now())
 
   person  Person               @relation(fields: [personId], references: [id])

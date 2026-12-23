@@ -4,51 +4,20 @@ import { UNIQUE, expectRefused, makeCharacter, makeGuild, makePerson, prisma, re
 beforeEach(resetC1);
 
 describe("Character names", () => {
-  it("are unique per realm, ignoring capitals", async () => {
-    const holder = await makePerson();
-    const claimer = await makePerson();
-    await makeCharacter(holder.id, { name: "Thrallgrim", realm: "Forever" });
-    await expectRefused(makeCharacter(claimer.id, { name: "thrallgrim", realm: "Forever" }), UNIQUE);
-    await expectRefused(makeCharacter(claimer.id, { name: "THRALLGRIM", realm: "Forever" }), UNIQUE);
-    // The holder can't add it twice either.
-    await expectRefused(makeCharacter(holder.id, { name: "Thrallgrim", realm: "Forever" }), UNIQUE);
-  });
-
-  it("can repeat on another realm", async () => {
-    const person = await makePerson();
-    await makeCharacter(person.id, { name: "Thrallgrim", realm: "Forever" });
-    await makeCharacter(person.id, { name: "Thrallgrim", realm: "Eternal" });
+  // Names are unique only within a guild, among its members' characters.
+  // That spans tables, so core checks it (phase 1); the database allows any.
+  it("can repeat across people, since uniqueness is per guild", async () => {
+    await makeCharacter((await makePerson()).id, { firstName: "Thrallgrim", lastName: "Stormborn" });
+    await makeCharacter((await makePerson()).id, { firstName: "Thrallgrim", lastName: "Stormborn" });
     expect(await prisma.character.count()).toBe(2);
   });
 
-  it("keep accents apart, as the game does (Arthás and Arthas are two names)", async () => {
-    await makeCharacter((await makePerson()).id, { name: "Arthas" });
-    await makeCharacter((await makePerson()).id, { name: "Arthás" });
-    // Lower case still applies to accented letters.
-    await expectRefused(makeCharacter((await makePerson()).id, { name: "ARTHÁS" }), UNIQUE);
-  });
-
-  it("don't clash with a character released by “forget me”, so it can be claimed again", async () => {
-    const forgotten = await makePerson();
-    const returning = await makePerson();
-    await makeCharacter(forgotten.id, { name: "Thrallgrim", released: true });
-    await makeCharacter(returning.id, { name: "Thrallgrim" });
-    // Released twice over is fine too: released rows never count.
-    await makeCharacter((await makePerson()).id, { name: "thrallgrim", released: true });
-    expect(await prisma.character.count()).toBe(3);
-  });
-
-  it("clash again if a released character is taken back while its name is in use", async () => {
-    const forgotten = await makePerson();
-    const released = await makeCharacter(forgotten.id, { name: "Thrallgrim", released: true });
-    await makeCharacter((await makePerson()).id, { name: "Thrallgrim" });
-    await expectRefused(prisma.character.update({ where: { id: released.id }, data: { released: false } }), UNIQUE);
-  });
-
-  it("are checked on rename, not only on insert", async () => {
-    await makeCharacter((await makePerson()).id, { name: "Thrallgrim" });
-    const other = await makeCharacter((await makePerson()).id, { name: "Healbot" });
-    await expectRefused(prisma.character.update({ where: { id: other.id }, data: { name: "THRALLGRIM" } }), UNIQUE);
+  it("keep accented letters as typed (Arthás stays Arthás)", async () => {
+    const row = await makeCharacter((await makePerson()).id, { firstName: "Arthás", lastName: "Menethîl" });
+    expect(await prisma.character.findUniqueOrThrow({ where: { id: row.id } })).toMatchObject({
+      firstName: "Arthás",
+      lastName: "Menethîl",
+    });
   });
 });
 

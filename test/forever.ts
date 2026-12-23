@@ -150,7 +150,8 @@ export async function makeCharacter(
     data: {
       id,
       personId: person.id,
-      name: "Thrallgrim",
+      firstName: "Thrallgrim",
+      lastName: "Stormborn",
       realm: "Forever",
       class: "WARRIOR",
       ...over,

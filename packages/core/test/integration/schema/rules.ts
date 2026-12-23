@@ -15,7 +15,7 @@ import { prisma } from "@ready-check/core/db.js";
 //   RosterCharacter.teamMemberId + teamId + personId (one combined link to
 //     TeamMember) and characterId + personId (one combined link to Character),
 //     isMain, endedAt
-//   Character.name, realm, class (DRUID | …), released
+//   Character.firstName, lastName, realm, class (DRUID | …)
 //   CharacterSpec.spec, role (TANK | HEALER | DAMAGE), slot (MAIN | OFF)
 //   GuildCharacterNote.guildId, characterId, officerNote
 // The audit tables' append-only rights are C3's, so they're tested there.
@@ -68,17 +68,17 @@ export function makeTeam(guildId: string, name = `Team ${next()}`) {
 
 export function makeCharacter(
   personId: string,
-  data: { name?: string; realm?: string; released?: boolean } = {},
+  data: { firstName?: string; lastName?: string; realm?: string } = {},
 ) {
   // Names are letters only (a core rule), so the default spells the serial out in letters.
   const letters = (n: number) => [...String(n)].map((d) => "abcdefghij"[Number(d)]).join("");
   return prisma.character.create({
     data: {
       personId,
-      name: data.name ?? `Char${letters(next())}`,
+      firstName: data.firstName ?? `Char${letters(next())}`,
+      lastName: data.lastName ?? "Stormborn",
       realm: data.realm ?? "Forever",
       class: "DRUID",
-      released: data.released ?? false,
     },
   });
 }

@@ -275,10 +275,9 @@ over from SQLite.
   `micromamba create -p /tmp/pg18 -c conda-forge postgresql=18`, then
   `PG_BIN=/tmp/pg18/bin npm test`. When Railway's Postgres major changes,
   bump the image's `postgresql18-client` and CI's client too.
-- Character names compare as `lower(name COLLATE pg_c_utf8)`, which lowers
-  accented letters whatever the database's locale. embedded-postgres's server
-  is SQL_ASCII, where that collation doesn't exist, so `test/globalSetup.ts`
-  creates the template database as UTF8 (as Railway's and CI's are).
+- embedded-postgres's server is SQL_ASCII, where `lower()` skips accented
+  letters, so `test/globalSetup.ts` creates the template database as UTF8,
+  as Railway's and CI's are.
 - Prisma refuses `migrate reset` when an AI agent runs it, so `test/globalSetup.ts`
   drops and recreates the template database itself, then runs `migrate deploy`.
 - Prisma 7 generates the client into `packages/core/src/generated/prisma/`
