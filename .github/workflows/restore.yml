@@ -159,7 +159,9 @@ jobs:
           # Deleting a variable may start a deployment by itself; if not, start one,
           # so no running container keeps the key in its environment.
           sleep 20
-          if [ "$(latest)" = "$before" ]; then railway redeploy -y -s "$SERVICE" > /dev/null; fi
+          # A redeploy fails while the latest deployment is still waiting or building;
+          # that one then starts without the variables anyway, so carry on to the check.
+          if [ "$(latest)" = "$before" ]; then railway redeploy -y -s "$SERVICE" > /dev/null || true; fi
           if railway variable list -s "$SERVICE" --json | jq -e 'has("RESTORE_AGE_IDENTITY") or has("RESTORE_BACKUP")' > /dev/null; then
             echo "::error::The restore variables are still set on $SERVICE: delete them on Railway by hand."
             exit 1
