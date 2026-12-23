@@ -9,6 +9,6 @@ describe("each test file's database", () => {
     const [{ name }] = await prisma.$queryRaw<{ name: string }[]>`SELECT current_database() AS name`;
     expect(name.startsWith(FILE_DB_PREFIX)).toBe(true);
     expect(name).not.toBe(TEMPLATE_DB);
-    expect(await prisma.raidTeam.count()).toBe(0);
+    expect(await prisma.person.count()).toBe(0);
   });
 });

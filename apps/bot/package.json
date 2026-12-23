@@ -2,7 +2,7 @@
   "name": "@ready-check/bot",
   "version": "0.1.0",
   "private": true,
-  "description": "The Discord bot: commands, buttons and posts, on top of the shared core.",
+  "description": "The Discord bot, on top of the shared core.",
   "type": "module",
   "dependencies": {
     "@ready-check/core": "0.1.0"

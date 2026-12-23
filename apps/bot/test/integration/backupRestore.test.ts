@@ -43,12 +43,12 @@ async function query<T extends pg.QueryResultRow>(url: string, sql: string) {
 }
 
 const teams = async (url: string) =>
-  (await query<{ name: string }>(url, `SELECT name FROM "RaidTeam" ORDER BY name`)).map((r) => r.name);
+  (await query<{ name: string }>(url, `SELECT name FROM "Guild" ORDER BY name`)).map((r) => r.name);
 
 const addTeam = (url: string, id: string, name: string) =>
   query(
     url,
-    `INSERT INTO "RaidTeam" (id, "guildId", "roleId", name, timezone, "channelId") VALUES ('${id}', 'g', 'role-${id}', '${name}', 'America/Chicago', 'c')`,
+    `INSERT INTO "Guild" (id, "serverId", name, timezone) VALUES (gen_random_uuid(), 'server-${id}', '${name}', 'America/Chicago')`,
   );
 
 /** A bucket in memory: PUTs store, GETs return. */
@@ -124,7 +124,7 @@ describe.skipIf(!haveTools)("backups and restores", { timeout: 30_000 }, () => {
 
     const note = await runRestore(request("scratch"), config, liveUrl, bucket.fetchImpl);
 
-    expect(note).toMatch(new RegExp(`into the scratch database ${live}_restore \\(rows: .*RaidTeam 1`));
+    expect(note).toMatch(new RegExp(`into the scratch database ${live}_restore \\(rows: .*Guild 1`));
     expect(await teams(scratchDatabaseUrl(liveUrl))).toEqual(["Before Backup"]);
     expect(await teams(liveUrl)).toEqual(["After Backup", "Before Backup"]);
   });

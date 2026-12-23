@@ -18,7 +18,9 @@ import {
   type Role,
   type StringSelectMenuInteraction,
 } from "discord.js";
-import { CHANNEL_ID, GUILD_ID, ROLE_ID } from "./db.js";
+export const GUILD_ID = "guild-1";
+export const ROLE_ID = "role-team";
+export const CHANNEL_ID = "channel-1";
 
 let nextId = 1000;
 const snowflake = () => String(nextId++);
@@ -250,6 +252,7 @@ function baseInteraction({ userId = "user-1", guild = null, officer = false, cha
     isAutocomplete: () => false,
     isButton: () => false,
     isStringSelectMenu: () => false,
+    isMessageComponent: () => false,
     async reply(payload: unknown) {
       if (recorded.replied) throw new Error("Interaction has already been acknowledged.");
       recorded.replied = true;
@@ -362,7 +365,7 @@ export function fakeAutocomplete({
 export type FakeButton = ButtonInteraction & Recorded;
 
 export function fakeButton(customId: string, base: BaseOptions = {}) {
-  const interaction = Object.assign(baseInteraction(base), { customId, isButton: () => true });
+  const interaction = Object.assign(baseInteraction(base), { customId, isButton: () => true, isMessageComponent: () => true });
   return interaction as unknown as FakeButton;
 }
 
@@ -373,6 +376,7 @@ export function fakeSelect(customId: string, values: string[], base: BaseOptions
     customId,
     values,
     isStringSelectMenu: () => true,
+    isMessageComponent: () => true,
   });
   return interaction as unknown as FakeSelect;
 }

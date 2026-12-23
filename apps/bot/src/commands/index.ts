@@ -1,11 +1,4 @@
 import type { AutocompleteInteraction, ChatInputCommandInteraction, Client } from "discord.js";
-import * as attendance from "./attendance.js";
-import * as howitworks from "./howitworks.js";
-import * as name from "./name.js";
-import * as raidlead from "./raidlead/index.js";
-import * as roster from "./roster.js";
-import * as schedule from "./schedule.js";
-import * as timezone from "./timezone.js";
 
 export interface Command {
   data: { name: string; toJSON: () => unknown };
@@ -13,4 +6,7 @@ export interface Command {
   autocomplete?: (interaction: AutocompleteInteraction) => Promise<void>;
 }
 
-export const commands: Command[] = [attendance, schedule, roster, timezone, name, howitworks, raidlead];
+// Today's raid commands were removed in phase 0 of the Forever raiding rework;
+// phase 2 rebuilds them on the new model. With none here, deploy-commands
+// clears the list Discord shows.
+export const commands: Command[] = [];

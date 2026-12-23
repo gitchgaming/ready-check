@@ -1,8 +1,17 @@
-import type { Client } from "discord.js";
+import type { Client, Guild } from "discord.js";
 import type { MemberDirectory } from "@ready-check/core/accessControl.js";
 
 /** Servers whose startup member fetch has finished. */
 const cachedServers = new Set<string>();
+
+/**
+ * Fetches the full member list only when the cache is incomplete. Discord's member
+ * events keep the cache current after that, so repeated full fetches are avoided.
+ * Never fetch per request: it hits Discord's gateway rate limit.
+ */
+export async function ensureMembersCached(guild: Guild): Promise<void> {
+  if (guild.members.cache.size < guild.memberCount) await guild.members.fetch();
+}
 
 /** Called once a server's startup member fetch finishes; member events keep it current after that. */
 export function markMembersCached(serverId: string): void {

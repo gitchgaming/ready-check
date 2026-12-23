@@ -1,8 +1,12 @@
 # ready-check
 
-Discord bot for WoW raid attendance. A raid team is a Discord role; everyone with
-the role is assumed to attend every raid unless they call out. See README.md for
-the user-facing command reference.
+Discord bot (and, from phase 0c, a website) for WoW raid rosters and
+attendance, being rebuilt for Forever raiding: guilds with mapped officer
+and guild leader roles, teams of Raiders, Trials and Free Lancers, and each
+player's characters. The plan is the "Forever raiding: attendance and
+roster rework" doc (linked from `docs/future-features.md`). Phase 0 removed
+today's raid commands and views (C4), so `main`'s bot has no commands until
+phase 2 rebuilds them; production keeps its last release until a new one.
 
 ## Stack and commands
 
@@ -34,67 +38,43 @@ over from SQLite.
 
 ## Layout
 
-- `apps/bot/src/commands/` — `attendance` (call-outs; toggles with a date), `schedule`, `roster` (read-only; raider),
-  `timezone` (a raider's own zone, core's `userSettings.ts`), `name` (a
-  raider's per-team name, core's `raiderNames.ts`), `howitworks`
-  (the guide, `buildHowItWorksMessage`), and
-  `raidlead/` (officer): `index.ts` builds the command and routes by
-  "group sub" key; `team.ts`, `nights.ts`, `raid.ts` hold the handlers.
-- `apps/bot/src/interactions/` — `router.ts` (routes every interaction by command name
-  or customId prefix; `index.ts` only sets up the client), then the select and
-  button handlers. State lives in the customId:
-  `attendance:btn:<teamId>:<raidId>` (public date buttons),
-  `attendance:help:<teamId>` (Next Up's "How it works" select, value `guide`),
-  `attendance:pub:<teamId>` (public "See more dates" select, value `more`;
-  `roster:<raidId>` from posts drawn before its roster options were dropped),
-  `attendance:cal:<teamId>:<offset>` (personal date select, value is a raid id),
-  `attendance:ros:<teamId>:<raidId>` (personal view's per-day Roster button),
-  `attendance:in:<teamId>:<raidId>[:t]` (`/attendance`'s Back in button; only
-  ever switches back in, so a stale view can't call anyone out; `:t` redraws
-  only that team, for a view narrowed by `team:`),
-  `attendance:undo:<teamId>:<raidId>:<in|out>:<view>` (a confirmation's Undo;
-  sets the named state, never toggles, then redraws `view`: `s` the Status
-  reply, `a` `/attendance`, `t` `/attendance` for that team only,
-  `c<offset>` `/schedule`),
-  `mynav:<dir>:<teamId>:<offset>`,
-  `teamdelete:<confirm|abort>:<teamId>`,
-  `raidlead:cancel:<raidId>:<1|0>`, `raidlead:remove:<raidId>` (`raid add`'s
-  Undo), `raidlead:readd:<teamId>:<unix seconds>` (a removed one-off, back
-  without its call-outs) and `raidlead:att:<raidId>:<userId>:<out|in>`
-  (officers' Undo buttons on `raid add`, `raid cancel`, `raid remove` and
-  `/raidlead attendance`; each sets the named state, never toggles).
 - npm workspaces (phase 0a of the Forever raiding rework). Bot code imports
   core by package name, a file at a time (`@ready-check/core/time.js`); core
   never imports the bot. Shared compiler options live in `tsconfig.base.json`,
   and the root `tsconfig.json` only references the workspaces. Tests and `tsx`
   scripts run core from `src/` (a Vitest alias; the `source` export
   condition), the built bot from `dist/`.
+- `apps/bot/src/commands/index.ts` — the `Command` shape and the registered
+  list, empty since C4.
+- `apps/bot/src/interactions/router.ts` — routes slash commands and
+  autocomplete by command name (`index.ts` only sets up the client). Every
+  button or select gets `RETIRED_VIEW_REPLY` privately: the only components
+  in Discord are the old views' posts.
 - `packages/core/` — `prisma/` (schema and migrations) and, in `src/`, `db.ts`,
-  `scheduler.ts` (instance generation and paging), `roster.ts`, `pickers.ts`
-  (all autocomplete), `access.ts`, `classes.ts` (class/type role names),
-  `emojis.ts` (loads application emojis by name), `time.ts`, `weekdays.ts`,
-  `userSettings.ts`, `raiderNames.ts`.
-- The Forever raiding tables (C1 of the rework; nothing uses them yet) sit in
-  `schema.prisma` beside today's six, which C4 drops: `Person`, `Session`,
-  `Guild`, `GuildRole`, `GuildMember`, `Team`, `TeamMember` (one player's
-  place on a team), `RosterCharacter` (one of their characters on it, main or
-  alt), `Character`, `CharacterSpec`, `GuildCharacterNote`, `AuditLog`,
-  `AuditText`. Rules Prisma can't express are hand-written SQL at the end of
-  their migration (`20261223000000_forever_core`), each named in a `Rule`
-  comment in the schema; the partial unique indexes use Prisma's
-  `partialIndexes` preview feature, so `migrate dev` keeps them. Their rule
-  tests are in `packages/core/test/integration/schema/`, and their factories
-  (fixed UUIDs) in `test/forever.ts`.
-- Access for the Forever model (C2) is core's `accessControl.ts`: one
-  action table (`ACTION_RULES`), deny by default. `guildStanding` ranks a
-  person in a guild (outsider, visitor, pending, member, officer, guild
-  leader) from their `GuildMember` row, the guild's `GuildRole` mappings (only
-  in the guild's own server) and a `MemberDirectory`, which the bot builds
-  from its member cache (`apps/bot/src/lib/memberDirectory.ts`). While a
-  server's cache isn't complete, only an actor's own-data actions pass. The
-  server owner may only create guilds and map the guild leader role. Today's
-  commands keep `access.ts`'s `isOfficer` until C4 replaces them. The access
-  matrix test is in `packages/core/test/integration/access/`.
+  `accessControl.ts`, `audit.ts`, `guildRoles.ts`, `appRole.ts`, `emojis.ts`
+  (loads application emojis by name) and `time.ts` (Discord timestamps,
+  time parsing, zone names; kept for phase 2).
+- The schema is the Forever model (C1): `Person`, `Session`, `Guild`,
+  `GuildRole`, `GuildMember`, `Team`, `TeamMember` (one player's place on a
+  team), `RosterCharacter` (one of their characters on it, main or alt),
+  `Character`, `CharacterSpec`, `GuildCharacterNote`, `AuditLog`,
+  `AuditText`. C4 dropped today's six tables (`20261224000000_drop_old_views`).
+  Rules Prisma can't express are hand-written SQL at the end of their
+  migration (`20261223000000_forever_core`), each named in a `Rule` comment
+  in the schema; the partial unique indexes use Prisma's `partialIndexes`
+  preview feature, so `migrate dev` keeps them. Their rule tests are in
+  `packages/core/test/integration/schema/`, and their factories (fixed
+  UUIDs) in `test/forever.ts`.
+- Access (C2) is core's `accessControl.ts`: one action table
+  (`ACTION_RULES`), deny by default. `guildStanding` ranks a person in a
+  guild (outsider, visitor, pending, member, officer, guild leader) from
+  their `GuildMember` row, the guild's `GuildRole` mappings (only in the
+  guild's own server) and a `MemberDirectory`, which the bot builds from its
+  member cache (`apps/bot/src/lib/memberDirectory.ts`, with
+  `ensureMembersCached`). While a server's cache isn't complete, only an
+  actor's own-data actions pass. The server owner may only create guilds and
+  map the guild leader role. The access matrix test is in
+  `packages/core/test/integration/access/`.
 - Audit (C3): core's `audit.ts` `withAudit` runs a change and its audit row
   in one transaction; `guildRoles.ts` maps and unmaps guild roles (the first
   audited change), refusing @everyone and bot-managed roles (`RoleNotMappable`;
@@ -108,169 +88,40 @@ over from SQLite.
   (`test/databasePerFile.ts`); `ownerSql` in `test/testDatabase.ts` does what
   only the owner may, such as emptying the audit tables. Their tests are in
   `packages/core/test/integration/audit/`.
-- `apps/bot/src/lib/` — `scheduler.ts` (re-exports core's, plus the hourly
-  sync's re-render and the schedule message render), `embeds.ts`,
-  `attendance.ts`, `lanes.ts` (staging's main/branch lane and database
-  choice), `railway.ts` (staging CLI helper), `backup.ts` (encrypted `pg_dump`
-  backups to a Railway bucket), `restore.ts` (a backup back, at boot, while
-  the Restore workflow asks; once per run, refused after an hour),
-  `stageRestore.ts` (the workflow's re-encryption to a one-run key), `postgres.ts` (database URLs and Postgres's
-  client tools), `release.ts` (production's version, baked in at build
-  from the release commit's `release.json`), `guilds.ts`.
+- `apps/bot/src/lib/` — `memberDirectory.ts`, `lanes.ts` (staging's
+  main/branch lane and database choice), `railway.ts` (staging CLI helper),
+  `backup.ts` (encrypted `pg_dump` backups to a Railway bucket), `restore.ts`
+  (a backup back, at boot, while the Restore workflow asks; once per run,
+  refused after an hour), `stageRestore.ts` (the workflow's re-encryption to
+  a one-run key), `postgres.ts` (database URLs and Postgres's client tools),
+  `release.ts` (production's version, baked in at build from the release
+  commit's `release.json`), `guilds.ts`.
 - `apps/bot/src/prepare-db.ts` + `docker-start.sh` — the container boot; the
   other top-level `apps/bot/src/*.ts` files are the npm scripts' entry points.
-- `assets/emojis/` — images uploaded as application emojis by `deploy-emojis`.
+- `assets/emojis/` — images uploaded as application emojis by `deploy-emojis`
+  (the old views' icons, kept for phase 2).
 - `test/` — the shared test harness; each workspace's tests are in its own
   `test/` (see Testing).
 - `branding/` — the app icon (PNG + SVG); upload it as each Discord app's icon.
 
 ## Decisions to keep
 
-- Officers = guild owner or anyone with Manage Events. `/raidlead` uses that as
-  its default member permission so Discord hides it from raiders; handlers and
-  buttons re-check with `isOfficer` because admins can override visibility.
-  Officers can view every team (`viewableTeams`, oldest first, their own
-  teams first, so `/schedule` and `/roster` default to a team they're on).
-  `/raidlead` subcommands (all but `team setup`, which takes the `role:` it
-  creates the team from, and `attendance`, whose picker covers the raider's
-  teams) take an optional `team:` picker last (Discord puts
-  required options first). `pickTeam` (`raidlead/shared.ts`) uses the pick (an
-  id, or a typed team name), else the server's only team, else the officer's
-  only team, else asks: these commands change things, so it never guesses.
-- Raider commands take at most a date and a team. The team comes from the
-  user's roles; `/schedule` and `/roster` have an optional `team:` for raiders
-  on several teams (and officers), while `/attendance` covers all their teams.
-  `/timezone` and `/name` are the settings a raider keeps. Every reply to a raider is private.
-- Every view labels its team with `teamDisplayName` (the team's name, else its
-  role's name), as a small-caps "TEAM · LABEL" line (NEXT UP, SCHEDULE,
-  ROSTER, YOUR SCHEDULE, YOUR ATTENDANCE); never a hard-coded "Raid".
-  Confirmations use one wording everywhere: "❌ You're out for **<date>**." /
-  "✅ You're back in for **<date>**.", the date as `raidTime`
-  (`confirmation` in `embeds.ts`); an officer's change for someone else reads
-  "❌ <@user> is out for **<date>**." (`officerAttendanceReply`). Every change a raider makes gets one
-  privately, with an Undo button (the Status reply; a notice on top of
-  `/attendance` and `/schedule`), so a misclick is one click to fix.
-- Discord can't personalize a shared message, so the public schedule message
-  never pages or shows per-viewer state. Personal views (`/schedule`) are
-  ephemeral and carry their state in customIds. The public message has one
-  button per visible date for one-click toggling, plus a select whose one
-  option, **See more dates**, opens the personal view, where each day has a
-  Roster button. (It used to list each Coming Up raid's roster too; those
-  options were plain text in team time, so their times didn't match the
-  timestamps beside them for anyone elsewhere.) The personal select
-  lists every open raid (cap 25) with the viewer's status. Re-rendering the
-  public message after each interaction resets its select.
-- Class and raid-type roles are matched by role name (`classes.ts`), not
-  configured per team. The roster counts each raider once, by type priority
-  Tank > Healer > Damage (DPS, Wizards and Phys count as Damage). `Offtank` and
-  `Offheals` roles mark a damage main's off-spec (`OFF_SPECS`); alone they mean Damage.
-  The schedule counts raiders with no type role as Damage and lists class-less
-  ones on an unlabelled last line; `/roster` without a date does the same.
+- Today's views (the schedule post, `/attendance`, `/schedule`, `/roster`,
+  `/timezone`, `/name`, `/howitworks`, `/raidlead`) were removed in C4. Their
+  design decisions (Components V2 layout, role targets, confirmations and
+  Undo, timestamps) are in `git show 357cee4:CLAUDE.md` → Decisions to keep,
+  for phase 2 to reuse or replace.
+- Every date or time in message text is a Discord timestamp (`raidTime` in
+  `time.ts`), so each viewer sees their own timezone. Never the server
+  clock, which is UTC.
+- V2 message text pings mentions, so messages always send
+  `allowedMentions: { parse: [] }` unless a ping is meant.
 - Icons are application emojis (owned by the bot, not a server), uploaded from
   `assets/emojis/` by `deploy-emojis` and looked up by name — IDs differ between the
   dev and production apps, so never hard-code them.
-- Schedule messages use Components V2. The public one (design 9a) is two
-  containers: **Next Up** (next raid: attendance bar, role summary, attending
-  roster in Tanks/Healers/Damage sections (small-text headings, then one
-  normal-size line per class with names as inline-code chips), Called Out block, one Status ⇄ button on its own line,
-  then a "How it works" select (`attendance:help:<teamId>`) whose one option privately shows the `/howitworks` guide;
-  accent = raid status) and
-  **Coming Up** (one section per later raid with its own button, then the
-  "See more dates" select). The personal view (`buildCalendarMessage`) is one
-  container under a small-caps "TEAM · YOUR SCHEDULE" label, days between
-  dividers: each day is Coming Up's line (`raidLine`) plus the viewer's own
-  status and called-out chips, with a Roster button beside it (cancelled days
-  are text only). Someone not on the roster gets it view-only, without the
-  select. V2 caps a message at 40 components and 4,000 text characters, so
-  at most `MAX_PUBLIC_DAYS` = 9 raids show: Next Up plus `displayCount` (the
-  `coming-up` option, default 3, max `MAX_COMING_UP` = 8) — and class lines
-  truncate with "…and N more". V2 text pings mentions, so these messages always
-  send `allowedMentions: { parse: [] }`.
-- `/attendance` (was `/callout`) is private. Without a date it's one container
-  per team the user is on (`buildAttendanceMessage`): "TEAM · YOUR ATTENDANCE",
-  "You're in for X of the next N raids", then each open raid they're called
-  out of as Coming Up's line with a Back in button (capped by the 40-component
-  limit, the rest pointed at `/schedule`). With a date it toggles and shows the
-  same view under a confirmation. Its picker uses the schedule select's words
-  (`PICK_TO_CALL_OUT` / `PICK_TO_COME_BACK`) after a dash, since autocomplete
-  choices have no description. An optional `team:` (the user's own teams only;
-  officers get no extra teams here) narrows both the view and the picker.
-- There's no roster post any more: the schedule post shows the next raid's
-  roster. `/roster` is read-only and private for everyone: with a date it's that
-  raid's card (`buildRaidRosterCard`, Next Up minus the button); without one it's
-  one team's whole roster in Next Up's sections (`buildTeamRosterCard`). Its
-  date picker skips cancelled raids, which have no roster (as
-  `/schedule`'s Roster buttons do). The bot sends no embeds; every
-  view is a V2 container.
-- Each team has a raid size, 20 or 25 (`raidSize`, the `size` option on
-  `team setup`/`team settings`, default 25), with fixed role targets
-  (`roleTargets` in `classes.ts`): Tanks need 2 / want 3, Healers 4 / 5,
-  Damage wants the rest and needs 2 fewer. A role is 🟢 at its want, 🟡 at
-  its need, 🔴 below, shown as in/want with a dot on every Next Up role. The
-  raid's status (accent, Coming Up dot, bar color) is headcount only: 🟢 at
-  the size, 🟡 up to 2 under, 🔴 more. The bar is 10 segments in that color,
-  filled for raiders in out of the size, outlined (`seg_empty`) for open spots.
-  Officer-set targets are a possible later step (`docs/future-features.md`).
-- A cancelled raid stays in the Next Up spot until it closes (a few hours
-  after its start), rather than promoting the next raid.
-- Attendance rows exist only for call-outs (status "OUT"); attending = no row.
-  Call-outs are only displayed/counted for current role holders.
-- Raids are generated from weekly nights (`RaidSlot`, called "nights" in the
-  UI) and upserted hourly. Never delete a generated raid — the sync recreates
-  it. `cancelled` keeps it visible as 🚫 Cancelled; `raid cancel` toggles, for
-  any raid. A one-off raid (`oneOff`, from `/raidlead raid add`) added by
-  mistake can also be deleted with its call-outs by `raid remove`, whose
-  picker lists only one-offs (`removeChoices`, `removeOneOff` in `raid.ts`);
-  `raid add`'s Undo does the same.
-  The exception is a team's final raid date (`finalRaidDate`, "yyyy-MM-dd" in
-  team time, set or cleared with `team settings final-raid:`): the sync
-  generates nothing after it (`scheduleCutoff`) and deletes open raids after it;
-  closed raids stay as attendance history.
-  Removing a weekly night (`nights remove`) is the other: its upcoming
-  non-one-off raids go with it, since nothing would generate them again.
-  Changing one's time (`nights edit`) moves those raids with their
-  call-outs, so the sync matches them instead of adding new ones. A night
-  never changes day: that's a remove and an add, by the user's choice.
-- Changing a team's timezone never moves a raid: `changeTeamTimezone`
-  (`scheduler.ts`) rewrites each weekly night to the same moment in the new
-  zone, so the sync matches the raids it already made. Where the zones change
-  clocks on different dates, those weeks' raids shift to the night's new time
-  with their call-outs, and the final raid date moves later if its last raid
-  would fall past it.
-- Every date or time in message text is a Discord timestamp (`raidTime`
-  in `time.ts`), so each viewer sees their own timezone: full (`F`, the only
-  style with a weekday) where it has room, short (`s`, "10/14/26, 8:00 PM")
-  wherever it would wrap on a phone beside a button (Coming Up, `/schedule`
-  days, confirmations). The Next Up heading keeps the full style. Tapping a short one shows
-  the full date. Plain text Discord shows as is (autocomplete choices, select
-  options) can't follow the viewer, and Discord never tells a bot a user's
-  timezone, so it uses the zone the viewer set with `/timezone` (`UserSetting`,
-  `userTimezone`), else team time, always with the zone's short name
-  (`formatRaidLabel`: `Tue, Oct 6 · 8:00 PM CDT`). The public message is
-  shared, so it holds no plain-text times at all, and its Status note stays
-  one line: the `/timezone` pointer goes under the private Status reply
-  (`timezoneTip`), only for raiders who haven't set a zone. Weekly nights, which are rules, stay in
-  team time with the zone's generic name (`Central Time`), plus their next raid
-  in the viewer's zone if they set one.
-  Never the server clock, which is UTC.
-- Every date input is an autocomplete picker. Only `raid add` accepts free-typed
-  dates (`parseTypedDate`); pickers for existing raids list real raids only.
-  Start times (`nights add`/`edit`, `raid add`) are autocomplete too, in team
-  time: `readTimes` (`time.ts`) reads `8pm`, `20:00` or `830`, a bare hour
-  from 1 to 11 reads as evening first, and `timeChoices` names each reading
-  with the team's zone (`8:00 PM Central Time`, value `20:00`). Officer
-  confirmations show team time and a `<t:…>` timestamp.
-- A raider's name is their Discord display name unless a name is set for
-  that team (`RaiderName`, by the raider with `/name`, which covers all their
-  teams without `team:`, or by an officer with `/raidlead name`; last change
-  wins). `fetchRosterMembers` applies it as a prototype copy of the cached
-  member with its own `displayName`, so every view uses it and the cache
-  never changes. Max 32 characters, Discord's nickname limit. This is the
-  first step of `docs/future-features.md` → Registered characters.
 - Role membership comes from the member cache (warmed once at startup, kept
-  current by member events). Never `guild.members.fetch()` per render — it hits
-  Discord's gateway rate limit. Member events trigger a debounced refresh of
-  schedule messages.
+  current by member events). Never `guild.members.fetch()` per request — it
+  hits Discord's gateway rate limit.
 
 ## Gotchas
 
@@ -320,22 +171,19 @@ shared harness lives in the root `test/`. It runs in CI and gates production
 deploys. Manual Discord testing is for look and feel only. Core's tests never
 import the bot.
 
-- `unit/` — pure tests, no database. Core: pickers, recurrence (including
-  DST), classes, time, access, roster membership. Bot: emojis, message
-  builders (with snapshots), and
-  `discordLimits.test.ts`, which pins Discord's hard limits (40 components and
-  4,000 text characters per V2 message, select/choice/customId lengths, command
-  definitions) at worst-case rosters.
+- `unit/` — pure tests, no database. Core: time. Bot: emojis, lanes,
+  backups and restores, the member directory, release info.
 - `integration/` — real Postgres. `test/globalSetup.ts` migrates a template
   database once per run; `test/databasePerFile.ts` (a setup file) gives each
   test file its own copy and drops it after, so files run in parallel and
-  never see each other's rows. Bot: scheduler, attendance, buttons/selects,
-  every command, the router. Core: the harness's own isolation check.
-- The harness in `test/`: `world.ts` resets the DB and freezes the clock at
-  Tue 2026-10-06 12:00Z; `fixtures.ts` builds plain Prisma-shaped rows;
-  `db.ts` has `resetDb` and factories; `discord.ts` has minimal discord.js
-  fakes (guild, members, channel, client, interactions) that record replies,
-  updates, autocomplete responses and posted/edited messages for assertions.
+  never see each other's rows. Core: schema rules, the access matrix, audit
+  and the app user's rights, the harness's own isolation check. Bot: the
+  router, lanes, backup and restore round trips, audit round trip.
+- The harness in `test/`: `forever.ts` has `resetForever` and factories with
+  fixed UUIDs; `discord.ts` has minimal discord.js fakes (guild, members,
+  channel, client, interactions) that record replies, updates and
+  autocomplete responses for assertions; `world.ts` builds a guild, channel
+  and client and reads replies.
 - Fake only `Date` (`vi.useFakeTimers({ toFake: ["Date"] })`) so Prisma's timers work.
 - Snapshot changes from an intended layout change: review the diff, then
   `npx vitest run -u`.
@@ -344,9 +192,8 @@ import the bot.
 
 ## Pending work
 
-- `docs/future-features.md`: ideas and open questions to pick up later (officer-set
-  role targets, image size). Add new ones
-  there; remove them once built.
+- `docs/future-features.md` points at the rework plan's "Possible later
+  additions"; add new ideas there, and remove them once built.
 
 ## Production hosting (Railway)
 
