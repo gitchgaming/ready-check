@@ -1,0 +1,62 @@
+import type { ACTIONS, Actor } from "@ready-check/core/accessControl.js";
+import { PERSONAS, type Persona, type World } from "./world.js";
+
+// What the spec's action table allows each persona in guild A, with the cache
+// ready, "officers confirmed by guild leader" off and members not reading the
+// audit log, and the target each action is checked against.
+
+const everyone = PERSONAS;
+const withRow: Persona[] = ["declined", "left", "pending", "member", "teamMember", "endedTeamMember", "officer", "raidLead", "pendingOfficer", "leader"];
+const members: Persona[] = ["member", "teamMember", "endedTeamMember", "officer", "raidLead", "officerNoRow", "pendingOfficer", "leader"];
+const officers: Persona[] = ["officer", "raidLead", "officerNoRow", "pendingOfficer", "leader"];
+const leaders: Persona[] = ["leader"];
+
+/** Who may do each action in guild A (the spec's table). */
+export const ALLOWED: Record<(typeof ACTIONS)[number], readonly Persona[]> = {
+  "character.manageOwn": everyone,
+  "membership.viewOwn": withRow,
+  "audit.viewOwn": everyone,
+  "join.request": ["visitor", "declined", "left", "owner", "bOfficer", "bLeader"],
+  "guild.view": members,
+  "roster.view": members,
+  "signup.own": ["teamMember"],
+  "audit.viewGuild": officers,
+  "join.decide": officers,
+  "roster.manage": officers,
+  "member.remove": officers,
+  "team.manage": officers,
+  "note.view": officers,
+  "note.write": officers,
+  "guild.settings": leaders,
+  "guild.mapOfficerRole": leaders,
+  "officer.confirm": leaders,
+  "guild.mapLeaderRole": ["leader", "owner"],
+  // guild.create is about a server, not a guild: see edges.test.ts.
+  "guild.create": [],
+};
+
+/** The target each action is checked against, for one person, in guild A. */
+export function targetFor(world: World, action: string, self: Persona) {
+  const { guildA, teamA1, people } = world;
+  switch (action) {
+    case "character.manageOwn":
+    case "audit.viewOwn":
+      return { personId: people[self].id };
+    case "roster.view":
+    case "roster.manage":
+    case "signup.own":
+    case "team.manage":
+      return { guildId: guildA.id, teamId: teamA1.id };
+    case "join.decide":
+    case "officer.confirm":
+      return { guildId: guildA.id, personId: people.pending.id };
+    case "member.remove":
+    case "note.view":
+    case "note.write":
+      return { guildId: guildA.id, personId: people.member.id };
+    default:
+      return { guildId: guildA.id };
+  }
+}
+
+export const asPerson = (world: World, persona: Persona): Actor => ({ kind: "person", person: world.people[persona] });
