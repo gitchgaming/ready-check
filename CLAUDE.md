@@ -111,6 +111,44 @@ over from SQLite.
   design decisions (Components V2 layout, role targets, confirmations and
   Undo, timestamps) are in `git show 357cee4:CLAUDE.md` → Decisions to keep,
   for phase 2 to reuse or replace.
+- **Guilds, not roles, own the model.** A Discord server holds one or more
+  `Guild`s (usually one). A guild maps Discord roles as Guild Leader or
+  Officer (`GuildRole`, several per level); standing comes only from those
+  roles, read from the member cache, never from a stored flag. Mapped roles
+  count only in the guild's own server. The server owner is a fail-safe: they
+  may create guilds and map the guild leader role, nothing else. Role
+  position doesn't matter for mapping (the bot only reads those roles); it
+  matters only for the approved-member role the bot hands out, which must
+  sit below the bot's own.
+- **Teams and rosters.** A `Team` belongs to a guild. A player's place on it
+  is one `TeamMember` (Raider, Trial or Free Lancer; ended rows keep
+  history, and at most one is active per person per team), and their
+  characters on it are `RosterCharacter`s, one active roster main plus alts.
+  Sign-ups, call-outs and attendance will point at the `TeamMember`, so a
+  call-out covers every character.
+- **Characters.** Every Forever character has a first and a last name, 2 to
+  12 letters each, accents allowed. Players enter both; views choose what to
+  show. Full names are unique per guild, ignoring capitals but not accents,
+  and core checks that (phase 1), since it spans tables. A `Character` is
+  shared across guilds; officer notes (`GuildCharacterNote`) belong to the
+  guild that wrote them.
+- **Access is one table, deny by default** (`ACTION_RULES` in
+  `accessControl.ts`). Every new action gets a row and a line in the access
+  matrix test. The guild is resolved from the records a request names, never
+  trusted from the request. While a server's member cache isn't ready, only
+  an actor's own-data actions pass. An agent acts for an officer and never
+  changes power (`AGENT_REFUSED`); a system job never passes the action
+  table.
+- **Every change is audited** through `withAudit`, in the change's
+  transaction. `AuditLog` holds fixed action names, ids and non-personal
+  before/after values, never names or free text; free text goes in
+  `AuditText`. The app's database user can only add and read them.
+- **Forget me** happens only on request (`Person.forgottenAt`), never on a
+  timer.
+- **Ghost test raiders** (planned after C5) are staging-only test people:
+  an explicit staging flag that fails closed, `ghost:` ids that can't be
+  real Discord ids, no roles, pings or DMs, and "view as" audited as the
+  owner acting as the ghost.
 - Every date or time in message text is a Discord timestamp (`raidTime` in
   `time.ts`), so each viewer sees their own timezone. Never the server
   clock, which is UTC.
