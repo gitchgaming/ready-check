@@ -27,6 +27,7 @@ export const ALLOWED: Record<(typeof ACTIONS)[number], readonly Persona[]> = {
   "team.manage": officers,
   "note.view": officers,
   "note.write": officers,
+  "ghosts.manage": officers,
   "guild.settings": leaders,
   "guild.mapOfficerRole": leaders,
   "officer.confirm": leaders,
