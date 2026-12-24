@@ -9,6 +9,7 @@ import { getSetup, type Settle, type Toast, type UndoWith } from "./api.js";
 import { GuildStep } from "./GuildStep.js";
 import { ApiProblem, Loading, Select, Step, type Server } from "./parts.js";
 import { GuildRoles } from "./RoleSteps.js";
+import { JoinSettings } from "./JoinSettings.js";
 
 // D5: the guild setup page, one column of numbered steps that works at
 // 360 px. 1: the server. 2: the guild (the owner creates it; the owner or
@@ -35,9 +36,17 @@ function failureMessage(result: Exclude<ChangeResult<unknown>, { status: "ok" }>
     case "nameTaken":
       return T.nameTaken;
     case "invalid":
-      return result.field === "name" ? T.invalidName : result.field === "timezone" ? T.invalidTimezone : T.failed;
+      return result.field === "name"
+        ? T.invalidName
+        : result.field === "timezone"
+          ? T.invalidTimezone
+          : result.field === "alertsChannelId"
+            ? T.channelGone
+            : T.failed;
     case "busy":
       return text.busy(result.retryAfter);
+    case "cantPost":
+      return T.cantPostIn(result.missing.map((p) => T.permission[p]).join(", "));
     case "closed":
       return T.notAllowed;
     default:
@@ -153,6 +162,7 @@ function Setup({ person, control }: { person: Person; control: GateControl }) {
       {server && guildChoice && (
         <GuildRoles key={guildChoice.id} guildId={guildChoice.id} control={control} settle={settle} onToast={setToast} undoWith={undoWith} onLockedOut={() => setLockedOut(true)} />
       )}
+      {server && guildChoice && <JoinSettings key={`joins-${guildChoice.id}`} guildId={guildChoice.id} settle={settle} onToast={setToast} />}
       {toast && (
         <div
           className="fixed inset-x-0 bottom-0 mx-auto flex max-w-md items-center gap-2 border-t border-zinc-600 bg-zinc-900 px-6 py-3"

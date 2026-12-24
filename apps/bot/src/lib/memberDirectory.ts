@@ -1,4 +1,4 @@
-import type { Client, Guild } from "discord.js";
+import { ChannelType, PermissionFlagsBits, type Client, type Guild } from "discord.js";
 import type { MemberDirectory } from "@ready-check/core/accessControl.js";
 import { announce } from "@ready-check/core/changes.js";
 import { withGhosts } from "@ready-check/core/ghosts.js";
@@ -100,6 +100,30 @@ export function siteDirectory(client: Client): SiteDirectory {
       return [...(g?.members.cache.values() ?? [])]
         .filter((m) => ids.has(m.id))
         .map((m) => ({ discordId: m.id, displayName: m.displayName }));
+    },
+    // E4: text and announcement channels, from the cache, with the bot's own permissions there.
+    listChannels: (serverId) => {
+      const g = client.guilds.cache.get(serverId);
+      const me = g?.members.me;
+      if (!g || !me) return [];
+      return [...g.channels.cache.values()]
+        .filter((c) => c.type === ChannelType.GuildText || c.type === ChannelType.GuildAnnouncement)
+        .map((c) => {
+          const bot = c.permissionsFor(me);
+          const everyone = c.permissionsFor(g.roles.everyone);
+          return {
+            id: c.id,
+            name: c.name,
+            position: "rawPosition" in c ? c.rawPosition : 0,
+            botCan: {
+              view: bot?.has(PermissionFlagsBits.ViewChannel) ?? false,
+              send: bot?.has(PermissionFlagsBits.SendMessages) ?? false,
+              history: bot?.has(PermissionFlagsBits.ReadMessageHistory) ?? false,
+            },
+            everyoneCanView: everyone?.has(PermissionFlagsBits.ViewChannel) ?? false,
+          };
+        })
+        .sort((a, b) => a.position - b.position);
     },
   };
 }

@@ -1,3 +1,4 @@
+import type { SiteChannel } from "../src/directory.js";
 import { FakeDirectory } from "../../../packages/core/test/integration/access/directory.js";
 
 /** The core fake member cache, plus the names the site shows (D4 and D5's SiteDirectory). */
@@ -5,6 +6,22 @@ export class FakeSiteDirectory extends FakeDirectory {
   private serverNames = new Map<string, string>();
   private roleNames = new Map<string, string>();
   private memberNames = new Map<string, string>();
+  private channels = new Map<string, SiteChannel[]>();
+
+  /** E4: a text channel in a server; by default the bot can do everything there and @everyone can't see it. */
+  defineChannel(
+    serverId: string,
+    id: string,
+    { name = id, view = true, send = true, history = true, everyone = false }: { name?: string; view?: boolean; send?: boolean; history?: boolean; everyone?: boolean } = {},
+  ): this {
+    const list = this.channels.get(serverId) ?? [];
+    this.channels.set(serverId, [...list.filter((c) => c.id !== id), { id, name, position: list.length, botCan: { view, send, history }, everyoneCanView: everyone }]);
+    return this;
+  }
+
+  listChannels(serverId: string): SiteChannel[] {
+    return this.channels.get(serverId) ?? [];
+  }
 
   nameServer(serverId: string, name: string): this {
     this.server(serverId);

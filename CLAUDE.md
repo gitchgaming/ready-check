@@ -73,7 +73,9 @@ Vite 8 with Tailwind 4, in the bot's own process.
   `listRoles` and named `holders`), `home.ts` the officer home's
   `/api/home`, and `setup.ts` the guild setup page's API (D5: `/api/setup`,
   a guild's setup, a role's holders and unmap preview, creating a guild,
-  fixing its name and timezone, mapping and unmapping roles).
+  fixing its name and timezone, mapping and unmapping roles; E4's join
+  settings, `PUT /api/guilds/:guildId/settings`, which checks the officer
+  channel against the directory's `listChannels`).
   `stagingRoster.ts` is E2's read-only `/api/staging/roster` for the
   `/roster` page (`client/src/roster/`), 404 unless `stagingViews` is on
   (startSite: `RAILWAY_ENVIRONMENT_NAME=staging`; the testing entry); E6's
@@ -105,7 +107,10 @@ Vite 8 with Tailwind 4, in the bot's own process.
 - `apps/bot/src/interactions/router.ts` — routes slash commands and
   autocomplete by command name (`index.ts` only sets up the client). Every
   button, select or form gets `RETIRED_VIEW_REPLY` privately (the old
-  views' posts are still in channels), except `/join`'s (`rc-join:` ids).
+  views' posts are still in channels), except `/join`'s (`rc-join:` ids)
+  and the officers' Approve and Decline (`rc-req:` ids,
+  `interactions/joinRequests.ts`, E4). It also puts a person's waiting
+  join outcomes on their next private `reply` (`carryOutcomes`).
 - `packages/core/` — `prisma/` (schema and migrations) and, in `src/`, `db.ts`,
   `accessControl.ts`, `audit.ts`, `guildRoles.ts`, `guilds.ts` (D5:
   `createGuild`, `updateGuildBasics`, name and timezone rules), `appRole.ts`, `ghosts.ts`,
@@ -118,7 +123,9 @@ Vite 8 with Tailwind 4, in the bot's own process.
   Trial's review date, `removeFromGuild`, and the staging roster's reads
   `listTeams`/`getRoster`), `joins.ts` (E3: `requestToJoin`,
   `withdrawRequest`, `joinState` and the staging page's
-  `listJoinRequests`), `siteAccess.ts`
+  `listJoinRequests`; E4's `approveRequest`, `declineRequest`,
+  `markOutcomeSeen`, and the bot post's system-job helpers
+  `requestForPost` and friends), `siteAccess.ts`
   (`endSessionsIfRefused`),
   `specs.ts` (each class's specs and their roles), `emojis.ts`
   (loads application emojis by name) and `time.ts` (Discord timestamps,
@@ -158,6 +165,8 @@ Vite 8 with Tailwind 4, in the bot's own process.
   only the owner may, such as emptying the audit tables. Their tests are in
   `packages/core/test/integration/audit/`.
 - `apps/bot/src/lib/` — `memberDirectory.ts` (also `siteDirectory`),
+  `joinPosts.ts` (E4: each join request's post in the officer channel,
+  redrawn from current state, the outcome DM and the reply notice),
   `siteAccessWatch.ts` (ends site sessions on Discord events, D4),
   `serverChanges.ts` (announces Discord changes in listed, warm servers, D6),
   `intents.ts` (`BOT_INTENTS`: Guilds, GuildMembers, GuildModeration for
@@ -240,6 +249,31 @@ Vite 8 with Tailwind 4, in the bot's own process.
   on phones), the picked Raider/Freelancer option is text with a check
   mark and no button, and a refused name's Try again carries a name in its
   id only when it's clean letters.
+- **Deciding join requests** (E4, `joins.ts`, `lib/joinPosts.ts`,
+  `interactions/joinRequests.ts`). Each request posts to the guild's
+  officer channel (`Guild.alertsChannelId`, set on the setup page by a
+  guild leader, `guild.settings`; it must be in the guild's own server
+  with View, Send and Read Message History for the bot), from core's
+  announcement, never from `/join`; the boot sweep posts what a restart
+  missed and redraws the last day's. Post work is serialised per request
+  in-process and always drawn from `requestForPost` (system job
+  `join.notify`, kept to `joinPosts.ts` by the import guard); the message
+  id is stored only where none is (`recordRequestPost`), so there's one
+  post. Ids are `rc-req:<action>:<memberId>:<requestedAt ms>`: a press for
+  a replaced request is `StaleRequest`, a decided one `AlreadyDecided`.
+  Locks: guild row, then the team `FOR SHARE`, then the person, then the
+  row. The guild comes from the row and the team is in the target. An
+  officer can't decide their own request; a guild leader can. Approving
+  checks they're still in the server and, with a team, places them with
+  every live character (oldest as main) through `placeInTx`, in the same
+  transaction. Declining frees names and sets `mayAskAgainAt` (7 days, or
+  none if the officer waives it), which `requestToJoin` checks before the
+  attempts limiter; the reason is only in `AuditText`. Auto-approve
+  (`Guild.autoApprove`) approves in the request's own transaction, Trial
+  or Freelancer with no team, one `join.request` row with `auto: true`.
+  The outcome is a DM; when that fails `outcomeUnseen` stays set and the
+  router puts it on their next private reply, then clears it. A ghost is
+  never DMed.
 - **Characters** (E1, `characters.ts`). Every Forever character has a first
   and a last name, 2 to 12 letters each from `NAME_LETTERS` (A–Z, Latin-1
   and Latin Extended-A letters, minus look-alikes), stored as the game

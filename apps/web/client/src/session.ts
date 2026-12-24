@@ -116,6 +116,7 @@ export type ChangeResult<T> =
   | { status: "nameTaken" }
   | { status: "conflict" }
   | { status: "notMappable"; reason: "everyone" | "managed" | "missing" }
+  | { status: "cantPost"; missing: ChannelPermission[] }
   | { status: "notFound" };
 
 /** A change to the site's API (POST, PATCH, PUT or DELETE), with its answers spelled out. */
@@ -142,6 +143,10 @@ export async function sendApi<T>(method: string, path: string, body?: unknown): 
   if (res.status === 400) return { status: "invalid", field: json.field ?? "" };
   if (res.status === 404) return { status: "notFound" };
   if (res.status === 409) return json.error === "name_taken" ? { status: "nameTaken" } : { status: "conflict" };
+  if (res.status === 422 && json.error === "bot_cannot_post") {
+    const missing = Array.isArray(json.missing) ? (json.missing as ChannelPermission[]) : [];
+    return { status: "cantPost", missing };
+  }
   if (res.status === 422) {
     const reason = json.reason === "everyone" || json.reason === "managed" ? json.reason : "missing";
     return { status: "notMappable", reason };
@@ -173,11 +178,17 @@ export type ServerRole = {
   youHold: boolean;
   holders: number;
 };
+export type ChannelPermission = "view" | "send" | "history";
+/** E4: a text channel the officer channel may be, and what the bot lacks there. */
+export type SetupChannel = { id: string; name: string | null; missing: ChannelPermission[]; everyoneCanView: boolean };
 export type GuildSetup = {
   guild: { id: string; name: string; timezone: string; serverId: string; serverName: string | null };
-  can: { mapLeaderRoles: boolean; mapOfficerRoles: boolean };
+  can: { mapLeaderRoles: boolean; mapOfficerRoles: boolean; editSettings: boolean };
   mappings: { leader: MappedRole[]; officer: MappedRole[] };
   roles: ServerRole[];
+  settings: { autoApprove: boolean; channel: SetupChannel | null };
+  /** Only for those who may change the settings. */
+  channels?: SetupChannel[];
 };
 export type Holders = { holders: { displayName: string }[]; more: number };
 export type UnmapPreview = { losesAccess: number; includesYou: boolean; leavesNoLeaderRole: boolean };
