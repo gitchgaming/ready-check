@@ -6,6 +6,9 @@ import { describe, expect, it, vi } from "vitest";
 import { createSite, ROBOTS_TXT, type SiteOptions } from "../../src/app.js";
 import { cacheControlFor, SECURITY_HEADERS } from "../../src/headers.js";
 
+/** What a browser sends on a request from the site itself (D3's origin guard). */
+const SAME_ORIGIN = { "sec-fetch-site": "same-origin" };
+
 // Built pages for the tests: an index.html, one hashed asset and a hidden
 // file, inside a folder whose parent holds a secret the site must never serve.
 const SECRET = "secret-outside-the-pages";
@@ -69,7 +72,7 @@ describe("the site's security headers", () => {
   });
 
   it("are on an error", async () => {
-    const res = await site().request("/boom", { method: "POST" });
+    const res = await site().request("/boom", { method: "POST", headers: SAME_ORIGIN });
     expect(res.status).toBe(500);
     expectSecurityHeaders(res);
     expect(res.headers.get("Cache-Control")).toBe("no-cache");
@@ -148,7 +151,8 @@ describe("the site's routes", () => {
     expect(head.status).toBe(200);
     expectSecurityHeaders(head);
     for (const method of ["POST", "OPTIONS", "DELETE"]) {
-      const res = await site().request("/guilds/setup", { method });
+      // Same-origin, so the origin guard (D3) lets it reach the routes.
+      const res = await site().request("/guilds/setup", { method, headers: SAME_ORIGIN });
       expect(res.status, method).toBe(404);
       expectSecurityHeaders(res);
     }
@@ -158,14 +162,14 @@ describe("the site's routes", () => {
 describe("a request that throws", () => {
   it("logs and answers 500 without the error by default, as in production", async () => {
     const logError = vi.fn();
-    const res = await site({ logError }).request("/boom", { method: "POST" });
+    const res = await site({ logError }).request("/boom", { method: "POST", headers: SAME_ORIGIN });
     expect(res.status).toBe(500);
     expect(await res.json()).toEqual({ error: "server_error" });
     expect(logError).toHaveBeenCalledWith(expect.objectContaining({ message: "kaboom" }), "/boom");
   });
 
   it("names the error, but never its stack, when details are on", async () => {
-    const res = await site({ showErrorDetails: true }).request("/boom", { method: "POST" });
+    const res = await site({ showErrorDetails: true }).request("/boom", { method: "POST", headers: SAME_ORIGIN });
     const body = await res.text();
     expect(body).toContain("kaboom");
     expect(body).not.toMatch(/\bat .*\.ts:\d+/);
