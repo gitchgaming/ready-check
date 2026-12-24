@@ -79,7 +79,8 @@ export function cleanCharacterName(raw: unknown, field: NameField): string {
   if (typeof raw !== "string") throw new InvalidCharacterName(field, "letters");
   const part = raw.normalize("NFC").trim();
   const letters = [...part];
-  if (letters.some((c) => /\s/u.test(c))) throw new InvalidCharacterName(field, "space");
+  // Spaces and line breaks only: JavaScript's \s also matches the BOM, which is "letters".
+  if (letters.some((c) => /[\p{Zs}\t\n\v\f\r\u2028\u2029]/u.test(c))) throw new InvalidCharacterName(field, "space");
   if (letters.some((c) => !LETTERS.has(c))) throw new InvalidCharacterName(field, "letters");
   if (letters.length < NAME_MIN || letters.length > NAME_MAX) throw new InvalidCharacterName(field, "length");
   return gameCase(letters);
