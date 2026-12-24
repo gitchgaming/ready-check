@@ -90,8 +90,8 @@ jobs:
             psql "$APP_URL" -c "SELECT count(*) FROM \"AuditLog\""
             if psql "$APP_URL" -c "DELETE FROM \"AuditLog\"" 2>/dev/null; then echo "the app user could delete audit rows"; exit 1; fi
             node -e "import(\"./apps/bot/dist/commands/index.js\").then((m) => console.log(m.commands.length, \"commands load\"))"
-            # The bot's own entry point, as production starts it, gets as far
-            # as starting the site through the image's package links; a token
+            # The bot entry point, as production starts it, gets as far
+            # as starting the site through the package links in the image; a token
             # Discord refuses then stops it.
             DISCORD_TOKEN=not-a-real-token PORT=8080 DATABASE_URL="$APP_URL" timeout 60 node apps/bot/dist/index.js > bot.log 2>&1 || true
             cat bot.log
@@ -133,7 +133,8 @@ jobs:
           curl -s -D missing.txt -o /dev/null "$site/assets/missing.js"
           grep -q ' 404' missing.txt
           check_headers missing.txt
-          curl -sf "$site/robots.txt" | grep -q 'Disallow: /'
+          curl -sf -o robots.txt "$site/robots.txt"
+          grep -q 'Disallow: /' robots.txt
           # The page and everything it loads are really there, with no inline
           # script or style for the CSP to block.
           grep -q '<div id="root">' page.html
@@ -143,8 +144,10 @@ jobs:
             grep -qi "^content-type: $2" asset.txt
             grep -qi "$3" asset.txt
           }
-          for js in $(grep -o '/assets/[^"]*\.js' page.html); do check_asset "$js" 'text/javascript' 'immutable'; done
-          for css in $(grep -o '/assets/[^"]*\.css' page.html); do check_asset "$css" 'text/css' 'immutable'; done
+          grep -o '/assets/[^"]*\.js' page.html > scripts.txt
+          grep -o '/assets/[^"]*\.css' page.html > styles.txt
+          while read -r js; do check_asset "$js" 'text/javascript' 'immutable'; done < scripts.txt
+          while read -r css; do check_asset "$css" 'text/css' 'immutable'; done < styles.txt
           check_asset /icon.svg 'image/svg+xml' 'cache-control: no-cache'
           check_asset /apple-touch-icon.png 'image/png' 'cache-control: no-cache'
           docker rm -f site
