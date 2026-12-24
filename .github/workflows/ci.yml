@@ -159,8 +159,13 @@ jobs:
           curl -sf -o session.json "$site/api/session"
           grep -q '"signedIn":false' session.json
           # A change from another site is refused (D3's origin guard).
-          curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Origin: https://evil.example' "$site/auth/signout" > cross.txt
-          grep -qx 403 cross.txt
+          curl -s -D cross.txt -o /dev/null -w '%{http_code}' -X POST -H 'Origin: https://evil.example' "$site/auth/signout" > cross-status.txt
+          grep -qx 403 cross-status.txt
+          check_headers cross.txt
+          grep -qi '^cache-control: no-store' cross.txt
+          # One from the site itself passes (no SITE_URL here, so its own address).
+          curl -s -o /dev/null -w '%{http_code}' -X POST -H "Origin: $site" "$site/auth/signout" > same.txt
+          grep -qx 303 same.txt
           # The fake sign-in for tests never reaches an image.
           curl -s -o /dev/null -w '%{http_code}' "$site/auth/test-signin?discordId=123456789012345678" > fake.txt
           grep -qx 404 fake.txt

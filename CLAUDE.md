@@ -201,12 +201,18 @@ Vite 8 with Tailwind 4, in the bot's own process.
   in a build.
 - **Request guards** (D3): every request other than GET, HEAD or OPTIONS
   must come from the site's own origin (`SITE_URL`): a matching `Origin`,
-  or with none, `Sec-Fetch-Site: same-origin`; else 403. Then the 64 KB
-  body limit, then rate limits keyed by `addressKey` (IPv4 as is, IPv6 by
-  its /64) on the last `X-Forwarded-For` entry, the one Railway's proxy
-  adds: the API 300 per 5 minutes (429 with `Retry-After`), sign-in 20 per
-  10 minutes, callbacks 300 overall. Tests that POST send
-  `origin: http://localhost`. No request log; nothing logs a query string.
+  or with none, `Sec-Fetch-Site: same-origin`; else 403 (so without
+  `SITE_URL`, behind Railway's proxy, every change is refused). Then rate
+  limits keyed by `addressKey` (IPv4 as is, IPv6 by its /64) on the last
+  `X-Forwarded-For` entry, the one Railway's proxy adds (to be confirmed on
+  staging; `docs/releasing.md`): the API 300 per 5 minutes (429 with
+  `Retry-After`), sign-in 20 per 10 minutes, and callbacks 300 overall, a
+  cap one person can spend for everyone, to keep the bot's IP off Discord's
+  ban list. Then the 64 KB body limit, so an oversized body still counts.
+  Limits live in memory (one process, one replica; at most 10,000 keys
+  each, oldest forgotten first) and reset on every deploy. Refusals are
+  never cached. Tests that POST send `origin: http://localhost`. No request
+  log; nothing logs a query string.
 - Every command option that names an existing record (a team, raid,
   character, member, night) is an autocomplete picker whose value is the
   record's id, never a box to type a name into; a typed name may still be

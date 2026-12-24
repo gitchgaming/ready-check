@@ -42,27 +42,41 @@ describe("createRateLimiter", () => {
     expect(limiter.size()).toBe(2);
   });
 
-  it("past 10,000 keys, drops every ended window before counting", () => {
+  it("drops ended windows as time passes, and keeps live ones' counts", () => {
     let t = 0;
     const limiter = createRateLimiter({ limit: 1, windowMs: 1000, now: () => t });
-    for (let i = 0; i < 10_001; i++) limiter.hit(`old${i}`);
+    for (let i = 0; i < 100; i++) limiter.hit(`old${i}`);
     t = 500;
     for (let i = 0; i < 5; i++) limiter.hit(`live${i}`);
-    expect(limiter.size()).toBe(10_006);
+    expect(limiter.size()).toBe(105);
     t = 1000;
     limiter.hit("new");
     expect(limiter.size()).toBe(6);
-    // The live keys kept their counts.
     expect(limiter.hit("live0")).toBe(false);
   });
 
-  it("keeps everything up to 10,000 keys", () => {
+  it("never holds more than 10,000 keys, forgetting the oldest", () => {
+    const limiter = createRateLimiter({ limit: 1, windowMs: 1000, now: () => 0 });
+    for (let i = 0; i < 10_005; i++) limiter.hit(`k${i}`);
+    expect(limiter.size()).toBe(10_000);
+    expect(limiter.hit("k10004")).toBe(false);
+    expect(limiter.hit("k0")).toBe(true);
+    expect(limiter.size()).toBe(10_000);
+  });
+
+  it("a key whose window restarts counts afresh and isn't forgotten first", () => {
     let t = 0;
     const limiter = createRateLimiter({ limit: 1, windowMs: 1000, now: () => t });
-    for (let i = 0; i < 9_999; i++) limiter.hit(`k${i}`);
-    t = 5000;
-    limiter.hit("new");
-    expect(limiter.size()).toBe(10_000);
+    limiter.hit("a");
+    t = 600;
+    limiter.hit("b");
+    t = 1200;
+    expect(limiter.hit("a")).toBe(true);
+    t = 1700;
+    // b's window ended at 1600 and drops; a's (from 1200) stays.
+    limiter.hit("c");
+    expect(limiter.size()).toBe(2);
+    expect(limiter.hit("a")).toBe(false);
   });
 });
 

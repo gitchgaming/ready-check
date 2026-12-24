@@ -54,14 +54,14 @@ export function createSite(options: SiteOptions = {}): Hono {
   app.get("/health", (c) => c.json({ ok: true }));
   app.get("/robots.txt", (c) => c.text(ROBOTS_TXT));
 
-  // Origin guard, then body limit, then rate limit: a cross-site request
-  // never counts toward anyone's limit.
+  // Origin guard, then rate limit, then body limit: a cross-site request
+  // never counts toward anyone's limit, and an oversized body still does.
   app.use(originGuard(options.siteOrigin));
+  const clock = options.auth?.now ?? options.now ?? (() => new Date());
+  app.use("/api/*", rateLimitGuard({ ...API_LIMIT, now: () => clock().getTime() }));
   const limit = bodyLimit({ maxSize: MAX_BODY_BYTES, onError: (c) => c.json({ error: "too_large" }, 413) });
   app.use("/api/*", limit);
   app.use("/auth/*", limit);
-  const clock = options.auth?.now ?? options.now ?? (() => new Date());
-  app.use("/api/*", rateLimitGuard({ ...API_LIMIT, now: () => clock().getTime() }));
 
   authRoutes(app, options.auth);
   options.routes?.(app);

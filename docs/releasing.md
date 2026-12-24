@@ -95,6 +95,18 @@ variable), when Discord's app doesn't list the redirect, or when
 page, sign out, and sign in again. The second time, Discord shouldn't ask
 again.
 
+`SITE_URL` must stay the address people use: the site refuses every change
+(sign-out included) from any other origin, and without `SITE_URL` it refuses
+them all (the bot warns at boot). When the address changes, such as a custom
+domain, change `SITE_URL` and Discord's redirect together.
+
+Before production's sign-in, check on staging which address the rate limits
+see. They count the last `X-Forwarded-For` entry, on the belief that
+Railway's edge adds the client's address there, and Railway doesn't document
+it. If its edge or an internal hop adds its own address, every visitor
+shares one limit. Check from two networks (Wi-Fi and a phone on mobile data)
+that each gets its own, without logging the addresses themselves.
+
 ### Testing a branch on staging
 
 Staging is one Railway service that runs in one of two **lanes**, and a

@@ -135,6 +135,15 @@ describe("the order of checks", () => {
     }
     expect((await app.request("/api/session", from("203.0.113.60"))).status).toBe(200);
   });
+
+  it("counts an oversized same-origin POST toward the API limit", async () => {
+    const app = site();
+    for (let i = 0; i < API_LIMIT.limit; i++) {
+      const res = await app.request("/api/test-change", { method: "POST", ...from("203.0.113.61", sameOrigin), body: "x".repeat(64 * 1024 + 1) });
+      expect(res.status).toBe(413);
+    }
+    expect((await app.request("/api/session", from("203.0.113.61"))).status).toBe(429);
+  });
 });
 
 describe("the API's rate limit", () => {

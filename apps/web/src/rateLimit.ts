@@ -7,11 +7,16 @@ import { getConnInfo } from "@hono/node-server/conninfo";
  * sign-in, whose callback calls Discord: Discord bans an IP that makes too
  * many failed requests, and the bot shares that IP. D3 extends it to the API.
  */
+/** The most keys one limiter holds. */
+export const MAX_LIMITER_KEYS = 10_000;
+
 export function createRateLimiter(options: { limit: number; windowMs: number; now?: () => number }) {
   const now = options.now ?? Date.now;
+  // Kept in order of window start (a key whose window restarts moves to the
+  // end), so ended windows are always at the front and drop off in O(1) each.
   const windows = new Map<string, { start: number; count: number }>();
   return {
-    /** How many keys it holds (old ones are dropped once it passes 10,000). */
+    /** How many keys it holds: only live windows, and never more than MAX_LIMITER_KEYS. */
     size(): number {
       return windows.size;
     },
@@ -23,11 +28,15 @@ export function createRateLimiter(options: { limit: number; windowMs: number; no
     /** Counts one request for the key; false once the key is over its limit for this window. */
     hit(key: string): boolean {
       const t = now();
-      if (windows.size > 10_000) {
-        for (const [k, w] of windows) if (t - w.start >= options.windowMs) windows.delete(k);
+      for (const [k, w] of windows) {
+        if (t - w.start < options.windowMs) break;
+        windows.delete(k);
       }
       const w = windows.get(key);
-      if (!w || t - w.start >= options.windowMs) {
+      if (!w) {
+        // Full (someone rotating through a whole IPv6 block): forget the
+        // oldest window, so memory and each request's work stay bounded.
+        if (windows.size >= MAX_LIMITER_KEYS) windows.delete(windows.keys().next().value!);
         windows.set(key, { start: t, count: 1 });
         return true;
       }
