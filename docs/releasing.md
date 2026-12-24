@@ -190,9 +190,12 @@ Boot refuses to start when `GHOSTS_ENABLED` is set on a release build or
 outside staging, and, outside staging, when the database holds any ghost
 (`Person.isTest`). CI builds a release image and checks the lock.
 
-In the test server, `/ghosts setup leader-role:` (server owner, once) gives
-the server a test guild and team, with a role you hold as its guild leader
-role; then `/ghosts add preset:` (up to 50 at a time, the same `seed:` gives
+In the test server, `/ghosts setup leader-role:` (server owner, once) adds
+a "Test Team" to the server's guild (its oldest, the one every `/ghosts`
+command uses) when it has no team, or makes a "Test Guild" with that team
+when the server has none. The role, one you hold, is mapped as guild leader
+on a new guild, or on an existing one only if you can't manage its teams
+yet. Then `/ghosts add preset:` (up to 50 at a time, the same `seed:` gives
 the same names), `/ghosts list` and `/ghosts remove`. Ghosts are never
 mentioned, pinged or messaged, and a removed ghost is forgotten like a real
 "forget me".
