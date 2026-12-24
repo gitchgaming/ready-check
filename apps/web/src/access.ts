@@ -33,6 +33,8 @@ export const ROUTE_ACTIONS: Readonly<Record<string, RouteAction>> = Object.freez
   // D6: live updates. "session" here, and site.enter in the handler, so a
   // cold cache still opens the stream (it answers 403 for anything else).
   "GET /api/events": "session",
+  // E2: staging's read-only roster (404 anywhere else).
+  "GET /api/staging/roster": "site.enter",
 });
 
 /**
@@ -42,13 +44,15 @@ export const ROUTE_ACTIONS: Readonly<Record<string, RouteAction>> = Object.freez
 export type RouteAction = Action | "public" | "session";
 
 /** The site's pages; the client's own list (client/src/pages.ts) must match. */
-export const PAGE_PATHS = ["/", "/setup", "/signin-failed"] as const;
+export const PAGE_PATHS = ["/", "/setup", "/roster", "/signin-failed"] as const;
 
 /** What guarded routes check against: set once by createSite, never by a request. */
 export type SiteContext = {
   directory: SiteDirectory;
   allowedServerIds: readonly string[];
   now: () => Date;
+  /** Staging-only views (E2's roster): on only when RAILWAY_ENVIRONMENT_NAME is staging, or in tests. */
+  stagingViews: boolean;
 };
 
 export type SignedIn = { sessionId: string; person: SignedInPerson; discordId: string };

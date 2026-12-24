@@ -75,6 +75,7 @@ export async function startSite(
       auth: siteAuthFromEnv(process.env),
       siteOrigin: siteOriginFromEnv(process.env),
       allowedServerIds: allowedServerIdsFromEnv(process.env),
+      stagingViews: process.env.RAILWAY_ENVIRONMENT_NAME === "staging",
       ...options,
       // Raised limits are for the browser tests alone (D7): anywhere else they're dropped.
       limits: process.env.NODE_ENV === "test" ? options.limits : undefined,

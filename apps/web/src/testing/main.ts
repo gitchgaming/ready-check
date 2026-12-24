@@ -25,6 +25,8 @@ const site = await startSite({
   staticDir: BUILT_PAGES_DIR,
   directory,
   allowedServerIds: ALLOWED_SERVER_IDS,
+  // E2's staging-only roster, so the browser tests can open it.
+  stagingViews: true,
   // Without SITE_URL, a change must come from the request's own origin.
   siteOrigin: undefined,
   limits: { api: ROOMY, signIn: ROOMY, callbacks: ROOMY, streamOpens: ROOMY },

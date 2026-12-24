@@ -1,6 +1,7 @@
 import { Link, Outlet, createRootRoute, createRoute, createRouter } from "@tanstack/react-router";
 import { Home, Layout, SignInFailed, secondaryClass } from "./App.js";
 import { PAGES } from "./pages.js";
+import { RosterPage } from "./roster/RosterPage.js";
 import { SetupPage } from "./setup/SetupPage.js";
 import { text } from "./text.js";
 
@@ -32,6 +33,7 @@ const routeTree = root.addChildren([
     validateSearch: (search: Record<string, unknown>): SetupSearch =>
       typeof search.guild === "string" && /^[0-9a-f-]{36}$/i.test(search.guild) ? { guild: search.guild } : {},
   }),
+  createRoute({ getParentRoute: () => root, path: PAGES.roster, component: RosterPage }),
   createRoute({ getParentRoute: () => root, path: PAGES.signInFailed, component: SignInFailed }),
 ]);
 
