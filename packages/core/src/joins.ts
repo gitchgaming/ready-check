@@ -63,10 +63,10 @@ export class AlreadyMember extends Error {
   }
 }
 
-export type TooManyKind = "attempts" | "person" | "guild";
+export type TooManyScope = "attempts" | "person" | "guild";
 export class TooManyRequests extends Error {
-  constructor(readonly kind: TooManyKind) {
-    super(`Too many requests to join (${kind}).`);
+  constructor(readonly scope: TooManyScope) {
+    super(`Too many requests to join (${scope}).`);
     this.name = "TooManyRequests";
   }
 }
@@ -244,12 +244,12 @@ export async function requestToJoin(directory: MemberDirectory, actor: Actor, in
   ).then(({ newCharacter: _, ...row }) => row);
 }
 
-/** Takes back the person's own pending request: WITHDRAWN, names freed; they may ask again. */
-export async function withdrawRequest(directory: MemberDirectory, actor: Actor, guildIdRaw: unknown): Promise<void> {
+/** Takes back the person's own pending request: WITHDRAWN, names freed; they may ask again. Returns the row. */
+export async function withdrawRequest(directory: MemberDirectory, actor: Actor, guildIdRaw: unknown): Promise<GuildMember> {
   const guildId = asUuid(guildIdRaw);
   const personId = actingPersonId(actor);
   await authorize(directory, actor, "join.withdraw", { guildId, personId });
-  await withAudit(
+  return withAudit(
     actor,
     (row: GuildMember) => ({
       action: "join.withdraw",
@@ -259,7 +259,10 @@ export async function withdrawRequest(directory: MemberDirectory, actor: Actor, 
       change: { before: { status: "PENDING" }, after: { status: "WITHDRAWN" } },
     }),
     async (tx) => {
-      await lockGuild(tx, guildId);
+      // No guild, no request to take back.
+      await lockGuild(tx, guildId).catch((err: unknown) => {
+        throw err instanceof GuildGone ? new NotPending() : err;
+      });
       await lockPersonCharacters(tx, personId);
       const row = await tx.guildMember.findUnique({ where: { guildId_personId: { guildId, personId } } });
       if (row?.status !== "PENDING") throw new NotPending();

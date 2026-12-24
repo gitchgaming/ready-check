@@ -169,7 +169,7 @@ describe("requestToJoin", () => {
       await ask(visitor, { character: undefined });
     }
     await withdrawRequest(directory, as(visitor), guild.id);
-    expect(await refusal(ask(visitor, { character: undefined }))).toMatchObject({ kind: "person" });
+    expect(await refusal(ask(visitor, { character: undefined }))).toMatchObject({ scope: "person" });
   });
 
   it("caps pending requests per guild", async () => {
@@ -177,14 +177,14 @@ describe("requestToJoin", () => {
       Array.from({ length: 200 }, (_, i) => makePerson({ discordId: `8000000000000${String(i).padStart(5, "0")}` })),
     );
     await prisma.guildMember.createMany({ data: people.map((p) => ({ guildId: guild.id, personId: p.id, status: "PENDING" as const })) });
-    expect(await refusal(ask(visitor))).toMatchObject({ kind: "guild" });
+    expect(await refusal(ask(visitor))).toMatchObject({ scope: "guild" });
   });
 
   it("refuses the 21st attempt in an hour before checking the name", async () => {
     await ask(visitor);
     for (let i = 1; i < ATTEMPTS_PER_HOUR; i++) expect(await refusal(ask(other))).toBeInstanceOf(CharacterNameTaken);
     expect(await refusal(ask(other))).toBeInstanceOf(CharacterNameTaken);
-    expect(await refusal(ask(other, { character: { ...zul, lastName: "!!" } }))).toMatchObject({ kind: "attempts" });
+    expect(await refusal(ask(other, { character: { ...zul, lastName: "!!" } }))).toMatchObject({ scope: "attempts" });
   });
 });
 
@@ -227,5 +227,5 @@ describe("paragraph text", () => {
 });
 
 it("exports the limit error", () => {
-  expect(new TooManyRequests("guild").kind).toBe("guild");
+  expect(new TooManyRequests("guild").scope).toBe("guild");
 });
