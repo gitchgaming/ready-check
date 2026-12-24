@@ -45,6 +45,8 @@ export function cleanGuildName(raw: unknown): string {
   const name = nfc.trim().replace(/\s+/gu, " ");
   const length = [...name].length;
   if (length < GUILD_NAME_MIN || length > GUILD_NAME_MAX) throw new InvalidGuildInput("name");
+  // Marks alone (variation selectors, combining marks) draw nothing either.
+  if (!name.replace(/[\p{M}\s]/gu, "")) throw new InvalidGuildInput("name");
   return name;
 }
 

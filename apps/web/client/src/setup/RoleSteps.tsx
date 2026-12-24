@@ -137,7 +137,7 @@ export function RoleLevel({
   const pick = async (role: ServerRole) => {
     const lines: string[] = [];
     // A role many people hold: a mis-tap on Raider would make every raider an officer.
-    if (role.holders >= BIG_ROLE) lines.push(level === "GUILD_LEADER" ? T.becomeLeaders(role.holders) : T.becomeOfficers(role.holders));
+    if (role.holders >= BIG_ROLE) lines.push(level === "GUILD_LEADER" ? T.becomeLeaders(role.holders, role.name) : T.becomeOfficers(role.holders, role.name));
     // A move warns like a removal from the level it leaves (QA's review).
     if (role.mappedAs && role.mappedAs !== level) {
       const preview = await getUnmapPreview(guild.guild.id, role.id);

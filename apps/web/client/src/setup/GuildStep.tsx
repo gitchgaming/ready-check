@@ -13,10 +13,9 @@ import { ApiProblem, Loading, Select, Step, type Server } from "./parts.js";
 
 const T = text.setup;
 
-/** The chosen zone and its current time, shown in the timezone box. */
-function zoneChoice(id: string): string {
-  const zone = zones().find((z) => z.id === id);
-  return zone ? `${zone.label} · ${zone.now}` : id;
+/** The chosen zone's current time, under the timezone box. */
+function zoneNow(id: string): string {
+  return zones().find((z) => z.id === id)?.now ?? "";
 }
 
 /** Step 2: the guild. The owner creates one; the owner or a guild leader fixes its name and timezone. */
@@ -158,11 +157,12 @@ export function GuildForm({
       <div className="flex flex-col gap-1">
         <Combobox
           label={T.timezone}
-          placeholder={zoneChoice(zone)}
+          placeholder={zoneLabel(zone)}
           options={options}
           onPick={(o) => setZone(o.id)}
           strongPlaceholder
         />
+        <p className="text-sm text-zinc-400">{zoneNow(zone)}</p>
         <p className="text-sm text-zinc-400">{T.timezoneHint}</p>
       </div>
       <div className="flex flex-wrap gap-3">

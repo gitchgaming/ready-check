@@ -141,6 +141,10 @@ describe("createGuild: the name", () => {
     ["a bidi embedding", "Night\u202aWatch"],
     ["a bidi isolate", "Night\u2066Watch"],
     ["a pop isolate", "Night\u2069Watch"],
+    ["a soft hyphen", "Night\u00adWatch"],
+    ["Hangul fillers", "\u3164\u3164"],
+    ["marks only", "\ufe0f\ufe0f"],
+    ["combining marks only", "\u0301\u0301\u0301"],
   ])("refuses %s", async (_what, name) => {
     expect(await invalidField(createGuild(directory, as(owner), input({ name }), listed))).toBe("name");
     expect(await prisma.guild.count()).toBe(0);
