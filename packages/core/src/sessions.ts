@@ -98,6 +98,21 @@ export async function deleteSession(token: string): Promise<void> {
   announce({ kind: "sessionEnded", sessionId: session.id });
 }
 
+/** Which of these sessions are still live, by the same rules as sessionAlive, in one query (the heartbeat). */
+export async function liveSessions(sessionIds: readonly string[], now: Date = new Date()): Promise<Set<string>> {
+  if (sessionIds.length === 0) return new Set();
+  const rows = await prisma.session.findMany({
+    where: {
+      id: { in: [...new Set(sessionIds)] },
+      expiresAt: { gt: now },
+      createdAt: { gt: new Date(now.getTime() - SESSION_MAX_MS) },
+      person: { forgottenAt: null, isTest: false },
+    },
+    select: { id: true },
+  });
+  return new Set(rows.map((r) => r.id));
+}
+
 /**
  * Whether a session is still live, without counting as a use (the stream's
  * heartbeat, D6): a page left open mustn't keep its session alive on its

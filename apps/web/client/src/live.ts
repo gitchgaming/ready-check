@@ -15,7 +15,7 @@ export type SourceConstructor = new (url: string) => SourceLike;
 export type LiveOptions = {
   /** The EventSource constructor (window.EventSource in the browser). */
   EventSource: SourceConstructor;
-  /** Refetch what changed; `{ all: true }` on every (re)connect. `fromOthers` is false for a (re)connect. */
+  /** Refetch what changed; `{ all: true }` on every (re)connect. `fromOthers` is false for a (re)connect and for the page's own changes. */
   invalidate: (change: LiveChange, fromOthers: boolean) => void;
   /** The stream was closed for good: show the signed-out page, or the closed one. */
   onClosed?: (reason: LiveClosedReason) => void;
@@ -144,8 +144,14 @@ export function connectLive(options: LiveOptions): LiveConnection {
       if (source !== es) return;
       const change = parseChange(event.data);
       if (!change) return;
+      // Always refetch: another officer may have changed the same guild just after us.
+      // The page's own changes only skip "Updated just now" and the announcement.
       const theirs = othersPart(change, now());
-      if (theirs) options.invalidate(theirs, true);
+      if (theirs) {
+        options.invalidate(theirs, true);
+        const own = "all" in change || "all" in theirs ? [] : change.guildIds.filter((id) => !theirs.guildIds.includes(id));
+        if (own.length > 0) options.invalidate({ guildIds: own }, false);
+      } else options.invalidate(change, false);
     });
     es.addEventListener("closed", (event) => {
       if (source !== es) return;

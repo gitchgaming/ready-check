@@ -49,6 +49,8 @@ process.once("SIGTERM", () => {
   const closing = site ? site.close() : Promise.resolve();
   void Promise.race([closing, new Promise((resolve) => setTimeout(resolve, 3000))])
     .catch(() => undefined)
+    .then(() => client.destroy())
+    .catch(() => undefined)
     .finally(() => process.exit(0));
 });
 if (site) console.log(`Site listening on port ${site.port}${describeSiteUrl()}`);

@@ -57,12 +57,6 @@ export function LiveUpdates({
   useEffect(() => {
     if (typeof EventSource === "undefined") return;
     let announceTimer: ReturnType<typeof setTimeout> | undefined;
-    let lastSection: Element | null = null;
-    const remember = (e: FocusEvent) => {
-      lastSection = (e.target as Element | null)?.closest?.("section") ?? null;
-    };
-    document.addEventListener("focusin", remember);
-
     const live = connectLive({
       EventSource,
       isVisible: () => document.visibilityState === "visible",
@@ -81,14 +75,16 @@ export function LiveUpdates({
           setAnnouncement((a) => (a === text.live.updated ? `${text.live.updated}\u00a0` : text.live.updated));
         }, ANNOUNCE_MS);
         callbacks.current.onChange?.();
-        // If what had focus is gone, focus its step's heading (or the page's), never the top of the page.
+        // Only if something had focus and the refetch removed it: focus its step's heading, without scrolling.
+        const focused = document.activeElement;
+        if (!focused || focused === document.body) return;
+        const section = focused.closest("section");
         setTimeout(() => {
-          if (document.activeElement && document.activeElement !== document.body) return;
-          const section = lastSection?.isConnected ? lastSection : null;
-          const heading = (section ?? document.querySelector("main"))?.querySelector<HTMLElement>("h2, h3");
+          if (focused.isConnected || (document.activeElement && document.activeElement !== document.body)) return;
+          const heading = (section?.isConnected ? section : document.querySelector("main"))?.querySelector<HTMLElement>("h2, h3");
           if (!heading) return;
           heading.tabIndex = -1;
-          heading.focus();
+          heading.focus({ preventScroll: true });
         }, 600);
       },
     });
@@ -98,7 +94,6 @@ export function LiveUpdates({
       live.stop();
       if (announceTimer) clearTimeout(announceTimer);
       document.removeEventListener("visibilitychange", visibility);
-      document.removeEventListener("focusin", remember);
     };
   }, [queries]);
 
@@ -109,12 +104,14 @@ export function LiveUpdates({
   };
   return (
     <LiveContext.Provider value={value}>
-      {paused && (
-        <p className="text-sm text-zinc-400" role="status">
-          {text.live.paused}
-        </p>
-      )}
       {children}
+      {/* Laid over the top edge (the toast has the bottom), so the page never shifts when it appears. */}
+      <p
+        className={`pointer-events-none fixed inset-x-0 top-0 bg-zinc-900/95 px-4 py-1 text-center text-sm text-zinc-300 ${paused ? "" : "hidden"}`}
+        role="status"
+      >
+        {paused ? text.live.paused : ""}
+      </p>
       <p className="sr-only" aria-live="polite">
         {announcement}
       </p>

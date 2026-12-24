@@ -58,7 +58,7 @@ describe("text.ts", () => {
     "Edit setup",
     // D6, live updates.
     "Updated just now",
-    "Guild setup was updated.",
+    "A guild was updated by another officer.",
     "Live updates paused. Reconnecting…",
     "Your access changed while this page was open.",
   ])("has %j", (sentence) => {

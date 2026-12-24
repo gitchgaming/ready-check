@@ -3,7 +3,7 @@ import { streamSSE, type SSEStreamingApi } from "hono/streaming";
 import { AccessDenied, authorize, checkAccess, type Actor } from "@ready-check/core/accessControl.js";
 import { onChange, type ChangeEvent } from "@ready-check/core/changes.js";
 import { prisma } from "@ready-check/core/db.js";
-import { sessionAlive } from "@ready-check/core/sessions.js";
+import { liveSessions } from "@ready-check/core/sessions.js";
 import { errorName } from "@ready-check/core/siteAccess.js";
 import { actorFor, guardedRoute, signedIn, siteReason, siteRefusal, type SiteContext, type SiteReason, type SignedIn } from "./access.js";
 import { addressKey, clientAddress, createRateLimiter } from "./rateLimit.js";
@@ -174,6 +174,10 @@ export function eventRoutes(
       select: { id: true, serverId: true },
     });
     const changed = guilds.filter((g) => site.allowedServerIds.includes(g.serverId));
+    // A changed server with no guild yet only changes its owner's list of servers: they get all.
+    // (A server with guilds sends its guild ids, so a busy server never makes its owner refetch everything.)
+    const withGuild = new Set(guilds.map((g) => g.serverId));
+    const ownerServerIds = [...serverIds].filter((id) => !withGuild.has(id));
 
     // Once per person, for all their streams.
     const people = new Map<string, Stream[]>();
@@ -191,7 +195,7 @@ export function eventRoutes(
         continue;
       }
       // Only the owner's list of servers changes when a server with no guild of theirs does.
-      const all = [...serverIds].some((id) => site.directory.ready(id) && site.directory.ownerId(id) === found.discordId);
+      const all = ownerServerIds.some((id) => site.directory.ready(id) && site.directory.ownerId(id) === found.discordId);
       const visible: string[] = [];
       if (!all) {
         for (const guild of changed) {
@@ -236,10 +240,12 @@ export function eventRoutes(
   async function beat() {
     const now = site.now();
     const standing = new Map<string, Promise<"in" | "not_allowed">>();
+    // Every stream's session in one query.
+    const alive = await liveSessions([...streams.values()].map((st) => st.found.sessionId), now);
     for (const stream of [...streams.values()]) {
       if (stream.closed) continue;
       try {
-        if (!(await sessionAlive(stream.found.sessionId, now))) {
+        if (!alive.has(stream.found.sessionId)) {
           await close(stream, "signed_out");
           continue;
         }
@@ -249,7 +255,12 @@ export function eventRoutes(
           await close(stream, "not_allowed");
           continue;
         }
-        stream.sse.write(": ping\n\n").catch(() => undefined);
+        // A connection already gone goes now (onAbort normally catches it first).
+        if (stream.sse.aborted) {
+          remove(stream);
+          continue;
+        }
+        stream.sse.write(": ping\n\n").catch(() => remove(stream));
       } catch (err) {
         report(err);
       }
@@ -273,15 +284,17 @@ export function eventRoutes(
       c.header("Retry-After", String(Math.max(1, Math.ceil(opens.retryAfterMs(key) / 1000))));
       return c.json({ error: "rate_limited" }, 429);
     }
-    if (streams.size >= config.maxTotal) {
+    // The oldest of this person's streams makes way (before the busy check, so
+    // someone at their own limit is never refused while they have one to give up).
+    const theirs = [...streams.values()].filter((s) => s.found.person.id === found.person.id);
+    const replacing = theirs.slice(0, Math.max(0, theirs.length - config.maxPerPerson + 1));
+    // While the cache is cold, anyone with a session passes, so cold opens get at most half the room.
+    const room = refused === "starting" ? Math.floor(config.maxTotal / 2) : config.maxTotal;
+    if (streams.size - replacing.length >= room) {
       c.header("Retry-After", String(BUSY_RETRY_AFTER_S));
       return c.json({ error: "busy" }, 503);
     }
-    // The oldest of this person's streams makes way.
-    const theirs = [...streams.values()].filter((s) => s.found.person.id === found.person.id);
-    for (const old of theirs.slice(0, Math.max(0, theirs.length - config.maxPerPerson + 1))) {
-      void close(old, "replaced");
-    }
+    for (const old of replacing) void close(old, "replaced");
     return openStream(c, found);
   });
 

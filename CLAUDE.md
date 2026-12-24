@@ -223,7 +223,9 @@ Vite 8 with Tailwind 4, in the bot's own process.
   stream, silent until it warms. Pages refetch on every (re)connect, ignore
   their own changes' echo, and never move focus or reset what's being
   edited. It's in-process because there's one process and one replica;
-  Postgres notifications arrive with a second replica or a service split.
+  Postgres notifications arrive with a second replica or a service split. When
+  streams grow, batch first the per-person checks a server event runs
+  (`site.enter` and `guild.viewSetup`, one at a time per batch today).
 - **Forget me** happens only on request (`Person.forgottenAt`), never on a
   timer.
 - **Ghost test raiders** (C6, core's `ghosts.ts`) are staging-only test

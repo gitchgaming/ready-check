@@ -36,7 +36,7 @@ export const text = {
   // D6: live updates.
   live: {
     updatedNow: "Updated just now",
-    updated: "Guild setup was updated.",
+    updated: "A guild was updated by another officer.",
     paused: "Live updates paused. Reconnecting…",
     changedUnderYou: "Someone else changed this just now. Here's the latest.",
     accessChanged: "Your access changed while this page was open.",
