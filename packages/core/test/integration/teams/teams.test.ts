@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@ready-check/core/db.js";
 import { AccessDenied, type Actor } from "@ready-check/core/accessControl.js";
 import { createCharacter, removeCharacter } from "@ready-check/core/characters.js";
+import { GhostsNotAllowed } from "@ready-check/core/ghosts.js";
 import {
   AlreadyOnTeam,
   CannotRemove,
@@ -262,11 +263,32 @@ describe("removeFromGuild", () => {
 });
 
 describe("the ghost path", () => {
-  it("refuses a real person", async () => {
+  const STAGING = { GHOSTS_ENABLED: "1", RAILWAY_ENVIRONMENT_NAME: "staging" };
+  const NO_LOCK = "/nonexistent/no-ghosts";
+  it("refuses a real person on staging, and anyone anywhere else", async () => {
     const team = await createTeam(directory, as(officer), { guildId: guild.id, name: "Main Raid" });
     const ch = await character(raider);
-    await expect(
-      prisma.$transaction((tx) => placeGhostInTx(tx, officer.id, { teamId: team.id, personId: raider.id, type: "RAIDER", characterIds: [ch.id], mainId: ch.id })),
-    ).rejects.toThrow(/Only ghosts/);
+    const input = { teamId: team.id, personId: raider.id, type: "RAIDER" as const, characterIds: [ch.id], mainId: ch.id };
+    await expect(prisma.$transaction((tx) => placeGhostInTx(tx, officer.id, input, STAGING, NO_LOCK))).rejects.toThrow(/Only ghosts/);
+    await expect(prisma.$transaction((tx) => placeGhostInTx(tx, officer.id, input, { RAILWAY_ENVIRONMENT_NAME: "production" }, NO_LOCK))).rejects.toThrow(GhostsNotAllowed);
+  });
+});
+
+describe("getRoster", () => {
+  it("lists Raiders, then Trials, then Freelancers, each A to Z by roster main", async () => {
+    const team = await createTeam(directory, as(officer), { guildId: guild.id, name: "Main Raid" });
+    const people = [];
+    for (const [i, [name, type]] of ([["Zed", "RAIDER"], ["Amy", "FREE_LANCER"], ["Bob", "TRIAL"], ["Ann", "RAIDER"]] as const).entries()) {
+      const p = await makePerson({ discordId: `90000000000000020${i}` });
+      await makeGuildMember(guild, p);
+      directory.join(SERVER, p.discordId);
+      const ch = await character(p, name);
+      await addToTeam(directory, as(officer), { teamId: team.id, personId: p.id, type, characterIds: [ch.id], mainId: ch.id });
+      people.push(p);
+    }
+    const roster = await getRoster(directory, as(officer), team.id);
+    expect(roster.map((p) => p.characters[0]!.firstName)).toEqual(["Ann", "Zed", "Bob", "Amy"]);
+    // A member sees no review dates.
+    expect((await getRoster(directory, as(raider), team.id)).every((p) => p.reviewBy === null)).toBe(true);
   });
 });

@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { serve, type ServerType } from "@hono/node-server";
 import { createSite, type SiteOptions } from "./app.js";
+import { ghostsAllowed } from "@ready-check/core/ghosts.js";
 import { eventHub } from "./events.js";
 import { allowedServerIds, authConfig, sitePort, siteUrl } from "./config.js";
 import { discordOAuth } from "./auth/oauth.js";
@@ -75,7 +76,8 @@ export async function startSite(
       auth: siteAuthFromEnv(process.env),
       siteOrigin: siteOriginFromEnv(process.env),
       allowedServerIds: allowedServerIdsFromEnv(process.env),
-      stagingViews: process.env.RAILWAY_ENVIRONMENT_NAME === "staging",
+      // Only where ghosts are allowed: staging, with GHOSTS_ENABLED, never a release image.
+      stagingViews: ghostsAllowed(process.env),
       ...options,
       // Raised limits are for the browser tests alone (D7): anywhere else they're dropped.
       limits: process.env.NODE_ENV === "test" ? options.limits : undefined,

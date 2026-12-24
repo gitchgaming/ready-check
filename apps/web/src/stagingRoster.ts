@@ -6,7 +6,10 @@ import { actorFor, guardedRoute, signedIn, siteContext } from "./access.js";
 
 // E2's "something to try" (2026-12-24): a read-only roster on staging, so the
 // owner can see characters and teams working before E6's real Pool and
-// Roster pages replace it. Outside staging it answers 404, whoever asks.
+// Roster pages replace it. Outside staging it answers 404, whoever asks:
+// startSite turns it on only where ghosts are allowed (ghostsAllowed: staging,
+// GHOSTS_ENABLED, and never a release image). That's enough for a read-only
+// view through core's checks; don't copy the switch for anything that writes.
 // It reads only through core (listTeams, getRoster), which never returns
 // Discord ids or notes.
 
