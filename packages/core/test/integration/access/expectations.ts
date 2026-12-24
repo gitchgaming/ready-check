@@ -19,6 +19,10 @@ export const ALLOWED: Record<(typeof ACTIONS)[number], readonly Persona[]> = {
   "membership.viewOwn": withRow,
   "audit.viewOwn": everyone,
   "join.request": ["visitor", "declined", "left", "owner", "bOfficer", "bLeader"],
+  // E3: their own request; whether one is pending is withdrawRequest's check (NotPending).
+  "join.withdraw": everyone,
+  // E3: posting the Join button.
+  "join.post": officers,
   "guild.view": members,
   "roster.view": members,
   "signup.own": ["teamMember"],
@@ -53,6 +57,8 @@ export function targetFor(world: World, action: string, self: Persona) {
     case "profile.manageOwn":
     case "audit.viewOwn":
       return { personId: people[self].id };
+    case "join.withdraw":
+      return { guildId: guildA.id, personId: people[self].id };
     case "roster.view":
     case "roster.manage":
     case "signup.own":

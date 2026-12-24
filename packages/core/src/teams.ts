@@ -1,7 +1,7 @@
 import { prisma } from "./db.js";
 import { authorize, checkAccess, guildStanding, STANDINGS, type Actor, type MemberDirectory } from "./accessControl.js";
 import { withAudit, type AuditEntry, type Tx } from "./audit.js";
-import { cleanGuildName, guildNameKey, hasForbiddenCharacters } from "./guilds.js";
+import { cleanGuildName, cleanParagraph, guildNameKey } from "./guilds.js";
 import { lockPersonCharacters, releaseNamesInGuild } from "./characters.js";
 import { GHOST_LOCK_PATH, GhostsNotAllowed, ghostsAllowed, type Env } from "./ghosts.js";
 import type { Character, CharacterSpec, Team, TeamMember, TeamMemberType } from "./generated/prisma/client.js";
@@ -123,13 +123,12 @@ async function audited<T>(actor: Actor, change: (tx: Tx) => Promise<{ result: T;
   }
 }
 
-/** An optional reason: trimmed NFC, up to 200 characters, no hidden characters; empty means none. */
+/** An optional reason: trimmed NFC, up to 200 characters, newlines allowed, no other hidden characters; empty means none. */
 export function cleanReason(raw: unknown): string | undefined {
   if (raw === undefined || raw === null) return undefined;
   if (typeof raw !== "string") throw new InvalidReason();
-  const text = raw.normalize("NFC").trim();
-  if (!text) return undefined;
-  if (hasForbiddenCharacters(text) || [...text].length > REASON_MAX) throw new InvalidReason();
+  const text = cleanParagraph(raw, REASON_MAX);
+  if (text === null) throw new InvalidReason();
   return text;
 }
 

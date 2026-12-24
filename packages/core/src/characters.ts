@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { prisma } from "./db.js";
 import { authorize, type Actor, type MemberDirectory } from "./accessControl.js";
-import { withAudit, type AuditEntry, type Tx } from "./audit.js";
+import { withAudit, writeAudit, type AuditEntry, type Tx } from "./audit.js";
 import { cleanTimezone } from "./guilds.js";
 import type { Character, CharacterSpec, SpecRole, SpecSlot, WowClass } from "./generated/prisma/client.js";
 import { SPECS, specInfo } from "./specs.js";
@@ -267,34 +267,68 @@ const specChange = (wowClass: WowClass, specs: SpecRow[]) => ({
 
 const nameText = (firstName: string, lastName: string) => ({ kind: "characterName", text: `${firstName} ${lastName}` });
 
+/** A new character's input, checked against E1's rules and ready to insert. */
+export interface PreparedCharacter {
+  firstName: string;
+  lastName: string;
+  wowClass: WowClass;
+  specs: SpecRow[];
+  nameKey: string;
+}
+
+/** Checks a new character's names, class and specs (InvalidCharacterName, InvalidCharacterSpecs). */
+export function prepareCharacter(input: Omit<NewCharacter, "personId">): PreparedCharacter {
+  const firstName = cleanCharacterName(input.firstName, "first");
+  const lastName = cleanCharacterName(input.lastName, "last");
+  const specs = cleanSpecs(input.wowClass, { main: input.main, off: input.off });
+  return { firstName, lastName, wowClass: input.wowClass as WowClass, specs, nameKey: characterNameKey(firstName, lastName) };
+}
+
+/**
+ * Inserts a prepared character inside the caller's transaction, with its own
+ * character.create audit row, claiming its name in each guild where the
+ * person is pending or approved (so a join request inserts its membership
+ * row first). Takes the person's lock. Access is the caller's job.
+ */
+export async function createCharacterInTx(tx: Tx, actor: Actor, personId: string, c: PreparedCharacter): Promise<CharacterWithSpecs> {
+  await lockPersonCharacters(tx, personId);
+  const live = await tx.character.count({ where: { personId, removedAt: null } });
+  if (live >= CHARACTER_LIMIT) throw new TooManyCharacters();
+  const ch = await tx.character.create({
+    data: { personId, firstName: c.firstName, lastName: c.lastName, nameKey: c.nameKey, class: c.wowClass, specs: { create: c.specs } },
+    include: { specs: true },
+  });
+  await claimEverywhere(tx, await claimGuildIds(tx, personId), ch.id, c.nameKey);
+  await writeAudit(tx, actor, characterCreated(personId, ch.id, c));
+  return ch;
+}
+
+const characterCreated = (personId: string, characterId: string, c: PreparedCharacter): AuditEntry => ({
+  action: "character.create",
+  subjectIds: [personId],
+  targetIds: [characterId],
+  change: { after: specChange(c.wowClass, c.specs) },
+  texts: [nameText(c.firstName, c.lastName)],
+});
+
 /** Creates one of the person's characters, claiming its name in each guild they're pending or approved in. */
 export async function createCharacter(directory: MemberDirectory, actor: Actor, input: NewCharacter): Promise<CharacterWithSpecs> {
   const personId = asUuid(input.personId);
   await authorize(directory, actor, "character.manageOwn", { personId });
-  const firstName = cleanCharacterName(input.firstName, "first");
-  const lastName = cleanCharacterName(input.lastName, "last");
-  const specs = cleanSpecs(input.wowClass, { main: input.main, off: input.off });
-  const wowClass = input.wowClass as WowClass;
-  const nameKey = characterNameKey(firstName, lastName);
+  const c = prepareCharacter(input);
 
   return withAudit(
     actor,
-    (ch: CharacterWithSpecs) => ({
-      action: "character.create",
-      subjectIds: [personId],
-      targetIds: [ch.id],
-      change: { after: specChange(wowClass, specs) },
-      texts: [nameText(firstName, lastName)],
-    }),
+    (ch: CharacterWithSpecs) => characterCreated(personId, ch.id, c),
     async (tx) => {
       await lockPersonCharacters(tx, personId);
       const live = await tx.character.count({ where: { personId, removedAt: null } });
       if (live >= CHARACTER_LIMIT) throw new TooManyCharacters();
       const ch = await tx.character.create({
-        data: { personId, firstName, lastName, nameKey, class: wowClass, specs: { create: specs } },
+        data: { personId, firstName: c.firstName, lastName: c.lastName, nameKey: c.nameKey, class: c.wowClass, specs: { create: c.specs } },
         include: { specs: true },
       });
-      await claimEverywhere(tx, await claimGuildIds(tx, personId), ch.id, nameKey);
+      await claimEverywhere(tx, await claimGuildIds(tx, personId), ch.id, c.nameKey);
       return ch;
     },
   );
