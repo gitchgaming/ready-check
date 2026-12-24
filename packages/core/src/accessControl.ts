@@ -89,6 +89,8 @@ export const ACTION_RULES = {
   "roster.manage": { atLeast: "OFFICER" },
   "member.remove": { atLeast: "OFFICER" },
   "team.manage": { atLeast: "OFFICER" },
+  // Removing a team ends every place on it at once (E2): removing, its preview and restoring.
+  "team.remove": { atLeast: "OFFICER" },
   "note.view": { atLeast: "OFFICER" },
   "note.write": { atLeast: "OFFICER" },
   // Staging only (ghosts.ts checks ghostsAllowed first): ghost test raiders.
@@ -140,6 +142,9 @@ export const AGENT_REFUSED: readonly Action[] = [
   "guild.mapLeaderRole",
   "guild.mapOfficerRole",
   "officer.confirm",
+  // Social decisions with a person on the other end, and hard to undo (E2).
+  "member.remove",
+  "team.remove",
   // The site is for people; an agent never signs in to it.
   "site.enter",
 ];

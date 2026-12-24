@@ -6,6 +6,7 @@ import { expect } from "vitest";
  */
 import { prisma } from "@ready-check/core/db.js";
 import { characterNameKey } from "@ready-check/core/characters.js";
+import { guildNameKey } from "@ready-check/core/guilds.js";
 import { ownerSql } from "./testDatabase.js";
 import type {
   AuditLog,
@@ -126,7 +127,8 @@ export async function makeGuildMember(guild: Guild, person: Person, over: Over<G
 
 export async function makeForeverTeam(guild: Guild, over: Over<Team> = {}): Promise<Team> {
   const id = over.id ?? nextId("Team");
-  return prisma.team.create({ data: { id, guildId: guild.id, name: "Main Raid", ...over } });
+  const name = over.name ?? "Main Raid";
+  return prisma.team.create({ data: { id, guildId: guild.id, name, nameKey: guildNameKey(name), ...over } });
 }
 
 export async function makeTeamMember(

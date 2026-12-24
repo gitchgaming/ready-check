@@ -66,10 +66,20 @@ export type ApiResult<T> =
   | { status: "busy"; retryAfter: number }
   | { status: "unreachable" };
 
+/** fetchApi, but a 404 is its own answer (staging-only routes answer 404 elsewhere). */
+export async function fetchApiOrMissing<T>(path: string): Promise<ApiResult<T> | { status: "notFound" }> {
+  const res = await getJson(path);
+  if (res?.status === 404) return { status: "notFound" };
+  return res ? readApi<T>(res) : { status: "unreachable" };
+}
+
 /** A GET from the site's API, with its refusals spelled out for the pages. */
 export async function fetchApi<T>(path: string): Promise<ApiResult<T>> {
   const res = await getJson(path);
-  if (!res) return { status: "unreachable" };
+  return res ? readApi<T>(res) : { status: "unreachable" };
+}
+
+async function readApi<T>(res: Response): Promise<ApiResult<T>> {
   if (res.status === 401) return { status: "signedOut" };
   if (res.status === 403) {
     const body = (await res.json().catch(() => ({}))) as { reason?: ClosedReason };

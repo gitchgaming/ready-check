@@ -28,6 +28,9 @@ const states = (guild: string): State[] => [
   { name: "owner home", who: "owner", path: "/", ready: "Test Guild" },
   { name: "leader setup", who: "leader", path: `/setup?guild=${guild}`, ready: "Guild setup" },
   { name: "owner setup, no guild picked", who: "owner", path: "/setup", ready: "Guild setup" },
+  // E2's staging-only roster (the testing entry turns staging views on).
+  { name: "roster, signed out", path: "/roster", ready: "Sign in with Discord" },
+  { name: "officer roster", who: "officer", path: "/roster", ready: "Rosters" },
   {
     name: "leader setup, picker open",
     who: "leader",

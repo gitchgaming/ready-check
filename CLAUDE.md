@@ -72,7 +72,11 @@ Vite 8 with Tailwind 4, in the bot's own process.
   `listRoles` and named `holders`), `home.ts` the officer home's
   `/api/home`, and `setup.ts` the guild setup page's API (D5: `/api/setup`,
   a guild's setup, a role's holders and unmap preview, creating a guild,
-  fixing its name and timezone, mapping and unmapping roles). `events.ts`
+  fixing its name and timezone, mapping and unmapping roles).
+  `stagingRoster.ts` is E2's read-only `/api/staging/roster` for the
+  `/roster` page (`client/src/roster/`), 404 unless `stagingViews` is on
+  (startSite: `RAILWAY_ENVIRONMENT_NAME=staging`; the testing entry); E6's
+  real pages replace it. `events.ts`
   is live updates (D6): `GET /api/events`, a server-sent event stream, and
   its hub (`eventHub`, which `startSite`'s `close` ends first). The pages use
   TanStack Router (`client/src/router.tsx`) and Query; `/setup` is
@@ -106,7 +110,10 @@ Vite 8 with Tailwind 4, in the bot's own process.
   `changes.ts` (D6: `announce` and `onChange`, the in-process hub of
   changes), `characters.ts` (E1: a person's own characters and timezone,
   the name rules, `NAME_LETTERS`, and the per-guild name claims with
-  `claimNamesInGuild`/`releaseNamesInGuild` under a per-person lock), `siteAccess.ts`
+  `claimNamesInGuild`/`releaseNamesInGuild` under a per-person lock), `teams.ts` (E2:
+  teams, places as Raider, Trial or Freelancer, roster characters, a
+  Trial's review date, `removeFromGuild`, and the staging roster's reads
+  `listTeams`/`getRoster`), `siteAccess.ts`
   (`endSessionsIfRefused`),
   `specs.ts` (each class's specs and their roles), `emojis.ts`
   (loads application emojis by name) and `time.ts` (Discord timestamps,
@@ -192,6 +199,24 @@ Vite 8 with Tailwind 4, in the bot's own process.
   characters on it are `RosterCharacter`s, one active roster main plus alts.
   Sign-ups, call-outs and attendance will point at the `TeamMember`, so a
   call-out covers every character.
+- **Teams and places** (E2, `teams.ts`). Team names follow guild names'
+  rules, unique among a guild's live teams ignoring capitals (a stored
+  `nameKey` and the partial `team_name_key` index). Removing a team is soft
+  and ends its places (`TEAM_REMOVED`); `restoreTeam` brings them back
+  where it still can. Only approved members are placed, one active place
+  per team, any number of teams; roster characters are their own live
+  ones with one main. A Trial's `reviewBy` is 28 days by default (rule
+  `team_member_review`), and nothing happens when it passes. Type changes
+  update the place in place. Ended places keep `endedById` and an
+  `endReason`; reasons people type go in `AuditText`. Locks always go team
+  row first (FOR SHARE to place or change, FOR UPDATE to remove or
+  restore), then people in sorted order. `removeFromGuild` reads
+  membership from the guild's records (someone who left Discord can be
+  removed), and refuses themselves, the server owner, anyone holding a
+  mapped role and anyone of the remover's standing or higher; it never
+  touches Discord roles. The agent may not remove people or teams
+  (`member.remove`, `team.remove` in `AGENT_REFUSED`). Ghosts are placed
+  through `placeGhostInTx`, which refuses real people.
 - **Characters** (E1, `characters.ts`). Every Forever character has a first
   and a last name, 2 to 12 letters each from `NAME_LETTERS` (A–Z, Latin-1
   and Latin Extended-A letters, minus look-alikes), stored as the game

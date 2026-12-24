@@ -7,6 +7,7 @@ import { guardedRoute, provideSiteContext } from "./access.js";
 import { authRoutes, type SiteAuth } from "./auth/routes.js";
 import { EMPTY_DIRECTORY, type SiteDirectory } from "./directory.js";
 import { homeRoutes } from "./home.js";
+import { stagingRosterRoutes } from "./stagingRoster.js";
 import { setupRoutes, type EndSessions } from "./setup.js";
 import { originGuard } from "./guards.js";
 import { API_LIMIT, rateLimitGuard, type Limit } from "./rateLimit.js";
@@ -40,6 +41,8 @@ export type SiteOptions = {
   now?: () => Date;
   /** The member cache and its names (D4); without one, nobody gets in. */
   directory?: SiteDirectory;
+  /** Staging-only views (E2's roster); startSite turns them on only on staging. */
+  stagingViews?: boolean;
   /** ALLOWED_SERVER_IDS, parsed once at startup (D4); empty, nobody gets in. */
   allowedServerIds?: readonly string[];
   /** What ends former holders' sessions after a role change (D5); core's endSessionsIfRefused by default. */
@@ -75,6 +78,7 @@ export function createSite(options: SiteOptions = {}): Hono {
     directory: options.directory ?? EMPTY_DIRECTORY,
     allowedServerIds: Object.freeze([...(options.allowedServerIds ?? [])]),
     now: clock,
+    stagingViews: options.stagingViews ?? false,
   };
   provideSiteContext(app, site);
 
@@ -95,6 +99,7 @@ export function createSite(options: SiteOptions = {}): Hono {
   authRoutes(app, options.auth, options.limits);
   homeRoutes(app);
   setupRoutes(app, options.endSessionsIfRefused);
+  stagingRosterRoutes(app);
   const opens = options.limits?.streamOpens;
   eventRoutes(app, {
     ...options.events,

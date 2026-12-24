@@ -34,6 +34,9 @@ export const GUILD_NAME_MAX = 50;
 // the blank ones can make it look empty.
 const FORBIDDEN = /[\p{Cc}\p{Cf}\u034F\u115F\u1160\u3164\uFFA0\u2800\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/u;
 
+/** Whether text holds a control, format or blank-drawing character (FORBIDDEN). */
+export const hasForbiddenCharacters = (text: string) => FORBIDDEN.test(text);
+
 /**
  * A guild name as stored: NFC, trimmed, inner whitespace collapsed to one
  * space, 2 to 50 code points. Throws InvalidGuildInput("name") otherwise.

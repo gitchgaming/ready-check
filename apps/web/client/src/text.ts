@@ -42,6 +42,36 @@ export const text = {
     accessChanged: "Your access changed while this page was open.",
   },
   // D5: the guild setup page.
+  // E2's staging-only roster (E6's real pages replace it).
+  roster: {
+    title: "Rosters",
+    note: "A read-only preview on staging. The real Pool and Roster pages come later.",
+    stagingOnly: "This page is only on staging.",
+    noGuilds: "No guild with teams you can see.",
+    noTeams: "No teams yet.",
+    empty: "Nobody on this team yet.",
+    noCharacter: "No character yet",
+    counts: (raiders: number, trials: number, freelancers: number) =>
+      `${raiders} ${raiders === 1 ? "Raider" : "Raiders"} · ${trials} ${trials === 1 ? "Trial" : "Trials"} · ${freelancers} ${freelancers === 1 ? "Freelancer" : "Freelancers"}`,
+    type: { RAIDER: "Raider", TRIAL: "Trial", FREE_LANCER: "Freelancer" } as const,
+    // The date as the viewer's browser writes it (RosterPage formats it).
+    reviewBy: (date: string) => `Review by ${date}`,
+    characterName: (first: string, last: string) => `${first} ${last}`,
+    specs: (className: string, main: string | null, off: string | null) =>
+      [className, main, off ? `off-spec ${off}` : null].filter(Boolean).join(" · "),
+    alt: (name: string, className: string, main: string | null) => `Alt: ${[name, className, main].filter(Boolean).join(" · ")}`,
+    className: {
+      DRUID: "Druid",
+      HUNTER: "Hunter",
+      MAGE: "Mage",
+      PALADIN: "Paladin",
+      PRIEST: "Priest",
+      ROGUE: "Rogue",
+      SHAMAN: "Shaman",
+      WARLOCK: "Warlock",
+      WARRIOR: "Warrior",
+    } as const,
+  },
   setup: {
     title: "Guild setup",
     stepServer: "1. Server",

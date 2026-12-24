@@ -4,6 +4,8 @@ import { prisma } from "./db.js";
 import { authorize, type Actor, type MemberDirectory } from "./accessControl.js";
 import { withAudit, type Tx } from "./audit.js";
 import { mapGuildRole } from "./guildRoles.js";
+import { guildNameKey } from "./guilds.js";
+import { placeGhostInTx } from "./teams.js";
 import type { Person, TeamMemberType, WowClass } from "./generated/prisma/client.js";
 import { SPECS } from "./specs.js";
 import { characterNameKey, claimNamesInGuild, cleanCharacterName } from "./characters.js";
@@ -24,7 +26,7 @@ export function isGhostId(discordId: string): boolean {
   return discordId.startsWith(GHOST_PREFIX);
 }
 
-type Env = Record<string, string | undefined>;
+export type Env = Record<string, string | undefined>;
 
 /**
  * The lock baked into release images. The Dockerfile writes it when the
@@ -321,9 +323,7 @@ export async function addGhosts(
         await tx.guildMember.create({
           data: { guildId: input.guildId, personId: person.id, status: "APPROVED", decidedById: by, decidedAt: now },
         });
-        const teamMember = await tx.teamMember.create({
-          data: { teamId: input.teamId, personId: person.id, type: plan.type, addedById: by },
-        });
+        const characterIds: string[] = [];
         for (const [i, ch] of [plan.main, ...plan.alts].entries()) {
           const made = i === 0 ? mainName : nextName();
           // The same name rules as everyone's (E1).
@@ -337,12 +337,18 @@ export async function addGhosts(
             if (!info) throw new Error(`No ${s.spec} spec for ${ch.wowClass}`);
             await tx.characterSpec.create({ data: { characterId: character.id, spec: s.spec, role: info.role, slot: s.slot } });
           }
-          await tx.rosterCharacter.create({
-            data: { teamMemberId: teamMember.id, teamId: input.teamId, personId: person.id, characterId: character.id, isMain: i === 0 },
-          });
+          characterIds.push(character.id);
         }
         // An approved member's names are claimed in the guild, as anyone's are.
         await claimNamesInGuild(tx, person.id, input.guildId);
+        // Placed through E2's own checks (approved member, live characters, one main).
+        await placeGhostInTx(
+          tx,
+          by,
+          { teamId: input.teamId, personId: person.id, type: plan.type, characterIds, mainId: characterIds[0] },
+          env,
+          lockPath,
+        );
         people.push(person);
       }
       return people;
@@ -396,7 +402,7 @@ export async function removeGhosts(
         where: { personId: { in: ids }, teamMember: { person: { isTest: true } }, endedAt: null },
         data: { endedAt: now },
       });
-      await tx.teamMember.updateMany({ where: { ...mine, endedAt: null }, data: { endedAt: now } });
+      await tx.teamMember.updateMany({ where: { ...mine, endedAt: null }, data: { endedAt: now, endedById: actingPerson(actor), endReason: "REMOVED_FROM_GUILD" } });
       await tx.guildMember.updateMany({ where: { ...mine, leftAt: null }, data: { status: "LEFT", leftAt: now } });
       // Gone from every guild, so their names are free everywhere.
       await tx.characterNameClaim.deleteMany({ where: { character: { personId: { in: ids }, person: { isTest: true } } } });
@@ -456,14 +462,14 @@ export async function setUpTestGuild(
   }
   await mapGuildRole(directory, actor, { guildId: guild.id, roleId: input.leaderRoleId, level: "GUILD_LEADER" });
 
-  let team = await prisma.team.findFirst({ where: { guildId: guild.id, name: teamName } });
+  let team = await prisma.team.findFirst({ where: { guildId: guild.id, name: teamName, removedAt: null } });
   if (!team) {
     await authorize(directory, actor, "team.manage", { guildId: guild.id });
     const guildId = guild.id;
     team = await withAudit(
       actor,
       (t: { id: string }) => ({ action: "team.create", guildId, teamId: t.id, targetIds: [t.id] }),
-      (tx) => tx.team.create({ data: { guildId, name: teamName } }),
+      (tx) => tx.team.create({ data: { guildId, name: teamName, nameKey: guildNameKey(teamName) } }),
     );
   }
   return { guildId: guild.id, teamId: team.id };

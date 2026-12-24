@@ -49,6 +49,8 @@ model Person {
   decidedMembers   GuildMember[] @relation("decidedBy")
   teamMembers      TeamMember[]  @relation("member")
   addedTeamMembers TeamMember[]  @relation("addedBy")
+  endedTeamMembers TeamMember[]  @relation("endedBy")
+  removedMembers   GuildMember[] @relation("removedBy")
   mappedRoles      GuildRole[]
 }
 
@@ -153,6 +155,8 @@ model GuildMember {
   decidedById          String?          @db.Uuid
   decidedAt            DateTime?
   leftAt               DateTime?
+  // The officer who removed them from the guild (E2); null when they left.
+  removedById          String?          @db.Uuid
   // When the guild leader confirmed them as an officer; only counts while the
   // guild\'s leaderConfirmsOfficers setting is on.
   confirmedAsOfficerAt DateTime?
@@ -160,24 +164,40 @@ model GuildMember {
   guild     Guild   @relation(fields: [guildId], references: [id], onDelete: Cascade)
   person    Person  @relation("member", fields: [personId], references: [id])
   decidedBy Person? @relation("decidedBy", fields: [decidedById], references: [id])
+  removedBy Person? @relation("removedBy", fields: [removedById], references: [id])
 
   @@unique([guildId, personId])
 }
 
 // One raid team in a guild, with one roster.
 model Team {
-  id        String   @id @default(uuid()) @db.Uuid
-  guildId   String   @db.Uuid
+  id        String    @id @default(uuid()) @db.Uuid
+  guildId   String    @db.Uuid
   name      String
+  // guildNameKey(name): NFC, lower case, computed in core (E2).
+  nameKey   String
   // Where its schedule is posted.
   channelId String?
   messageId String?
-  createdAt DateTime @default(now())
+  createdAt DateTime  @default(now())
+  // Removing is soft (E2), so ended places and audit keep pointing here;
+  // restoreTeam can bring it back.
+  removedAt DateTime?
 
   guild   Guild        @relation(fields: [guildId], references: [id], onDelete: Cascade)
   members TeamMember[]
 
-  @@unique([guildId, name])
+  // Live teams' names are unique per guild ignoring capitals, even in a race.
+  @@unique([guildId, nameKey], map: "team_name_key", where: raw("\"removedAt\" IS NULL"))
+  @@index([guildId])
+}
+
+// Why a place on a team ended (E2), so history needs no free text.
+enum PlaceEndReason {
+  REMOVED_FROM_TEAM
+  REMOVED_FROM_GUILD
+  TEAM_REMOVED
+  LEFT
 }
 
 enum TeamMemberType {
@@ -192,21 +212,28 @@ enum TeamMemberType {
 // so ended rows don't block a rejoin.
 // Rule team_member_name: nameOnTeam is at most 32 characters (Discord's
 // nickname limit).
+// Rule team_member_review: reviewBy is set only on a Trial (E2).
 model TeamMember {
-  id         String         @id @default(uuid()) @db.Uuid
-  teamId     String         @db.Uuid
-  personId   String         @db.Uuid
+  id         String          @id @default(uuid()) @db.Uuid
+  teamId     String          @db.Uuid
+  personId   String          @db.Uuid
   type       TeamMemberType
   // The name shown on this team's views (today's /name); null means their
   // display name.
   nameOnTeam String?
-  addedById  String         @db.Uuid
-  addedAt    DateTime       @default(now())
+  addedById  String          @db.Uuid
+  addedAt    DateTime        @default(now())
+  // A Trial's review date (E2): 28 days by default; nothing happens when it
+  // passes, officers see "Review due".
+  reviewBy   DateTime?
   endedAt    DateTime?
+  endedById  String?         @db.Uuid
+  endReason  PlaceEndReason?
 
   team       Team              @relation(fields: [teamId], references: [id], onDelete: Cascade)
   person     Person            @relation("member", fields: [personId], references: [id])
   addedBy    Person            @relation("addedBy", fields: [addedById], references: [id])
+  endedBy    Person?           @relation("endedBy", fields: [endedById], references: [id])
   characters RosterCharacter[]
 
   // The target of RosterCharacter's same-person link.
