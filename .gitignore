@@ -14,3 +14,7 @@ coverage/
 
 # Claude Code agent worktrees
 .claude/worktrees/
+
+# Playwright
+playwright-report/
+test-results/

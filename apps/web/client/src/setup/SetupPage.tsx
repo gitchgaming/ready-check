@@ -119,7 +119,7 @@ function Setup({ person, control }: { person: Person; control: GateControl }) {
   return (
     <>
       <div className="flex flex-col gap-2">
-        <Link to={PAGES.home} className="min-h-11 content-center self-start text-sm text-indigo-300 underline">
+        <Link to={PAGES.home} className="min-h-11 min-w-11 content-center self-start pr-2 text-sm text-indigo-300 underline">
           {T.home}
         </Link>
         <h2 className="text-2xl font-semibold">{T.title}</h2>

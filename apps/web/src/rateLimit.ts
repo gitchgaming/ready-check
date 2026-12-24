@@ -66,6 +66,9 @@ export function addressKey(address: string): string {
     .join(":")}::/64`;
 }
 
+/** A limit: this many requests per window. */
+export type Limit = { limit: number; windowMs: number };
+
 /** The API's limit per address: 300 requests in 5 minutes. */
 export const API_LIMIT = { limit: 300, windowMs: 5 * 60 * 1000 };
 

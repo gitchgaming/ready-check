@@ -96,7 +96,8 @@ export const text = {
     noneMapped: "None mapped yet.",
     deletedRole: "Deleted role",
     holders: (count: number) => (count === 1 ? "1 person" : `${count} people`),
-    showHolders: (count: number) => (count === 1 ? "Show who has it (1 person)" : `Show who has it (${count} people)`),
+    // Starts with the button's visible words (the count), so voice control and screen readers agree.
+    showHolders: (count: number) => (count === 1 ? "1 person: show who has it" : `${count} people: show who has it`),
     hideHolders: "Hide",
     moreHolders: (count: number) => `and ${count} more`,
     noHolders: "Nobody has this role yet.",

@@ -76,6 +76,8 @@ export async function startSite(
       siteOrigin: siteOriginFromEnv(process.env),
       allowedServerIds: allowedServerIdsFromEnv(process.env),
       ...options,
+      // Raised limits are for the browser tests alone (D7): anywhere else they're dropped.
+      limits: process.env.NODE_ENV === "test" ? options.limits : undefined,
     });
     const server = await new Promise<ServerType>((resolve, reject) => {
       const s = serve({ fetch: app.fetch, port, hostname: options.hostname ?? "0.0.0.0" }, () => resolve(s));

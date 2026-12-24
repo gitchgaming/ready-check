@@ -192,6 +192,17 @@ describe("what it sends", () => {
     expect(officerTwo.named("change").every((e) => !changeFor(one.id)(e))).toBe(true);
   });
 
+  it("doesn't send a stream a change announced before it opened (its ready refetch shows it), but sends the next", async () => {
+    const site = await start({ ...FAST, coalesceMs: 600 });
+    const first = await open(site, "officer"); // keeps the hub listening
+    record(one.id); // gathering for 600 ms
+    const late = await open(site, "leader"); // opens inside that window, after the change
+    await first.next(changeFor(one.id));
+    await quiet(late, 300);
+    record(one.id);
+    await late.next(changeFor(one.id));
+  });
+
   it("turns a server event into only the viewer's guilds there", async () => {
     const site = await start();
     const officer = await open(site, "officer");
