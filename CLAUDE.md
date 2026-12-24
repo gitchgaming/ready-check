@@ -156,6 +156,11 @@ over from SQLite.
   through `apps/bot/src/lib/ghostGuard.ts`, so a ghost is never mentioned,
   pinged or messaged. "View as" (with the views) is audited as the owner
   acting as the ghost. `docs/releasing.md` → Ghost test raiders.
+- Every command option that names an existing record (a team, raid,
+  character, member, night) is an autocomplete picker whose value is the
+  record's id, never a box to type a name into; a typed name may still be
+  accepted. `apps/bot/test/unit/commandPickers.test.ts` checks every
+  registered command, so a new one can't forget.
 - Every date or time in message text is a Discord timestamp (`raidTime` in
   `time.ts`), so each viewer sees their own timezone. Never the server
   clock, which is UTC.
@@ -217,7 +222,8 @@ deploys. Manual Discord testing is for look and feel only. Core's tests never
 import the bot.
 
 - `unit/` — pure tests, no database. Core: time. Bot: emojis, lanes,
-  backups and restores, the member directory, release info.
+  backups and restores, the member directory, release info, the ghost
+  guard, and the picker rule over every command's options.
 - `integration/` — real Postgres. `test/globalSetup.ts` migrates a template
   database once per run; `test/databasePerFile.ts` (a setup file) gives each
   test file its own copy and drops it after, so files run in parallel and

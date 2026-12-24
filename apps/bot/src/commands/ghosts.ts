@@ -1,4 +1,10 @@
-import { MessageFlags, SlashCommandBuilder, type ChatInputCommandInteraction, type Client } from "discord.js";
+import {
+  MessageFlags,
+  SlashCommandBuilder,
+  type AutocompleteInteraction,
+  type ChatInputCommandInteraction,
+  type Client,
+} from "discord.js";
 import { prisma } from "@ready-check/core/db.js";
 import { AccessDenied, type Actor } from "@ready-check/core/accessControl.js";
 import {
@@ -52,14 +58,16 @@ export const data = new SlashCommandBuilder()
         o.setName("count").setDescription(`How many (the preset's size if left out)`).setMinValue(1).setMaxValue(GHOST_BATCH_LIMIT),
       )
       .addStringOption((o) => o.setName("seed").setDescription("Any word; the same seed gives the same names"))
-      .addStringOption((o) => o.setName("team").setDescription("Team name (the only team if left out)")),
+      .addStringOption((o) => o.setName("team").setDescription("Which team (the only team if left out)").setAutocomplete(true)),
   )
   .addSubcommand((sub) => sub.setName("list").setDescription("List this server's ghost raiders"))
   .addSubcommand((sub) =>
     sub
       .setName("remove")
       .setDescription("Remove ghost raiders")
-      .addStringOption((o) => o.setName("team").setDescription("Only this team's (every team's if left out)")),
+      .addStringOption((o) =>
+        o.setName("team").setDescription("Only this team's (every team's if left out)").setAutocomplete(true),
+      ),
   );
 
 const reply = (interaction: ChatInputCommandInteraction, content: string) =>
@@ -67,6 +75,15 @@ const reply = (interaction: ChatInputCommandInteraction, content: string) =>
 
 async function serverGuild(serverId: string) {
   return prisma.guild.findFirst({ where: { serverId }, orderBy: { createdAt: "asc" }, include: { teams: true } });
+}
+
+/** The team picker: this server's guild's teams whose names contain what's typed (a team's id is its value). */
+export async function autocomplete(interaction: AutocompleteInteraction): Promise<void> {
+  const serverId = interaction.guildId;
+  const guild = serverId ? await serverGuild(serverId) : null;
+  const typed = interaction.options.getFocused().toLowerCase();
+  const teams = (guild?.teams ?? []).filter((t) => t.name.toLowerCase().includes(typed)).slice(0, 25);
+  await interaction.respond(teams.map((t) => ({ name: t.name.slice(0, 100), value: t.id })));
 }
 
 export async function execute(interaction: ChatInputCommandInteraction, client: Client): Promise<void> {
@@ -86,9 +103,10 @@ export async function execute(interaction: ChatInputCommandInteraction, client: 
     const guild = await serverGuild(serverId);
     if (!guild) return void (await reply(interaction, "This server has no guild yet. Run `/ghosts setup` first."));
 
+    // A pick from the list is the team's id; a typed name works too.
     const teamName = interaction.options.getString("team");
     const team = teamName
-      ? guild.teams.find((t) => t.name.toLowerCase() === teamName.toLowerCase())
+      ? guild.teams.find((t) => t.id === teamName || t.name.toLowerCase() === teamName.toLowerCase())
       : guild.teams.length === 1
         ? guild.teams[0]
         : undefined;

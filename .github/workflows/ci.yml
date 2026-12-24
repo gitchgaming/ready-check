@@ -112,5 +112,5 @@ jobs:
           echo '{ "version": "v0.0.0" }' > release.json
           docker build -q -t ready-check:release .
           docker run --rm ready-check:release sh -c 'test -e deploy/no-ghosts'
-          docker run --rm -e GHOSTS_ENABLED=1 -e RAILWAY_ENVIRONMENT_NAME=staging ready-check:release \
+          docker run --rm -e GHOSTS_ENABLED=1 -e RAILWAY_ENVIRONMENT_NAME=staging -e DATABASE_URL=postgresql://unused@localhost/unused ready-check:release \
             node -e "import('@ready-check/core/ghosts.js').then((m) => process.exit(m.ghostsAllowed() ? 1 : 0))"
