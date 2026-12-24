@@ -48,7 +48,7 @@ export function createSite(options: SiteOptions = {}): Hono {
   // inside it).
   app.use(async (c, next) => {
     await next();
-    applySecurityHeaders(c.res.headers, c.req.path);
+    applySecurityHeaders(c.res.headers, c.req.path, c.res.status);
   });
 
   app.get("/health", (c) => c.json({ ok: true }));

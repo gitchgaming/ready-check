@@ -58,7 +58,8 @@ export function cacheControlFor(path: string): string {
   return "no-cache";
 }
 
-export function applySecurityHeaders(headers: Headers, path: string): void {
+export function applySecurityHeaders(headers: Headers, path: string, status = 200): void {
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) headers.set(name, value);
-  headers.set("Cache-Control", cacheControlFor(path));
+  // A refusal (cross-site, rate-limited) is never stored, whatever the path.
+  headers.set("Cache-Control", status === 403 || status === 429 ? "no-store" : cacheControlFor(path));
 }
