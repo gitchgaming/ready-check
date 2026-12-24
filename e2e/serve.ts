@@ -10,6 +10,7 @@ import { startLocalPostgres } from "../test/localPostgres.js";
 import { APP_PASSWORD, USES_LOCAL_POSTGRES, asAppUser, databaseUrl, dropDatabase, withServer } from "../test/testDatabase.js";
 
 export const E2E_DB = "ready_check_e2e";
+if (process.env.NODE_ENV !== "test") throw new Error("e2e/serve.ts runs only under NODE_ENV=test (Playwright sets it).");
 
 const stopPostgres = USES_LOCAL_POSTGRES ? await startLocalPostgres() : async () => {};
 const ownerUrl = databaseUrl(E2E_DB);
@@ -27,6 +28,7 @@ try {
 }
 
 process.env.DATABASE_URL = asAppUser(ownerUrl);
+// main.ts checks this again (a local test database, NODE_ENV=test) before it empties anything.
 const stop = () => {
   void stopPostgres().finally(() => process.exit(0));
 };

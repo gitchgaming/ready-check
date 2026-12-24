@@ -216,6 +216,8 @@ jobs:
           # Nor does the browser tests' fake Discord (D7), even from the site's own origin.
           curl -s -o /dev/null -w '%{http_code}' -X POST -H "Origin: $site" -H 'Content-Type: application/json' -d '{"op":"reset"}' "$site/test/discord" > hook.txt
           grep -qx 404 hook.txt
+          curl -s -o /dev/null -w '%{http_code}' "$site/test/discord" > hook-get.txt
+          grep -qx 404 hook-get.txt
           docker exec site sh -c '! test -e apps/web/dist/testing && ! grep -rq test-signin apps/web/dist && ! grep -rq /test/discord apps/web/dist'
           docker rm -f site
       # Ghost test raiders (C6) must be impossible in a release image: the
