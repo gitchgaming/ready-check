@@ -57,7 +57,7 @@ const CLASSES = Object.keys(CLASS_LABELS) as WowClass[];
 
 export type Commitment = "every" | "free";
 const COMMITMENTS: Record<Commitment, { name: string; hint: string }> = {
-  every: { name: "Every raid", hint: "You raid each week, and sign up when you can't." },
+  every: { name: "Every raid", hint: "You're expected at every mandatory raid, and call out when you can't." },
   free: { name: "Fill in when free", hint: "You sign up for the raids that suit you." },
 };
 
@@ -68,7 +68,8 @@ export interface Draft {
   cls: WowClass;
   /** True while the class came from one of their roles and they haven't changed it. */
   fromRole: boolean;
-  main: string;
+  /** Null until they pick one: a default would invite a wrong submit. */
+  main: string | null;
   off: string | null;
   commitment: Commitment;
   first?: string;
@@ -79,8 +80,11 @@ export interface Draft {
 interface JoinRequest {
   id: string;
   userId: string;
-  draft: Required<Pick<Draft, "first" | "last">> & Draft;
+  draft: Draft & { main: string; first: string; last: string };
   joinedAt: number | null;
+  sentAt: number;
+  /** Where the officers' post went, so a withdrawal can update it. */
+  post?: { channelId: string; messageId: string };
   decided?: { by: string; text: string };
 }
 
@@ -128,7 +132,7 @@ export function classFromRoles(roleNames: string[]): WowClass | undefined {
 
 export function newDraft(cls: WowClass | undefined): Draft {
   const c = cls ?? "WARRIOR";
-  return { cls: c, fromRole: cls !== undefined, main: specsOf(c)[0]!, off: null, commitment: "every" };
+  return { cls: c, fromRole: cls !== undefined, main: null, off: null, commitment: "every" };
 }
 
 const V2_PRIVATE = MessageFlags.Ephemeral | MessageFlags.IsComponentsV2;
@@ -137,9 +141,9 @@ const V2_PRIVATE = MessageFlags.Ephemeral | MessageFlags.IsComponentsV2;
 
 /** Step 1, privately: class, specs and how often they raid. */
 export function stepOne(draft: Draft, notice?: string) {
-  const box = new ContainerBuilder().addTextDisplayComponents((t) =>
-    t.setContent(`## Join ${GUILD_NAME} · step 1 of 2${notice ? `\n${notice}` : ""}`),
-  );
+  const box = new ContainerBuilder();
+  if (notice) box.addTextDisplayComponents((t) => t.setContent(notice)).addSeparatorComponents(new SeparatorBuilder());
+  box.addTextDisplayComponents((t) => t.setContent(`## Join ${GUILD_NAME} · step 1 of 2`));
   box.addTextDisplayComponents((t) =>
     t.setContent(
       `**Your character's class**${draft.fromRole ? `\nPicked from your ${CLASS_LABELS[draft.cls]} role. Change it if this character is another class.` : ""}`,
@@ -160,6 +164,7 @@ export function stepOne(draft: Draft, notice?: string) {
     new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
       new StringSelectMenuBuilder()
         .setCustomId(`${PREFIX}main`)
+        .setPlaceholder("Pick a main spec")
         .addOptions(specsOf(draft.cls).map((s) => ({ label: specLabel(draft.cls, s), value: s, default: s === draft.main }))),
     ),
   );
@@ -192,20 +197,24 @@ export function stepOne(draft: Draft, notice?: string) {
   box.addSeparatorComponents(new SeparatorBuilder());
   box.addActionRowComponents(
     new ActionRowBuilder<ButtonBuilder>().addComponents(
-      new ButtonBuilder().setCustomId(`${PREFIX}next`).setLabel("Next: your character").setStyle(ButtonStyle.Primary),
+      new ButtonBuilder()
+        .setCustomId(`${PREFIX}next`)
+        .setLabel("Next: your name")
+        .setStyle(ButtonStyle.Primary)
+        .setDisabled(draft.main === null),
       new ButtonBuilder().setCustomId(`${PREFIX}cancel`).setLabel("Cancel").setStyle(ButtonStyle.Secondary),
     ),
   );
   return { components: [box], flags: V2_PRIVATE, allowedMentions: { parse: [] } };
 }
 
-const summaryLine = (d: Draft) =>
+const summaryLine = (d: Draft & { main: string }) =>
   `${CLASS_LABELS[d.cls]} · ${d.main}${d.off ? ` (off-spec ${d.off})` : ""} · ${COMMITMENTS[d.commitment].name}`;
 
 // ---------------------------------------------------------------- step 2
 
 /** Step 2, the form: first name, last name and a note, filled back in after a refusal. */
-export function nameForm(draft: Draft): ModalBuilder {
+export function nameForm(draft: Draft & { main: string }): ModalBuilder {
   const name = (id: "first" | "last", label: string) =>
     new LabelBuilder()
       .setLabel(label)
@@ -219,7 +228,7 @@ export function nameForm(draft: Draft): ModalBuilder {
     .setCustomId(`${PREFIX}form`)
     .setTitle(`Join ${GUILD_NAME} · step 2 of 2`)
     .addTextDisplayComponents((t) =>
-      t.setContent(`${summaryLine(draft)}\nOfficers see what you enter here. Nothing else about you is stored.`),
+      t.setContent(`${summaryLine(draft)}\nOfficers see what you enter here.`),
     )
     .addLabelComponents(
       name("first", "First name"),
@@ -292,7 +301,7 @@ export function officerPost(r: JoinRequest) {
     box.addActionRowComponents(
       new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder().setCustomId(`${PREFIX}approve:${r.id}`).setLabel("Approve").setStyle(ButtonStyle.Success),
-        new ButtonBuilder().setCustomId(`${PREFIX}decline:${r.id}`).setLabel("Decline").setStyle(ButtonStyle.Danger),
+        new ButtonBuilder().setCustomId(`${PREFIX}decline:${r.id}`).setLabel("Decline").setStyle(ButtonStyle.Secondary),
       ),
     );
   }
@@ -364,14 +373,63 @@ const memberRoleNames = (interaction: Interaction): string[] => {
 
 const officersChannels = new Map<string, string>();
 
+/** Their open request, if they have one. */
+const openRequest = (userId: string) => [...requests.values()].find((r) => r.userId === userId && !r.decided);
+
+/** While a request is open, /trial join shows it instead of a new step 1. */
+export function pendingView(r: JoinRequest) {
+  const box = new ContainerBuilder()
+    .addTextDisplayComponents((t) =>
+      t.setContent(
+        [
+          `## Your request to ${GUILD_NAME}`,
+          `**Pending** · sent <t:${Math.floor(r.sentAt / 1000)}:R>`,
+          `**${escapeMarkdown(fullName(r))}**, ${summaryLine(r.draft)}`,
+          "Officers haven't decided yet. Until then you can't be placed on a team, and only you and the officers see your character.",
+        ].join("\n"),
+      ),
+    )
+    .addActionRowComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder().setCustomId(`${PREFIX}withdraw:${r.id}`).setLabel("Withdraw request").setStyle(ButtonStyle.Secondary),
+      ),
+    );
+  return { components: [box], flags: V2_PRIVATE, allowedMentions: { parse: [] } };
+}
+
+async function withdraw(interaction: ButtonInteraction, id: string): Promise<void> {
+  const r = requests.get(id);
+  if (!r || r.userId !== interaction.user.id || r.decided) {
+    await interaction.reply({ content: "That request is no longer open.", flags: MessageFlags.Ephemeral });
+    return;
+  }
+  r.decided = { by: "them", text: "Withdrawn by them." };
+  await interaction.update({
+    components: [new TextDisplayBuilder().setContent("Request withdrawn. You can ask again with /trial join.")],
+    flags: MessageFlags.IsComponentsV2,
+  });
+  if (r.post) {
+    const channel = await interaction.client.channels.fetch(r.post.channelId).catch(() => null);
+    if (channel && "messages" in channel) {
+      const message = await channel.messages.fetch(r.post.messageId).catch(() => null);
+      await message?.edit(officerPost(r)).catch(() => null);
+    }
+  }
+}
+
 export async function execute(interaction: ChatInputCommandInteraction, _client?: Client): Promise<void> {
+  const open = openRequest(interaction.user.id);
+  if (open) {
+    await interaction.reply(pendingView(open));
+    return;
+  }
   const draft = newDraft(classFromRoles(memberRoleNames(interaction)));
   drafts.set(interaction.user.id, draft);
   const channel = interaction.options.getChannel("officers-channel");
   officersChannels.set(interaction.user.id, channel?.id ?? interaction.channelId);
   const waiting = waitingOutcomes.get(interaction.user.id);
   waitingOutcomes.delete(interaction.user.id);
-  const notice = waiting ? `-# News from ${GUILD_NAME}, since we couldn't DM you: ${waiting}` : undefined;
+  const notice = waiting ? `**News from ${GUILD_NAME}.** We couldn't DM you, so here it is:\n${waiting}` : undefined;
   await interaction.reply(stepOne(draft, notice));
 }
 
@@ -380,6 +438,7 @@ const EXPIRED = `This try-out was reset (the bot restarted). Start again with /t
 async function onButton(interaction: ButtonInteraction): Promise<void> {
   const [, action, value] = interaction.customId.split(":");
   if (action === "approve" || action === "decline") return decide(interaction, action, value!);
+  if (action === "withdraw") return withdraw(interaction, value!);
   const draft = drafts.get(interaction.user.id);
   if (!draft) {
     await interaction.reply({ content: EXPIRED, flags: MessageFlags.Ephemeral });
@@ -387,14 +446,15 @@ async function onButton(interaction: ButtonInteraction): Promise<void> {
   }
   if (action === "class" && value && Object.hasOwn(CLASS_LABELS, value)) {
     const cls = value as WowClass;
-    if (cls !== draft.cls) Object.assign(draft, { cls, fromRole: false, main: specsOf(cls)[0]!, off: null });
+    if (cls !== draft.cls) Object.assign(draft, { cls, fromRole: false, main: null, off: null });
     await interaction.update(stepOne(draft));
   } else if (action === "commit" && (value === "every" || value === "free")) {
     draft.commitment = value;
     await interaction.update(stepOne(draft));
   } else if (action === "next") {
     // A form must be the first answer, within three seconds: no work before it.
-    await interaction.showModal(nameForm(draft));
+    if (draft.main === null) await interaction.update(stepOne(draft));
+    else await interaction.showModal(nameForm({ ...draft, main: draft.main }));
   } else if (action === "back") {
     await interaction.update(stepOne(draft));
   } else if (action === "cancel") {
@@ -432,21 +492,34 @@ async function onForm(interaction: ModalSubmitInteraction): Promise<void> {
   draft.first = interaction.fields.getTextInputValue("first");
   draft.last = interaction.fields.getTextInputValue("last");
   draft.note = interaction.fields.getTextInputValue("note").trim() || undefined;
-  let first: string;
-  let last: string;
-  try {
-    first = cleanCharacterName(draft.first, "first");
-    last = cleanCharacterName(draft.last, "last");
-  } catch (err) {
-    if (!(err instanceof InvalidCharacterName)) throw err;
-    await reply(interaction, tryAgain(nameProblem(err)));
+  const main = draft.main;
+  if (main === null) {
+    await reply(interaction, stepOne(draft));
+    return;
+  }
+  // Both boxes are checked, so one try shows every problem.
+  const problems: string[] = [];
+  const clean = (raw: string, field: "first" | "last") => {
+    try {
+      return cleanCharacterName(raw, field);
+    } catch (err) {
+      if (!(err instanceof InvalidCharacterName)) throw err;
+      problems.push(nameProblem(err));
+      return "";
+    }
+  };
+  const first = clean(draft.first, "first");
+  const last = clean(draft.last, "last");
+  if (problems.length > 0) {
+    await reply(interaction, tryAgain(problems.join("\n")));
     return;
   }
   const request: JoinRequest = {
     id: `${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`,
     userId: interaction.user.id,
-    draft: { ...draft, first, last },
+    draft: { ...draft, main, first, last },
     joinedAt: memberJoinedAt(interaction),
+    sentAt: Date.now(),
   };
   requests.set(request.id, request);
   drafts.delete(interaction.user.id);
@@ -455,7 +528,11 @@ async function onForm(interaction: ModalSubmitInteraction): Promise<void> {
   const channelId = officersChannels.get(interaction.user.id) ?? interaction.channelId;
   const channel = channelId ? await interaction.client.channels.fetch(channelId).catch(() => null) : null;
   if (channel && "send" in channel && typeof channel.send === "function") {
-    await channel.send(officerPost(request)).catch((err: unknown) => console.error("Trial: couldn't post for officers:", err));
+    const sent = await channel.send(officerPost(request)).catch((err: unknown) => {
+      console.error("Trial: couldn't post for officers:", err);
+      return null;
+    });
+    if (sent) request.post = { channelId: channel.id, messageId: sent.id };
   }
 }
 

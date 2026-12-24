@@ -1,4 +1,4 @@
-import { DiscordAPIError, MessageFlags } from "discord.js";
+import { ButtonStyle, DiscordAPIError, MessageFlags } from "discord.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { commandList } from "../../src/commands/index.js";
 import * as trial from "../../src/commands/trial.js";
@@ -60,6 +60,12 @@ async function start(userId = RAIDER) {
   return i;
 }
 
+async function pickMain(spec: string, userId = RAIDER) {
+  const i = withContext(fakeSelect(`${trial.PREFIX}main`, [spec], { userId }), userId);
+  await route(i);
+  return i;
+}
+
 async function submitName(values: Record<string, string>, userId = RAIDER) {
   const i = withContext(fakeModalSubmit(`${trial.PREFIX}form`, { first: "", last: "", note: "", ...values }, { userId }), userId);
   await route(i);
@@ -96,8 +102,8 @@ describe("where it exists", () => {
 });
 
 describe("what Discord allows", () => {
-  const draft = { ...trial.newDraft("SHAMAN"), first: "Ronan", last: "Ashvale", note: "Hi" };
-  const request = { id: "r1", userId: RAIDER, draft, joinedAt: null };
+  const draft = { ...trial.newDraft("SHAMAN"), main: "Restoration", first: "Ronan", last: "Ashvale", note: "Hi" };
+  const request = { id: "r1", userId: RAIDER, draft, joinedAt: null, sentAt: Date.now() };
   const forms = [trial.nameForm(draft), trial.approveForm(request), trial.declineForm(request)].map((f) => f.toJSON() as any);
 
   it.each(forms.map((f) => [f.custom_id, f]))("form %s has at most 5 items and short labels", (_id, form) => {
@@ -152,8 +158,18 @@ describe("step 1", () => {
     expect(selects[1].options.map((o: any) => o.value)).not.toContain("Fury");
   });
 
+  it("has no main spec until one is picked, and Next stays off until then", async () => {
+    const i = await start();
+    const parts = flattenComponents(i.replies[0]);
+    expect(parts.find((c) => c.custom_id === `${trial.PREFIX}main`).options.some((o: any) => o.default)).toBe(false);
+    expect(parts.find((c) => c.custom_id === `${trial.PREFIX}next`).disabled).toBe(true);
+    const picked = await pickMain("Arms");
+    expect(flattenComponents(picked.updates[0]).find((c) => c.custom_id === `${trial.PREFIX}next`).disabled).toBe(false);
+  });
+
   it("Next opens the name form at once", async () => {
     await start();
+    await pickMain("Arms");
     const next = withContext(fakeButton(`${trial.PREFIX}next`, { userId: RAIDER }), RAIDER);
     await route(next);
     expect(next.modals[0].custom_id).toBe(`${trial.PREFIX}form`);
@@ -167,14 +183,24 @@ describe("the name form", () => {
     [{ first: "R", last: "Ashvale" }, "First name: 2 to 12 letters"],
   ])("refuses %j with what broke, and Try again", async (values, problem) => {
     await start();
+    await pickMain("Arms");
     const i = await submitName(values);
     expect(payloadText(i.updates[0])).toContain(problem);
     expect(flattenComponents(i.updates[0]).some((c) => c.label === "Try again")).toBe(true);
     expect(channel.sent).toHaveLength(0);
   });
 
+  it("reports both boxes' problems at once", async () => {
+    await start();
+    await pickMain("Arms");
+    const text = payloadText((await submitName({ first: "R", last: "Ash1" })).updates[0]);
+    expect(text).toContain("First name: 2 to 12 letters.");
+    expect(text).toContain("Last name: letters only");
+  });
+
   it("sends the request: Request sent privately, and the officers' post in the channel without pinging", async () => {
     await start();
+    await pickMain("Arms");
     const i = await submitName({ first: "ronan", last: "ASHVALE", note: "Friend of Kael" });
     expect(payloadText(i.updates[0])).toContain("## Request sent\n");
     expect(payloadText(i.updates[0])).toContain("Ronan Ashvale");
@@ -182,7 +208,28 @@ describe("the name form", () => {
     expect(post.allowedMentions).toEqual({ parse: [] });
     expect(payloadText(post)).toContain(`<@${RAIDER}>`);
     expect(payloadText(post)).toContain("Note: “Friend of Kael”");
-    expect(flattenComponents(post).filter((c) => c.style !== undefined).map((c) => c.label)).toEqual(["Approve", "Decline"]);
+    const buttons = flattenComponents(post).filter((c) => c.style !== undefined);
+    expect(buttons.map((c) => [c.label, c.style])).toEqual([
+      ["Approve", ButtonStyle.Success],
+      ["Decline", ButtonStyle.Secondary],
+    ]);
+  });
+
+  it("while it's pending, /trial join shows the request, and Withdraw closes it and updates the post", async () => {
+    await start();
+    await pickMain("Arms");
+    await submitName({ first: "Ronan", last: "Ashvale" });
+    const again = await start();
+    const text = payloadText(again.replies[0]);
+    expect(text).toContain("## Your request to Test Guild");
+    expect(text).toContain("**Pending** · sent <t:");
+    const id = flattenComponents(again.replies[0]).find((c) => c.label === "Withdraw request").custom_id.split(":")[2];
+    const out = withContext(fakeButton(`${trial.PREFIX}withdraw:${id}`, { userId: RAIDER }), RAIDER);
+    await route(out);
+    expect(payloadText(out.updates[0])).toContain("Request withdrawn.");
+    const post = channel.sent[0]!;
+    expect(payloadText(post.payloads.at(-1) as any)).toContain("Withdrawn by them.");
+    expect(payloadText((await start()).replies[0])).toContain("step 1 of 2");
   });
 });
 
@@ -190,6 +237,7 @@ describe("the officers' post", () => {
   async function requested(commit?: "free") {
     await start();
     if (commit) await route(withContext(fakeButton(`${trial.PREFIX}commit:free`, { userId: RAIDER }), RAIDER));
+    await pickMain("Arms");
     await submitName({ first: "Ronan", last: "Ashvale" });
     const post = channel.sent[0]!.payloads[0] as any;
     const approve = flattenComponents(post).find((c) => c.label === "Approve");
@@ -237,6 +285,8 @@ describe("the officers' post", () => {
     expect(payloadText(done.updates[0])).toContain("Declined by Kael · reason sent");
     expect(payloadText(done.updates[0])).toContain("Their DMs are closed");
     const next = await start();
-    expect(payloadText(next.replies[0])).toContain("From the officers: “Full on healers”");
+    const notice = flattenComponents(next.replies[0]).find((c) => typeof c.content === "string").content;
+    expect(notice).toContain("We couldn't DM you");
+    expect(notice).toContain("From the officers: “Full on healers”");
   });
 });
