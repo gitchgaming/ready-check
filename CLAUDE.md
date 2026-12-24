@@ -235,8 +235,8 @@ Vite 8 with Tailwind 4, in the bot's own process.
   or with none, `Sec-Fetch-Site: same-origin`; else 403 (so without
   `SITE_URL`, behind Railway's proxy, every change is refused). Then rate
   limits keyed by `addressKey` (IPv4 as is, IPv6 by its /64) on the last
-  `X-Forwarded-For` entry, the one Railway's proxy adds (to be confirmed on
-  staging; `docs/releasing.md`): the API 300 per 5 minutes (429 with
+  `X-Forwarded-For` entry, the one Railway's proxy adds (confirmed on
+  staging 2026-12-24; `docs/releasing.md`): the API 300 per 5 minutes (429 with
   `Retry-After`), sign-in 20 per 10 minutes, and callbacks 300 overall, a
   cap one person can spend for everyone, to keep the bot's IP off Discord's
   ban list. Then the 64 KB body limit, so an oversized body still counts.
