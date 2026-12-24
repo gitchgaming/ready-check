@@ -1,5 +1,7 @@
 import { MessageFlags, type Client, type Interaction } from "discord.js";
 import { commands, type Command } from "../commands/index.js";
+import { ghostsAllowed } from "@ready-check/core/ghosts.js";
+import * as trial from "../commands/trial.js";
 
 const defaultCommandsByName = new Map(commands.map((c) => [c.data.name, c]));
 
@@ -11,7 +13,7 @@ const defaultCommandsByName = new Map(commands.map((c) => [c.data.name, c]));
 export const RETIRED_VIEW_REPLY =
   "This view was retired while Ready Check is being rebuilt. Its buttons no longer do anything.";
 
-/** Sends each interaction to its slash command, by command name; any component gets the retired reply. */
+/** Sends each interaction to its slash command, by command name; any component gets the retired reply (but /trial's, on staging). */
 export async function routeInteraction(
   interaction: Interaction,
   client: Client,
@@ -30,6 +32,18 @@ export async function routeInteraction(
       if (!command?.autocomplete) return;
       await command.autocomplete(interaction);
       return;
+    }
+
+    // The join screens' try-out (staging only, until E3): its own buttons, selects and forms.
+    if ((interaction.isMessageComponent() || interaction.isModalSubmit()) && interaction.customId.startsWith(trial.PREFIX)) {
+      if (ghostsAllowed()) {
+        await trial.handleComponent(interaction);
+        return;
+      }
+      if (interaction.isModalSubmit()) {
+        await interaction.reply({ content: RETIRED_VIEW_REPLY, flags: MessageFlags.Ephemeral });
+        return;
+      }
     }
 
     if (interaction.isMessageComponent()) {
