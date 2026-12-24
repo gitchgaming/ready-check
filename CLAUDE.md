@@ -232,7 +232,8 @@ Vite 8 with Tailwind 4, in the bot's own process.
   route signed out (401) and refused (403). Refusals tell pages only
   `not_open`, `starting` (cache not ready) or `not_allowed`. Every request
   re-reads standing from the cache; on top of that the bot's watcher ends a
-  person's sessions when Discord says they left, were banned (outright), or
+  person's sessions when Discord says they left, were banned (outright, even if another listed server would still let
+  them in; they sign in again), or
   lost a role, a role was deleted, the owner changed, or the bot left the
   server, but never while a cache is cold. A listed server the bot isn't in
   reads as warm and empty to the site (`siteDirectory`). `guild.viewSetup`

@@ -62,6 +62,8 @@ function discordDirectory(client: Client): MemberDirectory {
  * and role names. Once the bot is logged in, a server it isn't in reads as
  * warm and empty, so a listed server the bot left refuses everyone instead
  * of saying "starting" forever (the boot warning names such a server).
+ * An unavailable server (a Discord outage) is still in the cache, so it
+ * reads as not ready, never as absent: an outage mustn't sign people out.
  */
 export function siteDirectory(client: Client): SiteDirectory {
   const base = memberDirectory(client);

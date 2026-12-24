@@ -15,16 +15,18 @@ export const text = {
   ownerNext: "Next: set up your guild here. That page is coming in the next update.",
   noGuild: "No guild set up yet.",
   serverLabel: (name: string) => `Server: ${name}`,
-  unknownServer: "Server: unknown (the bot can't see it)",
+  unknownServer: "Server: unknown. Check the bot is still in that server.",
   leaderRoles: "Guild Leader roles",
   officerRoles: "Officer roles",
   noRoles: "None mapped yet",
-  unknownRole: "Unknown role (deleted, or the bot can't see it). Map a new role when guild setup arrives.",
+  unknownRole: "Unknown role",
+  // D5 (guild setup) should reword this to point at its page.
+  unknownRoleNote: "Deleted, or the bot can't see it. Map a new role when guild setup arrives.",
   // The page for everyone the allowlist doesn't let in yet (D4).
   closedTitle: "Ready Check isn't open yet",
   // Phase 2 brings commands back: change this line then, or it goes stale.
   closedRebuilding: "Ready Check is being rebuilt. Until it's back, keep calling out the way your guild does now.",
-  raiders: "Raiders: there's nothing to do here yet. We'll announce it in Discord when it opens.",
+  raiders: "Raiders: there's nothing to do here yet. Your officers will announce it in Discord when it opens.",
   officerHint: "Officer? Ask your guild leader to map the Officer role.",
   starting: "Ready Check is starting up. Try again in a minute.",
   busy: (seconds: number) => `Ready Check is busy. Try again in ${seconds} ${seconds === 1 ? "second" : "seconds"}.`,

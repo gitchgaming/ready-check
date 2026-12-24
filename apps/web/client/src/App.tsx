@@ -260,19 +260,23 @@ function GuildCard({ guild }: { guild: HomeGuild }) {
 }
 
 function RoleList({ title, roles }: { title: string; roles: HomeRole[] }) {
+  const hasUnknown = roles.some((role) => role.name === null);
   return (
     <div className="flex flex-col gap-1">
       <h3 className="text-sm font-medium text-zinc-300">{title}</h3>
       {roles.length === 0 ? (
         <p className="text-sm text-zinc-400">{text.noRoles}</p>
       ) : (
-        <ul className="flex flex-wrap gap-2">
-          {roles.map((role) => (
-            <li key={role.id} className="rounded-md border border-zinc-600 px-3 py-1 text-sm break-words">
-              {role.name ?? text.unknownRole}
-            </li>
-          ))}
-        </ul>
+        <>
+          <ul className="flex flex-wrap gap-2">
+            {roles.map((role) => (
+              <li key={role.id} className="rounded-md bg-zinc-800 px-3 py-1 text-sm break-words">
+                {role.name ?? text.unknownRole}
+              </li>
+            ))}
+          </ul>
+          {hasUnknown && <p className="text-sm text-zinc-400">{text.unknownRoleNote}</p>}
+        </>
       )}
     </div>
   );

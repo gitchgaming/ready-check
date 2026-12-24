@@ -2,7 +2,7 @@ import type { EventEmitter } from "node:events";
 import type { MemberDirectory } from "@ready-check/core/accessControl.js";
 import { prisma } from "@ready-check/core/db.js";
 import { isGhostId } from "@ready-check/core/ghosts.js";
-import { endSessionsIfRefused, peopleWithSessions } from "@ready-check/core/siteAccess.js";
+import { endSessionsIfRefused, errorName, peopleWithSessions } from "@ready-check/core/siteAccess.js";
 
 type Options = {
   directory: MemberDirectory;
@@ -30,7 +30,8 @@ export function watchSiteAccess(client: EventEmitter, options: Options): () => v
 
   const run = (what: string, work: () => Promise<unknown>) => {
     work().catch((err: unknown) => {
-      console.error(`Ending site sessions after ${what} failed:`, err instanceof Error ? err.message : String(err));
+      // The error's name only: a database error's message can quote a Discord id.
+      console.error(`Ending site sessions after ${what} failed: ${errorName(err)}`);
     });
   };
   const personFor = async (discordId: string | undefined) => {
@@ -50,6 +51,8 @@ export function watchSiteAccess(client: EventEmitter, options: Options): () => v
     },
     // A ban ends sessions outright: the cache may still hold the member and
     // their roles for a moment, and a ban is never something to wait out.
+    // Someone who still qualifies through another listed server just signs
+    // in again.
     guildBanAdd: (ban: BanLike) => {
       if (!listed.has(ban.guild.id)) return;
       run("a ban", async () => {
@@ -69,6 +72,10 @@ export function watchSiteAccess(client: EventEmitter, options: Options): () => v
       if (!listed.has(after.id) || before.ownerId === after.ownerId) return;
       run("a new server owner", () => recheck(before.ownerId));
     },
+    // discord.js v14 sends guildUnavailable, not guildDelete, during a
+    // Discord outage, so this means the bot really left (or was removed).
+    // Never treat an unavailable server as gone: that would sign everyone
+    // out during an outage.
     guildDelete: (guild: GuildLike) => {
       if (!listed.has(guild.id)) return;
       run("leaving a server", recheckEveryone);

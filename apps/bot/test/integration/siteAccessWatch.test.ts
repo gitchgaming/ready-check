@@ -249,3 +249,27 @@ describe("changes that aren't one member's", () => {
     await expectNothingEnded();
   });
 });
+
+describe("rechecking everyone", () => {
+  it("carries on past one person whose sessions can't be ended, logging only ids", async () => {
+    const other = await makePerson({ discordId: "910000000000000004", displayName: "Lars Leader" });
+    await createSession(other.id);
+    directory.join(S1, other.discordId, [OFFICER]);
+    const logged: string[] = [];
+    vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
+      logged.push(args.map(String).join(" "));
+    });
+    endSessions.mockImplementation(async (personId: string) => {
+      if (personId === officer.id) throw Object.assign(new Error(`row for ${officer.discordId}`), { code: "P2025" });
+      return deleteSessionsFor(personId);
+    });
+    watch();
+    directory.leave(S1, officer.discordId).leave(S1, other.discordId);
+    client.emit("roleDelete", { id: OFFICER, guild: { id: S1 } });
+    await expectEndedWithin(other.id);
+    await vi.waitFor(() => expect(logged.join("\n")).toContain(officer.id), { timeout: 500, interval: 20 });
+    const text = logged.join("\n");
+    expect(text).not.toContain(officer.discordId);
+    expect(text).not.toContain("Olivia Officer");
+  });
+});
