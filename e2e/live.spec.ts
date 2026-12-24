@@ -57,6 +57,9 @@ test("the second guild's leader hears nothing of the first guild's change", asyn
   other.on("request", (r) => {
     if (r.url().includes("/api/")) requests.push(new URL(r.url()).pathname);
   });
+  // The page's own refetch when its stream opens (ready) isn't the leak this
+  // looks for: let it settle, then watch from a clean slate.
+  await settle(other, requests);
 
   const picker = leader.getByRole("combobox", { name: "Add an Officer role" });
   await picker.fill(ROLE_NAME.council);
@@ -85,3 +88,13 @@ test("a Discord role the officer loses closes their page within 2 seconds", asyn
   await signInAs(officer, "officer", "/");
   await expect(officer.getByRole("heading", { name: "Ready Check isn't open yet" })).toBeVisible();
 });
+
+/** Waits until a page has made no API request (other than its stream) for a second, then forgets what it saw. */
+async function settle(page: import("@playwright/test").Page, requests: string[]) {
+  let seen = -1;
+  for (let i = 0; i < 20 && seen !== requests.length; i++) {
+    seen = requests.length;
+    await page.waitForTimeout(1000);
+  }
+  requests.length = 0;
+}

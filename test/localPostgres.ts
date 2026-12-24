@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import EmbeddedPostgres from "embedded-postgres";
 import pg from "pg";
@@ -44,7 +44,19 @@ export async function startLocalPostgres(): Promise<() => Promise<void>> {
   mkdirSync(resolve(".postgres"), { recursive: true });
   try {
     await server.start();
-  } catch {
+  } catch (err) {
+    // A set-up data folder whose last server is still shutting down (one
+    // run right after another): wait for it, then start again.
+    if (existsSync(resolve(databaseDir, "PG_VERSION"))) {
+      await new Promise((r) => setTimeout(r, 3000));
+      if (await isUp()) return async () => {};
+      try {
+        await server.start();
+      } catch {
+        throw err;
+      }
+      return () => server.stop();
+    }
     // First run (or a data folder from an interrupted first run): set it up.
     await server.initialise();
     await server.start();

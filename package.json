@@ -58,5 +58,8 @@
     "prisma@7.10.0": true,
     "esbuild@0.28.2": true,
     "@embedded-postgres/linux-x64": false
+  },
+  "overrides": {
+    "playwright-core": "1.63.0"
   }
 }
