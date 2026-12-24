@@ -1,6 +1,7 @@
 import { prisma } from "./db.js";
-import { authorize, guildStanding, type Actor, type MemberDirectory, type Standing } from "./accessControl.js";
+import { AccessDenied, authorize, guildStanding, type Actor, type MemberDirectory, type Standing } from "./accessControl.js";
 import { withAudit, type Tx } from "./audit.js";
+import { cleanReason, InvalidPlaceType, placeInTx, TeamRemoved } from "./teams.js";
 import { cleanParagraph } from "./guilds.js";
 import {
   claimNamesInGuild,
@@ -11,7 +12,7 @@ import {
   type NewCharacter,
   type PreparedCharacter,
 } from "./characters.js";
-import type { Commitment, GuildMember } from "./generated/prisma/client.js";
+import type { Commitment, GuildMember, MembershipStatus, TeamMemberType } from "./generated/prisma/client.js";
 
 // E3 of phase 1: asking to join a guild, from Discord. A visitor asks with
 // their characters (making their first one if they have none), how often
@@ -63,9 +64,13 @@ export class AlreadyMember extends Error {
   }
 }
 
-export type TooManyScope = "attempts" | "person" | "guild";
+export type TooManyScope = "attempts" | "person" | "guild" | "cooldown";
 export class TooManyRequests extends Error {
-  constructor(readonly scope: TooManyScope) {
+  constructor(
+    readonly scope: TooManyScope,
+    /** With "cooldown": when they may ask again. */
+    readonly until?: Date,
+  ) {
     super(`Too many requests to join (${scope}).`);
     this.name = "TooManyRequests";
   }
@@ -77,6 +82,52 @@ export class NotPending extends Error {
     this.name = "NotPending";
   }
 }
+
+/** E4: the request was decided (or withdrawn) already; byPersonId is the officer, or null. */
+export class AlreadyDecided extends Error {
+  constructor(
+    readonly byPersonId: string | null,
+    readonly status: MembershipStatus,
+  ) {
+    super("That request was already decided.");
+    this.name = "AlreadyDecided";
+  }
+}
+
+/** E4: the press names an older request of the same person; the row now holds a newer one. */
+export class StaleRequest extends Error {
+  constructor() {
+    super("That request was replaced by a newer one.");
+    this.name = "StaleRequest";
+  }
+}
+
+/** E4: they left the Discord server, so they can't be approved (declining still works). */
+export class NotInServer extends Error {
+  constructor() {
+    super("They're no longer in the server.");
+    this.name = "NotInServer";
+  }
+}
+
+/** E4: an officer can't decide their own request; a guild leader can (a new guild may have nobody else). */
+export class OwnRequest extends Error {
+  constructor() {
+    super("Another officer has to decide your request.");
+    this.name = "OwnRequest";
+  }
+}
+
+/** E4: askAgain must be "week" or "now". */
+export class InvalidDecision extends Error {
+  constructor(readonly field: "askAgain") {
+    super(`That decision isn't valid (${field}).`);
+    this.name = "InvalidDecision";
+  }
+}
+
+/** How long a declined person waits before asking again, unless the officer waives it. */
+export const COOLDOWN_DAYS = 7;
 
 const NIL_UUID = "00000000-0000-0000-0000-000000000000";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -131,10 +182,22 @@ async function guildInServer(guildId: string, fromServerId: unknown) {
   return guild;
 }
 
-async function lockGuild(tx: Tx, guildId: string): Promise<void> {
-  const rows = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "Guild" WHERE "id" = ${guildId}::uuid FOR NO KEY UPDATE`;
+async function lockGuild(tx: Tx, guildId: string): Promise<{ autoApprove: boolean }> {
+  const rows = await tx.$queryRaw<{ id: string; autoApprove: boolean }[]>`
+    SELECT "id", "autoApprove" FROM "Guild" WHERE "id" = ${guildId}::uuid FOR NO KEY UPDATE`;
   if (rows.length === 0) throw new GuildGone();
+  return rows[0]!;
 }
+
+/** Refuses while a decline's wait runs. */
+function checkCooldown(row: Pick<GuildMember, "status" | "mayAskAgainAt"> | null): void {
+  if (row?.status === "DECLINED" && row.mayAskAgainAt && row.mayAskAgainAt.getTime() > Date.now()) {
+    throw new TooManyRequests("cooldown", row.mayAskAgainAt);
+  }
+}
+
+/** Auto-approve's place: Trial for a Raider request, Freelancer for a Freelancer one. */
+const autoType = (c: Commitment): TeamMemberType => (c === "EVERY_RAID" ? "TRIAL" : "FREE_LANCER");
 
 const actingPersonId = (actor: Actor): string =>
   actor.kind === "person" ? actor.person.id : actor.kind === "agent" ? actor.officer.id : NIL_UUID;
@@ -190,6 +253,10 @@ export async function requestToJoin(directory: MemberDirectory, actor: Actor, in
   const guild = await guildInServer(asUuid(input.guildId), input.fromServerId);
   await authorize(directory, actor, "join.request", { guildId: guild.id });
   const personId = actingPersonId(actor);
+  // E4: the cooldown after a decline, before the attempts limiter and any
+  // name, so waiting it out costs nothing and probes nothing.
+  const before = await prisma.guildMember.findUnique({ where: { guildId_personId: { guildId: guild.id, personId } } });
+  checkCooldown(before);
   countAttempt(personId);
 
   const commitment = cleanCommitment(input.commitment);
@@ -203,14 +270,23 @@ export async function requestToJoin(directory: MemberDirectory, actor: Actor, in
       guildId: guild.id,
       subjectIds: [personId],
       targetIds: [row.id],
-      change: { after: { status: "PENDING", commitment, hasNote: note !== undefined, newCharacter: row.newCharacter } },
+      change: {
+        after: {
+          status: row.status,
+          commitment,
+          hasNote: note !== undefined,
+          newCharacter: row.newCharacter,
+          ...(row.status === "APPROVED" ? { auto: true, type: row.decidedType } : {}),
+        },
+      },
     }),
     async (tx) => {
-      await lockGuild(tx, guild.id);
+      const { autoApprove } = await lockGuild(tx, guild.id);
       await lockPersonCharacters(tx, personId);
       const existing = await tx.guildMember.findUnique({ where: { guildId_personId: { guildId: guild.id, personId } } });
       if (existing?.status === "PENDING") throw new AlreadyPending();
       if (existing?.status === "APPROVED") throw new AlreadyMember();
+      checkCooldown(existing);
 
       const since = new Date(Date.now() - DAY);
       const asked = await tx.auditLog.count({ where: { action: "join.request", subjectIds: { has: personId }, at: { gte: since } } });
@@ -222,16 +298,24 @@ export async function requestToJoin(directory: MemberDirectory, actor: Actor, in
       if (live === 0 && !character) throw new InvalidJoin("character-needed");
       if (live > 0 && character) throw new InvalidJoin("character-not-needed");
 
+      const now = new Date();
+      // E4: with auto-approve on, approved in this transaction, with no team.
       const fresh = {
-        status: "PENDING" as const,
+        status: autoApprove ? ("APPROVED" as const) : ("PENDING" as const),
         commitment,
         joinNote: note ?? null,
-        requestedAt: new Date(),
+        requestedAt: now,
         decidedById: null,
-        decidedAt: null,
+        decidedAt: autoApprove ? now : null,
+        decidedType: autoApprove ? autoType(commitment) : null,
+        decidedTeamId: null,
         leftAt: null,
         removedById: null,
         confirmedAsOfficerAt: null,
+        requestChannelId: null,
+        requestMessageId: null,
+        outcomeUnseen: false,
+        mayAskAgainAt: null,
       };
       // The membership row first, so a new character claims its name here too.
       const row = existing
@@ -321,3 +405,318 @@ export async function listJoinRequests(directory: MemberDirectory, actor: Actor,
     })),
   }));
 }
+
+// ------------------------------------------------------------- decisions (E4)
+
+const TYPES: readonly TeamMemberType[] = ["RAIDER", "TRIAL", "FREE_LANCER"];
+const DECISIONS = ["join.approve", "join.decline"] as const;
+
+function cleanRequestedAt(raw: unknown): number {
+  const ms = raw instanceof Date ? raw.getTime() : typeof raw === "number" ? raw : NaN;
+  if (!Number.isFinite(ms)) throw new StaleRequest();
+  return ms;
+}
+
+/**
+ * The shared start of a decision, inside its transaction: authorized
+ * already; locks guild row, then the team (with one), then the person, then
+ * the row; refuses a request already decided, a newer request, and an
+ * officer deciding their own.
+ */
+async function lockRequest(
+  tx: Tx,
+  directory: MemberDirectory,
+  actor: Actor,
+  memberId: string,
+  requestedAt: number,
+  teamId?: string,
+): Promise<GuildMember> {
+  const peek = await tx.guildMember.findUnique({ where: { id: memberId }, select: { guildId: true, personId: true } });
+  if (!peek) throw new AccessDenied("join.decide", "member-missing");
+  await lockGuild(tx, peek.guildId);
+  if (teamId) {
+    const team = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "Team" WHERE "id" = ${teamId}::uuid FOR SHARE`;
+    if (team.length === 0) throw new TeamRemoved();
+  }
+  await lockPersonCharacters(tx, peek.personId);
+  const rows = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "GuildMember" WHERE "id" = ${memberId}::uuid FOR UPDATE`;
+  if (rows.length === 0) throw new AccessDenied("join.decide", "member-missing");
+  const row = await tx.guildMember.findUniqueOrThrow({ where: { id: memberId } });
+  if (row.status !== "PENDING") throw new AlreadyDecided(row.decidedById, row.status);
+  if (row.requestedAt.getTime() !== requestedAt) throw new StaleRequest();
+  if (row.personId === actingPersonId(actor)) {
+    const { standing } = await guildStanding(directory, actor, row.guildId);
+    if (standing !== "GUILD_LEADER") throw new OwnRequest();
+  }
+  return row;
+}
+
+export interface ApproveInput {
+  memberId: unknown;
+  /** The request's requestedAt, as a Date or milliseconds (the button id carries it). */
+  requestedAt: unknown;
+  type: unknown;
+  teamId?: unknown;
+}
+
+/**
+ * Approves a pending request: APPROVED, the decider and time; with a team,
+ * placed on it as that type with every live character, the oldest as main.
+ * One transaction: if placing fails, nothing is approved.
+ */
+export async function approveRequest(directory: MemberDirectory, actor: Actor, input: ApproveInput): Promise<GuildMember> {
+  const memberId = asUuid(input.memberId);
+  const teamId = input.teamId === undefined || input.teamId === null ? undefined : asUuid(input.teamId);
+  await authorize(directory, actor, "join.decide", { memberId, ...(teamId ? { teamId } : {}) });
+  if (typeof input.type !== "string" || !TYPES.includes(input.type as TeamMemberType)) throw new InvalidPlaceType();
+  const type = input.type as TeamMemberType;
+  const requestedAt = cleanRequestedAt(input.requestedAt);
+  const by = actingPersonId(actor);
+  return withAudit(
+    actor,
+    (row: GuildMember) => ({
+      action: "join.approve",
+      guildId: row.guildId,
+      ...(teamId ? { teamId } : {}),
+      subjectIds: [row.personId],
+      targetIds: [row.id],
+      change: { before: { status: "PENDING" }, after: { status: "APPROVED", type, teamId: teamId ?? null } },
+    }),
+    async (tx) => {
+      const row = await lockRequest(tx, directory, actor, memberId, requestedAt, teamId);
+      const [guild, person] = await Promise.all([
+        tx.guild.findUniqueOrThrow({ where: { id: row.guildId }, select: { serverId: true } }),
+        tx.person.findUniqueOrThrow({ where: { id: row.personId }, select: { discordId: true } }),
+      ]);
+      if (!directory.isMember(guild.serverId, person.discordId)) throw new NotInServer();
+      const now = new Date();
+      const updated = await tx.guildMember.update({
+        where: { id: row.id },
+        data: { status: "APPROVED", decidedById: by, decidedAt: now, decidedType: type, decidedTeamId: teamId ?? null, outcomeUnseen: true },
+      });
+      if (teamId) {
+        const characters = await tx.character.findMany({
+          where: { personId: row.personId, removedAt: null },
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+          select: { id: true },
+        });
+        const ids = characters.map((c) => c.id);
+        await placeInTx(tx, by, { teamId, personId: row.personId, type, characterIds: ids, mainId: ids[0] }, now);
+      }
+      return updated;
+    },
+  );
+}
+
+export interface DeclineInput {
+  memberId: unknown;
+  requestedAt: unknown;
+  /** Shown to them; never in AuditLog. */
+  reason?: unknown;
+  /** "week": they wait 7 days; "now": they may ask again straight away. */
+  askAgain: unknown;
+}
+
+/** Declines a pending request: DECLINED, names freed, a week's wait unless waived. */
+export async function declineRequest(directory: MemberDirectory, actor: Actor, input: DeclineInput): Promise<GuildMember> {
+  const memberId = asUuid(input.memberId);
+  await authorize(directory, actor, "join.decide", { memberId });
+  if (input.askAgain !== "week" && input.askAgain !== "now") throw new InvalidDecision("askAgain");
+  const askAgain = input.askAgain;
+  const reason = cleanReason(input.reason);
+  const requestedAt = cleanRequestedAt(input.requestedAt);
+  const by = actingPersonId(actor);
+  return withAudit(
+    actor,
+    (row: GuildMember) => ({
+      action: "join.decline",
+      guildId: row.guildId,
+      subjectIds: [row.personId],
+      targetIds: [row.id],
+      change: { before: { status: "PENDING" }, after: { status: "DECLINED", askAgain, hasReason: reason !== undefined } },
+      texts: reason ? [{ kind: "reason", text: reason, hidden: true }] : [],
+    }),
+    async (tx) => {
+      const row = await lockRequest(tx, directory, actor, memberId, requestedAt);
+      const now = new Date();
+      const updated = await tx.guildMember.update({
+        where: { id: row.id },
+        data: {
+          status: "DECLINED",
+          decidedById: by,
+          decidedAt: now,
+          decidedType: null,
+          decidedTeamId: null,
+          outcomeUnseen: true,
+          mayAskAgainAt: askAgain === "week" ? new Date(now.getTime() + COOLDOWN_DAYS * DAY) : null,
+        },
+      });
+      await releaseNamesInGuild(tx, row.personId, row.guildId);
+      return updated;
+    },
+  );
+}
+
+/** Clears the person's own waiting outcome for a guild (they've seen it). Works with a cold cache. */
+export async function markOutcomeSeen(directory: MemberDirectory, actor: Actor, guildIdRaw: unknown): Promise<void> {
+  const guildId = asUuid(guildIdRaw);
+  const personId = actingPersonId(actor);
+  await authorize(directory, actor, "membership.viewOwn", { guildId, personId });
+  await prisma.guildMember.updateMany({ where: { guildId, personId, outcomeUnseen: true }, data: { outcomeUnseen: false } });
+}
+
+// ------------------------------------------------------------- the bot's post (join.notify)
+//
+// Internal reads and bookkeeping for apps/bot/src/lib/joinPosts.ts only,
+// the system job join.notify (an import-guard test keeps them there, never
+// a site route). No actor: a system job never passes the action table, and
+// these change no one's standing: where a post went, and whether an
+// outcome reached them.
+
+export interface RequestForPost {
+  memberId: string;
+  guildId: string;
+  guildName: string;
+  serverId: string;
+  alertsChannelId: string | null;
+  personId: string;
+  discordId: string;
+  displayName: string;
+  isTest: boolean;
+  status: MembershipStatus;
+  commitment: Commitment;
+  note: string | null;
+  requestedAt: Date;
+  decidedAt: Date | null;
+  decidedBy: { id: string; displayName: string; discordId: string } | null;
+  decidedType: TeamMemberType | null;
+  decidedTeam: { id: string; name: string } | null;
+  /** True when approved with no officer (auto-approve). */
+  auto: boolean;
+  mayAskAgainAt: Date | null;
+  /** The decline's reason, from AuditText; only for the DM. */
+  reason: string | null;
+  requestChannelId: string | null;
+  requestMessageId: string | null;
+  outcomeUnseen: boolean;
+  characters: { id: string; firstName: string; lastName: string; class: string; main: string | null; off: string | null }[];
+}
+
+/** Everything one request's post and DM show, read fresh by id. */
+export async function requestForPost(memberIdRaw: unknown): Promise<RequestForPost | undefined> {
+  const memberId = asUuid(memberIdRaw);
+  const row = await prisma.guildMember.findUnique({
+    where: { id: memberId },
+    include: {
+      guild: { select: { name: true, serverId: true, alertsChannelId: true } },
+      person: {
+        select: {
+          discordId: true,
+          displayName: true,
+          isTest: true,
+          characters: { where: { removedAt: null }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], include: { specs: true } },
+        },
+      },
+    },
+  });
+  if (!row) return undefined;
+  const [decider, team, decision] = await Promise.all([
+    row.decidedById ? prisma.person.findUnique({ where: { id: row.decidedById }, select: { id: true, displayName: true, discordId: true } }) : null,
+    row.decidedTeamId ? prisma.team.findUnique({ where: { id: row.decidedTeamId }, select: { id: true, name: true } }) : null,
+    row.status === "DECLINED" && row.decidedAt
+      ? prisma.auditLog.findFirst({
+          where: { action: "join.decline", targetIds: { has: row.id }, at: { gte: new Date(row.decidedAt.getTime() - 60_000) } },
+          orderBy: { at: "desc" },
+          include: { texts: { where: { kind: "reason" } } },
+        })
+      : null,
+  ]);
+  return {
+    memberId: row.id,
+    guildId: row.guildId,
+    guildName: row.guild.name,
+    serverId: row.guild.serverId,
+    alertsChannelId: row.guild.alertsChannelId,
+    personId: row.personId,
+    discordId: row.person.discordId,
+    displayName: row.person.displayName,
+    isTest: row.person.isTest,
+    status: row.status,
+    commitment: row.commitment,
+    note: row.joinNote,
+    requestedAt: row.requestedAt,
+    decidedAt: row.decidedAt,
+    decidedBy: decider,
+    decidedType: row.decidedType,
+    decidedTeam: team,
+    auto: row.status === "APPROVED" && row.decidedById === null && row.decidedAt !== null,
+    mayAskAgainAt: row.mayAskAgainAt,
+    reason: decision?.texts[0]?.text ?? null,
+    requestChannelId: row.requestChannelId,
+    requestMessageId: row.requestMessageId,
+    outcomeUnseen: row.outcomeUnseen,
+    characters: row.person.characters.map((c) => ({
+      id: c.id,
+      firstName: c.firstName,
+      lastName: c.lastName,
+      class: c.class,
+      main: c.specs.find((s) => s.slot === "MAIN")?.spec ?? null,
+      off: c.specs.find((s) => s.slot === "OFF")?.spec ?? null,
+    })),
+  };
+}
+
+/**
+ * Stores where this request's post went, only if it has none yet and the
+ * row still holds this request. False when another post won: the caller
+ * deletes its extra message.
+ */
+export async function recordRequestPost(memberId: string, requestedAt: Date, channelId: string, messageId: string): Promise<boolean> {
+  const { count } = await prisma.guildMember.updateMany({
+    where: { id: memberId, requestedAt, requestMessageId: null },
+    data: { requestChannelId: channelId, requestMessageId: messageId },
+  });
+  return count === 1;
+}
+
+/** Forgets a post that's gone (Discord's Unknown Message), so a pending request is posted again. */
+export async function forgetRequestPost(memberId: string, messageId: string): Promise<void> {
+  await prisma.guildMember.updateMany({
+    where: { id: memberId, requestMessageId: messageId },
+    data: { requestChannelId: null, requestMessageId: null },
+  });
+}
+
+/** Marks an outcome delivered (the DM went, or a reply carried it), only for the request decided at decidedAt. */
+export async function outcomeDelivered(memberId: string, decidedAt: Date): Promise<void> {
+  await prisma.guildMember.updateMany({ where: { id: memberId, decidedAt, outcomeUnseen: true }, data: { outcomeUnseen: false } });
+}
+
+/** The person's outcomes still waiting for a reply to carry them (one indexed read). */
+export async function waitingOutcomes(discordId: string): Promise<string[]> {
+  const rows = await prisma.guildMember.findMany({
+    where: { outcomeUnseen: true, person: { discordId } },
+    orderBy: { decidedAt: "asc" },
+    select: { id: true },
+  });
+  return rows.map((r) => r.id);
+}
+
+/** For the boot sweep: a server's pending requests with no post yet, and its requests decided in the last day. */
+export async function requestsToRedraw(serverId: string, now = new Date()): Promise<string[]> {
+  const rows = await prisma.guildMember.findMany({
+    where: {
+      guild: { serverId, alertsChannelId: { not: null } },
+      OR: [
+        { status: "PENDING", requestMessageId: null },
+        { requestMessageId: { not: null }, decidedAt: { gte: new Date(now.getTime() - DAY) } },
+      ],
+    },
+    orderBy: { requestedAt: "asc" },
+    select: { id: true },
+  });
+  return rows.map((r) => r.id);
+}
+
+/** The change actions the post follows. */
+export const POST_ACTIONS = ["join.request", "join.withdraw", ...DECISIONS] as const;

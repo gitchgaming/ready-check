@@ -53,7 +53,8 @@ export type Actor =
   | { kind: "system"; job: string };
 
 /** The background jobs the system actor runs. */
-export const SYSTEM_JOBS = ["raid.sync", "person.forget"] as const;
+// join.notify (E4): the bot reads a request to draw its officer post and DM the outcome.
+export const SYSTEM_JOBS = ["raid.sync", "person.forget", "join.notify"] as const;
 export type SystemJob = (typeof SYSTEM_JOBS)[number];
 
 type Rule =
@@ -152,6 +153,8 @@ export const AGENT_REFUSED: readonly Action[] = [
   // Asking to join, or taking it back, is a person's own choice (E3).
   "join.request",
   "join.withdraw",
+  // Who joins without an officer, and where requests are posted (E4).
+  "guild.settings",
   // The site is for people; an agent never signs in to it.
   "site.enter",
 ];

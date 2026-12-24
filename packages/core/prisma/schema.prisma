@@ -162,6 +162,16 @@ model GuildMember {
   // When the guild leader confirmed them as an officer; only counts while the
   // guild\'s leaderConfirmsOfficers setting is on.
   confirmedAsOfficerAt DateTime?
+  // E4: the officers' post for this request (cleared when they ask again).
+  requestChannelId     String?
+  requestMessageId     String?
+  // E4: what an approval decided (null for no team), for the post and the DM.
+  decidedType          TeamMemberType?
+  decidedTeamId        String?          @db.Uuid
+  // E4: set with a decision, cleared once they've heard it (DM or next reply).
+  outcomeUnseen        Boolean          @default(false)
+  // E4: after a decline, when they may ask again (null: any time).
+  mayAskAgainAt        DateTime?
 
   guild     Guild   @relation(fields: [guildId], references: [id], onDelete: Cascade)
   person    Person  @relation("member", fields: [personId], references: [id])
