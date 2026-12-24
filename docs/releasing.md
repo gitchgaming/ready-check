@@ -114,6 +114,21 @@ sender's own limit was spent (so a visitor can't fake a fresh address), and
 requests from a few different addresses each got their own 20 (so visitors
 don't share one limit). Check again if Railway's edge changes, or before
 putting another proxy (such as a CDN) in front of the site.
+The addresses tested were IPv4; grouping IPv6 visitors by their /64 is
+covered by the unit tests only, so try once from an IPv6 network when it's
+handy.
+
+Before production's first release with the site:
+
+- Check the database's locale: `SHOW lc_ctype;` in the Postgres service's
+  query tab in Railway. Guild names are unique ignoring capitals, which core
+  checks itself; the `guild_name_ci` index only catches two creates racing,
+  and its `lower()` folds accented capitals only under a UTF-8 locale (under
+  `C`, only ASCII). Either way works, but write down which it is.
+- Give production its `APP_DATABASE_URL` as a sealed variable (Database
+  users, below); boot stops without it.
+- Set `ALLOWED_SERVER_IDS`, `SITE_URL` and sign-in's variables as for
+  staging (steps above).
 
 ### Testing a branch on staging
 
