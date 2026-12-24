@@ -3,7 +3,9 @@
 // instead (apps/bot/src/index.ts).
 import "dotenv/config";
 import { siteUrl } from "./config.js";
-import { startSite } from "./start.js";
+import { logUnhandledRejections, startSite } from "./start.js";
+
+logUnhandledRejections();
 
 siteUrl(); // stop on a malformed SITE_URL rather than serve with it
 const site = await startSite();

@@ -1,7 +1,8 @@
 import { text } from "./text.js";
 
 // D1's only page. Sign-in arrives in D2; until then its button is shown
-// disabled, with words saying so (colour and state are never the only signal).
+// unavailable (aria-disabled, so it stays focusable and its status is read
+// out), with words saying so (colour and state are never the only signal).
 export function App() {
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-6 px-6 py-12">
@@ -13,9 +14,9 @@ export function App() {
       <div className="flex flex-col gap-2">
         <button
           type="button"
-          disabled
+          aria-disabled="true"
           aria-describedby="sign-in-status"
-          className="min-h-11 rounded-md bg-indigo-600 px-4 font-medium text-white disabled:cursor-not-allowed disabled:opacity-60"
+          className="min-h-11 cursor-not-allowed rounded-md bg-indigo-600 px-4 font-medium text-white opacity-60"
         >
           {text.signIn}
         </button>
@@ -23,7 +24,7 @@ export function App() {
           {text.signInSoon}
         </p>
       </div>
-      <p className="text-sm text-zinc-400">{text.stillInDiscord}</p>
+      <p className="text-sm text-zinc-400">{text.rebuilding}</p>
     </main>
   );
 }

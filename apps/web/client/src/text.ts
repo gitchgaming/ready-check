@@ -5,5 +5,5 @@ export const text = {
   tagline: "Raid rosters and attendance for your guild.",
   signIn: "Sign in with Discord",
   signInSoon: "Sign-in is coming soon.",
-  stillInDiscord: "Schedules and call-outs still happen in Discord.",
+  rebuilding: "Ready Check is being rebuilt. Schedules and call-outs will be back soon.",
 } as const;

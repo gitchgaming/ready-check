@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { startSite, type RunningSite } from "../../src/start.js";
+import { logUnhandledRejections, showsErrorDetails, startSite, type RunningSite } from "../../src/start.js";
 
 // The site shares the bot's process (phase 0c), so nothing it does may stop
 // that process: not a request that throws, not a port that's taken.
@@ -48,5 +48,49 @@ describe("startSite", () => {
     const second = await start({ port: first!.port });
     expect(second).toBeNull();
     expect(error).toHaveBeenCalledWith(expect.stringContaining("carries on without it"), expect.anything());
+  });
+});
+
+describe("error details", () => {
+  it("show only in development and tests", () => {
+    expect(showsErrorDetails({ NODE_ENV: "development" })).toBe(true);
+    expect(showsErrorDetails({ NODE_ENV: "test" })).toBe(true);
+    expect(showsErrorDetails({ NODE_ENV: "production" })).toBe(false);
+    expect(showsErrorDetails({ NODE_ENV: "staging" })).toBe(false);
+    expect(showsErrorDetails({})).toBe(false);
+  });
+
+  it("stay hidden from a real server outside development and tests", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    try {
+      const site = await start({
+        routes: (app) => {
+          app.get("/boom", () => {
+            throw new Error("kaboom");
+          });
+        },
+      });
+      const res = await fetch(`http://127.0.0.1:${site!.port}/boom`);
+      expect(await res.json()).toEqual({ error: "server_error" });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
+describe("logUnhandledRejections", () => {
+  it("logs a promise rejected with nobody waiting, instead of stopping the process", () => {
+    const log = vi.fn();
+    const before = process.listenerCount("unhandledRejection");
+    const stop = logUnhandledRejections(log);
+    expect(process.listenerCount("unhandledRejection")).toBe(before + 1);
+    try {
+      const reason = new Error("nobody awaited me");
+      process.emit("unhandledRejection", reason, Promise.resolve());
+      expect(log).toHaveBeenCalledWith(reason);
+    } finally {
+      stop();
+    }
+    expect(process.listenerCount("unhandledRejection")).toBe(before);
   });
 });

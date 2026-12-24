@@ -6,6 +6,27 @@ import { sitePort } from "./config.js";
 /** Vite's output, beside this file's compiled folder (apps/web/dist/public). */
 export const BUILT_PAGES_DIR = fileURLToPath(new URL("../dist/public/", import.meta.url));
 
+/** Error details are shown only where NODE_ENV says development or test; anything else fails safe. */
+export function showsErrorDetails(env: NodeJS.ProcessEnv): boolean {
+  return env.NODE_ENV === "development" || env.NODE_ENV === "test";
+}
+
+/**
+ * A promise that rejects with nobody waiting (a route's unawaited timer, a
+ * write to a closed stream) would otherwise stop the whole process, bot
+ * included, under Node's default. This logs it instead. Code should still
+ * await or catch its promises: this is the last net, not the plan.
+ */
+export function logUnhandledRejections(log: (reason: unknown) => void = defaultRejectionLog): () => void {
+  const handler = (reason: unknown) => log(reason);
+  process.on("unhandledRejection", handler);
+  return () => process.off("unhandledRejection", handler);
+}
+
+function defaultRejectionLog(reason: unknown) {
+  console.error("Unhandled promise rejection (the bot and site carry on):", reason);
+}
+
 export type RunningSite = { port: number; close: () => Promise<void> };
 
 /**
@@ -19,7 +40,7 @@ export async function startSite(
 ): Promise<RunningSite | null> {
   try {
     const port = options.port ?? sitePort();
-    const app = createSite({ staticDir: BUILT_PAGES_DIR, production: process.env.NODE_ENV === "production", ...options });
+    const app = createSite({ staticDir: BUILT_PAGES_DIR, showErrorDetails: showsErrorDetails(process.env), ...options });
     const server = await new Promise<ServerType>((resolve, reject) => {
       const s = serve({ fetch: app.fetch, port, hostname: options.hostname ?? "0.0.0.0" }, () => resolve(s));
       s.once("error", reject);

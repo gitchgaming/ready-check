@@ -10,8 +10,12 @@ export const ROBOTS_TXT = "User-agent: *\nDisallow: /\n";
 export type SiteOptions = {
   /** The built pages (Vite's output); unset or missing, only the API and health check answer. */
   staticDir?: string;
-  /** Production hides error details; elsewhere a 500 names the error, never its stack. */
-  production?: boolean;
+  /**
+   * A 500 names the error (never its stack) only when this is set, which
+   * startSite does only in development and tests; by default, as in
+   * production, it says only "server_error".
+   */
+  showErrorDetails?: boolean;
   /** Where a failed request is reported; the bot's log by default. */
   logError?: (error: unknown, path: string) => void;
   /** More routes, added before the pages' catch-all (tests use it to add a route that throws). */
@@ -39,8 +43,17 @@ export function createSite(options: SiteOptions = {}): Hono {
 
   options.routes?.(app);
 
-  // The API's routes arrive from D2 on; until then every /api path is a 404.
+  // The API's routes arrive from D2 on; until then every /api path is a 404,
+  // and nothing under /api is ever answered with a page.
+  app.all("/api", (c) => c.json({ error: "not_found" }, 404));
   app.all("/api/*", (c) => c.json({ error: "not_found" }, 404));
+
+  // No hidden file or folder (.env, .git) is ever served, even if one lands
+  // among the built pages.
+  app.use("/*", async (c, next) => {
+    if (/(^|[/\\])\./.test(decodeSafely(c.req.path))) return c.json({ error: "not_found" }, 404);
+    return next();
+  });
 
   const staticDir = options.staticDir;
   if (staticDir && existsSync(join(staticDir, "index.html"))) {
@@ -56,9 +69,24 @@ export function createSite(options: SiteOptions = {}): Hono {
   app.notFound((c) => c.json({ error: "not_found" }, 404));
   app.onError((error, c) => {
     logError(error, c.req.path);
-    const body = options.production ? { error: "server_error" } : { error: "server_error", message: String(error) };
+    const body = options.showErrorDetails ? { error: "server_error", message: String(error) } : { error: "server_error" };
     return c.json(body, 500);
   });
 
   return app;
+}
+
+/** A path with its percent-escapes decoded (repeatedly, so %252e is caught too), or as it was if they're malformed. */
+function decodeSafely(path: string): string {
+  let current = path;
+  for (let i = 0; i < 3; i++) {
+    try {
+      const next = decodeURIComponent(current);
+      if (next === current) break;
+      current = next;
+    } catch {
+      break;
+    }
+  }
+  return current;
 }

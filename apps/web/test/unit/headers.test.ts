@@ -1,16 +1,22 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { createSite, ROBOTS_TXT, type SiteOptions } from "../../src/app.js";
 import { cacheControlFor, SECURITY_HEADERS } from "../../src/headers.js";
 
-// Built pages for the tests: an index.html and one hashed asset.
+// Built pages for the tests: an index.html, one hashed asset and a hidden
+// file, inside a folder whose parent holds a secret the site must never serve.
+const SECRET = "secret-outside-the-pages";
 function builtPages(): string {
-  const dir = mkdtempSync(join(tmpdir(), "site-pages-"));
+  const parent = mkdtempSync(join(tmpdir(), "site-"));
+  writeFileSync(join(parent, "package.json"), SECRET);
+  const dir = join(parent, "public");
+  mkdirSync(join(dir, "assets"), { recursive: true });
   writeFileSync(join(dir, "index.html"), "<!doctype html><title>Ready Check</title>");
-  mkdirSync(join(dir, "assets"));
   writeFileSync(join(dir, "assets", "index-abc123.js"), "console.log('hi')");
+  writeFileSync(join(dir, ".env"), SECRET);
   return dir;
 }
 
@@ -51,6 +57,8 @@ describe("the site's security headers", () => {
     ["robots.txt", "/robots.txt", 200],
     ["a missing asset", "/assets/missing.js", 404],
     ["an unknown API route", "/api/nothing", 404],
+    ["the bare API path", "/api", 404],
+    ["a hidden file", "/.env", 404],
   ];
 
   it.each(cases)("are on %s (%s)", async (_what, path, status) => {
@@ -106,26 +114,70 @@ describe("the site's routes", () => {
   });
 
   it("never serves a file outside the built pages", async () => {
-    for (const path of ["/../package.json", "/%2e%2e/package.json", "/assets/..%2f..%2fpackage.json"]) {
+    const paths = [
+      "/../package.json",
+      "/%2e%2e/package.json",
+      "/%252e%252e/package.json",
+      "/..%5cpackage.json",
+      "/assets/..%2f..%2fpackage.json",
+      "/assets/%2e%2e%5c..%5cpackage.json",
+    ];
+    for (const path of paths) {
       const res = await site().request(path);
-      expect(await res.text(), path).not.toContain('"name"');
+      expect(await res.text(), path).not.toContain(SECRET);
+    }
+  });
+
+  it("never serves a hidden file, however it's spelled", async () => {
+    for (const path of ["/.env", "/%2eenv", "/%252eenv", "/assets/../.env"]) {
+      const res = await site().request(path);
+      expect(await res.text(), path).not.toContain(SECRET);
+    }
+  });
+
+  it("answers JSON, not a page, anywhere under /api", async () => {
+    for (const path of ["/api", "/api/", "/api/session"]) {
+      const res = await site().request(path);
+      expect(res.status, path).toBe(404);
+      expect(res.headers.get("Content-Type"), path).toContain("application/json");
+    }
+  });
+
+  it("answers HEAD on a page, and refuses other methods there", async () => {
+    const head = await site().request("/guilds/setup", { method: "HEAD" });
+    expect(head.status).toBe(200);
+    expectSecurityHeaders(head);
+    for (const method of ["POST", "OPTIONS", "DELETE"]) {
+      const res = await site().request("/guilds/setup", { method });
+      expect(res.status, method).toBe(404);
+      expectSecurityHeaders(res);
     }
   });
 });
 
 describe("a request that throws", () => {
-  it("logs and answers 500 without the error in production", async () => {
+  it("logs and answers 500 without the error by default, as in production", async () => {
     const logError = vi.fn();
-    const res = await site({ production: true, logError }).request("/boom", { method: "POST" });
+    const res = await site({ logError }).request("/boom", { method: "POST" });
     expect(res.status).toBe(500);
     expect(await res.json()).toEqual({ error: "server_error" });
     expect(logError).toHaveBeenCalledWith(expect.objectContaining({ message: "kaboom" }), "/boom");
   });
 
-  it("names the error but never its stack elsewhere", async () => {
-    const res = await site().request("/boom", { method: "POST" });
+  it("names the error, but never its stack, when details are on", async () => {
+    const res = await site({ showErrorDetails: true }).request("/boom", { method: "POST" });
     const body = await res.text();
     expect(body).toContain("kaboom");
     expect(body).not.toMatch(/\bat .*\.ts:\d+/);
+  });
+});
+
+describe("the pages' HTML", () => {
+  it("has no inline script or style, which the CSP would block", () => {
+    const html = readFileSync(fileURLToPath(new URL("../../client/index.html", import.meta.url)), "utf8");
+    expect(html).not.toMatch(/<script(?![^>]*\bsrc=)[^>]*>/);
+    expect(html).not.toMatch(/<style\b/);
+    expect(html).not.toMatch(/\sstyle=/);
+    expect(html).toContain('name="robots" content="noindex, nofollow"');
   });
 });

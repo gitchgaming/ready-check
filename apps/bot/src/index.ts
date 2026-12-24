@@ -9,7 +9,7 @@ import { deployLabel, lanesEnabled, readDeployInfo } from "./lib/lanes.js";
 import { readReleaseInfo, releaseLabel } from "./lib/release.js";
 import { ensureMembersCached, markMembersCached } from "./lib/memberDirectory.js";
 import { siteUrl } from "@ready-check/web/config.js";
-import { startSite } from "@ready-check/web/start.js";
+import { logUnhandledRejections, startSite } from "@ready-check/web/start.js";
 
 const token = process.env.DISCORD_TOKEN;
 if (!token) {
@@ -21,7 +21,9 @@ if (!token) {
 await assertNoGhostsOutsideStaging();
 
 // The site and its API share this process (phase 0c). A site that fails to
-// start, or a request that throws, only logs: the bot keeps running.
+// start, a request that throws, or a promise rejected with nobody waiting
+// only logs: the bot keeps running.
+logUnhandledRejections();
 const site = await startSite();
 if (site) console.log(`Site listening on port ${site.port}${describeSiteUrl()}`);
 
@@ -89,4 +91,9 @@ function startBackups() {
 
 client.on(Events.InteractionCreate, (interaction) => routeInteraction(interaction, client));
 
-client.login(token);
+// A token Discord refuses stops the process, so Railway retries and the
+// failure shows, rather than leaving the site up without its bot.
+client.login(token).catch((err) => {
+  console.error("Logging in to Discord failed:", err);
+  process.exit(1);
+});

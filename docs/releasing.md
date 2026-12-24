@@ -48,7 +48,11 @@ one commit on `main`; the PR title becomes the commit message and the release no
   Until a service has a public address (Settings → Networking → Generate
   Domain) nothing reaches it; once it does, set `SITE_URL` to that address
   (`https://…`, no path), which sign-in's redirect is built from. A site
-  that can't start only logs, and the bot carries on.
+  that can't start only logs, and the bot carries on, so leave Railway's
+  health check off: one on `/health` would fail the whole deploy, bot
+  included, whenever the site can't start. Don't generate production's
+  address yet: that waits for sign-in (D2) and the choice between a free
+  Railway address and your own domain.
 - **Production** — the Railway environment that tracks `production`, in the raid
   guild. Only a release changes it.
 

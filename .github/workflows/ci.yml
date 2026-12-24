@@ -90,6 +90,12 @@ jobs:
             psql "$APP_URL" -c "SELECT count(*) FROM \"AuditLog\""
             if psql "$APP_URL" -c "DELETE FROM \"AuditLog\"" 2>/dev/null; then echo "the app user could delete audit rows"; exit 1; fi
             node -e "import(\"./apps/bot/dist/commands/index.js\").then((m) => console.log(m.commands.length, \"commands load\"))"
+            # The bot's own entry point, as production starts it, gets as far
+            # as starting the site through the image's package links; a token
+            # Discord refuses then stops it.
+            DISCORD_TOKEN=not-a-real-token PORT=8080 DATABASE_URL="$APP_URL" timeout 60 node apps/bot/dist/index.js > bot.log 2>&1 || true
+            cat bot.log
+            grep -q "Site listening on port 8080" bot.log
             pg_dump --version
             node apps/bot/dist/restore-from-backup.js
             node --input-type=module -e "
@@ -108,15 +114,39 @@ jobs:
       # starts, answers its health check and sends its security headers.
       - name: The site starts with its security headers
         run: |
-          docker run -d --name site -p 3000:3000 ready-check:ci node apps/web/dist/main.js
-          for _ in $(seq 1 30); do curl -sf localhost:3000/health && break; sleep 1; done
-          curl -sf -D headers.txt -o page.html localhost:3000/
-          cat headers.txt
-          grep -qi "^content-security-policy:.*frame-ancestors 'none'" headers.txt
-          grep -qi '^x-robots-tag: noindex' headers.txt
-          grep -qi '^strict-transport-security:' headers.txt
+          docker run -d --name site -e PORT=8080 -p 3000:8080 ready-check:ci node apps/web/dist/main.js
+          site=http://localhost:3000
+          for _ in $(seq 1 30); do curl -sf "$site/health" && break; sleep 1; done
+          # Every kind of response carries the security headers.
+          check_headers() {
+            grep -qi "^content-security-policy:.*frame-ancestors 'none'" "$1"
+            grep -qi '^x-robots-tag: noindex' "$1"
+            grep -qi '^strict-transport-security:' "$1"
+            grep -qi '^x-content-type-options: nosniff' "$1"
+          }
+          curl -sf -D page.txt -o page.html "$site/"
+          cat page.txt
+          check_headers page.txt
+          curl -sf -D health.txt -o /dev/null "$site/health"
+          check_headers health.txt
+          grep -qi '^cache-control: no-store' health.txt
+          curl -s -D missing.txt -o /dev/null "$site/assets/missing.js"
+          grep -q ' 404' missing.txt
+          check_headers missing.txt
+          curl -sf "$site/robots.txt" | grep -q 'Disallow: /'
+          # The page and everything it loads are really there, with no inline
+          # script or style for the CSP to block.
           grep -q '<div id="root">' page.html
-          curl -sf localhost:3000/robots.txt | grep -q 'Disallow: /'
+          if grep -Eq '<script>|<script type="module">|<style|style=' page.html; then echo "inline script or style in the built page"; exit 1; fi
+          check_asset() {
+            curl -sf -D asset.txt -o /dev/null "$site$1"
+            grep -qi "^content-type: $2" asset.txt
+            grep -qi "$3" asset.txt
+          }
+          for js in $(grep -o '/assets/[^"]*\.js' page.html); do check_asset "$js" 'text/javascript' 'immutable'; done
+          for css in $(grep -o '/assets/[^"]*\.css' page.html); do check_asset "$css" 'text/css' 'immutable'; done
+          check_asset /icon.svg 'image/svg+xml' 'cache-control: no-cache'
+          check_asset /apple-touch-icon.png 'image/png' 'cache-control: no-cache'
           docker rm -f site
       # Ghost test raiders (C6) must be impossible in a release image: the
       # Dockerfile locks any build whose checkout has release.json.

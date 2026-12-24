@@ -172,12 +172,15 @@ Vite 8 with Tailwind 4, in the bot's own process.
   pinged or messaged. "View as" (with the views) is audited as the owner
   acting as the ghost. `docs/releasing.md` → Ghost test raiders.
 - **The site shares the bot's process** (phase 0c), so nothing on it may
-  stop the bot: a site that can't start, or a request that throws, only
-  logs (`startSite`, `createSite`'s `onError`). Every response, 404s and
+  stop the bot: a site that can't start, a request that throws, or a
+  promise rejected with nobody waiting only logs (`startSite`, `createSite`'s
+  `onError`, `logUnhandledRejections`). That last one is a net, not a plan:
+  await or catch every promise, above all in streams (D6). A Discord login
+  failure still stops the process, so Railway retries. Every response, 404s and
   errors included, carries `headers.ts`'s security headers (a Content
   Security Policy with no inline script or style, no framing, `noindex`),
-  so the pages never use inline scripts or styles. Production errors never
-  show details. Pages are dark by default, every colour comes with a word,
+  so the pages never use inline scripts or styles. Errors show details only
+  when `NODE_ENV` is development or test; anything else fails safe. Pages are dark by default, every colour comes with a word,
   focus is always visible, tap targets are at least 44 px, and every word
   they show lives in `client/src/text.ts`.
 - Every command option that names an existing record (a team, raid,

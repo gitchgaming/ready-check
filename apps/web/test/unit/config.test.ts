@@ -24,6 +24,9 @@ describe("siteUrl", () => {
     expect(() => siteUrl({ SITE_URL: "https://raid.example.com/app" })).toThrow(/no path/);
     expect(() => siteUrl({ SITE_URL: "https://raid.example.com/?x=1" })).toThrow(/no path/);
     expect(() => siteUrl({ SITE_URL: "https://user:pw@raid.example.com" })).toThrow(/no path/);
+    expect(() => siteUrl({ SITE_URL: "https://raid.example.com/#top" })).toThrow(/no path/);
+    expect(() => siteUrl({ SITE_URL: "javascript:alert(1)" })).toThrow(/https/);
+    expect(() => siteUrl({ SITE_URL: "ftp://raid.example.com" })).toThrow(/https/);
   });
 });
 
@@ -36,5 +39,7 @@ describe("sitePort", () => {
   it("refuses a PORT that isn't a port", () => {
     expect(() => sitePort({ PORT: "http" })).toThrow(/port number/);
     expect(() => sitePort({ PORT: "70000" })).toThrow(/port number/);
+    expect(() => sitePort({ PORT: "80.5" })).toThrow(/port number/);
+    expect(() => sitePort({ PORT: "-1" })).toThrow(/port number/);
   });
 });
