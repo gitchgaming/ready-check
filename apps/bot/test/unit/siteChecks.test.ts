@@ -81,7 +81,19 @@ describe("siteAccessWarnings", () => {
     );
   });
 
-  // The contract also warns for each listed server the bot isn't in, but
-  // siteAccessWarnings(env) has no way to know the bot's servers.
-  it.todo("warns: The bot isn't in server <id> from ALLOWED_SERVER_IDS.");
+  it("warns for each listed server the bot isn't in, once it knows its servers", async () => {
+    const { siteAccessWarnings } = await import("../../src/lib/siteChecks.js");
+    const env = { ALLOWED_SERVER_IDS: "111111111111111111,222222222222222222" };
+    expect(siteAccessWarnings(env, ["111111111111111111"])).toEqual([
+      "The bot isn't in server 222222222222222222 from ALLOWED_SERVER_IDS.",
+    ]);
+    expect(siteAccessWarnings(env, ["111111111111111111", "222222222222222222"])).toEqual([]);
+  });
+
+  it("says nobody can get in when the list is malformed, without its value", async () => {
+    const { siteAccessWarnings } = await import("../../src/lib/siteChecks.js");
+    const [warning] = siteAccessWarnings({ ALLOWED_SERVER_IDS: "Main Server" });
+    expect(warning).toContain("Nobody can get into the site");
+    expect(warning).not.toContain("Main Server");
+  });
 });

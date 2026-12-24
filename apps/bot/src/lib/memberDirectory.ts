@@ -1,6 +1,7 @@
 import type { Client, Guild } from "discord.js";
 import type { MemberDirectory } from "@ready-check/core/accessControl.js";
 import { withGhosts } from "@ready-check/core/ghosts.js";
+import type { SiteDirectory } from "@ready-check/web/directory.js";
 
 /** Servers whose startup member fetch has finished. */
 const cachedServers = new Set<string>();
@@ -53,5 +54,22 @@ function discordDirectory(client: Client): MemberDirectory {
       return { managed: role.managed, everyone: role.id === g.id, position: role.position };
     },
     botTopPosition: (serverId) => guild(serverId)?.members.me?.roles.highest.position ?? 0,
+  };
+}
+
+/**
+ * The site's view of the member cache (D4): the same answers, plus server
+ * and role names. Once the bot is logged in, a server it isn't in reads as
+ * warm and empty, so a listed server the bot left refuses everyone instead
+ * of saying "starting" forever (the boot warning names such a server).
+ */
+export function siteDirectory(client: Client): SiteDirectory {
+  const base = memberDirectory(client);
+  const absent = (serverId: string) => client.isReady() && !client.guilds.cache.has(serverId);
+  return {
+    ...base,
+    ready: (serverId) => absent(serverId) || base.ready(serverId),
+    serverName: (serverId) => client.guilds.cache.get(serverId)?.name,
+    roleName: (serverId, roleId) => client.guilds.cache.get(serverId)?.roles.cache.get(roleId)?.name,
   };
 }

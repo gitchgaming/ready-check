@@ -53,8 +53,6 @@ export function targetFor(world: World, action: string, self: Persona) {
     case "team.manage":
     case "ghosts.manage":
       return { guildId: guildA.id, teamId: teamA1.id };
-    case "site.enter":
-      return { allowedServerIds: [world.guildA.serverId] };
     case "join.decide":
     case "officer.confirm":
       return { guildId: guildA.id, personId: people.pending.id };
@@ -68,3 +66,8 @@ export function targetFor(world: World, action: string, self: Persona) {
 }
 
 export const asPerson = (world: World, persona: Persona): Actor => ({ kind: "person", person: world.people[persona] });
+
+/** The site's own options for every check: its allowlist names guild A's server. */
+export function optionsFor(world: World) {
+  return { allowedServerIds: [world.guildA.serverId] };
+}

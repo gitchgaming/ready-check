@@ -158,6 +158,9 @@ jobs:
           check_headers signin.txt
           curl -sf -o session.json "$site/api/session"
           grep -q '"signedIn":false' session.json
+          # The allowlist (D4): the home API needs a session.
+          curl -s -o /dev/null -w '%{http_code}' "$site/api/home" > home.txt
+          grep -qx 401 home.txt
           # A change from another site is refused (D3's origin guard).
           curl -s -D cross.txt -o /dev/null -w '%{http_code}' -X POST -H 'Origin: https://evil.example' "$site/auth/signout" > cross-status.txt
           grep -qx 403 cross-status.txt

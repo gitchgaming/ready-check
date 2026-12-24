@@ -5,7 +5,8 @@ import { describe, expect, it } from "vitest";
 import { text } from "../../client/src/text.js";
 
 // D4's pages: every sentence they show is in text.ts, and no component
-// writes English of its own.
+// writes English of its own. The sentences are the contract's, as revised
+// after the UX and product reviews.
 
 const CLIENT = fileURLToPath(new URL("../../client/src/", import.meta.url));
 
@@ -22,13 +23,15 @@ const all = strings(text);
 
 describe("text.ts", () => {
   it.each([
-    "You were signed out. Your access to Ready Check changed, or your session ended.",
+    "You've been signed out. Sign in again to continue.",
+    "To use a different account, sign out of Discord in this browser first.",
     "Raider and officer pages come next.",
-    "Deleted role",
-    "Guild setup is coming soon. You'll set up your guild here.",
+    "Unknown role (deleted, or the bot can't see it). Map a new role when guild setup arrives.",
+    "Next: set up your guild here. That page is coming in the next update.",
     "No guild set up yet.",
     "Ready Check isn't open yet",
-    "Ready Check is being rebuilt. Raids and call-outs are paused for now.",
+    "Ready Check is being rebuilt. Until it's back, keep calling out the way your guild does now.",
+    "Raiders: there's nothing to do here yet. We'll announce it in Discord when it opens.",
     "Officer? Ask your guild leader to map the Officer role.",
     "Ready Check is starting up. Try again in a minute.",
   ])("has %j", (sentence) => {

@@ -88,11 +88,9 @@ describe("losing access", () => {
     await expectEndedWithin(officer.id);
   });
 
-  // BUG: undecided. Discord can send the ban before the member leaves the
-  // cache; a recheck then still finds the officer role and ends nothing
-  // until guildMemberRemove follows. Decide whether a ban ends sessions
-  // outright.
-  it.fails("a ban ends sessions even before the cache drops the member", async () => {
+  // Decided: a ban ends sessions outright, since Discord can send it before
+  // the member leaves the cache.
+  it("a ban ends sessions even before the cache drops the member", async () => {
     watch();
     client.emit("guildBanAdd", { guild: { id: S1 }, user: { id: officer.discordId } });
     await expectEndedWithin(officer.id);
@@ -207,4 +205,47 @@ it("stops listening when stopped", async () => {
   directory.leave(S1, officer.discordId);
   client.emit("guildMemberRemove", member(officer.discordId, S1, [OFFICER]));
   await expectNothingEnded();
+});
+
+describe("changes that aren't one member's", () => {
+  it("a deleted mapped role rechecks everyone with a session", async () => {
+    watch();
+    directory.removeRole(S1, officer.discordId, OFFICER);
+    client.emit("roleDelete", { id: OFFICER, guild: { id: S1 } });
+    await expectEndedWithin(officer.id);
+  });
+
+  it("a deleted role that leaves them qualified ends nothing", async () => {
+    watch();
+    client.emit("roleDelete", { id: "699", guild: { id: S1 } });
+    await expectNothingEnded();
+  });
+
+  it("a new server owner rechecks the old one", async () => {
+    const owner = await makePerson({ discordId: "910000000000000003", displayName: "Owen Owner" });
+    await createSession(owner.id);
+    directory.join(S1, owner.discordId).setOwner(S1, owner.discordId);
+    watch();
+    directory.setOwner(S1, officer.discordId);
+    client.emit("guildUpdate", { id: S1, ownerId: owner.discordId }, { id: S1, ownerId: officer.discordId });
+    await expectEndedWithin(owner.id);
+    expect(endSessions).not.toHaveBeenCalledWith(officer.id);
+  });
+
+  it("the bot leaving a listed server rechecks everyone with a session", async () => {
+    watch();
+    // The bot's directory treats a server it isn't in as warm and empty.
+    directory.leave(S1, officer.discordId);
+    client.emit("guildDelete", { id: S1 });
+    await expectEndedWithin(officer.id);
+  });
+
+  it("events from an unlisted server are ignored", async () => {
+    watch([S2]);
+    directory.leave(S1, officer.discordId);
+    client.emit("roleDelete", { id: OFFICER, guild: { id: S1 } });
+    client.emit("guildDelete", { id: S1 });
+    client.emit("guildBanAdd", { guild: { id: S1 }, user: { id: officer.discordId } });
+    await expectNothingEnded();
+  });
 });

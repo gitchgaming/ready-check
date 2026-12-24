@@ -79,7 +79,9 @@ rollbacks. First-time setup:
    the bot, so command changes go live with the deploy. The bot's process
    also serves the site on Railway's `PORT`; it's reachable only once the
    service has a public address (**Settings → Networking → Generate
-   Domain**), which then goes in `SITE_URL`.
+   Domain**), which then goes in `SITE_URL`. Only the owners, guild
+   leaders and officers of the servers in `ALLOWED_SERVER_IDS` can get in
+   (`docs/releasing.md` → Setting up sign-in).
 
 ## Notes
 

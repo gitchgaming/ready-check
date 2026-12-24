@@ -14,8 +14,9 @@ beforeEach(async () => {
   world = await buildWorld();
 });
 
-async function ruleFor(actor: Actor, action: string, target: Target) {
-  const outcome = await authorize(world.directory, actor, action, target).then(
+// The allowlist is the caller's own option, never part of the target.
+async function ruleFor(actor: Actor, action: string, { allowedServerIds, ...target }: Target & { allowedServerIds?: readonly string[] }) {
+  const outcome = await authorize(world.directory, actor, action, target, { allowedServerIds }).then(
     () => "allowed",
     (e: unknown) => (e instanceof AccessDenied ? e.rule : e),
   );

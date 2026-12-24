@@ -62,7 +62,12 @@ Vite 8 with Tailwind 4, in the bot's own process.
   `safeReturnPath`, and `DiscordOAuth`, which tests fake) and `routes.ts`
   (`/auth/signin`, `/auth/callback`, `/auth/signout`, `/api/session`, the
   cookies). `guards.ts` is the origin guard and `rateLimit.ts` the limits
-  (D3). `src/testing/` holds the fake sign-in for tests and Playwright
+  (D3). `access.ts` is the route table (D4): `ROUTE_ACTIONS` names every
+  route's action (or public), `guardedRoute` registers a route only from it
+  and checks the session, `site.enter` and the action, and `PAGE_PATHS`
+  lists the pages (matching `client/src/pages.ts`). `directory.ts` is the
+  `SiteDirectory` (core's member cache plus server and role names) and
+  `home.ts` the officer home's `/api/home`. `src/testing/` holds the fake sign-in for tests and Playwright
   (`fakeSignIn.ts`, and `main.ts` run with `tsx --conditions=source`);
   `tsc -b` excludes it, so no build or image contains it, and CI checks. The pages are in `client/` (React; every word they show in
   `client/src/text.ts`), built by `vite.config.ts`.
@@ -74,7 +79,8 @@ Vite 8 with Tailwind 4, in the bot's own process.
   in Discord are the old views' posts.
 - `packages/core/` — `prisma/` (schema and migrations) and, in `src/`, `db.ts`,
   `accessControl.ts`, `audit.ts`, `guildRoles.ts`, `appRole.ts`, `ghosts.ts`,
-  `sessions.ts` (site sessions and `personForDiscordUser`),
+  `sessions.ts` (site sessions and `personForDiscordUser`), `siteAccess.ts`
+  (`endSessionsIfRefused`),
   `specs.ts` (each class's specs and their roles), `emojis.ts`
   (loads application emojis by name) and `time.ts` (Discord timestamps,
   time parsing, zone names; kept for phase 2).
@@ -112,7 +118,9 @@ Vite 8 with Tailwind 4, in the bot's own process.
   (`test/databasePerFile.ts`); `ownerSql` in `test/testDatabase.ts` does what
   only the owner may, such as emptying the audit tables. Their tests are in
   `packages/core/test/integration/audit/`.
-- `apps/bot/src/lib/` — `memberDirectory.ts`, `ghostGuard.ts`, `people.ts`
+- `apps/bot/src/lib/` — `memberDirectory.ts` (also `siteDirectory`),
+  `siteAccessWatch.ts` (ends site sessions on Discord events, D4),
+  `siteChecks.ts` (boot warnings for sign-in and the allowlist), `ghostGuard.ts`, `people.ts`
   (a user's `Person`, made on first use), `lanes.ts` (staging's
   main/branch lane and database choice), `railway.ts` (staging CLI helper),
   `backup.ts` (encrypted `pg_dump` backups to a Railway bucket), `restore.ts`
@@ -213,6 +221,22 @@ Vite 8 with Tailwind 4, in the bot's own process.
   each, oldest forgotten first) and reset on every deploy. Refusals are
   never cached. Tests that POST send `origin: http://localhost`. No request
   log; nothing logs a query string.
+- **Only the allowlist gets in** (D4): `site.enter` lets in the owner, or
+  an officer or guild leader of a guild, of a server in
+  `ALLOWED_SERVER_IDS`, which the site reads once at startup and passes as
+  `authorize`'s options, never in a target. Unset or malformed, nobody gets
+  in. Every route is in `ROUTE_ACTIONS` by exact path and registered with
+  `guardedRoute`, which checks the session, then `site.enter`, then the
+  route's own action, and builds any target itself; the router tests walk
+  the app for a route registered any other way, and call every guarded
+  route signed out (401) and refused (403). Refusals tell pages only
+  `not_open`, `starting` (cache not ready) or `not_allowed`. Every request
+  re-reads standing from the cache; on top of that the bot's watcher ends a
+  person's sessions when Discord says they left, were banned (outright), or
+  lost a role, a role was deleted, the owner changed, or the bot left the
+  server, but never while a cache is cold. A listed server the bot isn't in
+  reads as warm and empty to the site (`siteDirectory`). `guild.viewSetup`
+  is the owner's read-only view of a guild's name, server and mapped roles.
 - Every command option that names an existing record (a team, raid,
   character, member, night) is an autocomplete picker whose value is the
   record's id, never a box to type a name into; a typed name may still be
@@ -292,7 +316,10 @@ import the bot.
   real server that keeps serving after a request throws, and that gives up
   without throwing when its port is taken; sign-in with a fake Discord
   (every cookie, failure reason, expiry and sign-out) and the fake sign-in.
-  Core: sessions and `personForDiscordUser`.
+  Core: sessions and `personForDiscordUser`. Site (D4): the allowlist
+  through `/api/session` and `/api/home`, every guarded route's 401 and
+  403, the route table, and the pages' wording; bot: the watcher that ends
+  sessions.
 - The harness in `test/`: `forever.ts` has `resetForever` and factories with
   fixed UUIDs; `discord.ts` has minimal discord.js fakes (guild, members,
   channel, client, interactions) that record replies, updates and

@@ -236,3 +236,22 @@ describe("the site without Discord", () => {
     expect(body).toEqual({ error: "not_allowed", reason: "starting" });
   });
 });
+
+describe("a stale cookie on a guarded route", () => {
+  it("is cleared with the 401", async () => {
+    const cookie = await cookieFor(people.officer);
+    await prisma.session.deleteMany();
+    const { res } = await get(site(), "/api/home", cookie);
+    const cleared = res.headers.getSetCookie().find((c) => c.startsWith("__Host-rc_session="));
+    expect(cleared).toMatch(/Max-Age=0/i);
+  });
+});
+
+describe("the closed session", () => {
+  it("says whether they're in a listed server, so the officer hint can help", async () => {
+    const member = (await get(site(), "/api/session", await cookieFor(people.member))).body;
+    const stranger = (await get(site(), "/api/session", await cookieFor(people.stranger))).body;
+    expect(member).toMatchObject({ access: "closed", inAllowedServer: true });
+    expect(stranger).toMatchObject({ access: "closed", inAllowedServer: false });
+  });
+});

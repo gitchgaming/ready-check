@@ -1,11 +1,24 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { fetchSession, signInHref, type SessionState } from "./session.js";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { PAGES } from "./pages.js";
+import {
+  currentPath,
+  fetchApi,
+  fetchSession,
+  signInHref,
+  type ApiResult,
+  type HomeData,
+  type HomeGuild,
+  type HomeRole,
+  type Person,
+  type SessionState,
+} from "./session.js";
 import { text, type SignInFailureReason } from "./text.js";
 
 // The pages until a router arrives with more of them (D5): the front page
-// and the sign-in failure page.
+// (signed out, the officer home, or "isn't open yet") and the sign-in
+// failure page.
 export function App() {
-  return window.location.pathname === "/signin-failed" ? <SignInFailed /> : <Home />;
+  return window.location.pathname === PAGES.signInFailed ? <SignInFailed /> : <Home />;
 }
 
 function Layout({ children }: { children: ReactNode }) {
@@ -27,40 +40,241 @@ const secondaryClass =
 
 function Home() {
   const [session, setSession] = useState<SessionState>({ status: "loading" });
-  useEffect(() => {
+  // Each load remounts the view, so the officer home fetches again.
+  const [generation, setGeneration] = useState(0);
+  // A busy site is retried on its own once; after that, only by Try again.
+  const [autoRetried, setAutoRetried] = useState(false);
+  const load = useCallback((auto = false) => {
+    if (auto) setAutoRetried(true);
+    setGeneration((g) => g + 1);
     fetchSession().then(setSession, () => setSession({ status: "unreachable" }));
   }, []);
+  useEffect(() => load(), [load]);
+  const busy: BusyControl = { canAutoRetry: !autoRetried, retry: load };
   return (
     <Layout>
-      <p className="text-lg text-zinc-300">{text.tagline}</p>
-      {session.status === "loading" && (
+      <SessionView
+        key={generation}
+        session={session}
+        busy={busy}
+        onSignedOut={() => setSession({ status: "signedOut", ended: true })}
+      />
+    </Layout>
+  );
+}
+
+type BusyControl = { canAutoRetry: boolean; retry: (auto?: boolean) => void };
+
+function SessionView({
+  session,
+  busy,
+  onSignedOut,
+}: {
+  session: SessionState;
+  busy: BusyControl;
+  onSignedOut: () => void;
+}) {
+  switch (session.status) {
+    case "loading":
+      return (
         <p className="text-sm text-zinc-400" role="status">
           {text.loading}
         </p>
-      )}
-      {session.status === "unreachable" && (
+      );
+    case "unreachable":
+      return (
         <p className="text-zinc-300" role="alert">
           {text.unreachable}
         </p>
+      );
+    case "busy":
+      return <Busy seconds={session.retryAfter} control={busy} />;
+    case "signedOut":
+      return (
+        <>
+          <p className="text-lg text-zinc-300">{text.tagline}</p>
+          {session.ended && (
+            <p className="text-zinc-300" role="status">
+              {text.ended}
+            </p>
+          )}
+          <a className={buttonClass} href={signInHref(currentPath())}>
+            {text.signIn}
+          </a>
+          <p className="text-sm text-zinc-400">{text.closedRebuilding}</p>
+        </>
+      );
+    case "closed":
+      return <Closed session={session} retry={() => busy.retry()} />;
+    case "open":
+      return <OfficerHome person={session.person} busy={busy} onSignedOut={onSignedOut} />;
+  }
+}
+
+function SignedInBar({ name }: { name: string }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <p>{text.signedInAs(name)}</p>
+      <form method="post" action="/auth/signout">
+        <button type="submit" className={secondaryClass}>
+          {text.signOut}
+        </button>
+      </form>
+      <p className="text-sm text-zinc-400">{text.switchAccount}</p>
+    </div>
+  );
+}
+
+/**
+ * Ready Check is busy (a 429): the first time, a quiet countdown (no live
+ * announcement each second) and one retry on its own; after that, Try again.
+ */
+function Busy({ seconds, control }: { seconds: number; control: BusyControl }) {
+  const [left, setLeft] = useState(seconds);
+  const { canAutoRetry, retry } = control;
+  useEffect(() => {
+    if (!canAutoRetry) return;
+    if (left <= 0) {
+      retry(true);
+      return;
+    }
+    const timer = setTimeout(() => setLeft((n) => n - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [left, canAutoRetry, retry]);
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-zinc-300">{canAutoRetry ? text.busy(Math.max(left, 1)) : text.stillBusy}</p>
+      {!canAutoRetry && (
+        <button type="button" className={buttonClass} onClick={() => retry()}>
+          {text.tryAgain}
+        </button>
       )}
-      {session.status === "signedOut" && (
-        <a className={buttonClass} href={signInHref("/")}>
-          {text.signIn}
-        </a>
-      )}
-      {session.status === "signedIn" && (
+    </div>
+  );
+}
+
+/** Ready Check isn't open yet: who's signed in, and what to do (D4). */
+function Closed({ session, retry }: { session: Extract<SessionState, { status: "closed" }>; retry: () => void }) {
+  const starting = session.reason === "starting";
+  useEffect(() => {
+    if (!starting) return;
+    const timer = setTimeout(retry, 30_000);
+    return () => clearTimeout(timer);
+  }, [starting, retry]);
+  return (
+    <>
+      <h2 className="text-xl font-semibold">{text.closedTitle}</h2>
+      {starting ? (
         <div className="flex flex-col gap-3">
-          <p>{text.signedInAs(session.person.displayName)}</p>
-          <p className="text-sm text-zinc-400">{text.whatsNext}</p>
-          <form method="post" action="/auth/signout">
-            <button type="submit" className={secondaryClass}>
-              {text.signOut}
-            </button>
-          </form>
+          <p className="text-zinc-300" role="status">
+            {text.starting}
+          </p>
+          <button type="button" className={buttonClass} onClick={retry}>
+            {text.tryAgain}
+          </button>
         </div>
+      ) : (
+        <>
+          <p className="text-zinc-300">{text.closedRebuilding}</p>
+          <p className="text-zinc-300">{text.raiders}</p>
+          {session.inAllowedServer && <p className="text-zinc-300">{text.officerHint}</p>}
+        </>
       )}
-      <p className="text-sm text-zinc-400">{text.rebuilding}</p>
-    </Layout>
+      <SignedInBar name={session.person.displayName} />
+    </>
+  );
+}
+
+/** The officer home page (D4): what's next, and each guild's setup, read only. */
+function OfficerHome({ person, busy, onSignedOut }: { person: Person; busy: BusyControl; onSignedOut: () => void }) {
+  const [home, setHome] = useState<ApiResult<HomeData> | { status: "loading" }>({ status: "loading" });
+  useEffect(() => {
+    fetchApi<HomeData>("/api/home").then(setHome, () => setHome({ status: "unreachable" }));
+  }, []);
+  useEffect(() => {
+    // Signed out or refused since the session was read: show that page instead.
+    if (home.status === "signedOut") onSignedOut();
+    if (home.status === "closed") busy.retry();
+    // Only when the answer changes: the callbacks are new on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [home]);
+
+  let body: ReactNode = null;
+  if (home.status === "loading") {
+    body = (
+      <p className="text-sm text-zinc-400" role="status">
+        {text.loading}
+      </p>
+    );
+  } else if (home.status === "busy") {
+    body = <Busy seconds={home.retryAfter} control={busy} />;
+  } else if (home.status === "unreachable") {
+    body = (
+      <p className="text-zinc-300" role="alert">
+        {text.unreachable}
+      </p>
+    );
+  } else if (home.status === "ok") {
+    const { guilds, ownedServersWithoutGuild } = home.data;
+    body = (
+      <>
+        {guilds.length > 0 ? (
+          <p className="text-zinc-300">{text.nextPages}</p>
+        ) : ownedServersWithoutGuild.length > 0 ? (
+          <>
+            <p className="text-zinc-300">{text.ownerNext}</p>
+            <ul className="flex flex-col gap-1 text-sm text-zinc-400">
+              {ownedServersWithoutGuild.map((server) => (
+                <li key={server.id}>{server.name ? text.serverLabel(server.name) : text.unknownServer}</li>
+              ))}
+            </ul>
+          </>
+        ) : (
+          <p className="text-zinc-300">{text.noGuild}</p>
+        )}
+        {guilds.map((guild) => (
+          <GuildCard key={guild.id} guild={guild} />
+        ))}
+      </>
+    );
+  }
+  return (
+    <>
+      {body}
+      <SignedInBar name={person.displayName} />
+    </>
+  );
+}
+
+function GuildCard({ guild }: { guild: HomeGuild }) {
+  return (
+    <section className="flex flex-col gap-3 rounded-lg border border-zinc-700 p-4" aria-labelledby={`guild-${guild.id}`}>
+      <h2 id={`guild-${guild.id}`} className="text-lg font-semibold">
+        {guild.name}
+      </h2>
+      <p className="text-sm text-zinc-400">{guild.serverName ? text.serverLabel(guild.serverName) : text.unknownServer}</p>
+      <RoleList title={text.leaderRoles} roles={guild.leaderRoles} />
+      <RoleList title={text.officerRoles} roles={guild.officerRoles} />
+    </section>
+  );
+}
+
+function RoleList({ title, roles }: { title: string; roles: HomeRole[] }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <h3 className="text-sm font-medium text-zinc-300">{title}</h3>
+      {roles.length === 0 ? (
+        <p className="text-sm text-zinc-400">{text.noRoles}</p>
+      ) : (
+        <ul className="flex flex-wrap gap-2">
+          {roles.map((role) => (
+            <li key={role.id} className="rounded-md border border-zinc-600 px-3 py-1 text-sm break-words">
+              {role.name ?? text.unknownRole}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 

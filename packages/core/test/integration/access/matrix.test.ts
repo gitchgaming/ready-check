@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { ACTIONS, AccessDenied, authorize, checkAccess } from "@ready-check/core/accessControl.js";
-import { ALLOWED, asPerson, targetFor } from "./expectations.js";
+import { ALLOWED, asPerson, optionsFor, targetFor } from "./expectations.js";
 import { PERSONAS, buildWorld, type Persona, type World } from "./world.js";
 
 // C2 task 6: every action × every standing in guild A, with the cache ready,
@@ -21,9 +21,9 @@ describe.each(ACTIONS.filter((a) => a !== "guild.create"))("%s", (action) => {
   it.each(PERSONAS)(`as %s`, async (persona) => {
     const allowed = ALLOWED[action].includes(persona);
     const target = targetFor(world, action, persona);
-    expect(await checkAccess(world.directory, asPerson(world, persona), action, target)).toBe(allowed);
+    expect(await checkAccess(world.directory, asPerson(world, persona), action, target, optionsFor(world))).toBe(allowed);
     // authorize agrees with checkAccess, and a refusal names its rule.
-    const outcome = await authorize(world.directory, asPerson(world, persona), action, target).then(
+    const outcome = await authorize(world.directory, asPerson(world, persona), action, target, optionsFor(world)).then(
       () => "allowed",
       (e: unknown) => e,
     );
@@ -40,7 +40,7 @@ describe("own-only actions", () => {
   it.each(["character.manageOwn", "audit.viewOwn"])("%s refuses someone else's id, even for the guild leader", async (action) => {
     for (const persona of ["member", "officer", "leader", "owner"] as Persona[]) {
       const target = { personId: world.people.teamMember.id };
-      expect(await checkAccess(world.directory, asPerson(world, persona), action, target), persona).toBe(false);
+      expect(await checkAccess(world.directory, asPerson(world, persona), action, target, optionsFor(world)), persona).toBe(false);
     }
   });
 });
@@ -72,7 +72,7 @@ describe("deny by default", () => {
     for (const persona of PERSONAS) {
       for (const action of ACTIONS) {
         const target = targetFor(world, action, persona);
-        const error = await authorize(world.directory, asPerson(world, persona), action, target).catch((e: unknown) => e);
+        const error = await authorize(world.directory, asPerson(world, persona), action, target, optionsFor(world)).catch((e: unknown) => e);
         if (!(error instanceof AccessDenied)) continue;
         const own = world.people[persona];
         for (const name of names.filter((n) => n !== own.displayName && n !== own.discordId && n !== own.id)) {

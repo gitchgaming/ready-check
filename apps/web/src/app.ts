@@ -3,7 +3,10 @@ import { join } from "node:path";
 import { Hono } from "hono";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { bodyLimit } from "hono/body-limit";
+import { guardedRoute, provideSiteContext } from "./access.js";
 import { authRoutes, type SiteAuth } from "./auth/routes.js";
+import { EMPTY_DIRECTORY, type SiteDirectory } from "./directory.js";
+import { homeRoutes } from "./home.js";
 import { originGuard } from "./guards.js";
 import { API_LIMIT, rateLimitGuard } from "./rateLimit.js";
 import { applySecurityHeaders } from "./headers.js";
@@ -31,8 +34,12 @@ export type SiteOptions = {
   auth?: SiteAuth;
   /** SITE_URL's origin: the only one allowed to send changes (D3). Unset, the request's own. */
   siteOrigin?: string;
-  /** The clock for rate limits when there's no auth (tests move it). */
+  /** The clock for rate limits and sessions when there's no auth (tests move it). */
   now?: () => Date;
+  /** The member cache and its names (D4); without one, nobody gets in. */
+  directory?: SiteDirectory;
+  /** ALLOWED_SERVER_IDS, parsed once at startup (D4); empty, nobody gets in. */
+  allowedServerIds?: readonly string[];
 };
 
 /**
@@ -51,19 +58,26 @@ export function createSite(options: SiteOptions = {}): Hono {
     applySecurityHeaders(c.res.headers, c.req.path, c.res.status);
   });
 
-  app.get("/health", (c) => c.json({ ok: true }));
-  app.get("/robots.txt", (c) => c.text(ROBOTS_TXT));
+  const clock = options.auth?.now ?? options.now ?? (() => new Date());
+  provideSiteContext(app, {
+    directory: options.directory ?? EMPTY_DIRECTORY,
+    allowedServerIds: Object.freeze([...(options.allowedServerIds ?? [])]),
+    now: clock,
+  });
+
+  guardedRoute(app, "GET", "/health", (c) => c.json({ ok: true }));
+  guardedRoute(app, "GET", "/robots.txt", (c) => c.text(ROBOTS_TXT));
 
   // Origin guard, then rate limit, then body limit: a cross-site request
   // never counts toward anyone's limit, and an oversized body still does.
   app.use(originGuard(options.siteOrigin));
-  const clock = options.auth?.now ?? options.now ?? (() => new Date());
   app.use("/api/*", rateLimitGuard({ ...API_LIMIT, now: () => clock().getTime() }));
   const limit = bodyLimit({ maxSize: MAX_BODY_BYTES, onError: (c) => c.json({ error: "too_large" }, 413) });
   app.use("/api/*", limit);
   app.use("/auth/*", limit);
 
   authRoutes(app, options.auth);
+  homeRoutes(app);
   options.routes?.(app);
 
   // Any other /api path is a 404, and nothing under /api or /auth is ever

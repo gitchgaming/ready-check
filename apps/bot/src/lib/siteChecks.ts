@@ -1,4 +1,4 @@
-import { authConfig } from "@ready-check/web/config.js";
+import { allowedServerIds, authConfig } from "@ready-check/web/config.js";
 
 /**
  * What to warn about at boot so a broken sign-in shows in the logs, not on a
@@ -39,4 +39,23 @@ export function signInWarnings(
     );
   }
   return warnings;
+}
+
+/**
+ * What to warn about at boot for the allowlist (D4): nobody can get in while
+ * ALLOWED_SERVER_IDS is empty or malformed, and a listed server the bot
+ * isn't in lets nobody in. `botServerIds` is the servers the bot is in, once
+ * it knows them.
+ */
+export function siteAccessWarnings(env: NodeJS.ProcessEnv, botServerIds?: Iterable<string>): string[] {
+  let listed: string[];
+  try {
+    listed = allowedServerIds(env);
+  } catch (err) {
+    return [`Nobody can get into the site: ${err instanceof Error ? err.message : String(err)}`];
+  }
+  if (listed.length === 0) return ["Nobody can get into the site until ALLOWED_SERVER_IDS is set."];
+  if (!botServerIds) return [];
+  const inServers = new Set(botServerIds);
+  return listed.filter((id) => !inServers.has(id)).map((id) => `The bot isn't in server ${id} from ALLOWED_SERVER_IDS.`);
 }
