@@ -13,10 +13,20 @@ export interface SiteDirectory extends MemberDirectory {
   listRoles(serverId: string): SiteRole[];
   /** D5: a role's holders with their names in the server; never ghosts. */
   holders(serverId: string, roleId: string): SiteMember[];
+  /** E4: the server's text channels, from the bot's channel cache, with what the bot may do there. */
+  listChannels(serverId: string): SiteChannel[];
 }
 
 export type SiteRole = { id: string; name: string; managed: boolean; everyone: boolean; position: number };
 export type SiteMember = { discordId: string; displayName: string };
+/** A text channel, and whether the bot can View, Send and Read Message History there, and @everyone can view it. */
+export type SiteChannel = {
+  id: string;
+  name: string;
+  position: number;
+  botCan: { view: boolean; send: boolean; history: boolean };
+  everyoneCanView: boolean;
+};
 
 /** A directory that knows no server: nothing is ever ready. */
 export const EMPTY_DIRECTORY: SiteDirectory = {
@@ -31,4 +41,5 @@ export const EMPTY_DIRECTORY: SiteDirectory = {
   roleName: () => undefined,
   listRoles: () => [],
   holders: () => [],
+  listChannels: () => [],
 };

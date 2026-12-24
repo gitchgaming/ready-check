@@ -171,7 +171,7 @@ describe("/raidlead join-post", () => {
     const channel = fakeChannel();
     const run = fakeChatInput({ commandName: "raidlead", subcommand: "join-post", userId: OFFICER, guild: discordGuild as never, channel });
     await raidlead.execute(run, fakeClient());
-    expect(run.replies[0]).toMatchObject({ content: raidlead.TEXT.posted });
+    expect(run.replies[0]).toMatchObject({ content: `${raidlead.TEXT.posted}\n${raidlead.TEXT.noOfficerChannel}` });
     const post = channel.sent[0]!.payloads[0] as { allowedMentions: unknown };
     expect(post.allowedMentions).toEqual({ parse: [] });
     expect(ids(post)).toEqual([`${join.PREFIX}start:${guild.id}`]);

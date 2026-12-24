@@ -531,7 +531,7 @@ describe("/raidlead join-post", () => {
 
   it("an officer posts Ask to join in the channel, pinging nobody; its button starts a fresh private step 1", async () => {
     const i = await post(OFFICER);
-    expect(i.replies[0]).toMatchObject({ content: raidlead.TEXT.posted, allowedMentions: { parse: [] } });
+    expect(i.replies[0]).toMatchObject({ content: `${raidlead.TEXT.posted}\n${raidlead.TEXT.noOfficerChannel}`, allowedMentions: { parse: [] } });
     expect(i.replies[0].flags & MessageFlags.Ephemeral).toBeTruthy();
     expect(channel.sent).toHaveLength(1);
     const posted = channel.sent[0]!.payloads[0] as any;
