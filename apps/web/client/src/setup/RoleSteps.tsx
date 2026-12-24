@@ -286,7 +286,7 @@ export function MappedRoleItem({
             type="button"
             className={secondaryClass}
             aria-expanded={open}
-            aria-label={T.showHolders(mapped.holders)}
+            aria-label={open ? undefined : T.showHolders(mapped.holders)}
             onClick={() => setOpen((o) => !o)}
           >
             {open ? T.hideHolders : T.holders(mapped.holders)}
