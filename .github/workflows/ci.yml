@@ -104,3 +104,13 @@ jobs:
               console.log(await runRestore(request, config, process.env.DATABASE_URL, bucket));
             "
           '
+      # Ghost test raiders (C6) must be impossible in a release image: the
+      # Dockerfile locks any build whose checkout has release.json.
+      - name: Release builds are locked against ghosts
+        run: |
+          docker run --rm ready-check:ci sh -c '! test -e deploy/no-ghosts'
+          echo '{ "version": "v0.0.0" }' > release.json
+          docker build -q -t ready-check:release .
+          docker run --rm ready-check:release sh -c 'test -e deploy/no-ghosts'
+          docker run --rm -e GHOSTS_ENABLED=1 -e RAILWAY_ENVIRONMENT_NAME=staging -e DATABASE_URL=postgresql://unused@localhost/unused ready-check:release \
+            node -e "import('@ready-check/core/ghosts.js').then((m) => process.exit(m.ghostsAllowed() ? 1 : 0))"

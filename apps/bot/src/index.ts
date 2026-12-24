@@ -3,6 +3,7 @@ import { ActivityType, Client, Events, GatewayIntentBits } from "discord.js";
 import { routeInteraction } from "./interactions/router.js";
 import { backupConfig, dailyKeys, runBackup } from "./lib/backup.js";
 import { loadAppEmojis } from "@ready-check/core/emojis.js";
+import { assertNoGhostsOutsideStaging } from "@ready-check/core/ghosts.js";
 import { describeGuild, describeGuilds } from "./lib/guilds.js";
 import { deployLabel, lanesEnabled, readDeployInfo } from "./lib/lanes.js";
 import { readReleaseInfo, releaseLabel } from "./lib/release.js";
@@ -12,6 +13,10 @@ const token = process.env.DISCORD_TOKEN;
 if (!token) {
   throw new Error("DISCORD_TOKEN must be set (see .env.example).");
 }
+
+// Ghost test raiders belong only on staging: anywhere else, finding one in the
+// database (a restore or copy gone the wrong way) stops the bot (C6).
+await assertNoGhostsOutsideStaging();
 
 const GUILD_LOG_INTERVAL_MS = 24 * 60 * 60 * 1000; // list the servers daily, so any week of logs has the list
 const BACKUP_INTERVAL_MS = 24 * 60 * 60 * 1000; // back the database up daily

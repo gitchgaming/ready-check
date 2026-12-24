@@ -36,6 +36,11 @@ model Person {
   timezone    String?
   // When they asked to be forgotten. Nothing happens on a timer.
   forgottenAt DateTime?
+  // A ghost test raider (C6), allowed only on staging. Its discordId is
+  // "ghost:<uuid>", never a real Discord id.
+  // Rule person_test_id: isTest is true exactly when discordId starts with
+  // "ghost:".
+  isTest      Boolean   @default(false)
   createdAt   DateTime  @default(now())
 
   sessions         Session[]

@@ -1,0 +1,464 @@
+import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import { prisma } from "./db.js";
+import { authorize, type Actor, type MemberDirectory } from "./accessControl.js";
+import { withAudit, type Tx } from "./audit.js";
+import { mapGuildRole } from "./guildRoles.js";
+import type { Person, TeamMemberType, WowClass } from "./generated/prisma/client.js";
+import { SPECS } from "./specs.js";
+
+// Ghost test raiders (C6): pretend players, only ever on staging, so views can
+// be tried at full size. A ghost is a Person with isTest set and a Discord id
+// of "ghost:<uuid>", which no real Discord id can be (the person_test_id rule
+// ties the two). Ghosts hold no Discord roles, so they can be members but
+// never officers, and the bot never mentions, pings or DMs them
+// (apps/bot/src/lib/ghostGuard.ts). The spec is the "C6: ghost test raiders
+// on staging" doc.
+
+export const GHOST_PREFIX = "ghost:";
+/** The most ghosts one request makes. */
+export const GHOST_BATCH_LIMIT = 50;
+/** The realm on every ghost character. */
+export const GHOST_REALM = "Staging";
+
+export function isGhostId(discordId: string): boolean {
+  return discordId.startsWith(GHOST_PREFIX);
+}
+
+type Env = Record<string, string | undefined>;
+
+/**
+ * The lock baked into release images. The Dockerfile writes it when the
+ * checkout has release.json, which only the Release workflow's commits on
+ * `production` have, so production's image can never allow ghosts, whatever
+ * its variables say.
+ */
+export const GHOST_LOCK_PATH = "deploy/no-ghosts";
+
+/** Whether this image is a release build, locked against ghosts. */
+export function ghostsLocked(lockPath: string = GHOST_LOCK_PATH): boolean {
+  return existsSync(lockPath);
+}
+
+/**
+ * Ghosts are allowed only in an image that isn't a release build, with both
+ * an explicit switch and staging's environment name, so neither a copied
+ * variable nor a renamed environment turns them on in production.
+ */
+export function ghostsAllowed(env: Env = process.env, lockPath: string = GHOST_LOCK_PATH): boolean {
+  return env.GHOSTS_ENABLED === "1" && env.RAILWAY_ENVIRONMENT_NAME === "staging" && !ghostsLocked(lockPath);
+}
+
+export class GhostsNotAllowed extends Error {
+  constructor() {
+    super("Ghost test raiders are only allowed on staging.");
+    this.name = "GhostsNotAllowed";
+  }
+}
+
+export class GhostsEnabledOutsideStaging extends Error {
+  constructor() {
+    super("GHOSTS_ENABLED is set on a release build or outside staging, which never allow ghosts. Remove the variable. Refusing to start.");
+    this.name = "GhostsEnabledOutsideStaging";
+  }
+}
+
+export class GhostDataOutsideStaging extends Error {
+  constructor(readonly count: number) {
+    super(`This database has ${count} ghost test raider(s), which only staging may have. Refusing to start.`);
+    this.name = "GhostDataOutsideStaging";
+  }
+}
+
+/**
+ * Boot calls this. GHOSTS_ENABLED set on a release build, or anywhere but
+ * staging, stops the bot, so the slip is seen; and outside staging, any
+ * ghost in the database stops it.
+ */
+export async function assertNoGhostsOutsideStaging(env: Env = process.env, lockPath: string = GHOST_LOCK_PATH): Promise<void> {
+  if (env.GHOSTS_ENABLED !== undefined && (ghostsLocked(lockPath) || env.RAILWAY_ENVIRONMENT_NAME !== "staging")) {
+    throw new GhostsEnabledOutsideStaging();
+  }
+  if (ghostsAllowed(env, lockPath)) return;
+  const count = await prisma.person.count({ where: { isTest: true } });
+  if (count > 0) throw new GhostDataOutsideStaging(count);
+}
+
+/**
+ * The member directory with ghosts added: while ghosts are allowed, a ghost
+ * id is a member of every server, with no roles. Everyone else, and every
+ * ghost when they aren't allowed, is answered by `base`.
+ */
+export function withGhosts(base: MemberDirectory, env: Env = process.env): MemberDirectory {
+  const ghost = (discordId: string) => isGhostId(discordId) && ghostsAllowed(env);
+  return {
+    ready: (serverId) => base.ready(serverId),
+    isMember: (serverId, discordId) => (ghost(discordId) ? true : !isGhostId(discordId) && base.isMember(serverId, discordId)),
+    roles: (serverId, discordId) => (isGhostId(discordId) ? [] : base.roles(serverId, discordId)),
+    ownerId: (serverId) => {
+      const owner = base.ownerId(serverId);
+      return owner && isGhostId(owner) ? undefined : owner;
+    },
+    role: (serverId, roleId) => base.role(serverId, roleId),
+    botTopPosition: (serverId) => base.botTopPosition(serverId),
+  };
+}
+
+// ---------------------------------------------------------------- presets
+
+export const GHOST_PRESETS = ["full40", "shortHealers", "hybrids", "alts", "trialsFreelancers"] as const;
+export type GhostPreset = (typeof GHOST_PRESETS)[number];
+
+/** One ghost to make: their type on the team and their characters. */
+interface GhostPlan {
+  type: TeamMemberType;
+  main: CharacterPlan;
+  alts: CharacterPlan[];
+}
+
+interface CharacterPlan {
+  wowClass: WowClass;
+  mainSpec: string;
+  offSpec?: string;
+}
+
+const c = (wowClass: WowClass, mainSpec: string, offSpec?: string): CharacterPlan => ({ wowClass, mainSpec, offSpec });
+
+const TANKS = [c("WARRIOR", "Protection", "Fury"), c("WARRIOR", "Protection"), c("DRUID", "Feral (bear)", "Feral (cat)"), c("PALADIN", "Protection", "Holy")];
+const HEALERS = [
+  c("PRIEST", "Holy", "Discipline"),
+  c("PRIEST", "Discipline"),
+  c("PALADIN", "Holy", "Retribution"),
+  c("DRUID", "Restoration", "Balance"),
+  c("SHAMAN", "Restoration", "Elemental"),
+];
+const DAMAGE = [
+  c("MAGE", "Frost"),
+  c("MAGE", "Fire"),
+  c("WARLOCK", "Affliction"),
+  c("WARLOCK", "Destruction"),
+  c("ROGUE", "Combat"),
+  c("ROGUE", "Assassination"),
+  c("HUNTER", "Marksmanship"),
+  c("HUNTER", "Beast Mastery"),
+  c("WARRIOR", "Fury", "Protection"),
+  c("PRIEST", "Shadow", "Holy"),
+  c("SHAMAN", "Enhancement", "Restoration"),
+  c("SHAMAN", "Elemental"),
+  c("DRUID", "Balance", "Restoration"),
+  c("DRUID", "Feral (cat)", "Feral (bear)"),
+  c("PALADIN", "Retribution", "Holy"),
+];
+const HYBRIDS = [
+  c("DRUID", "Feral (cat)", "Feral (bear)"),
+  c("DRUID", "Balance", "Restoration"),
+  c("PALADIN", "Retribution", "Holy"),
+  c("PALADIN", "Holy", "Protection"),
+  c("SHAMAN", "Enhancement", "Restoration"),
+  c("SHAMAN", "Elemental", "Restoration"),
+  c("PRIEST", "Shadow", "Holy"),
+  c("WARRIOR", "Fury", "Protection"),
+];
+
+const pick = <T>(list: readonly T[], i: number) => list[i % list.length];
+
+/** The plans for a preset's default pool, in order. */
+function presetPlans(preset: GhostPreset): GhostPlan[] {
+  const raider = (main: CharacterPlan, type: TeamMemberType = "RAIDER", alts: CharacterPlan[] = []): GhostPlan => ({ type, main, alts });
+  const mix = (tanks: number, healers: number, damage: number) => [
+    ...Array.from({ length: tanks }, (_, i) => pick(TANKS, i)),
+    ...Array.from({ length: healers }, (_, i) => pick(HEALERS, i)),
+    ...Array.from({ length: damage }, (_, i) => pick(DAMAGE, i)),
+  ];
+  switch (preset) {
+    case "full40":
+      // A raiding pool of Raiders: the usual tank and healer mix, every
+      // class, and two players with an alt. (Trials and Free Lancers have
+      // their own preset.)
+      return mix(4, 10, 26).map((main, i) => raider(main, "RAIDER", i === 5 || i === 20 ? [pick(DAMAGE, i + 3)] : []));
+    case "shortHealers":
+      return mix(4, 5, 31).map((main) => raider(main));
+    case "hybrids":
+      return Array.from({ length: 16 }, (_, i) => raider(pick(HYBRIDS, i)));
+    case "alts":
+      return Array.from({ length: 12 }, (_, i) =>
+        raider(pick([...TANKS, ...HEALERS], i), "RAIDER", i % 3 === 0 ? [pick(DAMAGE, i), pick(HEALERS, i + 1)] : [pick(DAMAGE, i)]),
+      );
+    case "trialsFreelancers":
+      return mix(1, 3, 8).map((main, i) => raider(main, i % 2 === 0 ? "TRIAL" : "FREE_LANCER"));
+  }
+}
+
+// ---------------------------------------------------------------- names
+
+// Name parts, joined into first and last names of 2 to 12 letters. Some are
+// long and some accented, so staging shows layout limits before production.
+const FIRST_STARTS = ["Ar", "Bel", "Cor", "Dra", "El", "Fen", "Gal", "Hal", "Is", "Jor", "Kael", "Lor", "Mor", "Ny", "Or", "Per", "Quel", "Ran", "Syl", "Thal", "Ul", "Val", "Wyn", "Zan", "Æl", "Lú", "Ér"];
+const FIRST_ENDS = ["a", "ion", "is", "or", "wyn", "eth", "ara", "ius", "ondor", "elle", "ás", "ïa", "dris", "ric", "mir", "on"];
+const LAST_STARTS = ["Ash", "Black", "Dawn", "Ember", "Frost", "Gold", "Iron", "Moon", "Night", "Oak", "Raven", "Shadow", "Storm", "Sun", "Thorn", "Wind", "Winter", "Grim", "Silver", "Mör"];
+const LAST_ENDS = ["blade", "brook", "fall", "forge", "hammer", "heart", "helm", "mane", "shield", "song", "strider", "vale", "ward", "whisper", "bough", "dóttir"];
+
+const NAME_PART = /^\p{L}{2,12}$/u;
+
+/** A small seeded random generator (mulberry32), so a seed always gives the same pool. */
+function seeded(seed: number) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// The first names in every batch use these, so each pool has a 12-letter
+// part and an accented one.
+const LONG_LASTS = ["Shadowhammer", "Wintershield", "Thornwhisper", "Stormstrider"];
+const ACCENTED_STARTS = ["Æl", "Lú", "Ér"];
+
+/** A seed given as text becomes a number (FNV-1a), so "wednesday" works as well as 7. */
+function seedNumber(seed: number | string): number {
+  if (typeof seed === "number") return seed;
+  let h = 0x811c9dc5;
+  for (const ch of seed) h = Math.imul(h ^ ch.codePointAt(0)!, 0x01000193) >>> 0;
+  return h;
+}
+
+function nameMaker(seed: number | string, taken: Set<string>) {
+  const random = seeded(seedNumber(seed));
+  const from = <T>(list: readonly T[]) => list[Math.floor(random() * list.length)];
+  let made = 0;
+  return (): { firstName: string; lastName: string } => {
+    for (;;) {
+      const firstName = (made === 1 ? from(ACCENTED_STARTS) : from(FIRST_STARTS)) + from(FIRST_ENDS);
+      const lastName = made === 0 ? from(LONG_LASTS) : from(LAST_STARTS) + from(LAST_ENDS);
+      const key = fullNameKey(firstName, lastName);
+      if (!NAME_PART.test(firstName) || !NAME_PART.test(lastName) || taken.has(key)) continue;
+      taken.add(key);
+      made++;
+      return { firstName, lastName };
+    }
+  };
+}
+
+/** How full names compare within a guild: capitals ignored, accents kept. */
+export function fullNameKey(firstName: string, lastName: string): string {
+  return `${firstName} ${lastName}`.toLocaleLowerCase("en-US");
+}
+
+/** The full names of every character belonging to someone in the guild. */
+async function guildNames(tx: Tx, guildId: string): Promise<Set<string>> {
+  const characters = await tx.character.findMany({
+    // Removed ghosts are forgotten, which frees their names.
+    where: { person: { forgottenAt: null, guildMembers: { some: { guildId } } } },
+    select: { firstName: true, lastName: true },
+  });
+  return new Set(characters.map((ch) => fullNameKey(ch.firstName, ch.lastName)));
+}
+
+// ---------------------------------------------------------------- add and remove
+
+function actingPerson(actor: Actor): string {
+  if (actor.kind === "person") return actor.person.id;
+  if (actor.kind === "agent") return actor.officer.id;
+  throw new Error("The system doesn't make ghosts.");
+}
+
+const DEFAULT_SEED = 20261223;
+
+export interface AddGhostsInput {
+  guildId: string;
+  teamId: string;
+  preset: GhostPreset;
+  /** How many to make; the preset's own size if left out. Larger than the preset repeats its pattern. */
+  count?: number;
+  /** The same seed gives the same names. */
+  seed?: number | string;
+}
+
+/**
+ * Adds ghost raiders to a team: each an approved guild member with a place on
+ * the team, a roster main and the preset's alts. One audit entry lists them.
+ */
+export async function addGhosts(
+  directory: MemberDirectory,
+  actor: Actor,
+  input: AddGhostsInput,
+  env: Env = process.env,
+  lockPath: string = GHOST_LOCK_PATH,
+): Promise<Person[]> {
+  if (!ghostsAllowed(env, lockPath)) throw new GhostsNotAllowed();
+  if (!GHOST_PRESETS.includes(input.preset)) throw new RangeError(`Unknown preset: ${input.preset}`);
+  const base = presetPlans(input.preset);
+  const count = input.count ?? base.length;
+  if (!Number.isInteger(count) || count < 1 || count > GHOST_BATCH_LIMIT) {
+    throw new RangeError(`Make between 1 and ${GHOST_BATCH_LIMIT} ghosts at a time.`);
+  }
+  await authorize(directory, actor, "ghosts.manage", { guildId: input.guildId, teamId: input.teamId });
+  const by = actingPerson(actor);
+  const plans = Array.from({ length: count }, (_, i) => base[i % base.length]);
+
+  return withAudit(
+    actor,
+    (people: Person[]) => ({
+      action: "ghosts.add",
+      guildId: input.guildId,
+      teamId: input.teamId,
+      subjectIds: people.map((p) => p.id),
+      targetIds: people.map((p) => p.id),
+      change: { preset: input.preset, count },
+    }),
+    async (tx) => {
+      const nextName = nameMaker(input.seed ?? DEFAULT_SEED, await guildNames(tx, input.guildId));
+      const now = new Date();
+      const people: Person[] = [];
+      for (const plan of plans) {
+        const mainName = nextName();
+        const person = await tx.person.create({
+          data: { discordId: `${GHOST_PREFIX}${randomUUID()}`, displayName: mainName.firstName, isTest: true },
+        });
+        await tx.guildMember.create({
+          data: { guildId: input.guildId, personId: person.id, status: "APPROVED", decidedById: by, decidedAt: now },
+        });
+        const teamMember = await tx.teamMember.create({
+          data: { teamId: input.teamId, personId: person.id, type: plan.type, addedById: by },
+        });
+        for (const [i, ch] of [plan.main, ...plan.alts].entries()) {
+          const name = i === 0 ? mainName : nextName();
+          const character = await tx.character.create({
+            data: { personId: person.id, ...name, realm: GHOST_REALM, class: ch.wowClass },
+          });
+          const specs = [{ spec: ch.mainSpec, slot: "MAIN" as const }, ...(ch.offSpec ? [{ spec: ch.offSpec, slot: "OFF" as const }] : [])];
+          for (const s of specs) {
+            const info = SPECS[ch.wowClass].find((x) => x.spec === s.spec);
+            if (!info) throw new Error(`No ${s.spec} spec for ${ch.wowClass}`);
+            await tx.characterSpec.create({ data: { characterId: character.id, spec: s.spec, role: info.role, slot: s.slot } });
+          }
+          await tx.rosterCharacter.create({
+            data: { teamMemberId: teamMember.id, teamId: input.teamId, personId: person.id, characterId: character.id, isMain: i === 0 },
+          });
+        }
+        people.push(person);
+      }
+      return people;
+    },
+  );
+}
+
+/**
+ * Removes the guild's ghosts (or only a team's): ends their places on teams
+ * and rosters, marks them left and forgets them, the way a real "forget me"
+ * does, so audit entries still point at rows that exist. Never touches
+ * anyone who isn't a ghost. Returns how many were removed.
+ */
+export async function removeGhosts(
+  directory: MemberDirectory,
+  actor: Actor,
+  input: { guildId: string; teamId?: string },
+  env: Env = process.env,
+  lockPath: string = GHOST_LOCK_PATH,
+): Promise<number> {
+  if (!ghostsAllowed(env, lockPath)) throw new GhostsNotAllowed();
+  await authorize(directory, actor, "ghosts.manage", { guildId: input.guildId, teamId: input.teamId });
+
+  const ghosts = await prisma.person.findMany({
+    where: {
+      isTest: true,
+      forgottenAt: null,
+      guildMembers: { some: { guildId: input.guildId } },
+      ...(input.teamId ? { teamMembers: { some: { teamId: input.teamId, endedAt: null } } } : {}),
+    },
+    select: { id: true },
+  });
+  const ids = ghosts.map((g) => g.id);
+  if (ids.length === 0) return 0;
+
+  return withAudit(
+    actor,
+    {
+      action: "ghosts.remove",
+      guildId: input.guildId,
+      teamId: input.teamId,
+      subjectIds: ids,
+      targetIds: ids,
+      change: { count: ids.length },
+    },
+    async (tx) => {
+      const now = new Date();
+      // isTest is repeated in every filter, so no slip can reach a real person.
+      const mine = { personId: { in: ids }, person: { isTest: true } };
+      await tx.rosterCharacter.updateMany({
+        where: { personId: { in: ids }, teamMember: { person: { isTest: true } }, endedAt: null },
+        data: { endedAt: now },
+      });
+      await tx.teamMember.updateMany({ where: { ...mine, endedAt: null }, data: { endedAt: now } });
+      await tx.guildMember.updateMany({ where: { ...mine, leftAt: null }, data: { status: "LEFT", leftAt: now } });
+      for (const id of ids) {
+        await tx.person.update({
+          where: { id, isTest: true },
+          data: { forgottenAt: now, discordId: `${GHOST_PREFIX}${randomUUID()}` },
+        });
+      }
+      return ids.length;
+    },
+  );
+}
+
+/** A guild's current ghosts, for listing. */
+export async function listGhosts(guildId: string) {
+  return prisma.teamMember.findMany({
+    where: { endedAt: null, team: { guildId }, person: { isTest: true, forgottenAt: null } },
+    select: {
+      type: true,
+      team: { select: { name: true } },
+      person: { select: { id: true, displayName: true } },
+      characters: {
+        where: { endedAt: null },
+        select: { isMain: true, character: { select: { firstName: true, lastName: true, class: true } } },
+      },
+    },
+    orderBy: [{ team: { name: "asc" } }, { addedAt: "asc" }],
+  });
+}
+
+/**
+ * Staging scaffolding until the site's setup page (phase 0c): gives a server
+ * a test guild, with `leaderRoleId` mapped as its guild leader role, and a
+ * test team, so ghosts have somewhere to go. Only the server owner may (C2's
+ * guild.create); it reuses a guild and team that already exist.
+ */
+export async function setUpTestGuild(
+  directory: MemberDirectory,
+  actor: Actor,
+  input: { serverId: string; leaderRoleId: string; guildName?: string; teamName?: string },
+  env: Env = process.env,
+  lockPath: string = GHOST_LOCK_PATH,
+): Promise<{ guildId: string; teamId: string }> {
+  if (!ghostsAllowed(env, lockPath)) throw new GhostsNotAllowed();
+  const guildName = input.guildName ?? "Test Guild";
+  const teamName = input.teamName ?? "Test Team";
+
+  let guild = await prisma.guild.findUnique({ where: { serverId_name: { serverId: input.serverId, name: guildName } } });
+  if (!guild) {
+    await authorize(directory, actor, "guild.create", { serverId: input.serverId });
+    guild = await withAudit(
+      actor,
+      (g: { id: string }) => ({ action: "guild.create", guildId: g.id, targetIds: [g.id] }),
+      (tx) => tx.guild.create({ data: { serverId: input.serverId, name: guildName, timezone: "America/Chicago" } }),
+    );
+  }
+  await mapGuildRole(directory, actor, { guildId: guild.id, roleId: input.leaderRoleId, level: "GUILD_LEADER" });
+
+  let team = await prisma.team.findFirst({ where: { guildId: guild.id, name: teamName } });
+  if (!team) {
+    await authorize(directory, actor, "team.manage", { guildId: guild.id });
+    const guildId = guild.id;
+    team = await withAudit(
+      actor,
+      (t: { id: string }) => ({ action: "team.create", guildId, teamId: t.id, targetIds: [t.id] }),
+      (tx) => tx.team.create({ data: { guildId, name: teamName } }),
+    );
+  }
+  return { guildId: guild.id, teamId: team.id };
+}

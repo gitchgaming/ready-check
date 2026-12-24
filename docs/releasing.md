@@ -97,6 +97,29 @@ test data. Production doesn't set `DEPLOY_LANES` and always uses its
 Migrations don't roll back. Before rolling back past a release that added a
 migration, check that the older code works with the newer schema.
 
+### Ghost test raiders (staging only)
+
+Ghosts are pretend players for trying views at full size (C6,
+`packages/core/src/ghosts.ts`). Staging sets `GHOSTS_ENABLED=1`; production
+never does. They work only when all three hold:
+
+- `GHOSTS_ENABLED=1`,
+- `RAILWAY_ENVIRONMENT_NAME=staging` (Railway sets it),
+- the image isn't a release build: the Dockerfile writes `deploy/no-ghosts`
+  when the checkout has `release.json`, which only release commits on
+  `production` have, and no variable can lift that.
+
+Boot refuses to start when `GHOSTS_ENABLED` is set on a release build or
+outside staging, and, outside staging, when the database holds any ghost
+(`Person.isTest`). CI builds a release image and checks the lock.
+
+In the test server, `/ghosts setup leader-role:` (server owner, once) gives
+the server a test guild and team, with a role you hold as its guild leader
+role; then `/ghosts add preset:` (up to 50 at a time, the same `seed:` gives
+the same names), `/ghosts list` and `/ghosts remove`. Ghosts are never
+mentioned, pinged or messaged, and a removed ghost is forgotten like a real
+"forget me".
+
 ## Database users
 
 The bot connects to Postgres as an app user, `ready_check_app`, that can read
