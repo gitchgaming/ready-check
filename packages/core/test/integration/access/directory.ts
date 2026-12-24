@@ -77,6 +77,17 @@ export class FakeDirectory implements MemberDirectory {
     return [...(this.servers.get(serverId)?.members.get(discordId) ?? [])];
   }
 
+  /** Who holds a role (D5): Discord ids, from the cache, in join order. */
+  holderIds(serverId: string, roleId: string): string[] {
+    const members = this.servers.get(serverId)?.members ?? new Map<string, Set<string>>();
+    return [...members].filter(([, roles]) => roles.has(roleId)).map(([discordId]) => discordId);
+  }
+
+  /** Every role defined for a server, with its facts. */
+  definedRoles(serverId: string): [string, RoleFacts][] {
+    return [...(this.servers.get(serverId)?.roles ?? new Map<string, RoleFacts>())];
+  }
+
   ownerId(serverId: string): string | undefined {
     return this.servers.get(serverId)?.ownerId;
   }

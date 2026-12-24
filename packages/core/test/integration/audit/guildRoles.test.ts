@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@ready-check/core/db.js";
 import { AccessDenied, type Actor } from "@ready-check/core/accessControl.js";
-import { RoleNotMappable, mapGuildRole, unmapGuildRole } from "@ready-check/core/guildRoles.js";
+import { MappingConflict, RoleNotMappable, mapGuildRole, unmapGuildRole } from "@ready-check/core/guildRoles.js";
 import type { Guild, Person } from "@ready-check/core/generated/prisma/client.js";
 import { makeGuild, makeGuildMember, makeGuildRole, makePerson, resetForever } from "../../../../../test/forever.js";
 import { FakeDirectory } from "../access/directory.js";
@@ -159,7 +159,7 @@ describe("unmapping a role", () => {
   it("removes the mapping and writes one audit row", async () => {
     const [, officerRole] = await mapped();
     expect(officerRole.roleId).toBe("role-officer");
-    await unmapGuildRole(directory, as(leader), { guildId: guild.id, roleId: "role-officer" });
+    await unmapGuildRole(directory, as(leader), { guildId: guild.id, roleId: "role-officer", level: "OFFICER" });
 
     expect((await mapped()).map((r) => r.roleId)).toEqual(["role-leader"]);
     const [log, ...others] = await audits();
@@ -169,15 +169,15 @@ describe("unmapping a role", () => {
   });
 
   it("of a guild leader role is allowed for the server owner, but an officer role isn't", async () => {
-    await unmapGuildRole(directory, as(owner), { guildId: guild.id, roleId: "role-leader" });
+    await unmapGuildRole(directory, as(owner), { guildId: guild.id, roleId: "role-leader", level: "GUILD_LEADER" });
     expect((await mapped()).map((r) => r.roleId)).toEqual(["role-officer"]);
-    expect(await refusalOf(unmapGuildRole(directory, as(owner), { guildId: guild.id, roleId: "role-officer" }))).toBeInstanceOf(
+    expect(await refusalOf(unmapGuildRole(directory, as(owner), { guildId: guild.id, roleId: "role-officer", level: "OFFICER" }))).toBeInstanceOf(
       AccessDenied,
     );
   });
 
   it("is refused for an officer, leaving the mapping and writing nothing", async () => {
-    const error = await refusalOf(unmapGuildRole(directory, as(officer), { guildId: guild.id, roleId: "role-officer" }));
+    const error = await refusalOf(unmapGuildRole(directory, as(officer), { guildId: guild.id, roleId: "role-officer", level: "OFFICER" }));
     expect(error).toBeInstanceOf(AccessDenied);
     expect(await mapped()).toHaveLength(2);
     expect(await audits()).toEqual([]);
@@ -186,7 +186,111 @@ describe("unmapping a role", () => {
   it("works for a role Discord has since deleted, so a stale mapping can be cleaned up", async () => {
     await mapGuildRole(directory, as(leader), { guildId: guild.id, roleId: "role-raid-lead", level: "OFFICER" });
     directory.forgetRole("role-raid-lead");
-    await unmapGuildRole(directory, as(leader), { guildId: guild.id, roleId: "role-raid-lead" });
+    await unmapGuildRole(directory, as(leader), { guildId: guild.id, roleId: "role-raid-lead", level: "OFFICER" });
     expect((await mapped()).map((r) => r.roleId)).not.toContain("role-raid-lead");
+  });
+});
+
+describe("unmapping by level (D5)", () => {
+  it("leaves a mapping at the other level alone: a no-op, with no holders and no audit row", async () => {
+    const holders = await unmapGuildRole(directory, as(leader), { guildId: guild.id, roleId: "role-officer", level: "GUILD_LEADER" });
+    expect(holders).toEqual([]);
+    expect((await mapped()).map((r) => r.roleId)).toEqual(["role-leader", "role-officer"]);
+    expect(await audits()).toEqual([]);
+  });
+
+  it("is still authorized for the level asked, even when nothing is mapped at it", async () => {
+    // The owner may unmap leader roles: a no-op on an officer mapping.
+    await unmapGuildRole(directory, as(owner), { guildId: guild.id, roleId: "role-officer", level: "GUILD_LEADER" });
+    // An officer may not, at either level.
+    for (const level of ["GUILD_LEADER", "OFFICER"] as const) {
+      expect(await refusalOf(unmapGuildRole(directory, as(officer), { guildId: guild.id, roleId: "role-nothing", level }))).toBeInstanceOf(
+        AccessDenied,
+      );
+    }
+    // And the owner can't unmap officer roles, mapped or not.
+    expect(await refusalOf(unmapGuildRole(directory, as(owner), { guildId: guild.id, roleId: "role-nothing", level: "OFFICER" }))).toBeInstanceOf(
+      AccessDenied,
+    );
+  });
+
+  it("is idempotent: a second unmap does nothing and writes no second audit row", async () => {
+    await unmapGuildRole(directory, as(leader), { guildId: guild.id, roleId: "role-officer", level: "OFFICER" });
+    const again = await unmapGuildRole(directory, as(leader), { guildId: guild.id, roleId: "role-officer", level: "OFFICER" });
+    expect(again).toEqual([]);
+    expect(await audits()).toHaveLength(1);
+  });
+
+  it("returns the person ids of the role's holders, for ending their sessions", async () => {
+    const holders = await unmapGuildRole(directory, as(leader), { guildId: guild.id, roleId: "role-officer", level: "OFFICER" });
+    expect(holders).toEqual([officer.id]);
+  });
+
+  it("returns only holders with a Person, never ghosts", async () => {
+    directory.join(SERVER, "unknown-discord-user", ["role-officer"]).join(SERVER, "ghost:00000000-0000-4000-8000-000000000001", ["role-officer"]);
+    const holders = await unmapGuildRole(directory, as(leader), { guildId: guild.id, roleId: "role-officer", level: "OFFICER" });
+    expect(holders).toEqual([officer.id]);
+  });
+
+  it("refuses a guild that doesn't exist with AccessDenied, never a database error", async () => {
+    const missing = "00000000-0000-4000-8000-000000000999";
+    for (const level of ["GUILD_LEADER", "OFFICER"] as const) {
+      expect(await refusalOf(unmapGuildRole(directory, as(leader), { guildId: missing, roleId: "role-officer", level }))).toBeInstanceOf(
+        AccessDenied,
+      );
+      expect(await refusalOf(mapGuildRole(directory, as(leader), { guildId: missing, roleId: "role-raid-lead", level }))).toBeInstanceOf(
+        AccessDenied,
+      );
+    }
+  });
+});
+
+describe("mapping again and racing (D5)", () => {
+  it("is idempotent: mapping the same role at the same level writes no audit row", async () => {
+    const before = (await mapped()).find((r) => r.roleId === "role-officer");
+    const row = await mapGuildRole(directory, as(leader), { guildId: guild.id, roleId: "role-officer", level: "OFFICER" });
+    expect(row.id).toBe(before!.id);
+    expect(await audits()).toEqual([]);
+  });
+
+  it("a move needs both rights: the owner can't move an officer role up to leader", async () => {
+    expect(
+      await refusalOf(mapGuildRole(directory, as(owner), { guildId: guild.id, roleId: "role-officer", level: "GUILD_LEADER" })),
+    ).toBeInstanceOf(AccessDenied);
+    expect((await mapped()).find((r) => r.roleId === "role-officer")?.level).toBe("OFFICER");
+  });
+
+  it("two people mapping the same role at the same level at once both get the one row", async () => {
+    const [a, b] = await Promise.all([
+      mapGuildRole(directory, as(leader), { guildId: guild.id, roleId: "role-raid-lead", level: "OFFICER" }),
+      mapGuildRole(directory, as(leader), { guildId: guild.id, roleId: "role-raid-lead", level: "OFFICER" }),
+    ]);
+    expect(a.id).toBe(b.id);
+    expect((await mapped()).filter((r) => r.roleId === "role-raid-lead")).toHaveLength(1);
+    expect((await audits()).filter((l) => l.action === "guild.mapRole")).toHaveLength(1);
+  });
+
+  it("two people mapping it at different levels at once: one wins, the other gets MappingConflict", async () => {
+    const results = await Promise.allSettled([
+      mapGuildRole(directory, as(leader), { guildId: guild.id, roleId: "role-raid-lead", level: "OFFICER" }),
+      mapGuildRole(directory, as(leader), { guildId: guild.id, roleId: "role-raid-lead", level: "GUILD_LEADER" }),
+    ]);
+    const rows = (await mapped()).filter((r) => r.roleId === "role-raid-lead");
+    expect(rows).toHaveLength(1);
+    const failed = results.filter((r) => r.status === "rejected") as PromiseRejectedResult[];
+    // Either they serialized (a move, both fine) or one lost the race.
+    for (const f of failed) expect(f.reason).toBeInstanceOf(MappingConflict);
+    const won = results.filter((r) => r.status === "fulfilled") as PromiseFulfilledResult<{ level: string }>[];
+    expect(won.length).toBeGreaterThan(0);
+    if (failed.length === 1) expect(won[0]!.value.level).toBe(rows[0]!.level);
+  });
+
+  it("many concurrent maps of one role never overwrite or leave two rows", async () => {
+    const levels = ["OFFICER", "GUILD_LEADER", "OFFICER", "GUILD_LEADER", "OFFICER", "OFFICER"] as const;
+    const results = await Promise.allSettled(
+      levels.map((level) => mapGuildRole(directory, as(leader), { guildId: guild.id, roleId: "role-council", level })),
+    );
+    for (const r of results) if (r.status === "rejected") expect(r.reason).toBeInstanceOf(MappingConflict);
+    expect((await mapped()).filter((r) => r.roleId === "role-council")).toHaveLength(1);
   });
 });

@@ -70,3 +70,23 @@ describe("Team", () => {
     await expectRefused(makeTeam(guild.id, "Mythic"), UNIQUE);
   });
 });
+
+describe("Guild names ignoring case (D5)", () => {
+  // Rule: guild_name_ci. A unique index on (serverId, lower(name)), so
+  // "Ascend" and "ascend" can't share a server, even when two creates race.
+  it("refuses the same name in other capitals in the same server", async () => {
+    await makeGuild({ serverId: "server-1", name: "Ascend" });
+    await expectRefused(makeGuild({ serverId: "server-1", name: "ASCEND" }), UNIQUE);
+  });
+
+  it("allows it in another server", async () => {
+    await makeGuild({ serverId: "server-1", name: "Ascend" });
+    await makeGuild({ serverId: "server-2", name: "ascend" });
+    expect(await prisma.guild.count()).toBe(2);
+  });
+
+  // Accented capitals (É and é) are core's to fold: the database's lower()
+  // follows its locale, which is C in the tests and may differ on Railway, and
+  // an explicit collation such as pg_c_utf8 breaks restores into a database
+  // that isn't UTF8. See guilds/guilds.test.ts.
+});

@@ -38,8 +38,8 @@ const echo = (name: string): Command => ({
 });
 
 describe("routeInteraction: commands", () => {
-  it("registers no commands while the views are rebuilt", () => {
-    expect(commands).toEqual([]);
+  it("registers only /site while the views are rebuilt (D5)", () => {
+    expect(commands.map((c) => c.data.name)).toEqual(["site"]);
   });
 
   it("sends a slash command and its autocomplete to the command", async () => {

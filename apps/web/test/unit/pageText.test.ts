@@ -27,14 +27,35 @@ describe("text.ts", () => {
     "To use a different account, sign out of Discord in this browser first.",
     "Raider and officer pages come next.",
     "Unknown role",
-    "Deleted, or the bot can't see it. Map a new role when guild setup arrives.",
-    "Next: set up your guild here. That page is coming in the next update.",
+    "Deleted, or the bot can't see it.",
+    "Next: set up your guild here",
     "No guild set up yet.",
     "Ready Check isn't open yet",
     "Ready Check is being rebuilt. Until it's back, keep calling out the way your guild does now.",
     "Raiders: there's nothing to do here yet. Your officers will announce it in Discord when it opens.",
     "Officer? Ask your guild leader to map the Officer role.",
     "Ready Check is starting up. Try again in a minute.",
+    // D5, the guild setup page.
+    "Ask the server owner to create the guild",
+    "Everyone has this role",
+    "Managed by a bot or integration",
+    "Only a guild leader can map officer roles.",
+    "Someone else changed this just now. Here's the latest.",
+    "This role no longer exists in the server",
+    "Deleted role",
+    "You have this role",
+    "Leading the guild yourself? Map a role you hold, and step 4 opens.",
+    "including you. The server owner can map it again.",
+    "You'll lose access right away and can't undo this. The server owner can map the role again.",
+    "Anyone signed out by this will need to sign in again.",
+    "You no longer have access, so this can't be undone here. The server owner can map the role again.",
+    "Currently an Officer role. Picking it here moves it.",
+    "Nobody has this role yet.",
+    "Don't see your server? Ready Check must be in it, and the server must be allowed.",
+    "Map a Guild Leader role in step 3. Its holders can then map officer roles.",
+    "Cancel",
+    "Remove",
+    "Edit setup",
   ])("has %j", (sentence) => {
     expect(all.some((s) => s.includes(sentence))).toBe(true);
   });
@@ -44,8 +65,19 @@ describe("text.ts", () => {
   });
 });
 
+describe("D5's counted sentences", () => {
+  it("says how many people will lose access", () => {
+    expect(all.some((s) => /5 people will lose access to Ready Check/.test(s))).toBe(true);
+  });
+
+  it("says how many people have a role", () => {
+    expect(all.some((s) => /\b5 people\b/.test(s))).toBe(true);
+  });
+});
+
 describe("the pages' components", () => {
-  const files = readdirSync(CLIENT).filter((f) => f.endsWith(".tsx"));
+  // Every component, in any folder (D5 adds routes and a combobox).
+  const files = (readdirSync(CLIENT, { recursive: true }) as string[]).filter((f) => f.endsWith(".tsx"));
 
   it.each(files)("%s writes no words of its own", (file) => {
     const source = readFileSync(join(CLIENT, file), "utf8")
