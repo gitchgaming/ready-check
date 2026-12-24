@@ -99,7 +99,8 @@ export async function deleteSessionsFor(personId: string): Promise<number> {
 /**
  * The Person for a Discord user, made the first time they sign in or run a
  * command that saves something (C1). Only the id and display name are
- * stored; the name follows their Discord name on each sign-in.
+ * stored; the name follows their Discord name on each sign-in or command,
+ * except for a forgotten person, whose row is never written again.
  */
 export async function personForDiscordUser(user: {
   id: string;
@@ -108,6 +109,9 @@ export async function personForDiscordUser(user: {
 }): Promise<Person> {
   if (!DISCORD_ID_PATTERN.test(user.id)) throw new InvalidDiscordId();
   const displayName = user.globalName || user.username;
+  // A forgotten person's row is left exactly as it is (createSession then refuses it).
+  const existing = await prisma.person.findUnique({ where: { discordId: user.id } });
+  if (existing?.forgottenAt) return existing;
   return prisma.person.upsert({
     where: { discordId: user.id },
     create: { discordId: user.id, displayName },

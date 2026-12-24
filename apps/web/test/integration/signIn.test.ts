@@ -299,11 +299,9 @@ describe("GET /auth/callback, failing", () => {
     expect(new URL(res.headers.get("location")!, "https://site").searchParams.get("next")).toBe("/");
   });
 
-  // BUG: undecided. A refused sign-in still runs personForDiscordUser's
-  // upsert, so a forgotten person's row gets their current Discord name back.
-  // Forget me isn't built yet; decide whether forgetting replaces discordId
-  // (then this can't happen) or sign-in must leave forgotten rows alone.
-  it.fails("refused: writes nothing to a forgotten person's row", async () => {
+  // Sign-in leaves a forgotten person's row alone, whatever forget me later
+  // does to its discordId.
+  it("refused: writes nothing to a forgotten person's row", async () => {
     await makePerson({ discordId: ANA.id, displayName: "Forgotten", forgottenAt: T0 });
     await signIn();
     expect((await prisma.person.findUniqueOrThrow({ where: { discordId: ANA.id } })).displayName).toBe("Forgotten");
