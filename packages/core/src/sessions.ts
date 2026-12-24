@@ -90,6 +90,14 @@ export async function deleteSession(token: string): Promise<void> {
   await prisma.session.deleteMany({ where: { tokenHash: hashToken(token) } });
 }
 
+/** Deletes every session past its expiry or its 90 days (a daily job, so abandoned ones don't pile up); returns how many. */
+export async function pruneExpiredSessions(now: Date = new Date()): Promise<number> {
+  const { count } = await prisma.session.deleteMany({
+    where: { OR: [{ expiresAt: { lte: now } }, { createdAt: { lte: new Date(now.getTime() - SESSION_MAX_MS) } }] },
+  });
+  return count;
+}
+
 /** Ends every session a person has (losing access, D4); returns how many. */
 export async function deleteSessionsFor(personId: string): Promise<number> {
   const { count } = await prisma.session.deleteMany({ where: { personId } });

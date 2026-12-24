@@ -114,7 +114,8 @@ jobs:
       # starts, answers its health check and sends its security headers.
       - name: The site starts with its security headers
         run: |
-          # Without a database: nothing these requests do reads one.
+          # A placeholder database: none of the requests below reads one (signed
+          # out, no session cookie). A check that signs in needs a real one.
           docker run -d --name site -e PORT=8080 -e DATABASE_URL=postgresql://unused@localhost/unused -p 3000:8080 ready-check:ci node apps/web/dist/main.js
           site=http://localhost:3000
           for _ in $(seq 1 30); do curl -sf "$site/health" && break; sleep 1; done

@@ -53,13 +53,7 @@ one commit on `main`; the PR title becomes the commit message and the release no
   included, whenever the site can't start. Don't generate production's
   address yet: that waits for the choice between a free Railway address
   and your own domain.
-  **Sign-in** (D2) needs three things per environment, each with its own
-  Discord app: `SITE_URL`; the redirect `<SITE_URL>/auth/callback` added
-  under the app's OAuth2 → Redirects; and the app's Client Secret copied
-  from the Developer Portal straight into a sealed `DISCORD_CLIENT_SECRET`
-  variable (never into a chat or a log). Until all three are set, sign-in
-  says it isn't set up yet, and the bot logs which is missing at boot; it
-  also warns when Discord doesn't list the redirect.
+  Sign-in needs its own setup in each environment (below).
 - **Production** — the Railway environment that tracks `production`, in the raid
   guild. Only a release changes it.
 
@@ -69,6 +63,37 @@ service name if it isn't `ready-check`.
 
 There's no local bot: all testing runs remotely, in CI and Claude cloud
 sessions, and a branch deploy to staging is the way to try a change live.
+
+### Setting up sign-in
+
+Each environment signs in through its own Discord app: staging through the
+dev bot (`ready-check#7940`), production through the production bot
+(`ready-check#2607`). Do production only after D3 and D4 (rate limits, the
+origin check and the allowlist) have shipped.
+
+1. Give the service a public address: in Railway, open the environment's
+   service → **Settings** → **Networking** → **Generate Domain**. Copy the
+   address, such as `https://ready-check-staging.up.railway.app`.
+2. Set the service's `SITE_URL` variable to that address, with no path or
+   trailing slash.
+3. In the [Discord Developer Portal](https://discord.com/developers/applications),
+   open that environment's app → **OAuth2** → **Redirects** → **Add
+   Redirect**, and enter the address followed by `/auth/callback`, such as
+   `https://ready-check-staging.up.railway.app/auth/callback`. Save.
+4. On the same page, under **Client Secret**, press **Reset Secret** and copy
+   it. Discord shows the secret only right after a reset, and a reset stops
+   the old one working wherever it was used.
+5. In Railway, add the variable `DISCORD_CLIENT_SECRET` with that value and
+   seal it (the variable's ⋮ menu → **Seal**). Paste it only there: never
+   into a chat, an issue or a file.
+6. Check that `DISCORD_CLIENT_ID` is that same app's client id (OAuth2 →
+   Client ID), then let the service redeploy.
+
+At boot the bot logs a warning when sign-in is off (naming the missing
+variable), when Discord's app doesn't list the redirect, or when
+`DISCORD_CLIENT_ID` belongs to another app. Sign in from the site's front
+page, sign out, and sign in again. The second time, Discord shouldn't ask
+again.
 
 ### Testing a branch on staging
 

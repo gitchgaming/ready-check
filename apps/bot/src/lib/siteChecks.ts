@@ -5,7 +5,10 @@ import { authConfig } from "@ready-check/web/config.js";
  * phone (D2): sign-in off because something is missing, or a redirect the
  * Discord application doesn't list. Never mentions the client secret's value.
  */
-export function signInWarnings(env: NodeJS.ProcessEnv, applicationRedirects: readonly string[] | null): string[] {
+export function signInWarnings(
+  env: NodeJS.ProcessEnv,
+  application: { id: string; redirectUris: readonly string[] } | null,
+): string[] {
   let config;
   try {
     config = authConfig(env);
@@ -16,10 +19,19 @@ export function signInWarnings(env: NodeJS.ProcessEnv, applicationRedirects: rea
     const missing = ["DISCORD_CLIENT_ID", "DISCORD_CLIENT_SECRET", "SITE_URL"].filter((name) => !env[name]?.trim());
     return [`Sign-in is off until ${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} set.`];
   }
-  if (applicationRedirects && !applicationRedirects.includes(config.redirectUri)) {
-    return [
-      `Sign-in will fail: the Discord application's OAuth2 redirects don't include ${config.redirectUri}. Add it in the Developer Portal (OAuth2 → Redirects).`,
-    ];
+  if (!application) {
+    return [`Sign-in's redirect couldn't be checked against the Discord application; make sure it lists ${config.redirectUri}.`];
   }
-  return [];
+  const warnings: string[] = [];
+  if (application.id !== config.clientId) {
+    warnings.push(
+      "Sign-in will fail: DISCORD_CLIENT_ID isn't this bot's own Discord application. Use the client id of the app whose token this environment runs.",
+    );
+  }
+  if (!application.redirectUris.includes(config.redirectUri)) {
+    warnings.push(
+      `Sign-in will fail: the Discord application's OAuth2 redirects don't include ${config.redirectUri}. Add it in the Developer Portal (OAuth2 → Redirects).`,
+    );
+  }
+  return warnings;
 }

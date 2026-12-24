@@ -28,7 +28,7 @@ const secondaryClass =
 function Home() {
   const [session, setSession] = useState<SessionState>({ status: "loading" });
   useEffect(() => {
-    fetchSession().then(setSession, () => setSession({ status: "signedOut" }));
+    fetchSession().then(setSession, () => setSession({ status: "unreachable" }));
   }, []);
   return (
     <Layout>
@@ -36,6 +36,11 @@ function Home() {
       {session.status === "loading" && (
         <p className="text-sm text-zinc-400" role="status">
           {text.loading}
+        </p>
+      )}
+      {session.status === "unreachable" && (
+        <p className="text-zinc-300" role="alert">
+          {text.unreachable}
         </p>
       )}
       {session.status === "signedOut" && (
@@ -46,6 +51,7 @@ function Home() {
       {session.status === "signedIn" && (
         <div className="flex flex-col gap-3">
           <p>{text.signedInAs(session.person.displayName)}</p>
+          <p className="text-sm text-zinc-400">{text.whatsNext}</p>
           <form method="post" action="/auth/signout">
             <button type="submit" className={secondaryClass}>
               {text.signOut}
@@ -72,7 +78,7 @@ function SignInFailed() {
       </p>
       <div className="flex flex-col gap-3">
         {reason !== "unavailable" && reason !== "refused" && (
-          <a className={buttonClass} href={signInHref(next.startsWith("/") && !next.startsWith("//") ? next : "/")}>
+          <a className={buttonClass} href={signInHref(next)}>
             {text.tryAgain}
           </a>
         )}

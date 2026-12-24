@@ -11,6 +11,7 @@ import {
   SessionRefused,
 } from "@ready-check/core/sessions.js";
 import type { AuthConfig } from "../config.js";
+import { clientAddress, createRateLimiter } from "../rateLimit.js";
 import { authorizeUrl, createPkce, type DiscordOAuth, randomState, safeReturnPath } from "./oauth.js";
 
 export const SESSION_COOKIE = "__Host-rc_session";
@@ -20,7 +21,20 @@ export const OAUTH_WINDOW_MS = 10 * 60 * 1000;
 
 export type SiteAuth = { config: AuthConfig; discord: DiscordOAuth; now?: () => Date };
 
-export type SignInFailure = "cancelled" | "expired" | "mismatch" | "discord_error" | "refused" | "unavailable";
+export type SignInFailure =
+  | "cancelled"
+  | "expired"
+  | "mismatch"
+  | "discord_error"
+  | "refused"
+  | "rate_limited"
+  | "server_error"
+  | "unavailable";
+
+/** Sign-in starts and callbacks per address: 20 in 10 minutes. */
+export const SIGN_IN_LIMIT = { limit: 20, windowMs: 10 * 60 * 1000 };
+/** Callbacks from everyone together, each of which calls Discord: 300 in 10 minutes. */
+export const CALLBACK_TOTAL_LIMIT = { limit: 300, windowMs: 10 * 60 * 1000 };
 
 const COOKIE_BASE = { httpOnly: true, secure: true, sameSite: "Lax", path: "/" } as const;
 
@@ -80,10 +94,14 @@ function sameState(a: string, b: string): boolean {
 /** Sign-in, its callback, sign-out and the session the pages read (D2). */
 export function authRoutes(app: Hono, auth: SiteAuth | undefined): void {
   const now = () => auth?.now?.() ?? new Date();
+  const perAddress = createRateLimiter({ ...SIGN_IN_LIMIT, now: () => now().getTime() });
+  const callbacks = createRateLimiter({ ...CALLBACK_TOTAL_LIMIT, now: () => now().getTime() });
+  const overLimit = (c: Context) => !perAddress.hit(clientAddress(c));
 
   app.get("/auth/signin", (c) => {
     const next = safeReturnPath(c.req.query("next"));
     if (!auth) return failed(c, "unavailable", next);
+    if (overLimit(c)) return failed(c, "rate_limited", next);
     const state = randomState();
     const { verifier, challenge } = createPkce();
     const cookie: OAuthState = { state, verifier, next, issuedAt: now().getTime() };
@@ -99,6 +117,7 @@ export function authRoutes(app: Hono, auth: SiteAuth | undefined): void {
     const saved = readOAuthCookie(c);
     const next = saved?.next ?? "/";
     if (!auth) return failed(c, "unavailable", next);
+    if (overLimit(c) || !callbacks.hit("all")) return failed(c, "rate_limited", next);
     const error = c.req.query("error");
     if (error) return failed(c, error === "access_denied" ? "cancelled" : "discord_error", next);
     if (!saved || now().getTime() - saved.issuedAt > OAUTH_WINDOW_MS || now().getTime() < saved.issuedAt) {
@@ -134,7 +153,9 @@ export function authRoutes(app: Hono, auth: SiteAuth | undefined): void {
       await startSession(c, person.id, now());
     } catch (err) {
       if (err instanceof SessionRefused || err instanceof InvalidDiscordId) return failed(c, "refused", next);
-      throw err;
+      // The database down, say: log it and land on the friendly page like any other failure.
+      console.error("Finishing sign-in failed:", err instanceof Error ? err.message : err);
+      return failed(c, "server_error", next);
     }
     deleteCookie(c, OAUTH_COOKIE, COOKIE_BASE);
     return c.redirect(safeReturnPath(next), 302);
