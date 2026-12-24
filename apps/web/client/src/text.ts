@@ -3,7 +3,24 @@
 export const text = {
   appName: "Ready Check",
   tagline: "Raid rosters and attendance for your guild.",
-  signIn: "Sign in with Discord",
-  signInSoon: "Sign-in is coming soon.",
   rebuilding: "Ready Check is being rebuilt. Schedules and call-outs will be back soon.",
+  loading: "Loading…",
+  signIn: "Sign in with Discord",
+  signedInAs: (name: string) => `Signed in as ${name}`,
+  signOut: "Sign out",
+  signInFailedTitle: "Sign-in didn't finish",
+  tryAgain: "Try again",
+  backHome: "Back to the front page",
+  signInFailed: {
+    cancelled: "You cancelled on Discord's screen, so you're not signed in.",
+    expired: "That sign-in took too long or was started in another browser. Please try again.",
+    mismatch: "That sign-in link didn't match this browser, so it was stopped for your safety. Please try again.",
+    discord_error: "Discord didn't answer as expected. Please try again in a moment.",
+    refused: "This Discord account can't sign in to Ready Check.",
+    rate_limited: "Too many sign-in attempts. Please wait a minute and try again.",
+    unavailable: "Sign-in isn't set up here yet.",
+    unknown: "Something went wrong while signing in. Please try again.",
+  },
 } as const;
+
+export type SignInFailureReason = Exclude<keyof typeof text.signInFailed, "unknown">;

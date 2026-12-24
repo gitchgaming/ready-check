@@ -1,7 +1,9 @@
 import { fileURLToPath } from "node:url";
 import { serve, type ServerType } from "@hono/node-server";
 import { createSite, type SiteOptions } from "./app.js";
-import { sitePort } from "./config.js";
+import { authConfig, sitePort } from "./config.js";
+import { discordOAuth } from "./auth/oauth.js";
+import type { SiteAuth } from "./auth/routes.js";
 
 /** Vite's output, beside this file's compiled folder (apps/web/dist/public). */
 export const BUILT_PAGES_DIR = fileURLToPath(new URL("../dist/public/", import.meta.url));
@@ -27,6 +29,13 @@ function defaultRejectionLog(reason: unknown) {
   console.error("Unhandled promise rejection (the bot and site carry on):", reason);
 }
 
+/** Discord sign-in from the environment, or undefined (sign-in off) while it isn't configured. */
+export function siteAuthFromEnv(env: NodeJS.ProcessEnv): SiteAuth | undefined {
+  const config = authConfig(env);
+  if (!config) return undefined;
+  return { config, discord: discordOAuth({ clientId: config.clientId, clientSecret: config.clientSecret }) };
+}
+
 export type RunningSite = { port: number; close: () => Promise<void> };
 
 /**
@@ -40,7 +49,12 @@ export async function startSite(
 ): Promise<RunningSite | null> {
   try {
     const port = options.port ?? sitePort();
-    const app = createSite({ staticDir: BUILT_PAGES_DIR, showErrorDetails: showsErrorDetails(process.env), ...options });
+    const app = createSite({
+      staticDir: BUILT_PAGES_DIR,
+      showErrorDetails: showsErrorDetails(process.env),
+      auth: siteAuthFromEnv(process.env),
+      ...options,
+    });
     const server = await new Promise<ServerType>((resolve, reject) => {
       const s = serve({ fetch: app.fetch, port, hostname: options.hostname ?? "0.0.0.0" }, () => resolve(s));
       s.once("error", reject);

@@ -136,7 +136,7 @@ describe("the site's routes", () => {
   });
 
   it("answers JSON, not a page, anywhere under /api", async () => {
-    for (const path of ["/api", "/api/", "/api/session"]) {
+    for (const path of ["/api", "/api/", "/api/nothing", "/auth/nothing"]) {
       const res = await site().request(path);
       expect(res.status, path).toBe(404);
       expect(res.headers.get("Content-Type"), path).toContain("application/json");

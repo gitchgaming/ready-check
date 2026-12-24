@@ -10,5 +10,8 @@
     "types": ["node"]
   },
   "include": ["src/**/*.ts"],
+  // The fake sign-in for tests and Playwright never reaches a build or an
+  // image; the tests' own tsconfig type-checks it.
+  "exclude": ["src/testing/**"],
   "references": [{ "path": "../../packages/core" }, { "path": "client" }]
 }
