@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { prisma } from "./db.js";
-import { authorize, type Actor, type MemberDirectory } from "./accessControl.js";
+import { authorize, checkAccess, type Actor, type MemberDirectory } from "./accessControl.js";
 import { withAudit, type Tx } from "./audit.js";
 import { mapGuildRole } from "./guildRoles.js";
-import { guildNameKey } from "./guilds.js";
-import { placeGhostInTx } from "./teams.js";
+import { createTeam, placeGhostInTx } from "./teams.js";
+
+const TEST_GUILD = "Test Guild";
+const TEST_TEAM = "Test Team";
 import type { Person, TeamMemberType, WowClass } from "./generated/prisma/client.js";
 import { SPECS } from "./specs.js";
 import { characterNameKey, claimNamesInGuild, cleanCharacterName } from "./characters.js";
@@ -434,43 +436,49 @@ export async function listGhosts(guildId: string) {
   });
 }
 
+/** The guild the ghost commands use in a server: its oldest. */
+export function serverTestGuild(serverId: string) {
+  return prisma.guild.findFirst({
+    where: { serverId },
+    orderBy: { createdAt: "asc" },
+    include: { teams: { where: { removedAt: null }, orderBy: { createdAt: "asc" } } },
+  });
+}
+
 /**
- * Staging scaffolding until the site's setup page (phase 0c): gives a server
- * a test guild, with `leaderRoleId` mapped as its guild leader role, and a
- * test team, so ghosts have somewhere to go. Only the server owner may (C2's
- * guild.create); it reuses a guild and team that already exist.
+ * Staging scaffolding: makes sure the server has a guild and a team, so
+ * ghosts have somewhere to go. It uses the server's own guild, the one the
+ * ghost commands use (`serverTestGuild`), and only makes "Test Guild" when
+ * the server has none (C2's guild.create: the server owner). The leader
+ * role is mapped on a new guild, or on an existing one only when the actor
+ * can't yet manage its teams, so it never adds a mapping nobody needed.
+ * A guild with no live team gets "Test Team"; one with teams keeps them.
  */
 export async function setUpTestGuild(
   directory: MemberDirectory,
   actor: Actor,
-  input: { serverId: string; leaderRoleId: string; guildName?: string; teamName?: string },
+  input: { serverId: string; leaderRoleId: string },
   env: Env = process.env,
   lockPath: string = GHOST_LOCK_PATH,
-): Promise<{ guildId: string; teamId: string }> {
+): Promise<{ guildId: string; guildName: string; teamId: string; teamName: string; madeGuild: boolean; madeTeam: boolean }> {
   if (!ghostsAllowed(env, lockPath)) throw new GhostsNotAllowed();
-  const guildName = input.guildName ?? "Test Guild";
-  const teamName = input.teamName ?? "Test Team";
 
-  let guild = await prisma.guild.findUnique({ where: { serverId_name: { serverId: input.serverId, name: guildName } } });
+  let guild: { id: string; name: string } | null = await serverTestGuild(input.serverId);
+  const madeGuild = !guild;
   if (!guild) {
     await authorize(directory, actor, "guild.create", { serverId: input.serverId });
     guild = await withAudit(
       actor,
       (g: { id: string }) => ({ action: "guild.create", guildId: g.id, targetIds: [g.id] }),
-      (tx) => tx.guild.create({ data: { serverId: input.serverId, name: guildName, timezone: "America/Chicago" } }),
+      (tx) => tx.guild.create({ data: { serverId: input.serverId, name: TEST_GUILD, timezone: "America/Chicago" } }),
     );
   }
-  await mapGuildRole(directory, actor, { guildId: guild.id, roleId: input.leaderRoleId, level: "GUILD_LEADER" });
+  const guildId = guild.id;
+  if (madeGuild || !(await checkAccess(directory, actor, "team.manage", { guildId }))) {
+    await mapGuildRole(directory, actor, { guildId, roleId: input.leaderRoleId, level: "GUILD_LEADER" });
+  }
 
-  let team = await prisma.team.findFirst({ where: { guildId: guild.id, name: teamName, removedAt: null } });
-  if (!team) {
-    await authorize(directory, actor, "team.manage", { guildId: guild.id });
-    const guildId = guild.id;
-    team = await withAudit(
-      actor,
-      (t: { id: string }) => ({ action: "team.create", guildId, teamId: t.id, targetIds: [t.id] }),
-      (tx) => tx.team.create({ data: { guildId, name: teamName, nameKey: guildNameKey(teamName) } }),
-    );
-  }
-  return { guildId: guild.id, teamId: team.id };
+  const existing = await prisma.team.findFirst({ where: { guildId, removedAt: null }, orderBy: { createdAt: "asc" } });
+  const team = existing ?? (await createTeam(directory, actor, { guildId, name: TEST_TEAM }));
+  return { guildId, guildName: guild.name, teamId: team.id, teamName: team.name, madeGuild, madeTeam: !existing };
 }
