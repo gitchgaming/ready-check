@@ -26,8 +26,11 @@ export function Combobox({
   options,
   onPick,
   disabled,
+  strongPlaceholder,
 }: {
   label: string;
+  /** The placeholder is the current choice, so it reads as a value, not a hint. */
+  strongPlaceholder?: boolean;
   placeholder?: string;
   options: ComboOption[];
   onPick: (option: ComboOption) => void;
@@ -101,7 +104,7 @@ export function Combobox({
         onClick={() => setOpen(true)}
         onBlur={() => setOpen(false)}
         onKeyDown={onKeyDown}
-        className="min-h-11 rounded-md border border-zinc-600 bg-zinc-900 px-3 text-zinc-100 placeholder:text-zinc-500 disabled:opacity-50"
+        className={`min-h-11 rounded-md border border-zinc-600 bg-zinc-900 px-3 text-zinc-100 ${strongPlaceholder ? "placeholder:text-zinc-100" : "placeholder:text-zinc-500"} disabled:opacity-50`}
       />
       {open && (
         <ul

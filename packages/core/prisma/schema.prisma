@@ -74,7 +74,10 @@ model Session {
 // and its hour and minute a real time.
 // Rule guild_name_ci: names are unique per server ignoring capitals (a
 // unique index on serverId and lower(name)); core compares NFC lower case
-// first, so accented capitals count too (guilds.ts).
+// first, so accented capitals count too (guilds.ts). The index's lower()
+// follows the database's locale (only ASCII under a C ctype), so it backs
+// core's check only for the race; core's check is the rule. Checked
+// 2026-12-24: migrate diff leaves the expression index alone.
 model Guild {
   id                     String   @id @default(uuid()) @db.Uuid
   serverId               String

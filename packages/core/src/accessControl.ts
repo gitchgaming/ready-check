@@ -151,7 +151,9 @@ export interface AccessOptions {
   allowedServerIds?: readonly string[];
   /**
    * A dry run (D5's unmap preview, siteAccess.ts): treat this guild's
-   * mapping of this role as already gone. Only core sets it.
+   * mapping of this role as already gone. Only core sets it. It can only
+   * take access away, so it fails closed even if a request reached it; an
+   * option that grants access must never sit beside it.
    */
   withoutMapping?: { guildId: string; roleId: string };
 }

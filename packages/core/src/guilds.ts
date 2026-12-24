@@ -26,10 +26,13 @@ export class GuildNameTaken extends Error {
 export const GUILD_NAME_MIN = 2;
 export const GUILD_NAME_MAX = 50;
 
-// Control characters (C0, DEL, C1), zero-width characters and joiners, and
-// every bidi mark, embedding, override and isolate: none belongs in a name,
-// and the bidi ones can make a name read differently than it's stored.
-const FORBIDDEN = /[\p{Cc}\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/u;
+// Control and format characters (C0, DEL, C1, zero-width characters and
+// joiners, soft hyphen, every bidi mark, embedding, override and isolate,
+// tag characters), and characters that draw nothing (the Hangul fillers,
+// the combining grapheme joiner, the braille blank): none belongs in a
+// name, the bidi ones can make it read differently than it's stored, and
+// the blank ones can make it look empty.
+const FORBIDDEN = /[\p{Cc}\p{Cf}\u034F\u115F\u1160\u3164\uFFA0\u2800\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/u;
 
 /**
  * A guild name as stored: NFC, trimmed, inner whitespace collapsed to one

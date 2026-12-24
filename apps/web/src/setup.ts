@@ -156,6 +156,8 @@ export function setupRoutes(app: Hono, endSessions: EndSessions = endSessionsIfR
             ...(reason ? { reason } : {}),
             ...(mappedAs.has(role.id) ? { mappedAs: mappedAs.get(role.id) } : {}),
             youHold: held.has(role.id),
+            // How many would gain access by mapping it (UX: a mis-tap on Raider shows first).
+            holders: holdersOf(directory, serverId, role.id).length,
           };
         }),
       });

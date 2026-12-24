@@ -157,6 +157,7 @@ export type ServerRole = {
   reason?: "everyone" | "managed";
   mappedAs?: Level;
   youHold: boolean;
+  holders: number;
 };
 export type GuildSetup = {
   guild: { id: string; name: string; timezone: string; serverId: string; serverName: string | null };
