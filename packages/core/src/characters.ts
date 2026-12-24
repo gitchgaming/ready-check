@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { prisma } from "./db.js";
 import { authorize, type Actor, type MemberDirectory } from "./accessControl.js";
-import { withAudit, type Tx } from "./audit.js";
+import { withAudit, type AuditEntry, type Tx } from "./audit.js";
 import { cleanTimezone } from "./guilds.js";
 import type { Character, CharacterSpec, SpecRole, SpecSlot, WowClass } from "./generated/prisma/client.js";
 import { SPECS, specInfo } from "./specs.js";
@@ -322,38 +322,36 @@ export async function editCharacter(
 ): Promise<CharacterWithSpecs> {
   const id = asUuid(characterId);
   await authorize(directory, actor, "character.manageOwn", { characterId: id });
-  const current = await prisma.character.findUniqueOrThrow({ where: { id }, include: { specs: true } });
-  if (current.removedAt) throw new CharacterRemoved();
+  const owner = await prisma.character.findUniqueOrThrow({ where: { id }, select: { personId: true } });
+  // Input is checked before any write; it doesn't depend on the row.
+  const newFirst = edit.firstName === undefined ? undefined : cleanCharacterName(edit.firstName, "first");
+  const newLast = edit.lastName === undefined ? undefined : cleanCharacterName(edit.lastName, "last");
 
-  const firstName = edit.firstName === undefined ? current.firstName : cleanCharacterName(edit.firstName, "first");
-  const lastName = edit.lastName === undefined ? current.lastName : cleanCharacterName(edit.lastName, "last");
-  const classChanges = edit.wowClass !== undefined && edit.wowClass !== current.class;
-  if (classChanges && (edit.main === undefined || edit.off === undefined)) throw new InvalidCharacterSpecs("specs-required");
-  const wowClass = (edit.wowClass === undefined ? current.class : edit.wowClass) as WowClass;
-  const before = specChange(current.class, current.specs);
-  const specs = cleanSpecs(wowClass, {
-    main: edit.main === undefined ? before.main : edit.main,
-    off: edit.off === undefined ? before.off : edit.off,
-  });
-  const after = specChange(wowClass, specs);
-  const nameKey = characterNameKey(firstName, lastName);
-  const renamed = firstName !== current.firstName || lastName !== current.lastName;
-  const specsChanged = JSON.stringify(before) !== JSON.stringify(after);
-  if (!renamed && !specsChanged) return current;
-
-  return withAudit(
+  // Everything else is worked out from the row as it stands under the
+  // person's lock, so two edits at once never undo each other.
+  let skipped: CharacterWithSpecs | undefined;
+  const updated = await withAudit(
     actor,
-    {
-      action: "character.edit",
-      subjectIds: [current.personId],
-      targetIds: [id],
-      change: specsChanged ? { before, after } : undefined,
-      texts: renamed ? [{ kind: "characterNameBefore", text: `${current.firstName} ${current.lastName}` }, nameText(firstName, lastName)] : undefined,
-    },
+    (r: { result: CharacterWithSpecs; entry: AuditEntry }) => r.entry,
     async (tx) => {
-      await lockPersonCharacters(tx, current.personId);
-      const fresh = await tx.character.findUniqueOrThrow({ where: { id } });
-      if (fresh.removedAt) throw new CharacterRemoved();
+      await lockPersonCharacters(tx, owner.personId);
+      const current = await tx.character.findUniqueOrThrow({ where: { id }, include: { specs: true } });
+      if (current.removedAt) throw new CharacterRemoved();
+      const firstName = newFirst ?? current.firstName;
+      const lastName = newLast ?? current.lastName;
+      const classChanges = edit.wowClass !== undefined && edit.wowClass !== current.class;
+      if (classChanges && (edit.main === undefined || edit.off === undefined)) throw new InvalidCharacterSpecs("specs-required");
+      const wowClass = (edit.wowClass === undefined ? current.class : edit.wowClass) as WowClass;
+      const before = specChange(current.class, current.specs);
+      const specs = cleanSpecs(wowClass, {
+        main: edit.main === undefined ? before.main : edit.main,
+        off: edit.off === undefined ? before.off : edit.off,
+      });
+      const after = specChange(wowClass, specs);
+      const nameKey = characterNameKey(firstName, lastName);
+      const renamed = firstName !== current.firstName || lastName !== current.lastName;
+      const specsChanged = JSON.stringify(before) !== JSON.stringify(after);
+      if (!renamed && !specsChanged) throw new NothingToChange(current);
       if (classChanges) {
         const teams = await rosterTeams(tx, id);
         if (teams.length > 0) throw new CharacterOnRoster(teams);
@@ -362,18 +360,42 @@ export async function editCharacter(
         await tx.characterSpec.deleteMany({ where: { characterId: id } });
         await tx.characterSpec.createMany({ data: specs.map((s) => ({ ...s, characterId: id })) });
       }
-      const updated = await tx.character.update({
+      const result = await tx.character.update({
         where: { id },
         data: { firstName, lastName, nameKey, class: wowClass },
         include: { specs: true },
       });
-      if (nameKey !== fresh.nameKey) {
+      if (nameKey !== current.nameKey) {
         const held = await tx.characterNameClaim.findMany({ where: { characterId: id }, select: { guildId: true } });
         await claimEverywhere(tx, held.map((c) => c.guildId), id, nameKey);
       }
-      return updated;
+      const entry: AuditEntry = {
+        action: "character.edit",
+        subjectIds: [current.personId],
+        targetIds: [id],
+        change: specsChanged ? { before, after } : undefined,
+        texts: renamed
+          ? [{ kind: "characterNameBefore", text: `${current.firstName} ${current.lastName}` }, nameText(firstName, lastName)]
+          : undefined,
+      };
+      return { result, entry };
     },
-  );
+  ).catch((err: unknown) => {
+    // Nothing to change rolls back, so it writes no audit row and announces nothing.
+    if (err instanceof NothingToChange) {
+      skipped = err.character;
+      return undefined;
+    }
+    throw err;
+  });
+  return updated?.result ?? skipped!;
+}
+
+/** Thrown inside editCharacter's transaction when nothing would change, so it rolls back. */
+class NothingToChange extends Error {
+  constructor(readonly character: CharacterWithSpecs) {
+    super("Nothing to change.");
+  }
 }
 
 /**
@@ -397,6 +419,9 @@ export async function removeCharacter(directory: MemberDirectory, actor: Actor, 
     },
     async (tx) => {
       await lockPersonCharacters(tx, current.personId);
+      // Another remove may have won the lock first.
+      const fresh = await tx.character.findUniqueOrThrow({ where: { id }, select: { removedAt: true } });
+      if (fresh.removedAt) throw new AlreadyRemoved();
       const teams = await rosterTeams(tx, id);
       if (teams.length > 0) throw new CharacterOnRoster(teams);
       const others = await tx.character.count({ where: { personId: current.personId, removedAt: null, id: { not: id } } });
@@ -404,8 +429,13 @@ export async function removeCharacter(directory: MemberDirectory, actor: Actor, 
       await tx.characterNameClaim.deleteMany({ where: { characterId: id } });
       await tx.character.update({ where: { id }, data: { removedAt: new Date() } });
     },
-  );
+  ).catch((err: unknown) => {
+    if (!(err instanceof AlreadyRemoved)) throw err;
+  });
 }
+
+/** Thrown inside removeCharacter's transaction when a racing remove got there first: no audit row. */
+class AlreadyRemoved extends Error {}
 
 /** Sets the person's own timezone (null: views use guild time). */
 export async function setTimezone(
@@ -420,7 +450,14 @@ export async function setTimezone(
   if (current.timezone === timezone) return timezone;
   await withAudit(
     actor,
-    { action: "profile.timezone", subjectIds: [personId], targetIds: [personId], change: { before: current.timezone, after: timezone } },
+    {
+      action: "profile.timezone",
+      subjectIds: [personId],
+      targetIds: [personId],
+      // A zone says roughly where someone lives, so it goes in AuditText, which Forget me can clear, never in change.
+      change: { cleared: timezone === null },
+      texts: timezone === null ? undefined : [{ kind: "timezone", text: timezone }],
+    },
     (tx) => tx.person.update({ where: { id: personId }, data: { timezone } }),
   );
   return timezone;

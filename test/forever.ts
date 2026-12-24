@@ -1,3 +1,4 @@
+import { expect } from "vitest";
 /**
  * Factories for the Forever raiding tables (C1). Each takes the rows it hangs
  * off and any overrides, fills the rest with plain defaults, and gives the row
@@ -209,4 +210,16 @@ export async function makeAuditLog(over: Partial<Prisma.AuditLogUncheckedCreateI
 export async function makeAuditText(entry: AuditLog, over: Over<AuditText> = {}): Promise<AuditText> {
   const id = over.id ?? nextId("AuditText");
   return prisma.auditText.create({ data: { id, auditLogId: entry.id, kind: "reason", text: "Swapped for the fight.", ...over } });
+}
+
+/** Every live character of every pending or approved member has a claim there, and nothing else has one. */
+export async function expectClaimsMatchMemberships(): Promise<void> {
+  const members = await prisma.guildMember.findMany({ where: { status: { in: ["PENDING", "APPROVED"] } } });
+  const want = new Set<string>();
+  for (const m of members) {
+    const characters = await prisma.character.findMany({ where: { personId: m.personId, removedAt: null } });
+    for (const ch of characters) want.add(`${m.guildId}|${ch.id}|${ch.nameKey}`);
+  }
+  const claims = await prisma.characterNameClaim.findMany();
+  expect(new Set(claims.map((c) => `${c.guildId}|${c.characterId}|${c.nameKey}`))).toEqual(want);
 }

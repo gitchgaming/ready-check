@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@ready-check/core/db.js";
 import { AccessDenied, type Actor } from "@ready-check/core/accessControl.js";
 import {
@@ -27,8 +27,10 @@ import {
   makePerson,
   makeRosterCharacter,
   makeTeamMember,
+  expectClaimsMatchMemberships,
   resetForever,
 } from "../../../../../test/forever.js";
+import { onChange, type ChangeEvent } from "@ready-check/core/changes.js";
 import { FakeDirectory } from "../access/directory.js";
 
 // E1: a person's own characters. Names are claimed in every guild where the
@@ -60,18 +62,6 @@ async function refusal(work: Promise<unknown>): Promise<unknown> {
 }
 
 const auditRows = (action: string) => prisma.auditLog.findMany({ where: { action }, include: { texts: true } });
-
-/** Every live character of every pending or approved member has a claim there, and nothing else has one. */
-async function expectClaimsMatchMemberships(): Promise<void> {
-  const members = await prisma.guildMember.findMany({ where: { status: { in: ["PENDING", "APPROVED"] } } });
-  const want = new Set<string>();
-  for (const m of members) {
-    const characters = await prisma.character.findMany({ where: { personId: m.personId, removedAt: null } });
-    for (const ch of characters) want.add(`${m.guildId}|${ch.id}|${ch.nameKey}`);
-  }
-  const claims = await prisma.characterNameClaim.findMany();
-  expect(new Set(claims.map((c) => `${c.guildId}|${c.characterId}|${c.nameKey}`))).toEqual(want);
-}
 
 beforeEach(async () => {
   await resetForever();
@@ -324,5 +314,81 @@ describe("listOwnCharacters", () => {
     expect(list.map((c) => c.firstName)).toEqual(["Zul"]);
     expect(list[0]!.specs.map((s) => s.slot)).toEqual(["MAIN", "OFF"]);
     expect(((await refusal(listOwnCharacters(directory, as(zul), other.id))) as AccessDenied).rule).toBe("not-self");
+  });
+});
+
+describe("races and announcements", () => {
+  let events: ChangeEvent[] = [];
+  let stop: () => void = () => {};
+  beforeEach(() => {
+    events = [];
+    stop = onChange((e) => void events.push(e));
+  });
+  afterEach(() => stop());
+  const settle = () => new Promise((r) => setTimeout(r, 20));
+
+  it.each(["create first", "claim first"])("a create and a join's claim for the same person agree (%s)", async (order) => {
+    await makeGuildMember(guild, other);
+    await createCharacter(directory, as(other), warrior(other.id, "Mor"));
+    await createCharacter(directory, as(zul), warrior(zul.id));
+    // Zul joins (as E3 will) while adding a second character, Mor Ky, which Other already has.
+    const join = () =>
+      prisma.$transaction(async (tx) => {
+        await tx.guildMember.create({ data: { guildId: guild.id, personId: zul.id, status: "PENDING", commitment: "EVERY_RAID" } });
+        await claimNamesInGuild(tx, zul.id, guild.id);
+      });
+    const create = () => createCharacter(directory, as(zul), warrior(zul.id, "Mor"));
+    const results = await Promise.allSettled(order === "create first" ? [create(), join()] : [join(), create()]);
+    const refused = results.filter((r) => r.status === "rejected").map((r) => (r as PromiseRejectedResult).reason);
+    expect(refused).toEqual([expect.any(CharacterNameTaken)]);
+    await expectClaimsMatchMemberships();
+  });
+
+  it("two edits at once both land, and two removes write one audit row", async () => {
+    const ch = await createCharacter(directory, as(zul), { ...warrior(zul.id), off: "Arms" });
+    await createCharacter(directory, as(zul), warrior(zul.id, "Mor"));
+    await Promise.all([
+      editCharacter(directory, as(zul), ch.id, { firstName: "Ash" }),
+      editCharacter(directory, as(zul), ch.id, { off: "Fury" }),
+    ]);
+    const after = await prisma.character.findUniqueOrThrow({ where: { id: ch.id }, include: { specs: true } });
+    expect(after.firstName).toBe("Ash");
+    expect(after.specs.find((s) => s.slot === "OFF")?.spec).toBe("Fury");
+    await Promise.all([removeCharacter(directory, as(zul), ch.id), removeCharacter(directory, as(zul), ch.id)]);
+    expect(await auditRows("character.remove")).toHaveLength(1);
+  });
+
+  it("announces a change once it commits, and nothing for one that rolled back or changed nothing", async () => {
+    await makeGuildMember(guild, zul);
+    await makeGuildMember(guild, other);
+    const ch = await createCharacter(directory, as(other), warrior(other.id));
+    await settle();
+    expect(events).toEqual([expect.objectContaining({ action: "character.create", targetIds: [ch.id] })]);
+    events.length = 0;
+    await refusal(createCharacter(directory, as(zul), warrior(zul.id)));
+    await editCharacter(directory, as(other), ch.id, { firstName: "zul" });
+    await settle();
+    expect(events).toEqual([]);
+    for (let i = 0; i < CHARACTER_LIMIT - 1; i++) await createCharacter(directory, as(other), warrior(other.id, `Mor${"abcdefghij"[i]}`));
+    await settle();
+    events.length = 0;
+    await refusal(createCharacter(directory, as(other), warrior(other.id, "Ash")));
+    await settle();
+    expect(events).toEqual([]);
+  });
+});
+
+describe("the self rule", () => {
+  it("refuses own-data actions that name nobody", async () => {
+    const { checkAccess } = await import("@ready-check/core/accessControl.js");
+    expect(await checkAccess(directory, as(zul), "character.manageOwn", {})).toBe(false);
+    expect(await checkAccess(directory, as(zul), "profile.manageOwn", {})).toBe(false);
+  });
+
+  it("keeps the timezone out of the audit row's change", async () => {
+    await setTimezone(directory, as(zul), { personId: zul.id, timezone: "Europe/Berlin" });
+    const [row] = await auditRows("profile.timezone");
+    expect(JSON.stringify(row!.change)).not.toContain("Berlin");
+    expect(row!.texts).toEqual([expect.objectContaining({ kind: "timezone", text: "Europe/Berlin" })]);
   });
 });
