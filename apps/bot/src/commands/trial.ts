@@ -261,7 +261,7 @@ export function requestSent(r: JoinRequest) {
   const box = new ContainerBuilder().addTextDisplayComponents((t) =>
     t.setContent(
       [
-        "## JoinRequest sent",
+        "## Request sent",
         `**${escapeMarkdown(fullName(r))}**, ${summaryLine(r.draft)}`,
         "Status: **Pending**",
         "An officer will review it. You'll get a DM from Ready Check when it's decided.",

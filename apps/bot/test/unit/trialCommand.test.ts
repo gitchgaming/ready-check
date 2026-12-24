@@ -176,7 +176,7 @@ describe("the name form", () => {
   it("sends the request: Request sent privately, and the officers' post in the channel without pinging", async () => {
     await start();
     const i = await submitName({ first: "ronan", last: "ASHVALE", note: "Friend of Kael" });
-    expect(payloadText(i.updates[0])).toContain("Request sent");
+    expect(payloadText(i.updates[0])).toContain("## Request sent\n");
     expect(payloadText(i.updates[0])).toContain("Ronan Ashvale");
     const post = channel.sent[0]!.payloads[0] as any;
     expect(post.allowedMentions).toEqual({ parse: [] });
