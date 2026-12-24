@@ -1,10 +1,11 @@
 import "dotenv/config";
-import { ActivityType, Client, Events, GatewayIntentBits } from "discord.js";
+import { ActivityType, Client, Events, GatewayIntentBits, Routes, type APIApplication } from "discord.js";
 import { routeInteraction } from "./interactions/router.js";
 import { backupConfig, dailyKeys, runBackup } from "./lib/backup.js";
 import { loadAppEmojis } from "@ready-check/core/emojis.js";
 import { assertNoGhostsOutsideStaging } from "@ready-check/core/ghosts.js";
 import { describeGuild, describeGuilds } from "./lib/guilds.js";
+import { signInWarnings } from "./lib/siteChecks.js";
 import { deployLabel, lanesEnabled, readDeployInfo } from "./lib/lanes.js";
 import { readReleaseInfo, releaseLabel } from "./lib/release.js";
 import { ensureMembersCached, markMembersCached } from "./lib/memberDirectory.js";
@@ -64,6 +65,7 @@ client.once(Events.ClientReady, async (readyClient) => {
     }
   }
   await loadAppEmojis(readyClient).catch((err) => console.error("Loading application emojis failed:", err));
+  await checkSignIn(readyClient);
   for (const guild of readyClient.guilds.cache.values()) {
     await ensureMembersCached(guild)
       .then(() => markMembersCached(guild.id))
@@ -74,6 +76,18 @@ client.once(Events.ClientReady, async (readyClient) => {
   setInterval(logGuilds, GUILD_LOG_INTERVAL_MS);
   startBackups();
 });
+
+// Warns in the log when the site's sign-in can't work (D2).
+async function checkSignIn(readyClient: Client<true>) {
+  let redirects: string[] | null = null;
+  try {
+    const app = (await readyClient.rest.get(Routes.currentApplication())) as APIApplication;
+    redirects = app.redirect_uris ?? [];
+  } catch (err) {
+    console.error("Reading the Discord application's redirects failed:", err instanceof Error ? err.message : err);
+  }
+  for (const warning of signInWarnings(process.env, redirects)) console.warn(warning);
+}
 
 // Production only: set the BACKUP_* variables to a Railway bucket (docs/releasing.md).
 function startBackups() {
