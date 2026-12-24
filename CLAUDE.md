@@ -5,8 +5,8 @@ attendance, being rebuilt for Forever raiding: guilds with mapped officer
 and guild leader roles, teams of Raiders, Trials and Free Lancers, and each
 player's characters. The plan is the "Forever raiding: attendance and
 roster rework" doc (linked from `docs/future-features.md`). Phase 0 removed
-today's raid commands and views (C4), so `main`'s bot has no commands until
-phase 2 rebuilds them; production keeps its last release until a new one.
+today's raid commands and views (C4), so `main`'s bot has only `/site` (a
+link to the website) until phase 2 rebuilds them; production keeps its last release until a new one.
 
 ## Stack and commands
 
@@ -66,19 +66,27 @@ Vite 8 with Tailwind 4, in the bot's own process.
   route's action (or public), `guardedRoute` registers a route only from it
   and checks the session, `site.enter` and the action, and `PAGE_PATHS`
   lists the pages (matching `client/src/pages.ts`). `directory.ts` is the
-  `SiteDirectory` (core's member cache plus server and role names) and
-  `home.ts` the officer home's `/api/home`. `src/testing/` holds the fake sign-in for tests and Playwright
+  `SiteDirectory` (core's member cache plus server, role and member names,
+  `listRoles` and named `holders`), `home.ts` the officer home's
+  `/api/home`, and `setup.ts` the guild setup page's API (D5: `/api/setup`,
+  a guild's setup, a role's holders and unmap preview, creating a guild,
+  fixing its name and timezone, mapping and unmapping roles). The pages use
+  TanStack Router (`client/src/router.tsx`) and Query; `/setup` is
+  `client/src/setup/`, with its calls in `setup/api.ts` and our own
+  accessible `components/Combobox.tsx` (no Radix, so no inline styles). `src/testing/` holds the fake sign-in for tests and Playwright
   (`fakeSignIn.ts`, and `main.ts` run with `tsx --conditions=source`);
   `tsc -b` excludes it, so no build or image contains it, and CI checks. The pages are in `client/` (React; every word they show in
   `client/src/text.ts`), built by `vite.config.ts`.
 - `apps/bot/src/commands/index.ts` — the `Command` shape and the registered
-  list: empty since C4, except `/ghosts` (`ghosts.ts`) on staging.
+  list: `/site` (`site.ts`, D5: a private link to the site's front page)
+  everywhere, and `/ghosts` (`ghosts.ts`) on staging.
 - `apps/bot/src/interactions/router.ts` — routes slash commands and
   autocomplete by command name (`index.ts` only sets up the client). Every
   button or select gets `RETIRED_VIEW_REPLY` privately: the only components
   in Discord are the old views' posts.
 - `packages/core/` — `prisma/` (schema and migrations) and, in `src/`, `db.ts`,
-  `accessControl.ts`, `audit.ts`, `guildRoles.ts`, `appRole.ts`, `ghosts.ts`,
+  `accessControl.ts`, `audit.ts`, `guildRoles.ts`, `guilds.ts` (D5:
+  `createGuild`, `updateGuildBasics`, name and timezone rules), `appRole.ts`, `ghosts.ts`,
   `sessions.ts` (site sessions and `personForDiscordUser`), `siteAccess.ts`
   (`endSessionsIfRefused`),
   `specs.ts` (each class's specs and their roles), `emojis.ts`
@@ -178,6 +186,19 @@ Vite 8 with Tailwind 4, in the bot's own process.
   transaction. `AuditLog` holds fixed action names, ids and non-personal
   before/after values, never names or free text; free text goes in
   `AuditText`. The app's database user can only add and read them.
+- **Guild setup** (D5): only the owner of a listed server creates a guild
+  there; the owner or a guild leader fixes its name and timezone
+  (`guild.editBasics`). Names are NFC, trimmed, inner spaces collapsed, 2
+  to 50 code points, no control, zero-width or bidi characters, unique per
+  server ignoring capitals (core compares NFC lower case; the
+  `guild_name_ci` index backs the race). Timezones are stored as Intl
+  resolves them. Mapping again is a no-op; unmapping takes the level, so a
+  mapping at the other level stays, and Undo is the inverse call. A race
+  returns the winner's row or `MappingConflict`, never overwrites.
+  `guardedRoute` also refuses a target whose server, or whose guild's
+  server, isn't listed. A guildId that isn't a UUID becomes the nil UUID
+  (403, never 500). Unmaps and moves recheck the holders' sessions without
+  the response waiting (`createSite`'s `endSessionsIfRefused`).
 - **Forget me** happens only on request (`Person.forgottenAt`), never on a
   timer.
 - **Ghost test raiders** (C6, core's `ghosts.ts`) are staging-only test

@@ -1,0 +1,159 @@
+import { prisma } from "./db.js";
+import { AccessDenied, authorize, type AccessOptions, type Actor, type MemberDirectory } from "./accessControl.js";
+import { withAudit } from "./audit.js";
+import type { Guild } from "./generated/prisma/client.js";
+
+// D5: creating a guild (the server owner, in a server the site lists) and
+// fixing its name and timezone (the owner or a guild leader). Access is
+// checked before the input, so a stranger learns nothing from validation.
+
+/** A field that isn't valid; the value itself is never repeated. */
+export class InvalidGuildInput extends Error {
+  constructor(readonly field: "name" | "timezone") {
+    super(`The guild's ${field} isn't valid.`);
+    this.name = "InvalidGuildInput";
+  }
+}
+
+/** Another guild in the server already has this name, ignoring capitals. */
+export class GuildNameTaken extends Error {
+  constructor() {
+    super("Another guild in this server already has that name.");
+    this.name = "GuildNameTaken";
+  }
+}
+
+export const GUILD_NAME_MIN = 2;
+export const GUILD_NAME_MAX = 50;
+
+// Control and format characters (C0, DEL, C1, zero-width characters and
+// joiners, soft hyphen, every bidi mark, embedding, override and isolate,
+// tag characters), and characters that draw nothing (the Hangul fillers,
+// the combining grapheme joiner, the braille blank): none belongs in a
+// name, the bidi ones can make it read differently than it's stored, and
+// the blank ones can make it look empty.
+const FORBIDDEN = /[\p{Cc}\p{Cf}\u034F\u115F\u1160\u3164\uFFA0\u2800\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/u;
+
+/**
+ * A guild name as stored: NFC, trimmed, inner whitespace collapsed to one
+ * space, 2 to 50 code points. Throws InvalidGuildInput("name") otherwise.
+ */
+export function cleanGuildName(raw: unknown): string {
+  if (typeof raw !== "string") throw new InvalidGuildInput("name");
+  const nfc = raw.normalize("NFC");
+  if (FORBIDDEN.test(nfc)) throw new InvalidGuildInput("name");
+  const name = nfc.trim().replace(/\s+/gu, " ");
+  const length = [...name].length;
+  if (length < GUILD_NAME_MIN || length > GUILD_NAME_MAX) throw new InvalidGuildInput("name");
+  // Marks alone (variation selectors, combining marks) draw nothing either.
+  if (!name.replace(/[\p{M}\s]/gu, "")) throw new InvalidGuildInput("name");
+  return name;
+}
+
+/** How names compare for uniqueness: NFC, lower case. */
+export const guildNameKey = (name: string) => name.normalize("NFC").toLowerCase();
+
+const UTC_ALIASES = new Set(["UTC", "ETC/UTC", "ETC/UCT", "UCT", "ETC/UNIVERSAL", "UNIVERSAL", "ETC/ZULU", "ZULU"]);
+
+/**
+ * A timezone as stored: any IANA zone Intl accepts, as Intl resolves it
+ * (so "europe/london" is "Europe/London"), and UTC by that name. Offsets
+ * such as "+05:00" aren't zones and are refused.
+ */
+export function cleanTimezone(raw: unknown): string {
+  if (typeof raw !== "string" || raw.length > 64 || !/^[A-Za-z][A-Za-z0-9_+\-/]*$/.test(raw)) {
+    throw new InvalidGuildInput("timezone");
+  }
+  let resolved: string;
+  try {
+    resolved = new Intl.DateTimeFormat("en", { timeZone: raw }).resolvedOptions().timeZone;
+  } catch {
+    throw new InvalidGuildInput("timezone");
+  }
+  return UTC_ALIASES.has(resolved.toUpperCase()) ? "UTC" : resolved;
+}
+
+/** Throws GuildNameTaken when another guild in the server has this name, ignoring capitals. */
+async function checkNameFree(serverId: string, name: string, exceptGuildId?: string): Promise<void> {
+  const key = guildNameKey(name);
+  const others = await prisma.guild.findMany({ where: { serverId }, select: { id: true, name: true } });
+  if (others.some((g) => g.id !== exceptGuildId && guildNameKey(g.name) === key)) throw new GuildNameTaken();
+}
+
+/** A unique violation (the guild_name_ci index, when two changes race) as GuildNameTaken. */
+function nameRace(err: unknown): never {
+  if ((err as { code?: unknown })?.code === "P2002") throw new GuildNameTaken();
+  throw err;
+}
+
+/**
+ * Creates a guild in a server the site lists (`options.allowedServerIds`),
+ * for that server's owner. Audited as guild.create, with the name only in
+ * AuditText.
+ */
+export async function createGuild(
+  directory: MemberDirectory,
+  actor: Actor,
+  input: { serverId: string; name: unknown; timezone: unknown },
+  options: AccessOptions,
+): Promise<Guild> {
+  if (!(options.allowedServerIds ?? []).includes(input.serverId)) throw new AccessDenied("guild.create", "server-not-listed");
+  await authorize(directory, actor, "guild.create", { serverId: input.serverId }, options);
+  const name = cleanGuildName(input.name);
+  const timezone = cleanTimezone(input.timezone);
+  await checkNameFree(input.serverId, name);
+  try {
+    return await withAudit(
+      actor,
+      (guild: Guild) => ({
+        action: "guild.create",
+        guildId: guild.id,
+        targetIds: [guild.id],
+        change: { serverId: guild.serverId, timezone: guild.timezone },
+        texts: [{ kind: "guildName", text: guild.name }],
+      }),
+      (tx) => tx.guild.create({ data: { serverId: input.serverId, name, timezone } }),
+    );
+  } catch (err) {
+    nameRace(err);
+  }
+}
+
+/**
+ * Fixes a guild's name or timezone, or both (only what's given changes).
+ * Audited as guild.editBasics, with the new name only in AuditText; a call
+ * that changes nothing writes nothing.
+ */
+export async function updateGuildBasics(
+  directory: MemberDirectory,
+  actor: Actor,
+  input: { guildId: string; name?: unknown; timezone?: unknown },
+): Promise<Guild> {
+  await authorize(directory, actor, "guild.editBasics", { guildId: input.guildId });
+  const guild = await prisma.guild.findUnique({ where: { id: input.guildId } });
+  if (!guild) throw new AccessDenied("guild.editBasics", "guild-missing");
+  const name = input.name === undefined ? guild.name : cleanGuildName(input.name);
+  const timezone = input.timezone === undefined ? guild.timezone : cleanTimezone(input.timezone);
+  const nameChanged = name !== guild.name;
+  const timezoneChanged = timezone !== guild.timezone;
+  if (!nameChanged && !timezoneChanged) return guild;
+  if (nameChanged) await checkNameFree(guild.serverId, name, guild.id);
+  try {
+    return await withAudit(
+      actor,
+      {
+        action: "guild.editBasics",
+        guildId: guild.id,
+        targetIds: [guild.id],
+        change: {
+          nameChanged,
+          ...(timezoneChanged ? { timezone: { before: guild.timezone, after: timezone } } : {}),
+        },
+        texts: nameChanged ? [{ kind: "guildName", text: name }] : [],
+      },
+      (tx) => tx.guild.update({ where: { id: guild.id }, data: { name, timezone } }),
+    );
+  } catch (err) {
+    nameRace(err);
+  }
+}

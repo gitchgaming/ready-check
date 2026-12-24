@@ -46,6 +46,7 @@ function discordDirectory(client: Client): MemberDirectory {
     ready: (serverId) => cachedServers.has(serverId) && !!guild(serverId),
     isMember: (serverId, discordId) => guild(serverId)?.members.cache.has(discordId) ?? false,
     roles: (serverId, discordId) => [...(guild(serverId)?.members.cache.get(discordId)?.roles.cache.keys() ?? [])],
+    holderIds: (serverId, roleId) => [...(guild(serverId)?.roles.cache.get(roleId)?.members.keys() ?? [])],
     ownerId: (serverId) => guild(serverId)?.ownerId,
     role: (serverId, roleId) => {
       const g = guild(serverId);
@@ -73,5 +74,20 @@ export function siteDirectory(client: Client): SiteDirectory {
     ready: (serverId) => absent(serverId) || base.ready(serverId),
     serverName: (serverId) => client.guilds.cache.get(serverId)?.name,
     roleName: (serverId, roleId) => client.guilds.cache.get(serverId)?.roles.cache.get(roleId)?.name,
+    listRoles: (serverId) => {
+      const g = client.guilds.cache.get(serverId);
+      if (!g) return [];
+      return [...g.roles.cache.values()]
+        .map((r) => ({ id: r.id, name: r.name, managed: r.managed, everyone: r.id === g.id, position: r.position }))
+        .sort((a, b) => b.position - a.position);
+    },
+    // From the cache, like every read here; ghosts hold no roles in Discord.
+    holders: (serverId, roleId) => {
+      const g = client.guilds.cache.get(serverId);
+      const ids = new Set(base.holderIds(serverId, roleId));
+      return [...(g?.members.cache.values() ?? [])]
+        .filter((m) => ids.has(m.id))
+        .map((m) => ({ discordId: m.id, displayName: m.displayName }));
+    },
   };
 }

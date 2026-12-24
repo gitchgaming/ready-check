@@ -1,3 +1,2 @@
-// The site's pages. The server's PAGE_PATHS (src/access.ts) must match; a
-// unit test checks.
-export const PAGES = { home: "/", signInFailed: "/signin-failed" } as const;
+// The site's pages; the server's PAGE_PATHS (src/access.ts) must match.
+export const PAGES = { home: "/", setup: "/setup", signInFailed: "/signin-failed" } as const;

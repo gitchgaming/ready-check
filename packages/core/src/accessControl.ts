@@ -20,6 +20,8 @@ export interface MemberDirectory {
   /** The role ids this member holds in this server (empty if not a member). */
   roles(serverId: string, discordId: string): readonly string[];
   ownerId(serverId: string): string | undefined;
+  /** The Discord ids of this role's holders in this server (D5), from the cache. */
+  holderIds(serverId: string, roleId: string): readonly string[];
   /** What the guard on role mapping needs to know about a role (undefined if it doesn't exist). */
   role(serverId: string, roleId: string): RoleFacts | undefined;
   /** The position of the bot's highest role here; it can only manage roles below it. */
@@ -94,6 +96,9 @@ export const ACTION_RULES = {
   "guild.mapOfficerRole": { atLeast: "GUILD_LEADER" },
   "officer.confirm": { atLeast: "GUILD_LEADER" },
   "guild.mapLeaderRole": "leaderOrServerOwner",
+  // D5: the guild's name and timezone, the owner's fail-safe extended so
+  // they can fix a typo in the guild they made.
+  "guild.editBasics": "leaderOrServerOwner",
   "guild.create": "serverOwner",
   "guild.viewSetup": "officerOrServerOwner",
   "site.enter": "siteAllowlist",
@@ -144,6 +149,13 @@ export const AGENT_REFUSED: readonly Action[] = [
  */
 export interface AccessOptions {
   allowedServerIds?: readonly string[];
+  /**
+   * A dry run (D5's unmap preview, siteAccess.ts): treat this guild's
+   * mapping of this role as already gone. Only core sets it. It can only
+   * take access away, so it fails closed even if a request reached it; an
+   * option that grants access must never sit beside it.
+   */
+  withoutMapping?: { guildId: string; roleId: string };
 }
 
 /** A refusal. `rule` says which check refused, for logs; it never names other people. */
@@ -181,6 +193,7 @@ export async function guildStanding(
   directory: MemberDirectory,
   actor: Actor,
   guildId: string,
+  options: Pick<AccessOptions, "withoutMapping"> = {},
 ): Promise<GuildStanding> {
   const person = actingPerson(actor);
   if (!person) return { standing: "OUTSIDER", serverOwner: false, cacheReady: false };
@@ -200,7 +213,8 @@ export async function guildStanding(
   }
   const serverOwner = directory.ownerId(guild.serverId) === person.discordId;
   const held = new Set(directory.roles(guild.serverId, person.discordId));
-  const levels = new Set(guild.roles.filter((r) => held.has(r.roleId)).map((r) => r.level));
+  const gone = options.withoutMapping?.guildId === guild.id ? options.withoutMapping.roleId : undefined;
+  const levels = new Set(guild.roles.filter((r) => r.roleId !== gone && held.has(r.roleId)).map((r) => r.level));
 
   let standing: Standing = fromRow;
   if (levels.has("GUILD_LEADER")) standing = "GUILD_LEADER";
@@ -276,7 +290,7 @@ async function refuse(
     return undefined;
   }
 
-  if (rule === "siteAllowlist") return refuseSite(directory, actor, person, options.allowedServerIds ?? []);
+  if (rule === "siteAllowlist") return refuseSite(directory, actor, person, options);
 
   if (rule === "serverOwner") {
     if (!target.serverId) return "no-server";
@@ -286,7 +300,7 @@ async function refuse(
 
   // Everything else is about one guild.
   if (guildId === undefined) return "no-guild";
-  const { standing, serverOwner, cacheReady } = await guildStanding(directory, actor, guildId);
+  const { standing, serverOwner, cacheReady } = await guildStanding(directory, actor, guildId, options);
   if (!cacheReady) return "cache-not-ready";
 
   if (rule === "visitor") return standing === "VISITOR" ? undefined : "not-visitor";
@@ -320,8 +334,9 @@ async function refuseSite(
   directory: MemberDirectory,
   actor: Actor,
   person: ActorPerson,
-  allowed: readonly string[],
+  options: AccessOptions,
 ): Promise<string | undefined> {
+  const allowed = options.allowedServerIds ?? [];
   if (allowed.length === 0) return "no-allowlist";
   let cold = false;
   for (const serverId of new Set(allowed)) {
@@ -333,7 +348,7 @@ async function refuseSite(
     if (directory.ownerId(serverId) === person.discordId) return undefined;
     const guilds = await prisma.guild.findMany({ where: { serverId }, select: { id: true } });
     for (const guild of guilds) {
-      const { standing } = await guildStanding(directory, actor, guild.id);
+      const { standing } = await guildStanding(directory, actor, guild.id, options);
       if (rank(standing) >= rank("OFFICER")) return undefined;
     }
   }

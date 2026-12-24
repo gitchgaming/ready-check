@@ -92,3 +92,78 @@ export function signInHref(next: string): string {
 export function currentPath(): string {
   return window.location.pathname + window.location.search;
 }
+
+/** What a change answered: ok with its body, or why not, for the pages to say. */
+export type ChangeResult<T> =
+  | { status: "ok"; data: T }
+  | { status: "signedOut" }
+  | { status: "closed"; reason: ClosedReason }
+  | { status: "busy"; retryAfter: number }
+  | { status: "unreachable" }
+  | { status: "invalid"; field: string }
+  | { status: "nameTaken" }
+  | { status: "conflict" }
+  | { status: "notMappable"; reason: "everyone" | "managed" | "missing" }
+  | { status: "notFound" };
+
+/** A change to the site's API (POST, PATCH, PUT or DELETE), with its answers spelled out. */
+export async function sendApi<T>(method: string, path: string, body?: unknown): Promise<ChangeResult<T>> {
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      method,
+      credentials: "same-origin",
+      headers: { Accept: "application/json", ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    return { status: "unreachable" };
+  }
+  const json = (await res.json().catch(() => ({}))) as {
+    error?: string;
+    reason?: string;
+    field?: string;
+  } & Record<string, unknown>;
+  if (res.status === 401) return { status: "signedOut" };
+  if (res.status === 403) return { status: "closed", reason: (json.reason as ClosedReason | undefined) ?? "not_allowed" };
+  if (res.status === 429) return { status: "busy", retryAfter: retryAfterSeconds(res) };
+  if (res.status === 400) return { status: "invalid", field: json.field ?? "" };
+  if (res.status === 404) return { status: "notFound" };
+  if (res.status === 409) return json.error === "name_taken" ? { status: "nameTaken" } : { status: "conflict" };
+  if (res.status === 422) {
+    const reason = json.reason === "everyone" || json.reason === "managed" ? json.reason : "missing";
+    return { status: "notMappable", reason };
+  }
+  if (!res.ok) return { status: "unreachable" };
+  return { status: "ok", data: json as T };
+}
+
+// D5's guild setup.
+export type Level = "GUILD_LEADER" | "OFFICER";
+export type SetupData = {
+  servers: {
+    id: string;
+    name: string | null;
+    youOwn: boolean;
+    guilds: { id: string; name: string; yourStanding: "OWNER" | Level }[];
+  }[];
+};
+export type MappedRole = { roleId: string; name: string | null; holders: number };
+export type ServerRole = {
+  id: string;
+  name: string;
+  position: number;
+  mappable: boolean;
+  reason?: "everyone" | "managed";
+  mappedAs?: Level;
+  youHold: boolean;
+  holders: number;
+};
+export type GuildSetup = {
+  guild: { id: string; name: string; timezone: string; serverId: string; serverName: string | null };
+  can: { mapLeaderRoles: boolean; mapOfficerRoles: boolean };
+  mappings: { leader: MappedRole[]; officer: MappedRole[] };
+  roles: ServerRole[];
+};
+export type Holders = { holders: { displayName: string }[]; more: number };
+export type UnmapPreview = { losesAccess: number; includesYou: boolean; leavesNoLeaderRole: boolean };

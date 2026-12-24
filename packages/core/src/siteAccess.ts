@@ -1,4 +1,5 @@
-import { AccessDenied, authorize, type MemberDirectory } from "./accessControl.js";
+import { AccessDenied, authorize, checkAccess, type AccessOptions, type MemberDirectory } from "./accessControl.js";
+import { personIdsHolding } from "./guildRoles.js";
 import { prisma } from "./db.js";
 import { deleteSessionsFor } from "./sessions.js";
 
@@ -62,4 +63,48 @@ export function errorName(err: unknown): string {
 export async function peopleWithSessions(): Promise<string[]> {
   const rows = await prisma.session.findMany({ distinct: ["personId"], select: { personId: true } });
   return rows.map((r) => r.personId);
+}
+
+export type UnmapPreview = {
+  /** The people who pass site.enter now and wouldn't once the mapping is gone. */
+  losesAccess: string[];
+  /** Whether that includes the person asking. */
+  includesActor: boolean;
+  /** Whether it's the guild's last guild leader role. */
+  leavesNoLeaderRole: boolean;
+};
+
+/**
+ * D5's unmap preview: a dry run of unmapping one of a guild's roles. Who
+ * holds it and would no longer pass site.enter (keeping anyone with another
+ * way in: another mapped role, another listed guild, owning a listed
+ * server), whether that includes the person asking, and whether it was the
+ * guild's last leader role. Changes nothing. Counts only people with a
+ * Person row, never ghosts; empty for a role the guild doesn't map.
+ */
+export async function accessAfterUnmap(
+  directory: MemberDirectory,
+  guildId: string,
+  roleId: string,
+  options: { allowedServerIds: readonly string[]; actorPersonId: string },
+): Promise<UnmapPreview> {
+  const guild = await prisma.guild.findUnique({ where: { id: guildId }, include: { roles: true } });
+  const mapping = guild?.roles.find((r) => r.roleId === roleId);
+  if (!guild || !mapping) return { losesAccess: [], includesActor: false, leavesNoLeaderRole: false };
+
+  const holderIds = await personIdsHolding(directory, guild.serverId, roleId);
+  const people = await prisma.person.findMany({ where: { id: { in: holderIds } }, select: { id: true, discordId: true } });
+  const losesAccess: string[] = [];
+  for (const person of people) {
+    const actor = { kind: "person" as const, person };
+    const passes = (extra: AccessOptions = {}) =>
+      checkAccess(directory, actor, "site.enter", {}, { allowedServerIds: options.allowedServerIds, ...extra });
+    if ((await passes()) && !(await passes({ withoutMapping: { guildId, roleId } }))) losesAccess.push(person.id);
+  }
+  const leaders = guild.roles.filter((r) => r.level === "GUILD_LEADER");
+  return {
+    losesAccess,
+    includesActor: losesAccess.includes(options.actorPersonId),
+    leavesNoLeaderRole: mapping.level === "GUILD_LEADER" && leaders.length === 1,
+  };
 }

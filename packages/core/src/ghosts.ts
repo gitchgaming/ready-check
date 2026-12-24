@@ -99,6 +99,8 @@ export function withGhosts(base: MemberDirectory, env: Env = process.env): Membe
       const owner = base.ownerId(serverId);
       return owner && isGhostId(owner) ? undefined : owner;
     },
+    // Ghosts hold no roles, so they're never a role's holders.
+    holderIds: (serverId, roleId) => base.holderIds(serverId, roleId).filter((id) => !isGhostId(id)),
     role: (serverId, roleId) => base.role(serverId, roleId),
     botTopPosition: (serverId) => base.botTopPosition(serverId),
   };

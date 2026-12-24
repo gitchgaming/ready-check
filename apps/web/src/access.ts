@@ -1,5 +1,6 @@
 import type { Context, Handler, Hono } from "hono";
 import { AccessDenied, authorize, type Action, type Actor, type Target } from "@ready-check/core/accessControl.js";
+import { prisma } from "@ready-check/core/db.js";
 import { findSession, type SignedInPerson } from "@ready-check/core/sessions.js";
 import { clearSessionCookie, sessionToken } from "./auth/cookies.js";
 import type { SiteDirectory } from "./directory.js";
@@ -18,6 +19,17 @@ export const ROUTE_ACTIONS: Readonly<Record<string, RouteAction>> = Object.freez
   "POST /auth/signout": "public",
   "GET /api/session": "public",
   "GET /api/home": "site.enter",
+  // D5: the guild setup page.
+  "GET /api/setup": "site.enter",
+  "GET /api/guilds/:guildId/setup": "guild.viewSetup",
+  "GET /api/guilds/:guildId/roles/:roleId/holders": "guild.viewSetup",
+  "GET /api/guilds/:guildId/roles/:roleId/unmap-preview": "guild.viewSetup",
+  "POST /api/guilds": "guild.create",
+  "PATCH /api/guilds/:guildId": "guild.editBasics",
+  "PUT /api/guilds/:guildId/leader-roles/:roleId": "guild.mapLeaderRole",
+  "DELETE /api/guilds/:guildId/leader-roles/:roleId": "guild.mapLeaderRole",
+  "PUT /api/guilds/:guildId/officer-roles/:roleId": "guild.mapOfficerRole",
+  "DELETE /api/guilds/:guildId/officer-roles/:roleId": "guild.mapOfficerRole",
 });
 
 /**
@@ -27,7 +39,7 @@ export const ROUTE_ACTIONS: Readonly<Record<string, RouteAction>> = Object.freez
 export type RouteAction = Action | "public" | "session";
 
 /** The site's pages; the client's own list (client/src/pages.ts) must match. */
-export const PAGE_PATHS = ["/", "/signin-failed"] as const;
+export const PAGE_PATHS = ["/", "/setup", "/signin-failed"] as const;
 
 /** What guarded routes check against: set once by createSite, never by a request. */
 export type SiteContext = {
@@ -89,6 +101,22 @@ export function siteReason(rule: string): SiteReason {
   return "not_allowed";
 }
 
+/**
+ * Whether a target stays inside the listed servers (D5): a server it names
+ * must be listed, and so must the server of a guild it names. A guild that
+ * doesn't exist fails here too. Without this, the owner of an unlisted
+ * server who gets in through a listed one could reach its guilds.
+ */
+async function outsideAllowlist(c: Context, target: Target): Promise<boolean> {
+  const { allowedServerIds } = siteContext(c);
+  if (target.serverId !== undefined && !allowedServerIds.includes(target.serverId)) return true;
+  if (target.guildId !== undefined) {
+    const guild = await prisma.guild.findUnique({ where: { id: target.guildId }, select: { serverId: true } });
+    if (!guild || !allowedServerIds.includes(guild.serverId)) return true;
+  }
+  return false;
+}
+
 /** Why site.enter refuses this person, or undefined when they're in. */
 export async function siteRefusal(c: Context, found: SignedIn): Promise<SiteReason | undefined> {
   return refusal(c, found, "site.enter", {});
@@ -145,9 +173,11 @@ export function guardedRoute(
     const found = await currentSession(c);
     if (!found || found === "ended") return c.json({ error: "signed_out" }, 401);
     if (action !== "session") {
-      const reason =
-        (await refusal(c, found, "site.enter", {})) ??
-        (action === "site.enter" ? undefined : await refusal(c, found, action, (await options.target?.(c)) ?? {}));
+      let reason = await refusal(c, found, "site.enter", {});
+      if (!reason && action !== "site.enter") {
+        const target = (await options.target?.(c)) ?? {};
+        reason = (await outsideAllowlist(c, target)) ? "not_allowed" : await refusal(c, found, action, target);
+      }
       if (reason) return c.json({ error: "not_allowed", reason }, 403);
     }
     c.set(SIGNED_IN_KEY as never, found as never);

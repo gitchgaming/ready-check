@@ -36,6 +36,8 @@ export const ALLOWED: Record<(typeof ACTIONS)[number], readonly Persona[]> = {
   "guild.mapOfficerRole": leaders,
   "officer.confirm": leaders,
   "guild.mapLeaderRole": ["leader", "owner"],
+  // D5: fixing the name and timezone, the owner's fail-safe extended.
+  "guild.editBasics": ["leader", "owner"],
   // guild.create is about a server, not a guild: see edges.test.ts.
   "guild.create": [],
 };

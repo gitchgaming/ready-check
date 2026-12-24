@@ -25,7 +25,12 @@ const request = (key: string, cookie?: string) => {
   const [method, path] = key.split(" ") as [string, string];
   const headers: Record<string, string> = { origin: "http://localhost" };
   if (cookie) headers.cookie = cookie;
-  return { path, init: { method, headers } };
+  // D5, security's D4 note 3: changes carry a body, as the pages send, so a
+  // route that reads it before the guard would show here.
+  if (method === "GET" || method === "HEAD") return { path, init: { method, headers } };
+  headers["content-type"] = "application/json";
+  const body = JSON.stringify({ serverId: SERVER, name: "Probe Guild", timezone: "UTC" });
+  return { path, init: { method, headers, body } };
 };
 
 it("has guarded routes to check", () => {

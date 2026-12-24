@@ -41,7 +41,11 @@ describe("contactableIds", () => {
 // The contract registers /ghosts only when ghostsAllowed(); `commands` is a
 // static list today, so there's no seam to test yet.
 it("registers /ghosts only on staging with GHOSTS_ENABLED=1", () => {
-  const names = (env: Record<string, string>) => commandList(env).map((c) => c.data.name);
+  // D5's /site is registered everywhere; only /ghosts depends on the switch.
+  const names = (env: Record<string, string>) =>
+    commandList(env)
+      .map((c) => c.data.name)
+      .filter((n) => n !== "site");
   expect(names({ GHOSTS_ENABLED: "1", RAILWAY_ENVIRONMENT_NAME: "staging" })).toEqual(["ghosts"]);
   expect(names({ GHOSTS_ENABLED: "1", RAILWAY_ENVIRONMENT_NAME: "production" })).toEqual([]);
   expect(names({ RAILWAY_ENVIRONMENT_NAME: "staging" })).toEqual([]);
