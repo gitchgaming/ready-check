@@ -51,6 +51,11 @@ export const text = {
     noTeams: "No teams yet.",
     empty: "Nobody on this team yet.",
     noCharacter: "No character yet",
+    waitingTitle: "Waiting to join",
+    waitingNone: "Nobody is waiting to join.",
+    commitment: { EVERY_RAID: "Raider", WHEN_FREE: "Freelancer" } as const,
+    // The date and time as the viewer's browser writes them (RosterPage formats them).
+    askedAt: (when: string) => `Asked ${when}`,
     counts: (raiders: number, trials: number, freelancers: number) =>
       `${raiders} ${raiders === 1 ? "Raider" : "Raiders"} · ${trials} ${trials === 1 ? "Trial" : "Trials"} · ${freelancers} ${freelancers === 1 ? "Freelancer" : "Freelancers"}`,
     type: { RAIDER: "Raider", TRIAL: "Trial", FREE_LANCER: "Freelancer" } as const,

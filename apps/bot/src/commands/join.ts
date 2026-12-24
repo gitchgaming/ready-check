@@ -23,7 +23,7 @@ import {
   type StringSelectMenuInteraction,
 } from "discord.js";
 import { prisma } from "@ready-check/core/db.js";
-import { AccessDenied, type Actor } from "@ready-check/core/accessControl.js";
+import { AccessDenied, type Actor, type MemberDirectory } from "@ready-check/core/accessControl.js";
 import { CharacterNameTaken, InvalidCharacterName, NAME_LETTERS, NAME_MAX, cleanCharacterName } from "@ready-check/core/characters.js";
 import {
   AlreadyMember,
@@ -406,6 +406,14 @@ const memberRoleNames = (interaction: BaseInteraction): string[] => {
   return ids.map((rid) => interaction.guild?.roles.cache.get(rid)?.name).filter((n): n is string => !!n);
 };
 
+/** The member directory for an interaction; tests swap it for a fake. */
+let directoryFor = (interaction: BaseInteraction): MemberDirectory => memberDirectory(interaction.client);
+export function setJoinDirectory(fn: (interaction: BaseInteraction) => MemberDirectory): void {
+  directoryFor = fn;
+}
+/** The directory /join and /raidlead check access with. */
+export const directoryOf = (interaction: BaseInteraction): MemberDirectory => directoryFor(interaction);
+
 const actorFor = async (interaction: BaseInteraction): Promise<Actor> => ({ kind: "person", person: await personFor(interaction.user) });
 
 async function ownCharacters(personId: string): Promise<OwnCharacter[]> {
@@ -434,7 +442,7 @@ async function firstView(interaction: BaseInteraction, guildId: string) {
   const serverId = interaction.guildId;
   const actor = await actorFor(interaction);
   try {
-    const state = await joinState(memberDirectory(interaction.client), actor, { guildId, fromServerId: serverId });
+    const state = await joinState(directoryFor(interaction), actor, { guildId, fromServerId: serverId });
     if (!state.cacheReady) return message(TEXT.starting);
     if (state.standing === "PENDING") return pendingView(state.guild, state.requestedAt ?? new Date());
     if (state.standing !== "VISITOR") return message(TEXT.already(escapeMarkdown(state.guild.name)));
@@ -588,7 +596,7 @@ async function onForm(interaction: ModalSubmitInteraction, guild: { id: string; 
 
   const actor = await actorFor(interaction);
   try {
-    await requestToJoin(memberDirectory(interaction.client), actor, {
+    await requestToJoin(directoryFor(interaction), actor, {
       guildId: guild.id,
       fromServerId: interaction.guildId,
       commitment: COMMITMENTS[s.commitment].value,
@@ -630,7 +638,7 @@ async function onForm(interaction: ModalSubmitInteraction, guild: { id: string; 
 
 async function withdraw(interaction: ButtonInteraction, guild: { id: string; name: string }) {
   try {
-    await withdrawRequest(memberDirectory(interaction.client), await actorFor(interaction), guild.id);
+    await withdrawRequest(directoryFor(interaction), await actorFor(interaction), guild.id);
   } catch (err) {
     const text = refusalText(err);
     if (text) return void (await interaction.update(message(text)));

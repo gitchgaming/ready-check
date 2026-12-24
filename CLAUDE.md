@@ -6,7 +6,8 @@ and guild leader roles, teams of Raiders, Trials and Free Lancers, and each
 player's characters. The plan is the "Forever raiding: attendance and
 roster rework" doc (linked from `docs/future-features.md`). Phase 0 removed
 today's raid commands and views (C4), so `main`'s bot has only `/site` (a
-link to the website) until phase 2 rebuilds them; production keeps its last release until a new one.
+link to the website), `/join` and `/raidlead join-post` (E3) until phase 2
+rebuilds the rest; production keeps its last release until a new one.
 
 ## Stack and commands
 
@@ -95,14 +96,16 @@ Vite 8 with Tailwind 4, in the bot's own process.
   that ships. The pages are in `client/` (React; every word they show in
   `client/src/text.ts`), built by `vite.config.ts`.
 - `apps/bot/src/commands/index.ts` — the `Command` shape and the registered
-  list: `/site` (`site.ts`, D5: a private link to the site's front page)
-  everywhere, and on staging `/ghosts` (`ghosts.ts`) and `/trial`
-  (`trial.ts`): a try-out of the phase 1 join screens and the officers'
-  post, kept in memory with a made-up team, until E3's `/join` replaces it.
+  list: `/site` (`site.ts`, D5: a private link to the site's front page),
+  `/join` (`join.ts`, E3: asking to join a guild in two private steps; its
+  draft lives in its custom ids, `rc-join:<action>:<guildId>:<state>`, so
+  a restart never loses it) and `/raidlead` (`raidlead.ts`: the officers'
+  commands, for now `join-post`, which posts an Ask to join button)
+  everywhere, and on staging `/ghosts` (`ghosts.ts`).
 - `apps/bot/src/interactions/router.ts` — routes slash commands and
   autocomplete by command name (`index.ts` only sets up the client). Every
-  button or select gets `RETIRED_VIEW_REPLY` privately (the old views' posts
-  are still in channels), except `/trial`'s (`trial:` ids) on staging.
+  button, select or form gets `RETIRED_VIEW_REPLY` privately (the old
+  views' posts are still in channels), except `/join`'s (`rc-join:` ids).
 - `packages/core/` — `prisma/` (schema and migrations) and, in `src/`, `db.ts`,
   `accessControl.ts`, `audit.ts`, `guildRoles.ts`, `guilds.ts` (D5:
   `createGuild`, `updateGuildBasics`, name and timezone rules), `appRole.ts`, `ghosts.ts`,
@@ -113,7 +116,9 @@ Vite 8 with Tailwind 4, in the bot's own process.
   `claimNamesInGuild`/`releaseNamesInGuild` under a per-person lock), `teams.ts` (E2:
   teams, places as Raider, Trial or Freelancer, roster characters, a
   Trial's review date, `removeFromGuild`, and the staging roster's reads
-  `listTeams`/`getRoster`), `siteAccess.ts`
+  `listTeams`/`getRoster`), `joins.ts` (E3: `requestToJoin`,
+  `withdrawRequest`, `joinState` and the staging page's
+  `listJoinRequests`), `siteAccess.ts`
   (`endSessionsIfRefused`),
   `specs.ts` (each class's specs and their roles), `emojis.ts`
   (loads application emojis by name) and `time.ts` (Discord timestamps,
@@ -217,6 +222,24 @@ Vite 8 with Tailwind 4, in the bot's own process.
   touches Discord roles. The agent may not remove people or teams
   (`member.remove`, `team.remove` in `AGENT_REFUSED`). Ghosts are placed
   through `placeGhostInTx`, which refuses real people.
+- **Asking to join** (E3, `joins.ts`, `commands/join.ts`). Only a visitor
+  (never joined, declined, left, withdrawn or removed; not forgotten) asks,
+  with their live characters, or their first one made in the same
+  transaction (`createCharacterInTx`, membership row first so it claims
+  here). One `GuildMember` row per person and guild, reset in place when
+  they ask again (`confirmedAsOfficerAt` cleared). The guild must be in the
+  server the interaction came from (`wrong-server`). Locks: guild row
+  `FOR NO KEY UPDATE`, then the person, then the row (a future guild
+  delete must lock the guild row before any person). Limits: 20 attempts
+  an hour per person, in memory, counted before names are checked (so
+  taken names can't be probed), 5 requests a rolling day (from the audit
+  log by `subjectIds`), 200 pending per guild. Withdrawing sets
+  `WITHDRAWN` and frees names. The note allows newlines (`cleanParagraph`,
+  also used by `cleanReason`) and never reaches `AuditLog`. The agent may
+  not ask or withdraw. On Discord, class is a dropdown (button rows wrap
+  on phones), the picked Raider/Freelancer option is text with a check
+  mark and no button, and a refused name's Try again carries a name in its
+  id only when it's clean letters.
 - **Characters** (E1, `characters.ts`). Every Forever character has a first
   and a last name, 2 to 12 letters each from `NAME_LETTERS` (A–Z, Latin-1
   and Latin Extended-A letters, minus look-alikes), stored as the game

@@ -275,3 +275,49 @@ export async function withdrawRequest(directory: MemberDirectory, actor: Actor, 
     },
   );
 }
+
+// ------------------------------------------------------------- the queue
+
+export interface WaitingRequest {
+  memberId: string;
+  displayName: string;
+  commitment: Commitment;
+  requestedAt: Date;
+  characters: { id: string; firstName: string; lastName: string; class: string; main: string | null; off: string | null }[];
+}
+
+/**
+ * A guild's pending requests, newest first, for officers (join.decide): who,
+ * their characters, Raider or Freelancer and when they asked. No Discord ids
+ * and no note (E2's staging page shows it; E4 and E6 decide on them).
+ */
+export async function listJoinRequests(directory: MemberDirectory, actor: Actor, guildIdRaw: unknown): Promise<WaitingRequest[]> {
+  const guildId = asUuid(guildIdRaw);
+  await authorize(directory, actor, "join.decide", { guildId });
+  const rows = await prisma.guildMember.findMany({
+    where: { guildId, status: "PENDING" },
+    orderBy: [{ requestedAt: "desc" }, { id: "asc" }],
+    include: {
+      person: {
+        select: {
+          displayName: true,
+          characters: { where: { removedAt: null }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], include: { specs: true } },
+        },
+      },
+    },
+  });
+  return rows.map((r) => ({
+    memberId: r.id,
+    displayName: r.person.displayName,
+    commitment: r.commitment,
+    requestedAt: r.requestedAt,
+    characters: r.person.characters.map((c) => ({
+      id: c.id,
+      firstName: c.firstName,
+      lastName: c.lastName,
+      class: c.class,
+      main: c.specs.find((s) => s.slot === "MAIN")?.spec ?? null,
+      off: c.specs.find((s) => s.slot === "OFF")?.spec ?? null,
+    })),
+  }));
+}

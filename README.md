@@ -8,7 +8,8 @@ characters, mains and alts.
 **Status:** the rework is in phase 0. Today's raid commands (`/attendance`,
 `/schedule`, `/roster`, `/timezone`, `/name`, `/howitworks`, `/raidlead`)
 and the schedule post were removed so the new model starts clean, so the
-bot in `main` has no commands until phase 2 rebuilds them. Buttons on old
+bot in `main` has only `/site`, `/join` (ask to join a guild) and
+`/raidlead join-post` until phase 2 rebuilds the rest. Buttons on old
 posts reply privately that the view was retired. Production keeps its last
 release, which still has them, until a new release ships. The website
 (phase 0c) runs in the bot's own process; so far it has a front page and

@@ -1,8 +1,7 @@
 import { MessageFlags, SlashCommandBuilder, type AutocompleteInteraction, type ChatInputCommandInteraction, type Client } from "discord.js";
 import { authorize, AccessDenied, type Actor } from "@ready-check/core/accessControl.js";
-import { memberDirectory } from "../lib/memberDirectory.js";
 import { personFor } from "../lib/people.js";
-import { joinPost, serverGuilds, autocomplete as guildAutocomplete } from "./join.js";
+import { directoryOf, joinPost, serverGuilds, autocomplete as guildAutocomplete } from "./join.js";
 
 // /raidlead (E3): the officers' commands, together so a server can hide them
 // from raiders in its Integrations settings. For now one: join-post, which
@@ -35,7 +34,7 @@ export const autocomplete = (interaction: AutocompleteInteraction) => guildAutoc
 const reply = (interaction: ChatInputCommandInteraction, content: string) =>
   interaction.reply({ content, flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
 
-export async function execute(interaction: ChatInputCommandInteraction, client: Client): Promise<void> {
+export async function execute(interaction: ChatInputCommandInteraction, _client?: Client): Promise<void> {
   const serverId = interaction.guildId;
   const guilds = serverId ? await serverGuilds(serverId) : [];
   if (guilds.length === 0) return void (await reply(interaction, TEXT.noGuild));
@@ -45,7 +44,7 @@ export async function execute(interaction: ChatInputCommandInteraction, client: 
 
   const actor: Actor = { kind: "person", person: await personFor(interaction.user) };
   try {
-    await authorize(memberDirectory(client), actor, "join.post", { guildId: guild.id });
+    await authorize(directoryOf(interaction), actor, "join.post", { guildId: guild.id });
   } catch (err) {
     if (err instanceof AccessDenied) return void (await reply(interaction, err.rule === "cache-not-ready" ? TEXT.starting : TEXT.notOfficer));
     throw err;

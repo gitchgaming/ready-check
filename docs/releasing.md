@@ -203,7 +203,8 @@ staging, run `/ghosts remove` then `/ghosts add` to rebuild the pool; ghosts
 made from then on follow the same name rules and claims as everyone's.
 
 Staging's site also has a read-only `/roster` page (E2), showing every team
-you may see with its places and characters; it answers 404 anywhere else.
+you may see with its places and characters, and, for officers, who is
+waiting to join (E3); it answers 404 anywhere else.
 
 ## Database users
 
