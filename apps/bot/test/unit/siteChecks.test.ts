@@ -32,4 +32,25 @@ describe("signInWarnings", () => {
       expect(warning).not.toContain("shh-very-secret");
     }
   });
+
+  it("still says sign-in is off when Discord's list couldn't be read", () => {
+    expect(signInWarnings({}, null)).toEqual(["Sign-in is off until DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, SITE_URL are set."]);
+  });
+
+  it("counts a variable of only spaces as missing", () => {
+    expect(signInWarnings({ ...env, DISCORD_CLIENT_SECRET: "  " }, [redirect])).toEqual([
+      "Sign-in is off until DISCORD_CLIENT_SECRET is set.",
+    ]);
+  });
+
+  it("needs the redirect exactly: a trailing slash or another scheme doesn't count", () => {
+    expect(signInWarnings(env, [redirect + "/"])).toHaveLength(1);
+    expect(signInWarnings(env, [redirect.replace("https:", "http:")])).toHaveLength(1);
+    expect(signInWarnings({ ...env, SITE_URL: env.SITE_URL + "/" }, [redirect])).toEqual([]);
+  });
+
+  it("never prints the secret, whatever goes wrong", () => {
+    const cases = [signInWarnings(env, null), signInWarnings(env, ["x"]), signInWarnings({ ...env, SITE_URL: "http://evil" }, [])];
+    for (const warning of cases.flat()) expect(warning).not.toContain("shh-very-secret");
+  });
 });

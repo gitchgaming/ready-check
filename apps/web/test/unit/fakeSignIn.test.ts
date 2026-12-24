@@ -18,8 +18,6 @@ function files(dir: string): string[] {
 }
 
 describe("the fake sign-in", () => {
-  // The contract says 404; without sign-in configured, /auth/* may instead
-  // redirect to the sign-in-unavailable page. Either way: no session, no person.
   it.each([
     ["without sign-in configured", {}],
     [
@@ -35,8 +33,8 @@ describe("the fake sign-in", () => {
     const site = createSite({ logError: () => {}, ...options });
     const res = await site.request("/auth/test-signin?discordId=123456789012345678&name=Ana&next=/guilds");
     expect(res.headers.getSetCookie().join()).not.toContain("rc_session=");
-    expect(res.headers.get("location")).not.toBe("/guilds");
-    expect([404, 302]).toContain(res.status);
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: "not_found" });
   });
 
   it("is never imported by the site's own code", () => {
