@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { LiveUpdates, UpdatedJustNow } from "./LiveUpdates.js";
 import { PAGES } from "./pages.js";
 import {
   currentPath,
-  fetchApi,
+  fetchHome,
   fetchSession,
   signInHref,
   type ApiResult,
@@ -62,16 +64,41 @@ export function Gate({ open, top = false }: { open: (person: Person, control: Ga
     fetchSession().then(setSession, () => setSession({ status: "unreachable" }));
   }, []);
   useEffect(() => load(), [load]);
+  // Live updates closed the page because access changed while it was open (D6).
+  const [accessChanged, setAccessChanged] = useState(false);
   const busy: BusyControl = { canAutoRetry: !autoRetried, retry: load };
   const signedOut = () => setSession({ status: "signedOut", ended: true });
+  const view = (
+    <SessionView
+      key={generation}
+      session={session}
+      busy={busy}
+      accessChanged={accessChanged}
+      open={(person) => open(person, { busy, signedOut, reload: () => load() })}
+    />
+  );
+  // Open pages, and pages waiting for Ready Check to start, hear about changes.
+  const starting = session.status === "closed" && session.reason === "starting";
+  const live = session.status === "open" || starting;
   return (
     <Layout top={top && session.status === "open"}>
-      <SessionView
-        key={generation}
-        session={session}
-        busy={busy}
-        open={(person) => open(person, { busy, signedOut, reload: () => load() })}
-      />
+      {live ? (
+        <LiveUpdates
+          onChange={starting ? () => load() : undefined}
+          onClosed={(reason) => {
+            if (reason === "signed_out") {
+              signedOut();
+              return;
+            }
+            setAccessChanged(true);
+            load();
+          }}
+        >
+          {view}
+        </LiveUpdates>
+      ) : (
+        view
+      )}
     </Layout>
   );
 }
@@ -81,10 +108,12 @@ export type BusyControl = { canAutoRetry: boolean; retry: (auto?: boolean) => vo
 function SessionView({
   session,
   busy,
+  accessChanged,
   open,
 }: {
   session: SessionState;
   busy: BusyControl;
+  accessChanged: boolean;
   open: (person: Person) => ReactNode;
 }) {
   switch (session.status) {
@@ -118,7 +147,7 @@ function SessionView({
         </>
       );
     case "closed":
-      return <Closed session={session} retry={() => busy.retry()} />;
+      return <Closed session={session} accessChanged={accessChanged} retry={() => busy.retry()} />;
     case "open":
       return open(session.person);
   }
@@ -167,7 +196,15 @@ export function Busy({ seconds, control }: { seconds: number; control: BusyContr
 }
 
 /** Ready Check isn't open yet: who's signed in, and what to do (D4). */
-function Closed({ session, retry }: { session: Extract<SessionState, { status: "closed" }>; retry: () => void }) {
+function Closed({
+  session,
+  accessChanged,
+  retry,
+}: {
+  session: Extract<SessionState, { status: "closed" }>;
+  accessChanged: boolean;
+  retry: () => void;
+}) {
   const starting = session.reason === "starting";
   useEffect(() => {
     if (!starting) return;
@@ -177,6 +214,11 @@ function Closed({ session, retry }: { session: Extract<SessionState, { status: "
   return (
     <>
       <h2 className="text-xl font-semibold">{text.closedTitle}</h2>
+      {accessChanged && !starting && (
+        <p className="text-zinc-300" role="status">
+          {text.live.accessChanged}
+        </p>
+      )}
       {starting ? (
         <div className="flex flex-col gap-3">
           <p className="text-zinc-300" role="status">
@@ -200,10 +242,12 @@ function Closed({ session, retry }: { session: Extract<SessionState, { status: "
 
 /** The officer home page (D4): what's next, and each guild's setup, read only. */
 function OfficerHome({ person, busy, onSignedOut }: { person: Person; busy: BusyControl; onSignedOut: () => void }) {
-  const [home, setHome] = useState<ApiResult<HomeData> | { status: "loading" }>({ status: "loading" });
-  useEffect(() => {
-    fetchApi<HomeData>("/api/home").then(setHome, () => setHome({ status: "unreachable" }));
-  }, []);
+  // A query, so live updates (D6) refetch it in place.
+  const query = useQuery({
+    queryKey: ["home"],
+    queryFn: fetchHome,
+  });
+  const home: ApiResult<HomeData> | { status: "loading" } = query.data ?? { status: "loading" };
   useEffect(() => {
     // Signed out or refused since the session was read: show that page instead.
     if (home.status === "signedOut") onSignedOut();
@@ -267,6 +311,7 @@ function GuildCard({ guild }: { guild: HomeGuild }) {
       <h2 id={`guild-${guild.id}`} className="text-lg font-semibold">
         {guild.name}
       </h2>
+      <UpdatedJustNow guildId={guild.id} />
       <p className="text-sm text-zinc-400">{guild.serverName ? text.serverLabel(guild.serverName) : text.unknownServer}</p>
       <RoleList title={text.leaderRoles} roles={guild.leaderRoles} />
       <RoleList title={text.officerRoles} roles={guild.officerRoles} />

@@ -33,6 +33,14 @@ export const text = {
   stillBusy: "Ready Check is still busy. Try again in a moment.",
   unreachable: "Couldn't reach Ready Check. Check your connection and reload.",
   notFoundTitle: "There's no page here",
+  // D6: live updates.
+  live: {
+    updatedNow: "Updated just now",
+    updated: "A guild was updated by another officer.",
+    paused: "Live updates paused. Reconnecting…",
+    changedUnderYou: "Someone else changed this just now. Here's the latest.",
+    accessChanged: "Your access changed while this page was open.",
+  },
   // D5: the guild setup page.
   setup: {
     title: "Guild setup",

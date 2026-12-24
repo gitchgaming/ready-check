@@ -7,6 +7,7 @@ import { text } from "../text.js";
 import { browserZone, zoneLabel, zones } from "../timezones.js";
 import { getGuild, type CreatedGuild, type Settle, type Submit, type Toast } from "./api.js";
 import { ApiProblem, Loading, Select, Step, type Server } from "./parts.js";
+import { UpdatedJustNow } from "../LiveUpdates.js";
 
 // Step 2: the guild. The owner creates one; the owner or a guild leader
 // fixes its name and timezone.
@@ -71,6 +72,7 @@ export function GuildStep({
   const noGuild = server.guilds.length === 0;
   return (
     <Step title={T.stepGuild}>
+      {guildId && <UpdatedJustNow guildId={guildId} />}
       {noGuild && !server.youOwn && <p className="text-zinc-300">{T.askOwner}</p>}
       {server.guilds.length > 1 && (
         <Select

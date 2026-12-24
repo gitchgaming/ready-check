@@ -12,7 +12,8 @@ import { watchSiteAccess } from "./lib/siteAccessWatch.js";
 import { deleteSessionsFor } from "@ready-check/core/sessions.js";
 import { deployLabel, lanesEnabled, readDeployInfo } from "./lib/lanes.js";
 import { readReleaseInfo, releaseLabel } from "./lib/release.js";
-import { ensureMembersCached, markMembersCached, siteDirectory } from "./lib/memberDirectory.js";
+import { ensureMembersCached, markMembersCached, membersCached, siteDirectory } from "./lib/memberDirectory.js";
+import { announceServerChanges } from "./lib/serverChanges.js";
 import { siteUrl } from "@ready-check/web/config.js";
 import { allowedServerIdsFromEnv, logUnhandledRejections, startSite } from "@ready-check/web/start.js";
 
@@ -40,6 +41,18 @@ for (const warning of siteAccessWarnings(process.env)) console.warn(warning);
 const site = await startSite({ directory, allowedServerIds });
 // Losing access in Discord ends their site sessions (D4).
 watchSiteAccess(client, { directory, allowedServerIds, endSessions: deleteSessionsFor });
+// Discord changes reach open pages as live updates (D6).
+announceServerChanges(client, { allowedServerIds, isWarm: membersCached });
+// On a deploy, open pages are told the site is restarting (so they
+// reconnect calmly) before the process ends; never more than 3 seconds.
+process.once("SIGTERM", () => {
+  const closing = site ? site.close() : Promise.resolve();
+  void Promise.race([closing, new Promise((resolve) => setTimeout(resolve, 3000))])
+    .catch(() => undefined)
+    .then(() => client.destroy())
+    .catch(() => undefined)
+    .finally(() => process.exit(0));
+});
 if (site) console.log(`Site listening on port ${site.port}${describeSiteUrl()}`);
 
 function describeSiteUrl(): string {

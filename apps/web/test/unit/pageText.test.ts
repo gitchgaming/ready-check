@@ -56,6 +56,11 @@ describe("text.ts", () => {
     "Cancel",
     "Remove",
     "Edit setup",
+    // D6, live updates.
+    "Updated just now",
+    "A guild was updated by another officer.",
+    "Live updates paused. Reconnecting…",
+    "Your access changed while this page was open.",
   ])("has %j", (sentence) => {
     expect(all.some((s) => s.includes(sentence))).toBe(true);
   });
