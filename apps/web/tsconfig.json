@@ -1,0 +1,14 @@
+// The site's server (src/). The pages in client/ are type-checked by
+// client/tsconfig.json and built by Vite (vite.config.ts).
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "rootDir": "src",
+    "outDir": "dist",
+    "tsBuildInfoFile": "dist/.tsbuildinfo",
+    "types": ["node"]
+  },
+  "include": ["src/**/*.ts"],
+  "references": [{ "path": "../../packages/core" }, { "path": "client" }]
+}

@@ -1,6 +1,6 @@
 # ready-check
 
-Discord bot (and, soon, a website) for WoW raid rosters and attendance,
+Discord bot and website for WoW raid rosters and attendance,
 being rebuilt for Forever raiding: guilds with officer and guild leader
 roles, teams of Raiders, Trials and Free Lancers, and each player's
 characters, mains and alts.
@@ -10,7 +10,9 @@ characters, mains and alts.
 and the schedule post were removed so the new model starts clean, so the
 bot in `main` has no commands until phase 2 rebuilds them. Buttons on old
 posts reply privately that the view was retired. Production keeps its last
-release, which still has them, until a new release ships.
+release, which still has them, until a new release ships. The website
+(phase 0c) runs in the bot's own process; so far it's only a front page,
+with sign-in coming next.
 
 ## Development
 
@@ -29,7 +31,9 @@ branch to staging.
    `npx prisma migrate dev --name <change>`.
    This adds a folder under `packages/core/prisma/migrations/`, which **must
    be committed**: every environment applies the migrations on boot.
-4. Try it live: `npm run deploy:branch` (see `docs/releasing.md` → Testing a
+4. Look at the site: `npm run build`, then `PORT=4100 node apps/web/dist/main.js`
+   serves it alone, without Discord, at http://localhost:4100.
+5. Try it live: `npm run deploy:branch` (see `docs/releasing.md` → Testing a
    branch on staging); `npm run deploy:staging` puts `main` back.
 
 If old or duplicate commands linger in Discord after a reload, they may have
@@ -48,6 +52,9 @@ test and production bots share one Discord application, run
 4. **OAuth2 → URL Generator** → scopes: `bot` and `applications.commands`.
    Bot permissions: `Send Messages`, `Read Message History`.
    Open the generated URL to invite the bot to your server.
+5. **Installation** → set **Install Link** to **None**, then **Bot** → turn
+   off **Public Bot**, so only you can add the bot to a server. A server's
+   owner gets into the site's setup, so nobody else may add it to theirs.
 
 ## Deploying (Railway)
 
@@ -69,7 +76,10 @@ rollbacks. First-time setup:
    (`prisma migrate deploy`), grants the bot's database user its rights
    (`grant-app-role`), registers the slash commands
    (`deploy-commands`) and syncs the icons (`deploy-emojis`) before starting
-   the bot, so command changes go live with the deploy.
+   the bot, so command changes go live with the deploy. The bot's process
+   also serves the site on Railway's `PORT`; it's reachable only once the
+   service has a public address (**Settings → Networking → Generate
+   Domain**), which then goes in `SITE_URL`.
 
 ## Notes
 

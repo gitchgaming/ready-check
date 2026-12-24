@@ -2,12 +2,16 @@ import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
 // Tests run the workspaces' TypeScript sources directly, so core's package
-// name resolves to its src/ rather than its built dist/.
+// name resolves to its src/ rather than its built dist/; the same for the site.
 const coreSrc = fileURLToPath(new URL("./packages/core/src/", import.meta.url));
+const webSrc = fileURLToPath(new URL("./apps/web/src/", import.meta.url));
 
 export default defineConfig({
   resolve: {
-    alias: [{ find: /^@ready-check\/core\/(.*)\.js$/, replacement: `${coreSrc}$1.ts` }],
+    alias: [
+      { find: /^@ready-check\/core\/(.*)\.js$/, replacement: `${coreSrc}$1.ts` },
+      { find: /^@ready-check\/web\/(.*)\.js$/, replacement: `${webSrc}$1.ts` },
+    ],
   },
   test: {
     // Each workspace keeps its tests in its own test/; the shared harness
@@ -19,7 +23,7 @@ export default defineConfig({
     setupFiles: ["test/databasePerFile.ts"],
     coverage: {
       provider: "v8",
-      include: ["packages/core/src/**/*.ts", "apps/bot/src/**/*.ts"],
+      include: ["packages/core/src/**/*.ts", "apps/bot/src/**/*.ts", "apps/web/src/**/*.ts"],
       // Generated client, and entry points that need a live Discord connection.
       exclude: [
         "packages/core/src/generated/**",
@@ -34,6 +38,7 @@ export default defineConfig({
         "apps/bot/src/backup-before-deploy.ts",
         "apps/bot/src/write-release-info.ts",
         "apps/bot/src/lib/railway.ts",
+        "apps/web/src/main.ts",
       ],
       reporter: ["text", "html"],
     },

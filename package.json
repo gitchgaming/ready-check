@@ -15,7 +15,7 @@
     "stop-staging": "tsx --conditions=source apps/bot/src/stop-staging.ts",
     "deploy:branch": "tsx --conditions=source apps/bot/src/deploy-branch.ts",
     "deploy:staging": "tsx --conditions=source apps/bot/src/deploy-staging.ts",
-    "build": "tsc -b",
+    "build": "tsc -b && npm run build:pages -w @ready-check/web",
     "start": "node apps/bot/dist/index.js",
     "deploy-commands": "tsx --conditions=source apps/bot/src/deploy-commands.ts",
     "deploy-emojis": "tsx --conditions=source apps/bot/src/deploy-emojis.ts",

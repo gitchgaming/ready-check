@@ -1,0 +1,33 @@
+{
+  "name": "@ready-check/web",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The website and its API, on top of the shared core.",
+  "type": "module",
+  "exports": {
+    "./*.js": {
+      "source": "./src/*.ts",
+      "types": "./src/*.ts",
+      "default": "./dist/*.js"
+    }
+  },
+  "dependencies": {
+    "@ready-check/core": "0.1.0",
+    "hono": "^5.0.5",
+    "@hono/node-server": "^2.1.13"
+  },
+  "scripts": {
+    "build": "tsc -b && vite build",
+    "build:pages": "vite build"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwindcss": "^4.3.5",
+    "vite": "^8.4.5"
+  }
+}

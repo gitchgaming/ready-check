@@ -13,7 +13,8 @@ phase 2 rebuilds them; production keeps its last release until a new one.
 Node 26 + TypeScript 7 (ESM, NodeNext) + discord.js v14 + Prisma 7 on Postgres 18
 (`@prisma/adapter-pg` driver adapter) + Luxon. Postgres arrived in phase 0b-1
 of the Forever raiding rework, with one baseline migration and no data carried
-over from SQLite.
+over from SQLite. The site (phase 0c) is Hono, serving React pages built by
+Vite 8 with Tailwind 4, in the bot's own process.
 
 - `npm run deploy:branch` — the only way to try a change live (there's no
   local bot): type-check, test, then `railway up` this working
@@ -23,6 +24,9 @@ over from SQLite.
 - `npm run typecheck:workspaces` — type-check (`tsc -b`, which also builds each
   workspace's `dist/`); run before every commit, with `npx tsc -p test` (the
   tests) and `npm test`
+- `npm run build` — `tsc -b`, then Vite builds the site's pages into
+  `apps/web/dist/public`; `PORT=4100 node apps/web/dist/main.js` then serves
+  the site alone (no Discord) to look at it.
 - `npm test` — the Vitest suite (see Testing); `npm run test:watch`,
   `npm run test:coverage` (text summary, HTML report in `coverage/`)
 - `npx prisma migrate dev --name <change>` — after any schema change; commit the
@@ -43,7 +47,18 @@ over from SQLite.
   never imports the bot. Shared compiler options live in `tsconfig.base.json`,
   and the root `tsconfig.json` only references the workspaces. Tests and `tsx`
   scripts run core from `src/` (a Vitest alias; the `source` export
-  condition), the built bot from `dist/`.
+  condition), the built bot from `dist/`. The site (`apps/web`) is imported
+  the same way (`@ready-check/web/start.js`); the bot imports the site, the
+  site imports core, and never the other way.
+- `apps/web/` — the site (phase 0c). `src/app.ts` (`createSite`: the Hono
+  app, with the security headers from `headers.ts` on every response, 404s
+  and errors included, the health check, `robots.txt`, and the built pages
+  with a catch-all for the app's own routes), `start.ts` (`startSite`, which
+  the bot's `index.ts` calls: a site that can't start, or a request that
+  throws, only logs and never stops the bot), `config.ts` (`PORT`,
+  `SITE_URL`) and `main.ts` (the site alone, without Discord, for CI and
+  Playwright). The pages are in `client/` (React; every word they show in
+  `client/src/text.ts`), built by `vite.config.ts`.
 - `apps/bot/src/commands/index.ts` — the `Command` shape and the registered
   list: empty since C4, except `/ghosts` (`ghosts.ts`) on staging.
 - `apps/bot/src/interactions/router.ts` — routes slash commands and
@@ -156,6 +171,18 @@ over from SQLite.
   through `apps/bot/src/lib/ghostGuard.ts`, so a ghost is never mentioned,
   pinged or messaged. "View as" (with the views) is audited as the owner
   acting as the ghost. `docs/releasing.md` → Ghost test raiders.
+- **The site shares the bot's process** (phase 0c), so nothing on it may
+  stop the bot: a site that can't start, a request that throws, or a
+  promise rejected with nobody waiting only logs (`startSite`, `createSite`'s
+  `onError`, `logUnhandledRejections`). That last one is a net, not a plan:
+  await or catch every promise, above all in streams (D6). A Discord login
+  failure still stops the process, so Railway retries. Every response, 404s and
+  errors included, carries `headers.ts`'s security headers (a Content
+  Security Policy with no inline script or style, no framing, `noindex`),
+  so the pages never use inline scripts or styles. Errors show details only
+  when `NODE_ENV` is development or test; anything else fails safe. Pages are dark by default, every colour comes with a word,
+  focus is always visible, tap targets are at least 44 px, and every word
+  they show lives in `client/src/text.ts`.
 - Every command option that names an existing record (a team, raid,
   character, member, night) is an autocomplete picker whose value is the
   record's id, never a box to type a name into; a typed name may still be
@@ -223,13 +250,16 @@ import the bot.
 
 - `unit/` — pure tests, no database. Core: time. Bot: emojis, lanes,
   backups and restores, the member directory, release info, the ghost
-  guard, and the picker rule over every command's options.
+  guard, and the picker rule over every command's options. Site: the
+  security headers on every kind of response, routes, errors, `SITE_URL`.
 - `integration/` — real Postgres. `test/globalSetup.ts` migrates a template
   database once per run; `test/databasePerFile.ts` (a setup file) gives each
   test file its own copy and drops it after, so files run in parallel and
   never see each other's rows. Core: schema rules, the access matrix, audit
   and the app user's rights, the harness's own isolation check. Bot: the
-  router, lanes, backup and restore round trips, audit round trip.
+  router, lanes, backup and restore round trips, audit round trip. Site: a
+  real server that keeps serving after a request throws, and that gives up
+  without throwing when its port is taken.
 - The harness in `test/`: `forever.ts` has `resetForever` and factories with
   fixed UUIDs; `discord.ts` has minimal discord.js fakes (guild, members,
   channel, client, interactions) that record replies, updates and
@@ -275,7 +305,7 @@ import the bot.
   a failure only logs), `restore-from-backup` (only while the **Restore**
   workflow has set `RESTORE_BACKUP`; a failure only logs), `prisma migrate deploy`, then
   `grant-app-role`, then `deploy-commands`, then `deploy-emojis`, then the bot
-  as the app user. A failed command registration stops boot
+  as the app user, which also starts the site on Railway's `PORT`. A failed command registration stops boot
   (Railway retries); a failed emoji upload only logs, since icons are cosmetic.
 - Production is a separate Discord application from the dev bot, so the same
   token never runs in two places and neither clobbers the other's commands.
@@ -330,5 +360,6 @@ import the bot.
   PRs and pushes to `main`, then type-checks the tests and runs `npm test`;
   a second job builds the Docker image and runs its boot steps up to the
   bot (database choice, migrations on a scratch database, loading the
-  commands), since cloud sessions can't run Docker. Railway's **Wait for CI** is on, so a
+  commands), and starts the site from the image to check its health check
+  and security headers, since cloud sessions can't run Docker. Railway's **Wait for CI** is on, so a
   `production` deploy waits for those checks to pass.
