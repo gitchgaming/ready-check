@@ -528,7 +528,10 @@ describe("setTimezone", () => {
     expect((await prisma.person.findUniqueOrThrow({ where: { id: alice.id } })).timezone).toBe("Europe/London");
     const [row] = await audit("profile.timezone");
     expect(row).toMatchObject({ subjectIds: [alice.id], guildId: null });
-    expect(JSON.stringify(row!.change)).toContain("Europe/London");
+    // After the security review, the zone goes in AuditText (Forget me can clear it), not change.
+    expect(JSON.stringify(row!.change)).not.toContain("Europe/London");
+    const texts = await prisma.auditText.findMany({ where: { auditLogId: row!.id } });
+    expect(texts).toEqual([expect.objectContaining({ kind: "timezone", text: "Europe/London" })]);
   });
 
   it("clears it with null, so views use guild time", async () => {
