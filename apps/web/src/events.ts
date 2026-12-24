@@ -60,6 +60,11 @@ type Stream = {
   pendingAll: boolean;
   pendingGuilds: Set<string>;
   trailing?: ReturnType<typeof setTimeout>;
+  /**
+   * The last change announced before it opened. Earlier changes came before
+   * its ready, whose refetch already shows them, so they aren't sent to it.
+   */
+  since: number;
 };
 
 export type EventHub = {
@@ -86,7 +91,9 @@ export function eventRoutes(
   let nextId = 1;
   let stopListening: (() => void) | undefined;
   let heartbeat: ReturnType<typeof setInterval> | undefined;
-  let gathering: ChangeEvent[] = [];
+  let gathering: { event: ChangeEvent; seq: number }[] = [];
+  /** Numbers each change as it arrives, so a stream gets only those after it opened. */
+  let seq = 0;
   let gatherTimer: ReturnType<typeof setTimeout> | undefined;
   const opens = createRateLimiter({
     limit: config.opensPerWindow,
@@ -122,7 +129,7 @@ export function eventRoutes(
   const startHub = () => {
     if (stopListening) return;
     stopListening = onChange((event) => {
-      gathering.push(event);
+      gathering.push({ event, seq: ++seq });
       gatherTimer ??= setTimeout(() => {
         gatherTimer = undefined;
         const batch = gathering;
@@ -146,18 +153,21 @@ export function eventRoutes(
   }
 
   /** One batch of changes: sessions that ended close their streams; the rest become change messages. */
-  async function deliver(batch: ChangeEvent[]) {
+  async function deliver(batch: { event: ChangeEvent; seq: number }[]) {
     const endedSessions = new Set<string>();
     const endedPeople = new Set<string>();
-    const guildIds = new Set<string>();
-    const serverIds = new Set<string>();
-    for (const event of batch) {
+    // Each changed guild or server, with the number of its latest change.
+    const guildSeq = new Map<string, number>();
+    const serverSeq = new Map<string, number>();
+    for (const { event, seq: n } of batch) {
       if (event.kind === "sessionEnded") endedSessions.add(event.sessionId);
       else if (event.kind === "sessionsEnded") endedPeople.add(event.personId);
       else if (event.kind === "record") {
-        if (event.guildId) guildIds.add(event.guildId);
-      } else if (site.allowedServerIds.includes(event.serverId)) serverIds.add(event.serverId);
+        if (event.guildId) guildSeq.set(event.guildId, n);
+      } else if (site.allowedServerIds.includes(event.serverId)) serverSeq.set(event.serverId, n);
     }
+    const guildIds = new Set(guildSeq.keys());
+    const serverIds = new Set(serverSeq.keys());
     const closing: Promise<void>[] = [];
     for (const stream of streams.values()) {
       if (endedSessions.has(stream.found.sessionId) || endedPeople.has(stream.found.person.id)) {
@@ -173,7 +183,9 @@ export function eventRoutes(
       where: { OR: [{ id: { in: [...guildIds] } }, { serverId: { in: [...serverIds] } }] },
       select: { id: true, serverId: true },
     });
-    const changed = guilds.filter((g) => site.allowedServerIds.includes(g.serverId));
+    const changed = guilds
+      .filter((g) => site.allowedServerIds.includes(g.serverId))
+      .map((g) => ({ id: g.id, seq: Math.max(guildSeq.get(g.id) ?? 0, serverSeq.get(g.serverId) ?? 0) }));
     // A changed server with no guild yet only changes its owner's list of servers: they get all.
     // (A server with guilds sends its guild ids, so a busy server never makes its owner refetch everything.)
     const withGuild = new Set(guilds.map((g) => g.serverId));
@@ -195,15 +207,20 @@ export function eventRoutes(
         continue;
       }
       // Only the owner's list of servers changes when a server with no guild of theirs does.
-      const all = ownerServerIds.some((id) => site.directory.ready(id) && site.directory.ownerId(id) === found.discordId);
-      const visible: string[] = [];
-      if (!all) {
-        for (const guild of changed) {
-          if (await mayView(actor, guild.id)) visible.push(guild.id);
-        }
+      const owned = ownerServerIds.filter((id) => site.directory.ready(id) && site.directory.ownerId(id) === found.discordId);
+      const allSeq = Math.max(0, ...owned.map((id) => serverSeq.get(id) ?? 0));
+      const visible: { id: string; seq: number }[] = [];
+      for (const guild of changed) {
+        if (await mayView(actor, guild.id)) visible.push(guild);
       }
-      if (!all && visible.length === 0) continue;
-      for (const stream of list) queue(stream, all ? { all: true } : { guildIds: visible });
+      for (const stream of list) {
+        if (allSeq > stream.since) {
+          queue(stream, { all: true });
+          continue;
+        }
+        const ids = visible.filter((g) => g.seq > stream.since).map((g) => g.id);
+        if (ids.length > 0) queue(stream, { guildIds: ids });
+      }
     }
   }
 
@@ -312,6 +329,7 @@ export function eventRoutes(
         lastSentAt: 0,
         pendingAll: false,
         pendingGuilds: new Set(),
+        since: seq,
       };
       streams.set(stream.id, stream);
       startHub();

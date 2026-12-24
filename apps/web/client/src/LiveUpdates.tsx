@@ -42,7 +42,7 @@ export function LiveUpdates({
   onClosed,
 }: {
   children: ReactNode;
-  /** After any change from others (the gate re-reads the session while it says "starting"). */
+  /** After any change, and on every (re)connect (the gate re-reads the session while it says "starting"). */
   onChange?: () => void;
   onClosed: (reason: LiveClosedReason) => void;
 }) {
@@ -64,6 +64,8 @@ export function LiveUpdates({
       onClosed: (reason) => callbacks.current.onClosed(reason),
       invalidate: (change, fromOthers) => {
         invalidateFor(queries, change);
+        // On a (re)connect too: a cache may have warmed before the stream opened.
+        callbacks.current.onChange?.();
         if (!fromOthers) return;
         const ids = "all" in change ? ["*"] : change.guildIds;
         const until = Date.now() + MARK_MS;
@@ -74,7 +76,6 @@ export function LiveUpdates({
           announceTimer = undefined;
           setAnnouncement((a) => (a === text.live.updated ? `${text.live.updated}\u00a0` : text.live.updated));
         }, ANNOUNCE_MS);
-        callbacks.current.onChange?.();
         // Only if something had focus and the refetch removed it: focus its step's heading, without scrolling.
         const focused = document.activeElement;
         if (!focused || focused === document.body) return;
