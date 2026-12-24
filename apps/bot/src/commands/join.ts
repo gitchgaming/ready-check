@@ -37,7 +37,7 @@ import {
   withdrawRequest,
 } from "@ready-check/core/joins.js";
 import { SPECS } from "@ready-check/core/specs.js";
-import type { WowClass } from "@ready-check/core/generated/prisma/client.js";
+import type { GuildMember, WowClass } from "@ready-check/core/generated/prisma/client.js";
 import { memberDirectory } from "../lib/memberDirectory.js";
 import { personFor } from "../lib/people.js";
 import { frontPage } from "./site.js";
@@ -74,6 +74,8 @@ export const COMMITMENTS: Record<CommitmentPick, { name: string; hint: string; v
   freelancer: { name: "Freelancer", hint: "Fill in when free. You sign up for the raids that suit you.", value: "WHEN_FREE" },
 };
 
+const TYPE_NAMES = { RAIDER: "Raider", TRIAL: "Trial", FREE_LANCER: "Freelancer" } as const;
+
 export const TEXT = {
   noGuild: (link: string | undefined) =>
     `This server has no guild on Ready Check yet. The server's owner can set one up on ${link ? `[the site](${link})` : "the site (/site)"}.`,
@@ -97,6 +99,10 @@ export const TEXT = {
   wentWrong: "Something went wrong handling that.",
   nextHint: (needClass: boolean) => `-# Pick ${needClass ? "a class and a main spec" : "a main spec"} to go on.`,
   spotsNote: "-# Raiders get spots first. Freelancers fill the rest.",
+  cooldown: (guild: string, until: Date) =>
+    `Your last request to join ${guild} was declined. You can ask again <t:${Math.floor(until.getTime() / 1000)}:R>.`,
+  autoApproved: (guild: string, type: string) =>
+    [`## You're in ${guild} as a ${type}.`, "Say hi in the server, and add your alts with /profile (coming soon)."].join("\n"),
   sent: [
     "## Request sent",
     "An officer will review it. You'll get a DM from Ready Check when it's decided.",
@@ -194,7 +200,7 @@ export function classFromRoles(roleNames: string[]): WowClass | undefined {
   return found.size === 1 ? [...found][0] : undefined;
 }
 
-const specLabel = (cls: WowClass, spec: string) => {
+export const specLabel = (cls: WowClass, spec: string) => {
   const role = SPECS[cls].find((s) => s.spec === spec)?.role;
   return role === "HEALER" ? `${spec} (healer)` : role === "TANK" ? `${spec} (tank)` : `${spec} (damage)`;
 };
@@ -447,6 +453,7 @@ async function firstView(interaction: BaseInteraction, guildId: string) {
     const state = await joinState(directoryFor(interaction), actor, { guildId, fromServerId: serverId });
     if (!state.cacheReady) return message(TEXT.starting);
     if (state.standing === "PENDING") return pendingView(state.guild, state.requestedAt ?? new Date());
+    if (state.mayAskAgainAt) return message(TEXT.cooldown(escapeMarkdown(state.guild.name), state.mayAskAgainAt));
     if (state.standing !== "VISITOR") return message(TEXT.already(escapeMarkdown(state.guild.name)));
     const characters = actor.kind === "person" ? await ownCharacters(actor.person.id) : [];
     const cls = characters.length ? undefined : classFromRoles(memberRoleNames(interaction));
@@ -597,8 +604,9 @@ async function onForm(interaction: ModalSubmitInteraction, guild: { id: string; 
   }
 
   const actor = await actorFor(interaction);
+  let row: GuildMember;
   try {
-    await requestToJoin(directoryFor(interaction), actor, {
+    row = await requestToJoin(directoryFor(interaction), actor, {
       guildId: guild.id,
       fromServerId: interaction.guildId,
       commitment: COMMITMENTS[s.commitment].value,
@@ -629,12 +637,19 @@ async function onForm(interaction: ModalSubmitInteraction, guild: { id: string; 
       // Their characters changed since step 1: start step 1 again.
       return answer(interaction, await firstView(interaction, guild.id));
     }
+    if (err instanceof TooManyRequests && err.scope === "cooldown" && err.until) {
+      return answer(interaction, message(TEXT.cooldown(escapeMarkdown(guild.name), err.until)));
+    }
     if (err instanceof AlreadyPending || err instanceof AlreadyMember || (err instanceof AccessDenied && err.rule === "not-visitor")) {
       return answer(interaction, await firstView(interaction, guild.id));
     }
     const text = refusalText(err);
     if (text) return answer(interaction, message(text));
     throw err;
+  }
+  // E4: with auto-approve on, they're in already.
+  if (row.status === "APPROVED" && row.decidedType) {
+    return answer(interaction, message(TEXT.autoApproved(escapeMarkdown(guild.name), TYPE_NAMES[row.decidedType])));
   }
   await answer(interaction, message(TEXT.sent));
 }

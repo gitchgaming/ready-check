@@ -14,6 +14,7 @@ import { deployLabel, lanesEnabled, readDeployInfo } from "./lib/lanes.js";
 import { readReleaseInfo, releaseLabel } from "./lib/release.js";
 import { ensureMembersCached, markMembersCached, membersCached, siteDirectory } from "./lib/memberDirectory.js";
 import { announceServerChanges } from "./lib/serverChanges.js";
+import { startJoinPosts, sweepJoinPosts } from "./lib/joinPosts.js";
 import { siteUrl } from "@ready-check/web/config.js";
 import { allowedServerIdsFromEnv, logUnhandledRejections, startSite } from "@ready-check/web/start.js";
 
@@ -43,6 +44,8 @@ const site = await startSite({ directory, allowedServerIds });
 watchSiteAccess(client, { directory, allowedServerIds, endSessions: deleteSessionsFor });
 // Discord changes reach open pages as live updates (D6).
 announceServerChanges(client, { allowedServerIds, isWarm: membersCached });
+// Join requests reach their guild's officer channel, and decisions the person (E4).
+startJoinPosts(client);
 // On a deploy, open pages are told the site is restarting (so they
 // reconnect calmly) before the process ends; never more than 3 seconds.
 process.once("SIGTERM", () => {
@@ -94,6 +97,10 @@ client.once(Events.ClientReady, async (readyClient) => {
     await ensureMembersCached(guild)
       .then(() => markMembersCached(guild.id))
       .catch((err) => console.error("Member cache warmup failed:", err));
+    // Requests a restart left unposted, and the last day's decisions (E4).
+    await sweepJoinPosts(readyClient, guild.id).catch((err) =>
+      console.error(`Join post sweep failed: ${err instanceof Error ? err.name : typeof err}`),
+    );
   }
   const logGuilds = () => console.log(describeGuilds(readyClient.guilds.cache.values()));
   logGuilds();

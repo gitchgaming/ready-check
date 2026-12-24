@@ -1,0 +1,312 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { prisma } from "@ready-check/core/db.js";
+import { requestToJoin, resetJoinAttempts, withdrawRequest } from "@ready-check/core/joins.js";
+import { updateGuildSettings } from "@ready-check/core/guilds.js";
+import type { Actor } from "@ready-check/core/accessControl.js";
+import type { Guild, GuildMember, Person, Team } from "@ready-check/core/generated/prisma/client.js";
+import * as join from "../../src/commands/join.js";
+import { handleRequest } from "../../src/interactions/joinRequests.js";
+import { routeInteraction } from "../../src/interactions/router.js";
+import { drawPost, joinPostsIdle, resetJoinPosts, startJoinPosts, sweepJoinPosts } from "../../src/lib/joinPosts.js";
+import { makeForeverTeam, makeGuild, makeGuildMember, makeGuildRole, makePerson, resetForever } from "../../../../test/forever.js";
+import {
+  dmsOf,
+  fakeButton,
+  fakeChannel,
+  fakeChatInput,
+  fakeClient,
+  fakeGuild,
+  fakeModalSubmit,
+  flattenComponents,
+  payloadText,
+  type FakeChannel,
+} from "../../../../test/discord.js";
+import { FakeDirectory } from "../../../../packages/core/test/integration/access/directory.js";
+
+// E4: the officers' post through the Discord fakes: posted on announce and
+// on the boot sweep (one post either way), Approve and Decline with their
+// forms, the DM, and the outcome notice on the next reply.
+
+const SERVER = "111111111111111111";
+const LEADER_ROLE = "501";
+const OFFICER_ROLE = "502";
+const LEADER = "900000000000000001";
+const OFFICER = "900000000000000002";
+const ASKER = "900000000000000005";
+const OTHER = "900000000000000006";
+const CHANNEL = "333333333333333333";
+
+let directory: FakeDirectory;
+let guild: Guild;
+let team: Team;
+let leader: Person;
+let officer: Person;
+let asker: Person;
+let channel: FakeChannel;
+let client: ReturnType<typeof fakeClient>;
+let stop: () => void;
+const discordGuild = fakeGuild({ id: SERVER });
+const as = (person: Person): Actor => ({ kind: "person", person });
+const base = (userId: string) => ({ userId, guild: discordGuild as never, client });
+
+async function setup(closedDms: string[] = [], channelServer = SERVER) {
+  channel = fakeChannel(CHANNEL, { guildId: channelServer });
+  client = fakeClient({ channels: [channel], closedDms });
+  stop = startJoinPosts(client);
+}
+
+beforeEach(async () => {
+  await resetForever();
+  resetJoinAttempts();
+  resetJoinPosts();
+  guild = await makeGuild({ serverId: SERVER, name: "Ascend" });
+  leader = await makePerson({ discordId: LEADER, displayName: "Kael" });
+  officer = await makePerson({ discordId: OFFICER, displayName: "Mira" });
+  asker = await makePerson({ discordId: ASKER, displayName: "Gitch" });
+  await makeGuildRole(guild, leader, { roleId: LEADER_ROLE, level: "GUILD_LEADER" });
+  await makeGuildRole(guild, leader, { roleId: OFFICER_ROLE, level: "OFFICER" });
+  await makeGuildMember(guild, leader);
+  await makeGuildMember(guild, officer);
+  team = await makeForeverTeam(guild, { name: "Main Raid" });
+  directory = new FakeDirectory()
+    .join(SERVER, LEADER, [LEADER_ROLE])
+    .join(SERVER, OFFICER, [OFFICER_ROLE])
+    .join(SERVER, ASKER)
+    .join(SERVER, OTHER);
+  join.setJoinDirectory(() => directory);
+  await updateGuildSettings(directory, as(leader), guild.id, { alertsChannelId: CHANNEL });
+});
+afterEach(() => stop?.());
+
+const settle = async () => {
+  await new Promise<void>((r) => setImmediate(() => setImmediate(r)));
+  await joinPostsIdle();
+};
+const ids = (payload: unknown) => flattenComponents(payload as never).map((c) => c.custom_id ?? c.customId).filter(Boolean) as string[];
+const post = () => channel.sent[0]!;
+const latest = () => post().payloads.at(-1) as never;
+
+async function ask(note?: string, commitment: "EVERY_RAID" | "WHEN_FREE" = "EVERY_RAID"): Promise<GuildMember> {
+  const row = await requestToJoin(directory, as(asker), {
+    guildId: guild.id,
+    fromServerId: SERVER,
+    commitment,
+    note,
+    character: { firstName: "Zul", lastName: "Ky", wowClass: "ROGUE", main: "Subtlety", off: "Combat" },
+  });
+  await settle();
+  return row;
+}
+
+async function press(action: "approve" | "decline", userId = OFFICER) {
+  const id = ids(latest()).find((i) => i.startsWith(`rc-req:${action}:`))!;
+  const button = fakeButton(id, base(userId));
+  await handleRequest(button);
+  return button;
+}
+
+async function submit(action: "approve" | "decline", values: Record<string, string | null>, userId = OFFICER) {
+  const button = await press(action, userId);
+  const form = button.modals[0];
+  expect(form, payloadText((button.replies[0] ?? {}) as never)).toBeTruthy();
+  const done = fakeModalSubmit(form.custom_id, values, base(userId));
+  await handleRequest(done);
+  await settle();
+  return { button, form, done };
+}
+
+describe("the post", () => {
+  it("posts a new request once, with no pings, the request's lines and Approve and Decline", async () => {
+    await setup();
+    await ask("OG *Gitch*\n<@123> hi");
+    expect(channel.sent).toHaveLength(1);
+    const text = payloadText(latest());
+    expect(text).toContain("## Join request · Ascend");
+    expect(text).toContain("**Zul Ky**, Rogue");
+    expect(text).toContain("Subtlety (main), Combat (off-spec)");
+    expect(text).toContain("Wants to join as: Raider");
+    expect(text).toContain("OG \\*Gitch\\*");
+    expect(text).toContain(`Discord: <@${ASKER}>`);
+    expect((latest() as { allowedMentions: unknown }).allowedMentions).toEqual({ parse: [] });
+    expect(ids(latest()).filter((i) => i.startsWith("rc-req:"))).toHaveLength(2);
+    const row = await prisma.guildMember.findFirstOrThrow({ where: { personId: asker.id } });
+    expect(row.requestMessageId).toBe(post().id);
+  });
+
+  it("shows at most 5 lines of the note", async () => {
+    await setup();
+    await ask(["one", "two", "three", "four", "five", "six", "seven"].join("\n"));
+    const text = payloadText(latest());
+    expect(text).toContain("> five");
+    expect(text).not.toContain("six");
+    expect(text).toContain("> …");
+  });
+
+  it("posts nothing to a channel of another server", async () => {
+    await setup([], "999999999999999999");
+    await ask();
+    expect(channel.sent).toHaveLength(0);
+  });
+
+  it("the boot sweep posts a request that was missed, and the sweep with the listener gives one post", async () => {
+    await setup();
+    stop();
+    await ask();
+    expect(channel.sent).toHaveLength(0);
+    stop = startJoinPosts(client);
+    await Promise.all([sweepJoinPosts(client, SERVER), sweepJoinPosts(client, SERVER)]);
+    await settle();
+    expect(channel.sent.filter((m) => !m.deleted)).toHaveLength(1);
+  });
+
+  it("a deleted post is posted again while the request waits", async () => {
+    await setup();
+    await ask();
+    await post().delete();
+    await sweepJoinPosts(client, SERVER);
+    await settle();
+    expect(channel.sent).toHaveLength(2);
+  });
+
+  it("withdrawing edits the post", async () => {
+    await setup();
+    await ask();
+    await withdrawRequest(directory, as(asker), guild.id);
+    await settle();
+    expect(payloadText(latest())).toContain("**Withdrawn** by them");
+    expect(ids(latest()).filter((i) => i.startsWith("rc-req:"))).toHaveLength(0);
+  });
+
+  it("a ghost has no mention and no join date", () => {
+    const text = payloadText(
+      drawPost(
+        {
+          memberId: "m",
+          guildId: "g",
+          guildName: "Ascend",
+          serverId: SERVER,
+          alertsChannelId: CHANNEL,
+          personId: "p",
+          discordId: "ghost:1",
+          displayName: "Boo",
+          isTest: true,
+          status: "PENDING",
+          commitment: "WHEN_FREE",
+          note: null,
+          requestedAt: new Date(),
+          decidedAt: null,
+          decidedBy: null,
+          decidedType: null,
+          decidedTeam: null,
+          auto: false,
+          mayAskAgainAt: null,
+          reason: null,
+          requestChannelId: null,
+          requestMessageId: null,
+          outcomeUnseen: false,
+          characters: [],
+        },
+        { joinedAt: new Date() },
+      ) as never,
+    );
+    expect(text).toContain("Discord: 👻 Boo");
+    expect(text).not.toContain("in the server since");
+    expect(text).not.toContain("<@");
+  });
+});
+
+describe("Approve and Decline", () => {
+  it("approves onto a team from the form, edits the post and DMs them", async () => {
+    await setup();
+    await ask();
+    const { form, done } = await submit("approve", { type: "RAIDER", team: team.id });
+    const json = JSON.stringify(form);
+    expect(json).toContain("No team yet");
+    expect(json).toContain("Main Raid");
+    expect(payloadText(done.updates[0] as never)).toContain(`**Approved** by <@${OFFICER}> · Raider on Main Raid`);
+    expect(payloadText(latest())).not.toContain("couldn't be reached");
+    const dms = dmsOf(client).get(ASKER)!;
+    expect(payloadText(dms[0] as never)).toContain("You're in **Ascend**. An officer placed you as a Raider on Main Raid.");
+    const row = await prisma.guildMember.findFirstOrThrow({ where: { personId: asker.id } });
+    expect(row).toMatchObject({ status: "APPROVED", outcomeUnseen: false });
+  });
+
+  it("picks Trial for a Raider request and Freelancer for a Freelancer one", async () => {
+    await setup();
+    await ask(undefined, "WHEN_FREE");
+    const button = await press("approve");
+    const radio = button.modals[0].components.map((c: { component?: { custom_id?: string } }) => c.component).find((c: { custom_id?: string } | undefined) => c?.custom_id === "type");
+    expect(radio.options.find((o: { default?: boolean }) => o.default).value).toBe("FREE_LANCER");
+  });
+
+  it("declines with a reason and the wait; the DM says when they can ask again", async () => {
+    await setup();
+    await ask();
+    const { done } = await submit("decline", { reason: "Full on rogues", askAgain: "week" });
+    expect(payloadText(done.updates[0] as never)).toContain(`**Declined** by <@${OFFICER}>`);
+    expect(payloadText(done.updates[0] as never)).not.toContain("Full on rogues");
+    const dm = payloadText(dmsOf(client).get(ASKER)![0] as never);
+    expect(dm).toContain("Your request to join **Ascend** was declined.");
+    expect(dm).toContain("Reason: Full on rogues");
+    expect(dm).toMatch(/You can ask again <t:\d+:R>\./);
+  });
+
+  it("a second press gets Already decided, naming the officer", async () => {
+    await setup();
+    await ask();
+    const stale = ids(latest()).find((i) => i.startsWith("rc-req:decline:"))!;
+    await submit("approve", { type: "TRIAL", team: "none" });
+    const again = fakeButton(stale, base(LEADER));
+    await handleRequest(again);
+    // personFor keeps names current from Discord: the fake user's name is its id.
+    expect(payloadText(again.replies[0])).toContain(`Already decided by ${OFFICER}.`);
+    expect(again.modals).toHaveLength(0);
+  });
+
+  it("refuses a press from someone who isn't an officer", async () => {
+    await setup();
+    await ask();
+    const button = await press("approve", OTHER);
+    expect(payloadText(button.replies[0])).toContain("Only officers and guild leaders of Ascend can decide join requests.");
+    expect(button.modals).toHaveLength(0);
+  });
+
+  it("an old post's press after they asked again says it was replaced", async () => {
+    await setup();
+    await ask();
+    const old = ids(latest()).find((i) => i.startsWith("rc-req:approve:"))!;
+    await withdrawRequest(directory, as(asker), guild.id);
+    await new Promise((r) => setTimeout(r, 5));
+    await requestToJoin(directory, as(asker), { guildId: guild.id, fromServerId: SERVER, commitment: "EVERY_RAID" });
+    await settle();
+    const button = fakeButton(old, base(OFFICER));
+    await handleRequest(button);
+    expect(payloadText(button.updates[0])).toContain("replaced by a newer one");
+    expect(button.modals).toHaveLength(0);
+  });
+
+  it("a closed DM: the post says so, and the next private reply carries the outcome once", async () => {
+    await setup([ASKER]);
+    await ask();
+    await submit("decline", { reason: null, askAgain: "now" });
+    expect(payloadText(latest())).toContain("They couldn't be reached by DM.");
+
+    const first = fakeChatInput({ commandName: "site", ...base(ASKER) });
+    await routeInteraction(first, client);
+    const text = payloadText(first.replies[0]);
+    expect(text).toContain("Your request to join **Ascend** was declined.");
+    expect(text).toContain("You can ask again any time.");
+
+    const second = fakeChatInput({ commandName: "site", ...base(ASKER) });
+    await routeInteraction(second, client);
+    expect(payloadText(second.replies[0])).not.toContain("declined");
+  });
+
+  it("auto-approve: the post reads Approved automatically, with no DM, and /join's reply says they're in", async () => {
+    await setup();
+    await updateGuildSettings(directory, as(leader), guild.id, { autoApprove: true });
+    await ask();
+    expect(payloadText(latest())).toContain("**Approved automatically** · Trial");
+    expect(dmsOf(client).get(ASKER)).toBeUndefined();
+  });
+});

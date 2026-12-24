@@ -210,6 +210,8 @@ export interface JoinState {
   cacheReady: boolean;
   /** When their pending request was sent. */
   requestedAt?: Date;
+  /** E4: while a decline's wait runs, when they may ask again. */
+  mayAskAgainAt?: Date;
 }
 
 /** What /join should show this person for this guild. Someone who never asked reads as a visitor. */
@@ -228,6 +230,8 @@ export async function joinState(
     standing,
     cacheReady,
     requestedAt: row?.status === "PENDING" ? row.requestedAt : undefined,
+    mayAskAgainAt:
+      row?.status === "DECLINED" && row.mayAskAgainAt && row.mayAskAgainAt.getTime() > Date.now() ? row.mayAskAgainAt : undefined,
   };
 }
 
@@ -702,13 +706,13 @@ export async function waitingOutcomes(discordId: string): Promise<string[]> {
   return rows.map((r) => r.id);
 }
 
-/** For the boot sweep: a server's pending requests with no post yet, and its requests decided in the last day. */
+/** For the boot sweep: a server's pending requests (posted or not) and its posted requests decided in the last day. */
 export async function requestsToRedraw(serverId: string, now = new Date()): Promise<string[]> {
   const rows = await prisma.guildMember.findMany({
     where: {
       guild: { serverId, alertsChannelId: { not: null } },
       OR: [
-        { status: "PENDING", requestMessageId: null },
+        { status: "PENDING" },
         { requestMessageId: { not: null }, decidedAt: { gte: new Date(now.getTime() - DAY) } },
       ],
     },

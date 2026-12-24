@@ -1,0 +1,314 @@
+import {
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  ContainerBuilder,
+  MessageFlags,
+  escapeMarkdown,
+  type Client,
+} from "discord.js";
+import { onChange } from "@ready-check/core/changes.js";
+import {
+  POST_ACTIONS,
+  forgetRequestPost,
+  outcomeDelivered,
+  recordRequestPost,
+  requestForPost,
+  requestsToRedraw,
+  waitingOutcomes,
+  type RequestForPost,
+} from "@ready-check/core/joins.js";
+import type { TeamMemberType } from "@ready-check/core/generated/prisma/client.js";
+import { CLASS_LABELS, specLabel } from "../commands/join.js";
+import { mentionFor } from "./ghostGuard.js";
+
+// E4: each join request's post in the guild's officer channel, and the
+// outcome for the person (a DM, or a notice on their next new reply).
+// Every draw reads the request's current state (requestForPost, the system
+// job join.notify), never the event, and post work is serialised per
+// request in-process, so the listener and the boot sweep at once give one
+// post. The contract is /mnt/project-files/rework/e4-approve-contract.md.
+
+export const REQ_PREFIX = "rc-req:";
+const NO_PINGS = { parse: [] as never[] };
+const NOTE_LINES = 5;
+const HOUR = 60 * 60 * 1000;
+/** Discord's "Unknown Message". */
+const UNKNOWN_MESSAGE = 10008;
+
+export const TYPE_LABELS: Record<TeamMemberType, string> = { RAIDER: "Raider", TRIAL: "Trial", FREE_LANCER: "Freelancer" };
+
+const ts = (d: Date, style = "R") => `<t:${Math.floor(d.getTime() / 1000)}:${style}>`;
+
+/** A button or form id for this request: rc-req:<action>:<memberId>:<requestedAt ms>. */
+export const reqId = (action: string, r: { memberId: string; requestedAt: Date }) =>
+  `${REQ_PREFIX}${action}:${r.memberId}:${r.requestedAt.getTime()}`;
+
+/** The note, escaped, at most 5 lines, as a quote. */
+function noteLines(note: string): string {
+  const lines = note.split("\n");
+  const shown = lines.slice(0, NOTE_LINES).map((l) => `> ${escapeMarkdown(l)}`);
+  if (lines.length > NOTE_LINES) shown.push("> …");
+  return `Note:\n${shown.join("\n")}`;
+}
+
+/** Where they'll be, for the decision line and the DM: "Trial on Main Raid" or "Trial". */
+const placeText = (r: RequestForPost) =>
+  r.decidedType ? `${TYPE_LABELS[r.decidedType]}${r.decidedTeam ? ` on ${escapeMarkdown(r.decidedTeam.name)}` : ""}` : "";
+
+/** The decision line under the request, or undefined while it's waiting. */
+function decisionLine(r: RequestForPost, dmFailed: boolean): string | undefined {
+  let line: string;
+  if (r.status === "PENDING") return undefined;
+  if (r.status === "APPROVED" && r.auto) line = `**Approved automatically** · ${placeText(r)} · no team yet`;
+  else if (r.status === "APPROVED") {
+    line = `**Approved** by ${r.decidedBy ? mentionFor(r.decidedBy) : "an officer"} · ${r.decidedTeam ? placeText(r) : `${placeText(r)} · no team yet`}`;
+  } else if (r.status === "DECLINED") line = `**Declined** by ${r.decidedBy ? mentionFor(r.decidedBy) : "an officer"}`;
+  else if (r.status === "WITHDRAWN") line = "**Withdrawn** by them";
+  else line = "**No longer waiting**";
+  if (dmFailed) line += "\n-# They couldn't be reached by DM.";
+  return line;
+}
+
+export interface DrawOptions {
+  /** The member's server join date, from the cache (never for a ghost). */
+  joinedAt?: Date | null;
+  /** The decision's DM didn't go. */
+  dmFailed?: boolean;
+}
+
+/** The officers' post for one request, drawn from its current state. */
+export function drawPost(r: RequestForPost, options: DrawOptions = {}) {
+  const lines = [`## Join request · ${escapeMarkdown(r.guildName)}`];
+  const many = r.characters.length > 1;
+  r.characters.forEach((c, i) => {
+    const cls = CLASS_LABELS[c.class as keyof typeof CLASS_LABELS] ?? c.class;
+    const name = `**${escapeMarkdown(`${c.firstName} ${c.lastName}`)}**, ${cls}`;
+    if (many) {
+      lines.push(`${name}${i === 0 ? " (main)" : ""}${c.main ? ` · ${c.main}` : ""}`);
+    } else {
+      lines.push(name);
+      const specs = [c.main && `${c.main} (main)`, c.off && `${c.off} (off-spec)`].filter(Boolean);
+      if (specs.length) lines.push(specs.join(", "));
+    }
+  });
+  lines.push(`Wants to join as: ${r.commitment === "EVERY_RAID" ? "Raider" : "Freelancer"}`);
+  if (r.note) lines.push(noteLines(r.note));
+  const since = !r.isTest && options.joinedAt ? ` · in the server since ${ts(options.joinedAt)}` : "";
+  lines.push(`Discord: ${mentionFor(r)}${since}`);
+
+  const box = new ContainerBuilder().addTextDisplayComponents((t) => t.setContent(lines.join("\n")));
+  const decided = decisionLine(r, options.dmFailed ?? false);
+  if (decided) box.addTextDisplayComponents((t) => t.setContent(decided));
+  else {
+    box.addActionRowComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder().setCustomId(reqId("approve", r)).setLabel("Approve").setStyle(ButtonStyle.Success),
+        new ButtonBuilder().setCustomId(reqId("decline", r)).setLabel("Decline").setStyle(ButtonStyle.Danger),
+      ),
+    );
+  }
+  return { components: [box], flags: MessageFlags.IsComponentsV2 as const, allowedMentions: NO_PINGS };
+}
+
+/** What an old post says once its person asked again: the new request has its own post. */
+export function replacedPost() {
+  const box = new ContainerBuilder().addTextDisplayComponents((t) =>
+    t.setContent("**This request was replaced by a newer one.** It has its own post."),
+  );
+  return { components: [box], flags: MessageFlags.IsComponentsV2 as const, allowedMentions: NO_PINGS };
+}
+
+/** The outcome, as the person reads it (a DM, or the notice on their next reply). */
+export function outcomeText(r: RequestForPost): string | undefined {
+  const guild = `**${escapeMarkdown(r.guildName)}**`;
+  if (r.status === "APPROVED") {
+    const where = r.decidedTeam
+      ? `You're in ${guild}. An officer placed you as a ${placeText(r)}.`
+      : `You're in ${guild}${r.decidedType ? ` as a ${TYPE_LABELS[r.decidedType]}` : ""}. An officer will place you on a team soon.`;
+    return `${where}\nSay hi in the server, and add your alts with /profile (coming soon).`;
+  }
+  if (r.status === "DECLINED") {
+    const lines = [`Your request to join ${guild} was declined.`];
+    if (r.reason) lines.push(`Reason: ${escapeMarkdown(r.reason)}`);
+    const again = r.mayAskAgainAt && r.mayAskAgainAt.getTime() > Date.now() ? ts(r.mayAskAgainAt) : undefined;
+    lines.push(again ? `You can ask again ${again}.` : "You can ask again any time.");
+    return lines.join("\n");
+  }
+  return undefined;
+}
+
+const outcomeBox = (text: string) => new ContainerBuilder().addTextDisplayComponents((t) => t.setContent(text));
+
+// ---------------------------------------------------------------- posting
+
+/** DMs that didn't go, by request and decision time, so redraws keep the post's line. */
+const failedDms = new Set<string>();
+const dmKey = (r: RequestForPost) => `${r.memberId}:${r.decidedAt?.getTime()}`;
+const dmFailed = (r: RequestForPost) =>
+  r.outcomeUnseen && !r.isTest && r.decidedBy !== null && r.decidedAt !== null &&
+  (failedDms.has(dmKey(r)) || Date.now() - r.decidedAt.getTime() > 5 * 60 * 1000);
+
+/** Post work per request, one at a time, in order (a promise chain per id). */
+const queues = new Map<string, Promise<void>>();
+
+function enqueue(memberId: string, work: () => Promise<void>): Promise<void> {
+  const next = (queues.get(memberId) ?? Promise.resolve()).then(work).catch((err: unknown) => {
+    console.error(`Join post work failed: ${err instanceof Error ? err.name : typeof err}`);
+  });
+  queues.set(memberId, next);
+  void next.finally(() => {
+    if (queues.get(memberId) === next) queues.delete(memberId);
+  });
+  return next;
+}
+
+/** Waits for every queued post (tests). */
+export async function joinPostsIdle(): Promise<void> {
+  while (queues.size) await Promise.all([...queues.values()]);
+}
+
+/** Forgets failed DMs (tests). */
+export function resetJoinPosts(): void {
+  failedDms.clear();
+}
+
+type Sendable = {
+  id: string;
+  guildId?: string | null;
+  send(payload: unknown): Promise<{ id: string; delete(): Promise<unknown> }>;
+  messages: { fetch(id: string): Promise<{ edit(payload: unknown): Promise<unknown> }> };
+};
+
+async function sendableChannel(client: Client, channelId: string): Promise<Sendable | undefined> {
+  const channel = (await client.channels.fetch(channelId).catch(() => null)) as unknown;
+  if (!channel || typeof channel !== "object" || !("send" in channel) || !("messages" in channel)) return undefined;
+  return channel as Sendable;
+}
+
+const joinedAt = (client: Client, r: RequestForPost): Date | null =>
+  r.isTest ? null : (client.guilds.cache.get(r.serverId)?.members.cache.get(r.discordId)?.joinedAt ?? null);
+
+const discordCode = (err: unknown): unknown => (err && typeof err === "object" && "code" in err ? err.code : undefined);
+
+/** Tells the person the outcome by DM, once; a ghost never gets one. */
+async function sendOutcome(client: Client, r: RequestForPost): Promise<void> {
+  if (r.isTest || !r.outcomeUnseen || !r.decidedAt || r.auto) return;
+  const text = outcomeText(r);
+  if (!text) return;
+  try {
+    const user = await client.users.fetch(r.discordId);
+    await user.send({ components: [outcomeBox(text)], flags: MessageFlags.IsComponentsV2, allowedMentions: NO_PINGS });
+    await outcomeDelivered(r.memberId, r.decidedAt);
+  } catch {
+    failedDms.add(dmKey(r));
+    console.warn("A join outcome couldn't be sent by DM; it waits for their next reply.");
+  }
+}
+
+/** Brings one request's post up to date (posting it, if it has none and should), and DMs a decision. */
+async function sync(client: Client, memberId: string, notify: boolean): Promise<void> {
+  let r = await requestForPost(memberId);
+  if (!r) return;
+  if (notify) {
+    await sendOutcome(client, r);
+    r = (await requestForPost(memberId)) ?? r;
+  }
+  const payload = drawPost(r, { joinedAt: joinedAt(client, r), dmFailed: dmFailed(r) });
+
+  if (r.requestMessageId && r.requestChannelId) {
+    const channel = await sendableChannel(client, r.requestChannelId);
+    if (channel) {
+      try {
+        const message = await channel.messages.fetch(r.requestMessageId);
+        await message.edit(payload);
+        return;
+      } catch (err) {
+        if (discordCode(err) !== UNKNOWN_MESSAGE) throw err;
+      }
+    }
+    // The post is gone (deleted, or its channel): forget it, and post again while it waits.
+    await forgetRequestPost(r.memberId, r.requestMessageId);
+    if (r.status !== "PENDING") return;
+  }
+
+  const fresh = r.status === "PENDING" || (r.status === "APPROVED" && r.auto) || (r.status !== "WITHDRAWN" && Date.now() - r.requestedAt.getTime() < HOUR);
+  if (!fresh || !r.alertsChannelId) return;
+  const channel = await sendableChannel(client, r.alertsChannelId);
+  // The channel must be the guild's own server's (security): else nothing is posted.
+  if (!channel || channel.guildId !== r.serverId) {
+    console.warn("A join request wasn't posted: the officer channel is missing or not in the guild's server.");
+    return;
+  }
+  const message = await channel.send(payload);
+  if (!(await recordRequestPost(r.memberId, r.requestedAt, channel.id, message.id))) {
+    // Another post won, or the request was replaced meanwhile: one post only.
+    await message.delete().catch(() => undefined);
+  }
+}
+
+/** Queues a redraw of one request's post (a stale press, a refused decision). */
+export function redrawPost(client: Client, memberId: string): Promise<void> {
+  return enqueue(memberId, () => sync(client, memberId, false));
+}
+
+/** A request's post as it stands now, for a form's `update` of the post; undefined if it's gone. */
+export async function currentPost(client: Client, memberId: string) {
+  const r = await requestForPost(memberId);
+  return r ? drawPost(r, { joinedAt: joinedAt(client, r), dmFailed: dmFailed(r) }) : undefined;
+}
+
+/** The request's guild and who asked, for a press's checks and the forms' titles. */
+export async function requestSummary(memberId: string) {
+  const r = await requestForPost(memberId);
+  if (!r) return undefined;
+  const main = r.characters[0];
+  return {
+    guildId: r.guildId,
+    guildName: r.guildName,
+    status: r.status,
+    commitment: r.commitment,
+    requestedAt: r.requestedAt,
+    name: main ? `${main.firstName} ${main.lastName}` : r.displayName,
+  };
+}
+
+/** Follows every request change; returns a function that stops. */
+export function startJoinPosts(client: Client): () => void {
+  return onChange((event) => {
+    if (event.kind !== "record" || !(POST_ACTIONS as readonly string[]).includes(event.action)) return;
+    const memberId = event.targetIds[0];
+    if (!memberId) return;
+    const notify = event.action === "join.approve" || event.action === "join.decline";
+    return enqueue(memberId, () => sync(client, memberId, notify));
+  });
+}
+
+/** Once a server's cache is warm: posts its waiting requests that have no post, and redraws the last day's decisions. */
+export async function sweepJoinPosts(client: Client, serverId: string): Promise<void> {
+  const ids = await requestsToRedraw(serverId);
+  await Promise.all(ids.map((id) => enqueue(id, () => sync(client, id, false))));
+}
+
+// ---------------------------------------------------------------- the notice on the next reply
+
+/**
+ * The person's outcomes that no DM delivered, as containers for the top of
+ * their next new reply, and a function to call once that reply was sent.
+ */
+export async function outcomeNotices(discordId: string): Promise<{ boxes: ContainerBuilder[]; delivered: () => Promise<void> } | undefined> {
+  const ids = await waitingOutcomes(discordId);
+  if (ids.length === 0) return undefined;
+  const shown: RequestForPost[] = [];
+  for (const id of ids) {
+    const r = await requestForPost(id);
+    if (r && r.decidedAt && outcomeText(r)) shown.push(r);
+  }
+  if (shown.length === 0) return undefined;
+  return {
+    boxes: shown.map((r) => outcomeBox(outcomeText(r)!)),
+    delivered: async () => {
+      for (const r of shown) await outcomeDelivered(r.memberId, r.decidedAt!);
+    },
+  };
+}
