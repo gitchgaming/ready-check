@@ -7,6 +7,7 @@ import { guardedRoute, provideSiteContext } from "./access.js";
 import { authRoutes, type SiteAuth } from "./auth/routes.js";
 import { EMPTY_DIRECTORY, type SiteDirectory } from "./directory.js";
 import { homeRoutes } from "./home.js";
+import { setupRoutes, type EndSessions } from "./setup.js";
 import { originGuard } from "./guards.js";
 import { API_LIMIT, rateLimitGuard } from "./rateLimit.js";
 import { applySecurityHeaders } from "./headers.js";
@@ -40,6 +41,8 @@ export type SiteOptions = {
   directory?: SiteDirectory;
   /** ALLOWED_SERVER_IDS, parsed once at startup (D4); empty, nobody gets in. */
   allowedServerIds?: readonly string[];
+  /** What ends former holders' sessions after a role change (D5); core's endSessionsIfRefused by default. */
+  endSessionsIfRefused?: EndSessions;
 };
 
 /**
@@ -78,6 +81,7 @@ export function createSite(options: SiteOptions = {}): Hono {
 
   authRoutes(app, options.auth);
   homeRoutes(app);
+  setupRoutes(app, options.endSessionsIfRefused);
   options.routes?.(app);
 
   // Any other /api path is a 404, and nothing under /api or /auth is ever

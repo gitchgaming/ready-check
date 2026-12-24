@@ -1,0 +1,324 @@
+import type { Context, Hono } from "hono";
+import { z } from "zod";
+import { AccessDenied, checkAccess, guildStanding, type Target } from "@ready-check/core/accessControl.js";
+import { prisma } from "@ready-check/core/db.js";
+import { GuildNameTaken, InvalidGuildInput, createGuild, updateGuildBasics } from "@ready-check/core/guilds.js";
+import {
+  MappingConflict,
+  RoleNotMappable,
+  mapGuildRole,
+  mappingRefusal,
+  personIdsHolding,
+  unmapGuildRole,
+} from "@ready-check/core/guildRoles.js";
+import { accessAfterUnmap, endSessionsIfRefused, errorName } from "@ready-check/core/siteAccess.js";
+import type { Guild, GuildRoleLevel } from "@ready-check/core/generated/prisma/client.js";
+import { actorFor, guardedRoute, signedIn, siteContext, siteReason } from "./access.js";
+import type { SiteDirectory } from "./directory.js";
+
+// D5: the guild setup page's API. Every route is guarded (guardedRoute:
+// 401, then 403, then the route's own 400s), a hostile id never reaches the
+// database as anything but the nil UUID or a checked snowflake, a bad value
+// is never echoed, and a role's holders are named only by the holders
+// route, never with a ghost.
+
+/** Ends the sessions of people a change may have refused (core's endSessionsIfRefused; tests pass a fake). */
+export type EndSessions = (
+  personIds: Iterable<string>,
+  options: { directory: SiteDirectory; allowedServerIds: readonly string[] },
+) => Promise<unknown>;
+
+/** The most holders the holders route names; the rest are counted. */
+export const HOLDERS_SHOWN = 50;
+
+const NIL_UUID = "00000000-0000-0000-0000-000000000000";
+const snowflake = z.string().regex(/^\d{17,20}$/);
+const uuid = z.uuid();
+
+/** The path's guild id, or the nil UUID (no guild has it) when it isn't a UUID: access then refuses it. */
+function guildIdParam(c: Context): string {
+  const parsed = uuid.safeParse(c.req.param("guildId"));
+  return parsed.success ? parsed.data : NIL_UUID;
+}
+
+const guildTarget = (c: Context): Target => ({ guildId: guildIdParam(c) });
+
+/** The path's role id, or undefined when it isn't a snowflake (the route answers 400). */
+function roleIdParam(c: Context): string | undefined {
+  const parsed = snowflake.safeParse(c.req.param("roleId"));
+  return parsed.success ? parsed.data : undefined;
+}
+
+const invalid = (c: Context, field: string) => c.json({ error: "invalid", field }, 400);
+const notFound = (c: Context) => c.json({ error: "not_found" }, 404);
+
+/** The request's JSON object, or undefined when it isn't one. */
+async function jsonObject(c: Context): Promise<Record<string, unknown> | undefined> {
+  try {
+    const body: unknown = await c.req.json();
+    return body && typeof body === "object" && !Array.isArray(body) ? (body as Record<string, unknown>) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const guildJson = (guild: Guild) => ({ id: guild.id, name: guild.name, timezone: guild.timezone, serverId: guild.serverId });
+
+/** A core refusal or validation error as the API's answer; anything else is a 500. */
+function answerError(c: Context, err: unknown) {
+  if (err instanceof AccessDenied) return c.json({ error: "not_allowed", reason: siteReason(err.rule) }, 403);
+  if (err instanceof InvalidGuildInput) return invalid(c, err.field);
+  if (err instanceof GuildNameTaken) return c.json({ error: "name_taken" }, 409);
+  if (err instanceof RoleNotMappable) return c.json({ error: "not_mappable", reason: err.reason }, 422);
+  if (err instanceof MappingConflict) return c.json({ error: "conflict" }, 409);
+  throw err;
+}
+
+/** The guild the route names; guardedRoute has already checked it exists and is in a listed server. */
+const routeGuild = (c: Context) => prisma.guild.findUniqueOrThrow({ where: { id: guildIdParam(c) }, include: { roles: true } });
+
+export function setupRoutes(app: Hono, endSessions: EndSessions = endSessionsIfRefused): void {
+  /** Rechecks these people's access without the response waiting; a failure only logs, by error name. */
+  const recheck = (c: Context, personIds: string[]) => {
+    if (personIds.length === 0) return;
+    const { directory, allowedServerIds } = siteContext(c);
+    void Promise.resolve()
+      .then(() => endSessions(personIds, { directory, allowedServerIds }))
+      .catch((err: unknown) => console.error(`Ending site sessions after a role change failed: ${errorName(err)}`));
+  };
+
+  // The servers the person can set up or look at: listed and warm ones they
+  // own, or where they're an officer or guild leader of a guild.
+  guardedRoute(app, "GET", "/api/setup", async (c) => {
+    const found = signedIn(c);
+    const { directory, allowedServerIds } = siteContext(c);
+    const actor = actorFor(found);
+    const servers = [];
+    for (const serverId of new Set(allowedServerIds)) {
+      if (!directory.ready(serverId) || !directory.isMember(serverId, found.discordId)) continue;
+      const youOwn = directory.ownerId(serverId) === found.discordId;
+      const rows = await prisma.guild.findMany({ where: { serverId }, orderBy: { name: "asc" } });
+      const guilds = [];
+      for (const guild of rows) {
+        const { standing } = await guildStanding(directory, actor, guild.id);
+        const yourStanding = youOwn ? "OWNER" : standing === "GUILD_LEADER" || standing === "OFFICER" ? standing : undefined;
+        if (yourStanding) guilds.push({ id: guild.id, name: guild.name, yourStanding });
+      }
+      if (youOwn || guilds.length > 0) {
+        servers.push({ id: serverId, name: directory.serverName(serverId) ?? null, youOwn, guilds });
+      }
+    }
+    servers.sort((a, b) => Number(b.youOwn) - Number(a.youOwn));
+    return c.json({ servers });
+  });
+
+  // One guild's setup: what the viewer can change, the mappings with how
+  // many hold each (counts, never names), and the server's roles.
+  guardedRoute(
+    app,
+    "GET",
+    "/api/guilds/:guildId/setup",
+    async (c) => {
+      const found = signedIn(c);
+      const { directory } = siteContext(c);
+      const actor = actorFor(found);
+      const guild = await routeGuild(c);
+      const serverId = guild.serverId;
+      const target = { guildId: guild.id };
+      const can = {
+        mapLeaderRoles: await checkAccess(directory, actor, "guild.mapLeaderRole", target),
+        mapOfficerRoles: await checkAccess(directory, actor, "guild.mapOfficerRole", target),
+      };
+      const roles = directory.listRoles(serverId);
+      const position = new Map(roles.map((r) => [r.id, r.position]));
+      const mappings = (level: GuildRoleLevel) =>
+        guild.roles
+          .filter((r) => r.level === level)
+          .sort((a, b) => (position.get(b.roleId) ?? -1) - (position.get(a.roleId) ?? -1))
+          .map((r) => ({
+            roleId: r.roleId,
+            name: directory.roleName(serverId, r.roleId) ?? null,
+            holders: holdersOf(directory, serverId, r.roleId).length,
+          }));
+      const mappedAs = new Map(guild.roles.map((r) => [r.roleId, r.level]));
+      const held = new Set(directory.roles(serverId, found.discordId));
+      return c.json({
+        guild: { ...guildJson(guild), serverName: directory.serverName(serverId) ?? null },
+        can,
+        mappings: { leader: mappings("GUILD_LEADER"), officer: mappings("OFFICER") },
+        roles: roles.map((role) => {
+          const reason = mappingRefusal(directory, serverId, role.id);
+          return {
+            id: role.id,
+            name: role.name,
+            position: role.position,
+            mappable: !reason,
+            ...(reason ? { reason } : {}),
+            ...(mappedAs.has(role.id) ? { mappedAs: mappedAs.get(role.id) } : {}),
+            youHold: held.has(role.id),
+          };
+        }),
+      });
+    },
+    { target: guildTarget },
+  );
+
+  // Who holds one of the guild's mapped roles, by name: at most 50, and how many more.
+  guardedRoute(
+    app,
+    "GET",
+    "/api/guilds/:guildId/roles/:roleId/holders",
+    async (c) => {
+      const roleId = roleIdParam(c);
+      if (!roleId) return invalid(c, "roleId");
+      const { directory } = siteContext(c);
+      const guild = await routeGuild(c);
+      if (!guild.roles.some((r) => r.roleId === roleId)) return notFound(c);
+      const all = holdersOf(directory, guild.serverId, roleId).sort((a, b) => a.displayName.localeCompare(b.displayName));
+      return c.json({
+        holders: all.slice(0, HOLDERS_SHOWN).map((h) => ({ displayName: h.displayName })),
+        more: Math.max(0, all.length - HOLDERS_SHOWN),
+      });
+    },
+    { target: guildTarget },
+  );
+
+  // What unmapping would do, as counts: how many lose the site, whether
+  // that's you, whether it's the last leader role. Changes nothing.
+  guardedRoute(
+    app,
+    "GET",
+    "/api/guilds/:guildId/roles/:roleId/unmap-preview",
+    async (c) => {
+      const roleId = roleIdParam(c);
+      if (!roleId) return invalid(c, "roleId");
+      const found = signedIn(c);
+      const { directory, allowedServerIds } = siteContext(c);
+      const guild = await routeGuild(c);
+      if (!guild.roles.some((r) => r.roleId === roleId)) return notFound(c);
+      const preview = await accessAfterUnmap(directory, guild.id, roleId, { allowedServerIds, actorPersonId: found.person.id });
+      return c.json({
+        losesAccess: preview.losesAccess.length,
+        includesYou: preview.includesActor,
+        leavesNoLeaderRole: preview.leavesNoLeaderRole,
+      });
+    },
+    { target: guildTarget },
+  );
+
+  // A new guild in a listed server, for its owner. The server comes from
+  // the body; anything that isn't a listed server id is refused (403).
+  guardedRoute(
+    app,
+    "POST",
+    "/api/guilds",
+    async (c) => {
+      const found = signedIn(c);
+      const { directory, allowedServerIds } = siteContext(c);
+      const body = (await jsonObject(c)) ?? {};
+      try {
+        const guild = await createGuild(
+          directory,
+          actorFor(found),
+          { serverId: String(body.serverId), name: body.name, timezone: body.timezone },
+          { allowedServerIds },
+        );
+        return c.json({ guild: guildJson(guild) }, 201);
+      } catch (err) {
+        return answerError(c, err);
+      }
+    },
+    {
+      target: async (c) => {
+        const serverId = snowflake.safeParse((await jsonObject(c))?.serverId);
+        // No server named reads as no-server: refused like any other.
+        return serverId.success ? { serverId: serverId.data } : { serverId: NIL_UUID };
+      },
+    },
+  );
+
+  // The guild's name or timezone, or both.
+  guardedRoute(
+    app,
+    "PATCH",
+    "/api/guilds/:guildId",
+    async (c) => {
+      const found = signedIn(c);
+      const { directory } = siteContext(c);
+      const body = await jsonObject(c);
+      if (!body) return invalid(c, "body");
+      try {
+        const guild = await updateGuildBasics(directory, actorFor(found), {
+          guildId: guildIdParam(c),
+          name: body.name,
+          timezone: body.timezone,
+        });
+        return c.json({ guild: guildJson(guild) });
+      } catch (err) {
+        return answerError(c, err);
+      }
+    },
+    { target: guildTarget },
+  );
+
+  for (const [segment, level] of [
+    ["leader-roles", "GUILD_LEADER"],
+    ["officer-roles", "OFFICER"],
+  ] as const) {
+    const path = `/api/guilds/:guildId/${segment}/:roleId`;
+
+    // Maps a role at this level, or moves it here. Mapping it again changes
+    // nothing. A move rechecks its holders' access afterwards.
+    guardedRoute(
+      app,
+      "PUT",
+      path,
+      async (c) => {
+        const roleId = roleIdParam(c);
+        if (!roleId) return invalid(c, "roleId");
+        const found = signedIn(c);
+        const { directory } = siteContext(c);
+        const guildId = guildIdParam(c);
+        try {
+          const before = await prisma.guildRole.findUnique({ where: { guildId_roleId: { guildId, roleId } } });
+          const row = await mapGuildRole(directory, actorFor(found), { guildId, roleId, level });
+          if (before && before.level !== row.level) {
+            const guild = await prisma.guild.findUniqueOrThrow({ where: { id: guildId } });
+            recheck(c, await personIdsHolding(directory, guild.serverId, roleId));
+          }
+          return c.json({ mapping: { roleId: row.roleId, level: row.level } });
+        } catch (err) {
+          return answerError(c, err);
+        }
+      },
+      { target: guildTarget },
+    );
+
+    // Unmaps a role at this level (a role mapped at the other level stays),
+    // then rechecks its holders' access without the response waiting.
+    guardedRoute(
+      app,
+      "DELETE",
+      path,
+      async (c) => {
+        const roleId = roleIdParam(c);
+        if (!roleId) return invalid(c, "roleId");
+        const found = signedIn(c);
+        const { directory } = siteContext(c);
+        try {
+          const holders = await unmapGuildRole(directory, actorFor(found), { guildId: guildIdParam(c), roleId, level });
+          recheck(c, holders);
+          return c.body(null, 204);
+        } catch (err) {
+          return answerError(c, err);
+        }
+      },
+      { target: guildTarget },
+    );
+  }
+}
+
+/** A role's holders by name, never a ghost, even if the directory lists one. */
+function holdersOf(directory: SiteDirectory, serverId: string, roleId: string) {
+  return directory.holders(serverId, roleId).filter((h) => !h.discordId.startsWith("ghost:"));
+}

@@ -1,5 +1,5 @@
 import { prisma } from "./db.js";
-import { authorize, type Actor, type MemberDirectory } from "./accessControl.js";
+import { AccessDenied, authorize, type Actor, type MemberDirectory } from "./accessControl.js";
 import { withAudit } from "./audit.js";
 import type { GuildRole, GuildRoleLevel } from "./generated/prisma/client.js";
 
@@ -37,61 +37,119 @@ export function mappingRefusal(directory: MemberDirectory, serverId: string, rol
   return undefined;
 }
 
+/** Another change to this role's mapping won a race; the page reloads and shows it. */
+export class MappingConflict extends Error {
+  constructor() {
+    super("This role's mapping changed at the same time.");
+    this.name = "MappingConflict";
+  }
+}
+
+const isUniqueViolation = (err: unknown) => (err as { code?: unknown })?.code === "P2002";
+
+/** The person ids of a role's holders in a server: people we know, never ghosts. */
+export async function personIdsHolding(directory: MemberDirectory, serverId: string, roleId: string): Promise<string[]> {
+  const discordIds = directory.holderIds(serverId, roleId);
+  if (discordIds.length === 0) return [];
+  // isTest leaves out ghosts (person_test_id), whose ids no real person shares.
+  const people = await prisma.person.findMany({
+    where: { discordId: { in: [...discordIds] }, isTest: false },
+    select: { id: true },
+  });
+  return people.map((p) => p.id);
+}
+
 /**
  * Maps a role for a guild at a level, or moves an existing mapping to that
  * level (which needs the right to map both levels). Audited as guild.mapRole.
+ * Mapping a role again at its level changes nothing and writes no audit row.
+ * When two changes race, the one that loses either gets the winner's row
+ * (the same level) or MappingConflict (another level); nothing is overwritten.
  */
 export async function mapGuildRole(
   directory: MemberDirectory,
   actor: Actor,
   input: { guildId: string; roleId: string; level: GuildRoleLevel },
 ): Promise<GuildRole> {
-  const guild = await prisma.guild.findUniqueOrThrow({ where: { id: input.guildId } });
-  await authorize(directory, actor, actionFor(input.level), { guildId: guild.id });
-  const existing = await prisma.guildRole.findUnique({
-    where: { guildId_roleId: { guildId: guild.id, roleId: input.roleId } },
-  });
+  await authorize(directory, actor, actionFor(input.level), { guildId: input.guildId });
+  const guild = await prisma.guild.findUnique({ where: { id: input.guildId } });
+  if (!guild) throw new AccessDenied(actionFor(input.level), "guild-missing");
+  const key = { guildId_roleId: { guildId: guild.id, roleId: input.roleId } };
+  const existing = await prisma.guildRole.findUnique({ where: key });
   if (existing?.level === input.level) return existing;
   if (existing) await authorize(directory, actor, actionFor(existing.level), { guildId: guild.id });
   const refusal = mappingRefusal(directory, guild.serverId, input.roleId);
   if (refusal) throw new RoleNotMappable(refusal);
 
-  return withAudit(
-    actor,
-    (row: GuildRole) => ({
-      action: "guild.mapRole",
-      guildId: guild.id,
-      targetIds: [row.id],
-      change: { roleId: input.roleId, before: existing?.level ?? null, after: input.level },
-    }),
-    (tx) =>
-      existing
-        ? tx.guildRole.update({ where: { id: existing.id }, data: { level: input.level } })
-        : tx.guildRole.create({
+  try {
+    return await withAudit(
+      actor,
+      (row: GuildRole) => ({
+        action: "guild.mapRole",
+        guildId: guild.id,
+        targetIds: [row.id],
+        change: { roleId: input.roleId, before: existing?.level ?? null, after: input.level },
+      }),
+      async (tx) => {
+        if (!existing) {
+          return tx.guildRole.create({
             data: { guildId: guild.id, roleId: input.roleId, level: input.level, mappedById: actorPersonId(actor) },
-          }),
-  );
+          });
+        }
+        // Only if nobody changed it since we read it.
+        const moved = await tx.guildRole.updateMany({
+          where: { id: existing.id, level: existing.level },
+          data: { level: input.level },
+        });
+        if (moved.count === 0) throw new MappingConflict();
+        return tx.guildRole.findUniqueOrThrow({ where: { id: existing.id } });
+      },
+    );
+  } catch (err) {
+    if (!isUniqueViolation(err) && !(err instanceof MappingConflict)) throw err;
+    const winner = await prisma.guildRole.findUnique({ where: key });
+    if (winner?.level === input.level) return winner;
+    throw new MappingConflict();
+  }
 }
 
-/** Unmaps a role; needs the right to map its level. Audited as guild.unmapRole. */
+/**
+ * Unmaps a role at a level; needs the right to map that level, whether or
+ * not anything is mapped there. A role mapped at the other level, or not at
+ * all, is left alone. Audited as guild.unmapRole. Resolves to the person ids
+ * of the role's holders (never ghosts), whose sessions the caller rechecks;
+ * empty when nothing changed.
+ */
 export async function unmapGuildRole(
   directory: MemberDirectory,
   actor: Actor,
-  input: { guildId: string; roleId: string },
-): Promise<void> {
+  input: { guildId: string; roleId: string; level: GuildRoleLevel },
+): Promise<string[]> {
+  await authorize(directory, actor, actionFor(input.level), { guildId: input.guildId });
+  const guild = await prisma.guild.findUnique({ where: { id: input.guildId } });
+  if (!guild) throw new AccessDenied(actionFor(input.level), "guild-missing");
   const existing = await prisma.guildRole.findUnique({
-    where: { guildId_roleId: { guildId: input.guildId, roleId: input.roleId } },
+    where: { guildId_roleId: { guildId: guild.id, roleId: input.roleId } },
   });
-  await authorize(directory, actor, actionFor(existing?.level ?? "GUILD_LEADER"), { guildId: input.guildId });
-  if (!existing) return;
-  await withAudit(
+  if (!existing || existing.level !== input.level) return [];
+  const holders = await personIdsHolding(directory, guild.serverId, input.roleId);
+  const removed = await withAudit(
     actor,
     {
       action: "guild.unmapRole",
-      guildId: input.guildId,
+      guildId: guild.id,
       targetIds: [existing.id],
       change: { roleId: input.roleId, before: existing.level, after: null },
     },
-    (tx) => tx.guildRole.delete({ where: { id: existing.id } }),
-  );
+    async (tx) => {
+      const gone = await tx.guildRole.deleteMany({ where: { id: existing.id, level: existing.level } });
+      // Someone else unmapped or moved it first: roll back, audit nothing.
+      if (gone.count === 0) throw new MappingConflict();
+      return true;
+    },
+  ).catch((err: unknown) => {
+    if (err instanceof MappingConflict) return false;
+    throw err;
+  });
+  return removed ? holders : [];
 }

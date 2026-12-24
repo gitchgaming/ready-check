@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { Link } from "@tanstack/react-router";
 import { PAGES } from "./pages.js";
 import {
   currentPath,
@@ -14,16 +15,14 @@ import {
 } from "./session.js";
 import { text, type SignInFailureReason } from "./text.js";
 
-// The pages until a router arrives with more of them (D5): the front page
-// (signed out, the officer home, or "isn't open yet") and the sign-in
-// failure page.
-export function App() {
-  return window.location.pathname === PAGES.signInFailed ? <SignInFailed /> : <Home />;
-}
+// The front page (signed out, the officer home, or "isn't open yet"), the
+// sign-in failure page, and what every page shares: the layout, and the
+// gate that shows a page only to someone the site lets in (router.tsx
+// puts them on their paths).
 
-function Layout({ children }: { children: ReactNode }) {
+export function Layout({ children, top = false }: { children: ReactNode; top?: boolean }) {
   return (
-    <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-6 px-6 py-12">
+    <main className={`mx-auto flex min-h-dvh max-w-md flex-col gap-6 px-6 py-12 ${top ? "" : "justify-center"}`}>
       <header className="flex items-center gap-3">
         <img src="/icon.svg" alt="" width={48} height={48} className="rounded-lg" />
         <h1 className="text-3xl font-semibold">{text.appName}</h1>
@@ -33,12 +32,25 @@ function Layout({ children }: { children: ReactNode }) {
   );
 }
 
-const buttonClass =
-  "inline-flex min-h-11 items-center justify-center rounded-md bg-indigo-600 px-4 font-medium text-white hover:bg-indigo-500";
-const secondaryClass =
-  "inline-flex min-h-11 items-center justify-center rounded-md border border-zinc-600 px-4 font-medium text-zinc-100 hover:bg-zinc-800";
+export const buttonClass =
+  "inline-flex min-h-11 items-center justify-center rounded-md bg-indigo-600 px-4 font-medium text-white hover:bg-indigo-500 disabled:opacity-50";
+export const secondaryClass =
+  "inline-flex min-h-11 items-center justify-center rounded-md border border-zinc-600 px-4 font-medium text-zinc-100 hover:bg-zinc-800 disabled:opacity-50";
+export const dangerClass =
+  "inline-flex min-h-11 items-center justify-center rounded-md bg-red-700 px-4 font-medium text-white hover:bg-red-600 disabled:opacity-50";
 
-function Home() {
+export function Home() {
+  return <Gate open={(person, control) => <OfficerHome person={person} busy={control.busy} onSignedOut={control.signedOut} />} />;
+}
+
+/** What a page behind the gate can ask of it: reload the session, or show the signed-out page. */
+export type GateControl = { busy: BusyControl; signedOut: () => void; reload: () => void };
+
+/**
+ * Shows `open` only to someone the site lets in; everyone else gets the
+ * signed-out page, "isn't open yet", or a busy or unreachable note.
+ */
+export function Gate({ open, top = false }: { open: (person: Person, control: GateControl) => ReactNode; top?: boolean }) {
   const [session, setSession] = useState<SessionState>({ status: "loading" });
   // Each load remounts the view, so the officer home fetches again.
   const [generation, setGeneration] = useState(0);
@@ -51,28 +63,29 @@ function Home() {
   }, []);
   useEffect(() => load(), [load]);
   const busy: BusyControl = { canAutoRetry: !autoRetried, retry: load };
+  const signedOut = () => setSession({ status: "signedOut", ended: true });
   return (
-    <Layout>
+    <Layout top={top && session.status === "open"}>
       <SessionView
         key={generation}
         session={session}
         busy={busy}
-        onSignedOut={() => setSession({ status: "signedOut", ended: true })}
+        open={(person) => open(person, { busy, signedOut, reload: () => load() })}
       />
     </Layout>
   );
 }
 
-type BusyControl = { canAutoRetry: boolean; retry: (auto?: boolean) => void };
+export type BusyControl = { canAutoRetry: boolean; retry: (auto?: boolean) => void };
 
 function SessionView({
   session,
   busy,
-  onSignedOut,
+  open,
 }: {
   session: SessionState;
   busy: BusyControl;
-  onSignedOut: () => void;
+  open: (person: Person) => ReactNode;
 }) {
   switch (session.status) {
     case "loading":
@@ -107,11 +120,11 @@ function SessionView({
     case "closed":
       return <Closed session={session} retry={() => busy.retry()} />;
     case "open":
-      return <OfficerHome person={session.person} busy={busy} onSignedOut={onSignedOut} />;
+      return open(session.person);
   }
 }
 
-function SignedInBar({ name }: { name: string }) {
+export function SignedInBar({ name }: { name: string }) {
   return (
     <div className="flex flex-col gap-2">
       <p>{text.signedInAs(name)}</p>
@@ -129,7 +142,7 @@ function SignedInBar({ name }: { name: string }) {
  * Ready Check is busy (a 429): the first time, a quiet countdown (no live
  * announcement each second) and one retry on its own; after that, Try again.
  */
-function Busy({ seconds, control }: { seconds: number; control: BusyControl }) {
+export function Busy({ seconds, control }: { seconds: number; control: BusyControl }) {
   const [left, setLeft] = useState(seconds);
   const { canAutoRetry, retry } = control;
   useEffect(() => {
@@ -222,7 +235,9 @@ function OfficerHome({ person, busy, onSignedOut }: { person: Person; busy: Busy
           <p className="text-zinc-300">{text.nextPages}</p>
         ) : ownedServersWithoutGuild.length > 0 ? (
           <>
-            <p className="text-zinc-300">{text.ownerNext}</p>
+            <Link to={PAGES.setup} className={buttonClass}>
+              {text.ownerNext}
+            </Link>
             <ul className="flex flex-col gap-1 text-sm text-zinc-400">
               {ownedServersWithoutGuild.map((server) => (
                 <li key={server.id}>{server.name ? text.serverLabel(server.name) : text.unknownServer}</li>
@@ -255,6 +270,9 @@ function GuildCard({ guild }: { guild: HomeGuild }) {
       <p className="text-sm text-zinc-400">{guild.serverName ? text.serverLabel(guild.serverName) : text.unknownServer}</p>
       <RoleList title={text.leaderRoles} roles={guild.leaderRoles} />
       <RoleList title={text.officerRoles} roles={guild.officerRoles} />
+      <Link to={PAGES.setup} search={{ guild: guild.id }} className={secondaryClass}>
+        {text.editSetup}
+      </Link>
     </section>
   );
 }
@@ -282,7 +300,7 @@ function RoleList({ title, roles }: { title: string; roles: HomeRole[] }) {
   );
 }
 
-function SignInFailed() {
+export function SignInFailed() {
   const params = new URLSearchParams(window.location.search);
   const reason = params.get("reason") ?? "";
   const next = params.get("next") ?? "/";

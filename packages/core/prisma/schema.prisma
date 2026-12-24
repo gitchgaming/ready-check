@@ -72,6 +72,9 @@ model Session {
 // Each setting has its column now, so later phases need no migration.
 // Rule guild_weekly_reset: the reset's weekday is 1–7 (Luxon's, 1 = Monday)
 // and its hour and minute a real time.
+// Rule guild_name_ci: names are unique per server ignoring capitals (a
+// unique index on serverId and lower(name)); core compares NFC lower case
+// first, so accented capitals count too (guilds.ts).
 model Guild {
   id                     String   @id @default(uuid()) @db.Uuid
   serverId               String
