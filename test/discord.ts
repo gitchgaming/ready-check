@@ -15,6 +15,7 @@ import {
   type Client,
   type Guild,
   type GuildMember,
+  type ModalSubmitInteraction,
   type Role,
   type StringSelectMenuInteraction,
 } from "discord.js";
@@ -223,6 +224,8 @@ interface Recorded {
   updates: any[];
   /** Choice lists passed to `respond` (autocomplete). */
   responses: { name: string; value: string | number }[][];
+  /** Forms passed to `showModal`, as JSON. */
+  modals: any[];
 }
 
 interface BaseOptions {
@@ -238,6 +241,7 @@ function baseInteraction({ userId = "user-1", guild = null, officer = false, cha
     replies: [],
     updates: [],
     responses: [],
+    modals: [],
     replied: false,
     deferred: false,
   };
@@ -253,6 +257,13 @@ function baseInteraction({ userId = "user-1", guild = null, officer = false, cha
     isButton: () => false,
     isStringSelectMenu: () => false,
     isMessageComponent: () => false,
+    isModalSubmit: () => false,
+    isFromMessage: () => false,
+    async showModal(modal: { toJSON?: () => unknown }) {
+      if (recorded.replied) throw new Error("Interaction has already been acknowledged.");
+      recorded.replied = true;
+      recorded.modals.push(typeof modal.toJSON === "function" ? modal.toJSON() : modal);
+    },
     async reply(payload: unknown) {
       if (recorded.replied) throw new Error("Interaction has already been acknowledged.");
       recorded.replied = true;
@@ -379,6 +390,31 @@ export function fakeSelect(customId: string, values: string[], base: BaseOptions
     isMessageComponent: () => true,
   });
   return interaction as unknown as FakeSelect;
+}
+
+export type FakeModalSubmit = ModalSubmitInteraction & Recorded;
+
+/**
+ * A submitted form: `values` by field custom id (text inputs as strings,
+ * radio groups as their value). `fromMessage` says it was opened from a
+ * message's button, so it may `update` that message.
+ */
+export function fakeModalSubmit(customId: string, values: Record<string, string | null>, base: BaseOptions & { fromMessage?: boolean } = {}) {
+  const { fromMessage = true, ...rest } = base;
+  const field = (id: string) => {
+    if (!(id in values)) throw new Error(`Required field "${id}" not found.`);
+    return values[id];
+  };
+  const interaction = Object.assign(baseInteraction(rest), {
+    customId,
+    isModalSubmit: () => true,
+    isFromMessage: () => fromMessage,
+    fields: {
+      getTextInputValue: (id: string) => field(id) ?? "",
+      getField: (id: string) => ({ customId: id, value: field(id) }),
+    },
+  });
+  return interaction as unknown as FakeModalSubmit;
 }
 
 // ---------------------------------------------------------------- payload helpers

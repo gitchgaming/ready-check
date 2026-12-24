@@ -92,11 +92,13 @@ Vite 8 with Tailwind 4, in the bot's own process.
   `client/src/text.ts`), built by `vite.config.ts`.
 - `apps/bot/src/commands/index.ts` — the `Command` shape and the registered
   list: `/site` (`site.ts`, D5: a private link to the site's front page)
-  everywhere, and `/ghosts` (`ghosts.ts`) on staging.
+  everywhere, and on staging `/ghosts` (`ghosts.ts`) and `/trial`
+  (`trial.ts`): a try-out of the phase 1 join screens and the officers'
+  post, kept in memory with a made-up team, until E3's `/join` replaces it.
 - `apps/bot/src/interactions/router.ts` — routes slash commands and
   autocomplete by command name (`index.ts` only sets up the client). Every
-  button or select gets `RETIRED_VIEW_REPLY` privately: the only components
-  in Discord are the old views' posts.
+  button or select gets `RETIRED_VIEW_REPLY` privately (the old views' posts
+  are still in channels), except `/trial`'s (`trial:` ids) on staging.
 - `packages/core/` — `prisma/` (schema and migrations) and, in `src/`, `db.ts`,
   `accessControl.ts`, `audit.ts`, `guildRoles.ts`, `guilds.ts` (D5:
   `createGuild`, `updateGuildBasics`, name and timezone rules), `appRole.ts`, `ghosts.ts`,
