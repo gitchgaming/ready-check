@@ -27,6 +27,8 @@ Vite 8 with Tailwind 4, in the bot's own process.
 - `npm run build` — `tsc -b`, then Vite builds the site's pages into
   `apps/web/dist/public`; `PORT=4100 node apps/web/dist/main.js` then serves
   the site alone (no Discord) to look at it.
+- `npm run e2e` — the browser tests (after `npm run build`): Chromium at
+  phone and desktop sizes, one worker; `-- --trace on` to debug one.
 - `npm test` — the Vitest suite (see Testing); `npm run test:watch`,
   `npm run test:coverage` (text summary, HTML report in `coverage/`)
 - `npx prisma migrate dev --name <change>` — after any schema change; commit the
@@ -80,7 +82,13 @@ Vite 8 with Tailwind 4, in the bot's own process.
   its messages into refetches, a brief "Updated just now" and one polite
   announcement per burst. `src/testing/` holds the fake sign-in for tests and Playwright
   (`fakeSignIn.ts`, and `main.ts` run with `tsx --conditions=source`);
-  `tsc -b` excludes it, so no build or image contains it, and CI checks. The pages are in `client/` (React; every word they show in
+  `tsc -b` excludes it, so no build or image contains it, and CI checks. From
+  D7 it also holds the browser tests' fake Discord: `world.ts` (every id
+  and name), `seed.ts` (seeds as the world's owner and leader through
+  core's audited functions), `discordHook.ts` (`POST /test/discord`: reset,
+  add or remove a role, remove a member, warm or cool a cache) and raised
+  rate limits, which `testingIsolation.test.ts` keeps out of everything
+  that ships. The pages are in `client/` (React; every word they show in
   `client/src/text.ts`), built by `vite.config.ts`.
 - `apps/bot/src/commands/index.ts` — the `Command` shape and the registered
   list: `/site` (`site.ts`, D5: a private link to the site's front page)
@@ -153,6 +161,9 @@ Vite 8 with Tailwind 4, in the bot's own process.
   (the old views' icons, kept for phase 2).
 - `test/` — the shared test harness; each workspace's tests are in its own
   `test/` (see Testing).
+- `e2e/` — the browser tests (D7, Playwright): `serve.ts` (their server, on its
+  own database as the app user), `helpers.ts` and the specs;
+  `playwright.config.ts` at the root.
 - `branding/` — the app icon (PNG + SVG); upload it as each Discord app's icon.
 
 ## Decisions to keep
@@ -380,6 +391,12 @@ import the bot.
   channel, client, interactions) that record replies, updates and
   autocomplete responses for assertions; `world.ts` builds a guild, channel
   and client and reads replies.
+- Browser tests (`e2e/`, D7): Playwright pinned to 1.63.0, the version whose
+  Chromium cloud sessions have preinstalled (`/opt/pw-browsers`); keep it out
+  of automatic bumps, and if a session's browser moves on, launch with
+  `executablePath: '/opt/pw-browsers/chromium'` rather than re-pinning. Every
+  test resets the world first (`reset` in `helpers.ts`); traces, videos and
+  screenshots stay off unless asked for, since a trace holds a session cookie.
 - Fake only `Date` (`vi.useFakeTimers({ toFake: ["Date"] })`) so Prisma's timers work.
 - Snapshot changes from an intended layout change: review the diff, then
   `npx vitest run -u`.
@@ -476,5 +493,6 @@ import the bot.
   a second job builds the Docker image and runs its boot steps up to the
   bot (database choice, migrations on a scratch database, loading the
   commands), and starts the site from the image to check its health check
-  and security headers, since cloud sessions can't run Docker. Railway's **Wait for CI** is on, so a
+  and security headers (and that neither test route answers), since cloud
+  sessions can't run Docker. A third job, `e2e`, runs the browser tests. Railway's **Wait for CI** is on, so a
   `production` deploy waits for those checks to pass.
