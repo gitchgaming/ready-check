@@ -2,6 +2,7 @@ import type { Hono } from "hono";
 import { checkAccess } from "@ready-check/core/accessControl.js";
 import { prisma } from "@ready-check/core/db.js";
 import { getRoster, listTeams, type RosterEntry, type TeamSummary } from "@ready-check/core/teams.js";
+import { listJoinRequests, type WaitingRequest } from "@ready-check/core/joins.js";
 import { actorFor, guardedRoute, signedIn, siteContext } from "./access.js";
 
 // E2's "something to try" (2026-12-24): a read-only roster on staging, so the
@@ -10,13 +11,15 @@ import { actorFor, guardedRoute, signedIn, siteContext } from "./access.js";
 // startSite turns it on only where ghosts are allowed (ghostsAllowed: staging,
 // GHOSTS_ENABLED, and never a release image). That's enough for a read-only
 // view through core's checks; don't copy the switch for anything that writes.
-// It reads only through core (listTeams, getRoster), which never returns
-// Discord ids or notes.
+// It reads only through core (listTeams, getRoster, and E3's
+// listJoinRequests for officers), which never return Discord ids or notes.
 
 export type StagingRosterGuild = {
   id: string;
   name: string;
   teams: (TeamSummary & { roster: RosterEntry[] })[];
+  /** E3: pending requests, newest first; only for officers (join.decide), otherwise absent. */
+  waiting?: WaitingRequest[];
 };
 
 export function stagingRosterRoutes(app: Hono): void {
@@ -34,7 +37,10 @@ export function stagingRosterRoutes(app: Hono): void {
       const teams = await listTeams(directory, actor, guild.id);
       const withRosters = [];
       for (const team of teams) withRosters.push({ ...team, roster: await getRoster(directory, actor, team.id) });
-      guilds.push({ id: guild.id, name: guild.name, teams: withRosters });
+      const waiting = (await checkAccess(directory, actor, "join.decide", { guildId: guild.id }))
+        ? await listJoinRequests(directory, actor, guild.id)
+        : undefined;
+      guilds.push({ id: guild.id, name: guild.name, teams: withRosters, waiting });
     }
     return c.json({ guilds });
   });

@@ -1,8 +1,9 @@
 import type { AutocompleteInteraction, ChatInputCommandInteraction, Client } from "discord.js";
 import { ghostsAllowed } from "@ready-check/core/ghosts.js";
 import * as ghosts from "./ghosts.js";
+import * as join from "./join.js";
+import * as raidlead from "./raidlead.js";
 import * as site from "./site.js";
-import * as trial from "./trial.js";
 
 export interface Command {
   data: { name: string; toJSON: () => unknown };
@@ -11,11 +12,12 @@ export interface Command {
 }
 
 // Today's raid commands were removed in phase 0 of the Forever raiding rework;
-// phase 2 rebuilds them on the new model. /site (D5) links to the website
-// everywhere; /ghosts (C6) and /trial (the join screens' try-out, until E3
-// builds /join) exist only on staging.
+// phase 2 rebuilds them on the new model. /site (D5) links to the website,
+// /join (E3) asks to join a guild and /raidlead holds the officers'
+// commands, everywhere; /ghosts (C6) exists only on staging.
 export function commandList(env: Record<string, string | undefined> = process.env): Command[] {
-  return ghostsAllowed(env) ? [site, ghosts, trial] : [site];
+  const everywhere: Command[] = [site, join, raidlead];
+  return ghostsAllowed(env) ? [...everywhere, ghosts] : everywhere;
 }
 
 export const commands: Command[] = commandList();

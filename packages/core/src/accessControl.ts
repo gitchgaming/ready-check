@@ -81,6 +81,10 @@ export const ACTION_RULES = {
   "membership.viewOwn": "self",
   "audit.viewOwn": "self",
   "join.request": "visitor",
+  // E3: taking back your own pending request; names the guild and the person.
+  "join.withdraw": "self",
+  // E3: posting a Join button in a channel (/raidlead join-post); writes nothing.
+  "join.post": { atLeast: "OFFICER" },
   "guild.view": { atLeast: "MEMBER" },
   "roster.view": { atLeast: "MEMBER" },
   "signup.own": "teamMember",
@@ -145,6 +149,9 @@ export const AGENT_REFUSED: readonly Action[] = [
   // Social decisions with a person on the other end, and hard to undo (E2).
   "member.remove",
   "team.remove",
+  // Asking to join, or taking it back, is a person's own choice (E3).
+  "join.request",
+  "join.withdraw",
   // The site is for people; an agent never signs in to it.
   "site.enter",
 ];
@@ -289,6 +296,7 @@ async function refuse(
     if ((action === "character.manageOwn" || action === "profile.manageOwn") && target.personId === undefined && target.characterId === undefined) {
       return "no-target";
     }
+    if (action === "join.withdraw" && (target.personId === undefined || guildId === undefined)) return "no-target";
     if (target.personId !== undefined && target.personId !== person.id) return "not-self";
     if (target.characterId !== undefined) {
       const character = await prisma.character.findUnique({ where: { id: target.characterId } });
@@ -316,7 +324,12 @@ async function refuse(
   const { standing, serverOwner, cacheReady } = await guildStanding(directory, actor, guildId, options);
   if (!cacheReady) return "cache-not-ready";
 
-  if (rule === "visitor") return standing === "VISITOR" ? undefined : "not-visitor";
+  if (rule === "visitor") {
+    if (standing !== "VISITOR") return "not-visitor";
+    // As for "self": a forgotten person has nothing left to ask with (E3).
+    const me = await prisma.person.findUnique({ where: { id: person.id }, select: { forgottenAt: true } });
+    return !me || me.forgottenAt ? "forgotten" : undefined;
+  }
   if (rule === "officerOrServerOwner") {
     return rank(standing) >= rank("OFFICER") || serverOwner ? undefined : "below-officer";
   }

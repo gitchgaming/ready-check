@@ -34,6 +34,30 @@ function actorColumns(actor: Actor) {
 }
 
 /**
+ * Writes one audit row inside a transaction that withAudit already runs,
+ * for a change made as part of another (E3: the character a join request
+ * makes). Only withAudit's own entry is announced.
+ */
+export async function writeAudit(tx: Tx, actor: Actor, e: AuditEntry): Promise<void> {
+  await tx.auditLog.create({
+    data: {
+      ...actorColumns(actor),
+      action: e.action,
+      guildId: e.guildId,
+      teamId: e.teamId,
+      subjectIds: e.subjectIds ?? [],
+      targetIds: e.targetIds ?? [],
+      change: e.change,
+      reasonCode: e.reasonCode,
+      hiddenFields: e.hiddenFields ?? [],
+      texts: e.texts?.length
+        ? { create: e.texts.map((t) => ({ kind: t.kind, text: t.text, hidden: t.hidden ?? false })) }
+        : undefined,
+    },
+  });
+}
+
+/**
  * Runs `change` and writes its audit row in one transaction. `entry` may be a
  * function of the change's result, for ids the change creates. Once it has
  * committed, the change is announced (changes.ts) for live updates.
@@ -48,22 +72,7 @@ export async function withAudit<T>(
     const result = await change(tx);
     const e = typeof entry === "function" ? entry(result) : entry;
     written = e;
-    await tx.auditLog.create({
-      data: {
-        ...actorColumns(actor),
-        action: e.action,
-        guildId: e.guildId,
-        teamId: e.teamId,
-        subjectIds: e.subjectIds ?? [],
-        targetIds: e.targetIds ?? [],
-        change: e.change,
-        reasonCode: e.reasonCode,
-        hiddenFields: e.hiddenFields ?? [],
-        texts: e.texts?.length
-          ? { create: e.texts.map((t) => ({ kind: t.kind, text: t.text, hidden: t.hidden ?? false })) }
-          : undefined,
-      },
-    });
+    await writeAudit(tx, actor, e);
     return result;
   });
   // Only once it has committed, so a page that refetches sees it (D6).

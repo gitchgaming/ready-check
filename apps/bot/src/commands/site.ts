@@ -12,7 +12,7 @@ export const SITE_UNAVAILABLE = "The website isn't set up here yet.";
 export const data = new SlashCommandBuilder().setName("site").setDescription("Get the link to the Ready Check website");
 
 /** The front page's address, or undefined while SITE_URL is unset or isn't a valid origin. */
-function frontPage(): string | undefined {
+export function frontPage(): string | undefined {
   try {
     const url = siteUrl();
     return url ? `${url.origin}/` : undefined;

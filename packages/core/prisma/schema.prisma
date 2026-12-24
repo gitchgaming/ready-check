@@ -135,6 +135,8 @@ enum MembershipStatus {
   APPROVED
   DECLINED
   LEFT
+  // They took back their own request before it was decided (E3).
+  WITHDRAWN
 }
 
 enum Commitment {

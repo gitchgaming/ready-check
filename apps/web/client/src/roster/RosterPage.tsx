@@ -6,7 +6,7 @@ import { UpdatedJustNow } from "../LiveUpdates.js";
 import { PAGES } from "../pages.js";
 import type { Person } from "../session.js";
 import { text } from "../text.js";
-import { getStagingRoster, type RosterResult, type StagingPlace, type StagingTeam } from "./api.js";
+import { getStagingRoster, type RosterResult, type StagingPlace, type StagingTeam, type StagingWaiting } from "./api.js";
 
 // E2's "something to try" (staging only): every team's roster, read only.
 // E6's real Pool and Roster pages replace it. Live updates refetch it.
@@ -51,6 +51,7 @@ function Roster({ person, control }: { person: Person; control: GateControl }) {
           {guild.name}
         </h2>
         <UpdatedJustNow guildId={guild.id} />
+        {guild.waiting && <Waiting guildId={guild.id} waiting={guild.waiting} />}
         {guild.teams.length === 0 ? <p className="text-zinc-300">{T.noTeams}</p> : guild.teams.map((team) => <Team key={team.id} team={team} />)}
       </section>
     ));
@@ -111,5 +112,41 @@ function Place({ place }: { place: StagingPlace }) {
         </p>
       ))}
     </li>
+  );
+}
+
+function Waiting({ guildId, waiting }: { guildId: string; waiting: StagingWaiting[] }) {
+  return (
+    <section className="flex flex-col gap-3 rounded-lg border border-zinc-700 p-4" aria-labelledby={`waiting-${guildId}`}>
+      <h3 id={`waiting-${guildId}`} className="text-lg font-semibold">
+        {T.waitingTitle}
+      </h3>
+      {waiting.length === 0 ? (
+        <p className="text-zinc-400">{T.waitingNone}</p>
+      ) : (
+        <ul className="flex flex-col gap-3">
+          {waiting.map((w) => {
+            const [main, ...alts] = w.characters;
+            return (
+              <li key={w.memberId} className="flex flex-col gap-1 border-t border-zinc-800 pt-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium">{main ? T.characterName(main.firstName, main.lastName) : w.displayName}</span>
+                  <span className="rounded-full border border-sky-400 px-2 py-0.5 text-sm text-sky-200">{T.commitment[w.commitment]}</span>
+                  <span className="text-sm text-zinc-400">
+                    {T.askedAt(new Date(w.requestedAt).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }))}
+                  </span>
+                </div>
+                {main && <p className="text-sm text-zinc-300">{T.specs(T.className[main.class], main.main, main.off)}</p>}
+                {alts.map((alt) => (
+                  <p key={alt.id} className="text-sm text-zinc-400">
+                    {T.alt(T.characterName(alt.firstName, alt.lastName), T.className[alt.class], alt.main)}
+                  </p>
+                ))}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
   );
 }

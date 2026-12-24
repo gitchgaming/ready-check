@@ -38,6 +38,19 @@ const FORBIDDEN = /[\p{Cc}\p{Cf}\u034F\u115F\u1160\u3164\uFFA0\u2800\u200B-\u200
 export const hasForbiddenCharacters = (text: string) => FORBIDDEN.test(text);
 
 /**
+ * Free text typed in a paragraph box (a join note, a reason): line endings
+ * become \n, then it's NFC and trimmed. Returns undefined when it's empty,
+ * or null when it's longer than `max` code points or holds a forbidden
+ * character other than its newlines (a tab is refused).
+ */
+export function cleanParagraph(raw: string, max: number): string | undefined | null {
+  const text = raw.replace(/\r\n?/g, "\n").normalize("NFC").trim();
+  if (!text) return undefined;
+  if (hasForbiddenCharacters(text.replaceAll("\n", "")) || [...text].length > max) return null;
+  return text;
+}
+
+/**
  * A guild name as stored: NFC, trimmed, inner whitespace collapsed to one
  * space, 2 to 50 code points. Throws InvalidGuildInput("name") otherwise.
  */

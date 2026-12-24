@@ -15,7 +15,7 @@ import { OTHER_SERVER, PERSONAS, ROLE, SERVER, buildWorld, setGuild, type Person
 // two guilds on one server, a team from another guild, the cache not ready,
 // a role lost between two checks, the confirm setting, agent and system actors.
 
-const ANYONE = ["character.manageOwn", "profile.manageOwn", "membership.viewOwn", "audit.viewOwn"] as const;
+const ANYONE = ["character.manageOwn", "profile.manageOwn", "membership.viewOwn", "audit.viewOwn", "join.withdraw"] as const;
 
 let world: World;
 beforeEach(async () => {

@@ -3,6 +3,7 @@ import type { Guild, Person } from "@ready-check/core/generated/prisma/client.js
 import { createSession } from "@ready-check/core/sessions.js";
 import { addToTeam, changeType, createTeam } from "@ready-check/core/teams.js";
 import { createCharacter } from "@ready-check/core/characters.js";
+import { requestToJoin, resetJoinAttempts } from "@ready-check/core/joins.js";
 import { createSite } from "../../src/app.js";
 import { makeGuild, makeGuildMember, makeGuildRole, makePerson, resetForever } from "../../../../test/forever.js";
 import { FakeSiteDirectory } from "../siteDirectory.js";
@@ -65,5 +66,24 @@ describe("GET /api/staging/roster", () => {
     expect(t).toMatchObject({ name: "Main Raid", counts: { raiders: 0, trials: 1, freelancers: 0 } });
     expect(t!.roster[0]).toMatchObject({ type: "TRIAL", characters: [{ firstName: "Zul", isMain: true }] });
     expect(t!.roster[0]!.reviewBy).not.toBeNull();
+  });
+
+  it("lists who's waiting to join for officers, newest first, without the note or Discord ids (E3)", async () => {
+    resetJoinAttempts();
+    const visitor = await makePerson({ discordId: "900000000000000003", displayName: "Vee" });
+    directory.join(S1, visitor.discordId);
+    await requestToJoin(directory, { kind: "person", person: visitor }, {
+      guildId: guild.id,
+      fromServerId: S1,
+      commitment: "WHEN_FREE",
+      note: "secret note",
+      character: { firstName: "Abe", lastName: "Lincoln", wowClass: "PRIEST", main: "Holy" },
+    });
+    const res = await site(true).request("/api/staging/roster", { headers: { cookie: await cookieFor(officer) } });
+    const raw = await res.text();
+    expect(raw).not.toContain("secret note");
+    expect(raw).not.toContain(visitor.discordId);
+    const body = JSON.parse(raw) as { guilds: { waiting?: { commitment: string; characters: { firstName: string; main: string }[] }[] }[] };
+    expect(body.guilds[0]!.waiting).toEqual([expect.objectContaining({ commitment: "WHEN_FREE", characters: [expect.objectContaining({ firstName: "Abe", main: "Holy" })] })]);
   });
 });

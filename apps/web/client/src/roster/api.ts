@@ -8,7 +8,14 @@ export type WowClass = "DRUID" | "HUNTER" | "MAGE" | "PALADIN" | "PRIEST" | "ROG
 export type StagingCharacter = { id: string; firstName: string; lastName: string; class: WowClass; main: string | null; off: string | null; isMain: boolean };
 export type StagingPlace = { teamMemberId: string; displayName: string; type: PlaceType; reviewBy: string | null; characters: StagingCharacter[] };
 export type StagingTeam = { id: string; name: string; counts: { raiders: number; trials: number; freelancers: number }; roster: StagingPlace[] };
-export type StagingRoster = { guilds: { id: string; name: string; teams: StagingTeam[] }[] };
+export type StagingWaiting = {
+  memberId: string;
+  displayName: string;
+  commitment: "EVERY_RAID" | "WHEN_FREE";
+  requestedAt: string;
+  characters: { id: string; firstName: string; lastName: string; class: WowClass; main: string | null; off: string | null }[];
+};
+export type StagingRoster = { guilds: { id: string; name: string; teams: StagingTeam[]; waiting?: StagingWaiting[] }[] };
 export type RosterResult = ApiResult<StagingRoster> | { status: "loading" } | { status: "notFound" };
 
 export const getStagingRoster = () => fetchApiOrMissing<StagingRoster>("/api/staging/roster");
