@@ -107,11 +107,12 @@ them all (the bot warns at boot). When the address changes, such as a custom
 domain, change `SITE_URL` and Discord's redirect together.
 
 The rate limits count the last `X-Forwarded-For` entry, which Railway's
-edge sets to the client's address. Railway doesn't document it, so it was
+edge appends: the client's address. Railway doesn't document it, so it was
 checked on staging on 2026-12-24, without logging any address: sign-in
 requests with a made-up `X-Forwarded-For` were still refused once the
 sender's own limit was spent (so a visitor can't fake a fresh address), and
-requests from a few different addresses each got their own 20 (so visitors
+requests from the few IPv4 egress addresses of a Claude cloud session's
+proxy each got their own 20 (so visitors
 don't share one limit). Check again if Railway's edge changes, or before
 putting another proxy (such as a CDN) in front of the site.
 The addresses tested were IPv4; grouping IPv6 visitors by their /64 is
