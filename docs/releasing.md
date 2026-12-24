@@ -51,8 +51,15 @@ one commit on `main`; the PR title becomes the commit message and the release no
   that can't start only logs, and the bot carries on, so leave Railway's
   health check off: one on `/health` would fail the whole deploy, bot
   included, whenever the site can't start. Don't generate production's
-  address yet: that waits for sign-in (D2) and the choice between a free
-  Railway address and your own domain.
+  address yet: that waits for the choice between a free Railway address
+  and your own domain.
+  **Sign-in** (D2) needs three things per environment, each with its own
+  Discord app: `SITE_URL`; the redirect `<SITE_URL>/auth/callback` added
+  under the app's OAuth2 → Redirects; and the app's Client Secret copied
+  from the Developer Portal straight into a sealed `DISCORD_CLIENT_SECRET`
+  variable (never into a chat or a log). Until all three are set, sign-in
+  says it isn't set up yet, and the bot logs which is missing at boot; it
+  also warns when Discord doesn't list the redirect.
 - **Production** — the Railway environment that tracks `production`, in the raid
   guild. Only a release changes it.
 
