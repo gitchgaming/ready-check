@@ -55,7 +55,17 @@ export function siteAccessWarnings(env: NodeJS.ProcessEnv, botServerIds?: Iterab
     return [`Nobody can get into the site: ${err instanceof Error ? err.message : String(err)}`];
   }
   if (listed.length === 0) return ["Nobody can get into the site until ALLOWED_SERVER_IDS is set."];
-  if (!botServerIds) return [];
+  return botServerIds ? missingServerWarnings(env, botServerIds) : [];
+}
+
+/** One warning for each listed server the bot isn't in (none when the list is empty or malformed). */
+export function missingServerWarnings(env: NodeJS.ProcessEnv, botServerIds: Iterable<string>): string[] {
+  let listed: string[];
+  try {
+    listed = allowedServerIds(env);
+  } catch {
+    return [];
+  }
   const inServers = new Set(botServerIds);
   return listed.filter((id) => !inServers.has(id)).map((id) => `The bot isn't in server ${id} from ALLOWED_SERVER_IDS.`);
 }

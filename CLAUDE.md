@@ -120,6 +120,8 @@ Vite 8 with Tailwind 4, in the bot's own process.
   `packages/core/test/integration/audit/`.
 - `apps/bot/src/lib/` — `memberDirectory.ts` (also `siteDirectory`),
   `siteAccessWatch.ts` (ends site sessions on Discord events, D4),
+  `intents.ts` (`BOT_INTENTS`: Guilds, GuildMembers, GuildModeration for
+  bans; a test checks they cover every event the watcher listens to),
   `siteChecks.ts` (boot warnings for sign-in and the allowlist), `ghostGuard.ts`, `people.ts`
   (a user's `Person`, made on first use), `lanes.ts` (staging's
   main/branch lane and database choice), `railway.ts` (staging CLI helper),

@@ -4,6 +4,17 @@ import { prisma } from "@ready-check/core/db.js";
 import { isGhostId } from "@ready-check/core/ghosts.js";
 import { endSessionsIfRefused, errorName, peopleWithSessions } from "@ready-check/core/siteAccess.js";
 
+/** The gateway events the watcher listens to; BOT_INTENTS must cover them all. */
+export const WATCHED_EVENTS = [
+  "guildMemberRemove",
+  "guildBanAdd",
+  "guildMemberUpdate",
+  "roleDelete",
+  "guildUpdate",
+  "guildDelete",
+] as const;
+type WatchedEvent = (typeof WATCHED_EVENTS)[number];
+
 type Options = {
   directory: MemberDirectory;
   allowedServerIds: readonly string[];
@@ -44,7 +55,7 @@ export function watchSiteAccess(client: EventEmitter, options: Options): () => v
   };
   const recheckEveryone = async () => endSessionsIfRefused(await peopleWithSessions(), check);
 
-  const handlers: Record<string, (...args: never[]) => void> = {
+  const handlers: Record<WatchedEvent, (...args: never[]) => void> = {
     guildMemberRemove: (member: MemberLike) => {
       if (!listed.has(member.guild.id)) return;
       run("a member left", () => recheck(member.user?.id ?? member.id));

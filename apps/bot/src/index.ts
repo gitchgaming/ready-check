@@ -1,12 +1,13 @@
 import "dotenv/config";
-import { ActivityType, Client, Events, GatewayIntentBits, Routes, type APIApplication } from "discord.js";
+import { ActivityType, Client, Events, Routes, type APIApplication } from "discord.js";
+import { BOT_INTENTS } from "./lib/intents.js";
 import { routeInteraction } from "./interactions/router.js";
 import { backupConfig, dailyKeys, runBackup } from "./lib/backup.js";
 import { loadAppEmojis } from "@ready-check/core/emojis.js";
 import { assertNoGhostsOutsideStaging } from "@ready-check/core/ghosts.js";
 import { pruneExpiredSessions } from "@ready-check/core/sessions.js";
 import { describeGuild, describeGuilds } from "./lib/guilds.js";
-import { siteAccessWarnings, signInWarnings } from "./lib/siteChecks.js";
+import { missingServerWarnings, siteAccessWarnings, signInWarnings } from "./lib/siteChecks.js";
 import { watchSiteAccess } from "./lib/siteAccessWatch.js";
 import { deleteSessionsFor } from "@ready-check/core/sessions.js";
 import { deployLabel, lanesEnabled, readDeployInfo } from "./lib/lanes.js";
@@ -29,7 +30,7 @@ await assertNoGhostsOutsideStaging();
 // only logs: the bot keeps running.
 logUnhandledRejections();
 const client = new Client({
-  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers],
+  intents: [...BOT_INTENTS],
 });
 // The site reads Discord only through the member cache (D4): until the cache
 // is warm, nobody gets in.
@@ -88,9 +89,7 @@ client.once(Events.ClientReady, async (readyClient) => {
   startSessionPruning();
   // After the member cache, and not awaited: a slow Discord answer only delays this log line.
   void checkSignIn(readyClient);
-  for (const warning of siteAccessWarnings(process.env, readyClient.guilds.cache.keys())) {
-    if (warning.startsWith("The bot isn't in server")) console.warn(warning);
-  }
+  for (const warning of missingServerWarnings(process.env, readyClient.guilds.cache.keys())) console.warn(warning);
 });
 
 // Warns in the log when the site's sign-in can't work (D2).
