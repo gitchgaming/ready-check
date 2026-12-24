@@ -70,10 +70,15 @@ Vite 8 with Tailwind 4, in the bot's own process.
   `listRoles` and named `holders`), `home.ts` the officer home's
   `/api/home`, and `setup.ts` the guild setup page's API (D5: `/api/setup`,
   a guild's setup, a role's holders and unmap preview, creating a guild,
-  fixing its name and timezone, mapping and unmapping roles). The pages use
+  fixing its name and timezone, mapping and unmapping roles). `events.ts`
+  is live updates (D6): `GET /api/events`, a server-sent event stream, and
+  its hub (`eventHub`, which `startSite`'s `close` ends first). The pages use
   TanStack Router (`client/src/router.tsx`) and Query; `/setup` is
   `client/src/setup/`, with its calls in `setup/api.ts` and our own
-  accessible `components/Combobox.tsx` (no Radix, so no inline styles). `src/testing/` holds the fake sign-in for tests and Playwright
+  accessible `components/Combobox.tsx` (no Radix, so no inline styles). `client/src/live.ts`
+  keeps the page's one stream up (`connectLive`) and `LiveUpdates.tsx` turns
+  its messages into refetches, a brief "Updated just now" and one polite
+  announcement per burst. `src/testing/` holds the fake sign-in for tests and Playwright
   (`fakeSignIn.ts`, and `main.ts` run with `tsx --conditions=source`);
   `tsc -b` excludes it, so no build or image contains it, and CI checks. The pages are in `client/` (React; every word they show in
   `client/src/text.ts`), built by `vite.config.ts`.
@@ -87,7 +92,9 @@ Vite 8 with Tailwind 4, in the bot's own process.
 - `packages/core/` — `prisma/` (schema and migrations) and, in `src/`, `db.ts`,
   `accessControl.ts`, `audit.ts`, `guildRoles.ts`, `guilds.ts` (D5:
   `createGuild`, `updateGuildBasics`, name and timezone rules), `appRole.ts`, `ghosts.ts`,
-  `sessions.ts` (site sessions and `personForDiscordUser`), `siteAccess.ts`
+  `sessions.ts` (site sessions, `sessionAlive` and `personForDiscordUser`),
+  `changes.ts` (D6: `announce` and `onChange`, the in-process hub of
+  changes), `siteAccess.ts`
   (`endSessionsIfRefused`),
   `specs.ts` (each class's specs and their roles), `emojis.ts`
   (loads application emojis by name) and `time.ts` (Discord timestamps,
@@ -128,6 +135,7 @@ Vite 8 with Tailwind 4, in the bot's own process.
   `packages/core/test/integration/audit/`.
 - `apps/bot/src/lib/` — `memberDirectory.ts` (also `siteDirectory`),
   `siteAccessWatch.ts` (ends site sessions on Discord events, D4),
+  `serverChanges.ts` (announces Discord changes in listed, warm servers, D6),
   `intents.ts` (`BOT_INTENTS`: Guilds, GuildMembers, GuildModeration for
   bans; a test checks they cover every event the watcher listens to),
   `siteChecks.ts` (boot warnings for sign-in and the allowlist), `ghostGuard.ts`, `people.ts`
@@ -199,6 +207,23 @@ Vite 8 with Tailwind 4, in the bot's own process.
   server, isn't listed. A guildId that isn't a UUID becomes the nil UUID
   (403, never 500). Unmaps and moves recheck the holders' sessions without
   the response waiting (`createSite`'s `endSessionsIfRefused`).
+- **Live updates** (D6): `withAudit` announces each change after it
+  commits, sessions announce when they end, and the bot announces Discord
+  changes in listed servers once their cache is warm (and the warm-up
+  itself). Announcements carry ids and fixed action names only, and run on
+  the next tick, so a listener never delays a change and its failures only
+  log. One hub per site gathers them for 250 ms, works out once per person
+  which guilds they may see (`guild.viewSetup`; `{"all":true}` only to the
+  owner of a server that changed) and sends at most one `change` per stream
+  every 2 s. Each stream rechecks its session (`sessionAlive`, which never
+  extends it) and `site.enter` every 25 s, and closes with a reason
+  (`signed_out`, `not_allowed`, `replaced`, `restarting`). Limits: 5 per
+  person (a 6th replaces the oldest), 500 in all (503), 30 opens per 5
+  minutes per address, outside the API's limit. A cold cache still opens a
+  stream, silent until it warms. Pages refetch on every (re)connect, ignore
+  their own changes' echo, and never move focus or reset what's being
+  edited. It's in-process because there's one process and one replica;
+  Postgres notifications arrive with a second replica or a service split.
 - **Forget me** happens only on request (`Person.forgottenAt`), never on a
   timer.
 - **Ghost test raiders** (C6, core's `ghosts.ts`) are staging-only test
