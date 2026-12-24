@@ -53,7 +53,7 @@ export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
  * be kept for good; pages are checked again on every visit.
  */
 export function cacheControlFor(path: string): string {
-  if (path === "/api" || path.startsWith("/api/") || path === "/health") return "no-store";
+  if (path === "/api" || path.startsWith("/api/") || path.startsWith("/auth/") || path === "/health") return "no-store";
   if (path.startsWith("/assets/")) return "public, max-age=31536000, immutable";
   return "no-cache";
 }

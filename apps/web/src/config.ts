@@ -29,3 +29,18 @@ export function siteUrl(env: NodeJS.ProcessEnv = process.env): URL | undefined {
   }
   return url;
 }
+
+export type AuthConfig = { clientId: string; clientSecret: string; redirectUri: string };
+
+/**
+ * Sign-in's settings: the Discord app's client id and secret, and the
+ * redirect built from SITE_URL. null while any is missing, which turns
+ * sign-in off (its routes then say it's unavailable). The secret is never logged.
+ */
+export function authConfig(env: NodeJS.ProcessEnv = process.env): AuthConfig | null {
+  const clientId = env.DISCORD_CLIENT_ID?.trim();
+  const clientSecret = env.DISCORD_CLIENT_SECRET?.trim();
+  const url = siteUrl(env);
+  if (!clientId || !clientSecret || !url) return null;
+  return { clientId, clientSecret, redirectUri: `${url.origin}/auth/callback` };
+}

@@ -56,8 +56,14 @@ Vite 8 with Tailwind 4, in the bot's own process.
   with a catch-all for the app's own routes), `start.ts` (`startSite`, which
   the bot's `index.ts` calls: a site that can't start, or a request that
   throws, only logs and never stops the bot), `config.ts` (`PORT`,
-  `SITE_URL`) and `main.ts` (the site alone, without Discord, for CI and
-  Playwright). The pages are in `client/` (React; every word they show in
+  `SITE_URL`, and `authConfig`: sign-in's client id, secret and redirect)
+  and `main.ts` (the site alone, without Discord, for CI and Playwright).
+  `auth/` is Discord sign-in (D2): `oauth.ts` (PKCE, the authorize URL,
+  `safeReturnPath`, and `DiscordOAuth`, which tests fake) and `routes.ts`
+  (`/auth/signin`, `/auth/callback`, `/auth/signout`, `/api/session`, the
+  cookies). `src/testing/` holds the fake sign-in for tests and Playwright
+  (`fakeSignIn.ts`, and `main.ts` run with `tsx --conditions=source`);
+  `tsc -b` excludes it, so no build or image contains it, and CI checks. The pages are in `client/` (React; every word they show in
   `client/src/text.ts`), built by `vite.config.ts`.
 - `apps/bot/src/commands/index.ts` — the `Command` shape and the registered
   list: empty since C4, except `/ghosts` (`ghosts.ts`) on staging.
@@ -67,6 +73,7 @@ Vite 8 with Tailwind 4, in the bot's own process.
   in Discord are the old views' posts.
 - `packages/core/` — `prisma/` (schema and migrations) and, in `src/`, `db.ts`,
   `accessControl.ts`, `audit.ts`, `guildRoles.ts`, `appRole.ts`, `ghosts.ts`,
+  `sessions.ts` (site sessions and `personForDiscordUser`),
   `specs.ts` (each class's specs and their roles), `emojis.ts`
   (loads application emojis by name) and `time.ts` (Discord timestamps,
   time parsing, zone names; kept for phase 2).
@@ -183,6 +190,14 @@ Vite 8 with Tailwind 4, in the bot's own process.
   when `NODE_ENV` is development or test; anything else fails safe. Pages are dark by default, every colour comes with a word,
   focus is always visible, tap targets are at least 44 px, and every word
   they show lives in `client/src/text.ts`.
+- **Sign-in** (D2) is Discord's code flow with PKCE and the `identify` scope
+  only; Discord's token is revoked as soon as we know who signed in, and
+  nothing of theirs is stored. A session is a random token in the
+  `__Host-rc_session` cookie (HttpOnly, Secure, SameSite=Lax), stored only
+  as a SHA-256 hash, new at every sign-in, 30 days from last use and 90 at
+  most, deleted on sign-out. After sign-in, `safeReturnPath` allows only a
+  path on this site. The fake sign-in exists only in `src/testing/`, never
+  in a build.
 - Every command option that names an existing record (a team, raid,
   character, member, night) is an autocomplete picker whose value is the
   record's id, never a box to type a name into; a typed name may still be
@@ -251,7 +266,8 @@ import the bot.
 - `unit/` — pure tests, no database. Core: time. Bot: emojis, lanes,
   backups and restores, the member directory, release info, the ghost
   guard, and the picker rule over every command's options. Site: the
-  security headers on every kind of response, routes, errors, `SITE_URL`.
+  security headers on every kind of response, routes, errors, `SITE_URL`,
+  the OAuth helpers and `safeReturnPath`'s hostile inputs.
 - `integration/` — real Postgres. `test/globalSetup.ts` migrates a template
   database once per run; `test/databasePerFile.ts` (a setup file) gives each
   test file its own copy and drops it after, so files run in parallel and
@@ -259,7 +275,9 @@ import the bot.
   and the app user's rights, the harness's own isolation check. Bot: the
   router, lanes, backup and restore round trips, audit round trip. Site: a
   real server that keeps serving after a request throws, and that gives up
-  without throwing when its port is taken.
+  without throwing when its port is taken; sign-in with a fake Discord
+  (every cookie, failure reason, expiry and sign-out) and the fake sign-in.
+  Core: sessions and `personForDiscordUser`.
 - The harness in `test/`: `forever.ts` has `resetForever` and factories with
   fixed UUIDs; `discord.ts` has minimal discord.js fakes (guild, members,
   channel, client, interactions) that record replies, updates and

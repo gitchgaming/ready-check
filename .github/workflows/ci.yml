@@ -114,7 +114,9 @@ jobs:
       # starts, answers its health check and sends its security headers.
       - name: The site starts with its security headers
         run: |
-          docker run -d --name site -e PORT=8080 -p 3000:8080 ready-check:ci node apps/web/dist/main.js
+          # A placeholder database: none of the requests below reads one (signed
+          # out, no session cookie). A check that signs in needs a real one.
+          docker run -d --name site -e PORT=8080 -e DATABASE_URL=postgresql://unused@localhost/unused -p 3000:8080 ready-check:ci node apps/web/dist/main.js
           site=http://localhost:3000
           for _ in $(seq 1 30); do curl -sf "$site/health" && break; sleep 1; done
           # Every kind of response carries the security headers.
@@ -150,6 +152,16 @@ jobs:
           while read -r css; do check_asset "$css" 'text/css' 'immutable'; done < styles.txt
           check_asset /icon.svg 'image/svg+xml' 'cache-control: no-cache'
           check_asset /apple-touch-icon.png 'image/png' 'cache-control: no-cache'
+          # Sign-in (D2) without its settings says so, rather than failing.
+          curl -s -D signin.txt -o /dev/null "$site/auth/signin"
+          grep -qi '^location: /signin-failed?reason=unavailable' signin.txt
+          check_headers signin.txt
+          curl -sf -o session.json "$site/api/session"
+          grep -q '"signedIn":false' session.json
+          # The fake sign-in for tests never reaches an image.
+          curl -s -o /dev/null -w '%{http_code}' "$site/auth/test-signin?discordId=123456789012345678" > fake.txt
+          grep -qx 404 fake.txt
+          docker exec site sh -c '! test -e apps/web/dist/testing && ! grep -rq test-signin apps/web/dist'
           docker rm -f site
       # Ghost test raiders (C6) must be impossible in a release image: the
       # Dockerfile locks any build whose checkout has release.json.

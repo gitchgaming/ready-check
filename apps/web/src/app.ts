@@ -2,7 +2,12 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { Hono } from "hono";
 import { serveStatic } from "@hono/node-server/serve-static";
+import { bodyLimit } from "hono/body-limit";
+import { authRoutes, type SiteAuth } from "./auth/routes.js";
 import { applySecurityHeaders } from "./headers.js";
+
+/** The largest request body the API and sign-in accept: the site shares the bot's process. */
+export const MAX_BODY_BYTES = 64 * 1024;
 
 /** robots.txt: nothing on the site is for search engines (see X-Robots-Tag). */
 export const ROBOTS_TXT = "User-agent: *\nDisallow: /\n";
@@ -20,6 +25,8 @@ export type SiteOptions = {
   logError?: (error: unknown, path: string) => void;
   /** More routes, added before the pages' catch-all (tests use it to add a route that throws). */
   routes?: (app: Hono) => void;
+  /** Discord sign-in; without it, sign-in says it's unavailable (D2). */
+  auth?: SiteAuth;
 };
 
 /**
@@ -41,12 +48,18 @@ export function createSite(options: SiteOptions = {}): Hono {
   app.get("/health", (c) => c.json({ ok: true }));
   app.get("/robots.txt", (c) => c.text(ROBOTS_TXT));
 
+  const limit = bodyLimit({ maxSize: MAX_BODY_BYTES, onError: (c) => c.json({ error: "too_large" }, 413) });
+  app.use("/api/*", limit);
+  app.use("/auth/*", limit);
+
+  authRoutes(app, options.auth);
   options.routes?.(app);
 
-  // The API's routes arrive from D2 on; until then every /api path is a 404,
-  // and nothing under /api is ever answered with a page.
+  // Any other /api path is a 404, and nothing under /api or /auth is ever
+  // answered with a page.
   app.all("/api", (c) => c.json({ error: "not_found" }, 404));
   app.all("/api/*", (c) => c.json({ error: "not_found" }, 404));
+  app.all("/auth/*", (c) => c.json({ error: "not_found" }, 404));
 
   // No hidden file or folder (.env, .git) is ever served, even if one lands
   // among the built pages.

@@ -1,10 +1,12 @@
 import "dotenv/config";
-import { ActivityType, Client, Events, GatewayIntentBits } from "discord.js";
+import { ActivityType, Client, Events, GatewayIntentBits, Routes, type APIApplication } from "discord.js";
 import { routeInteraction } from "./interactions/router.js";
 import { backupConfig, dailyKeys, runBackup } from "./lib/backup.js";
 import { loadAppEmojis } from "@ready-check/core/emojis.js";
 import { assertNoGhostsOutsideStaging } from "@ready-check/core/ghosts.js";
+import { pruneExpiredSessions } from "@ready-check/core/sessions.js";
 import { describeGuild, describeGuilds } from "./lib/guilds.js";
+import { signInWarnings } from "./lib/siteChecks.js";
 import { deployLabel, lanesEnabled, readDeployInfo } from "./lib/lanes.js";
 import { readReleaseInfo, releaseLabel } from "./lib/release.js";
 import { ensureMembersCached, markMembersCached } from "./lib/memberDirectory.js";
@@ -39,6 +41,7 @@ function describeSiteUrl(): string {
 
 const GUILD_LOG_INTERVAL_MS = 24 * 60 * 60 * 1000; // list the servers daily, so any week of logs has the list
 const BACKUP_INTERVAL_MS = 24 * 60 * 60 * 1000; // back the database up daily
+const SESSION_PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000; // clear expired site sessions daily
 
 const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers],
@@ -73,7 +76,32 @@ client.once(Events.ClientReady, async (readyClient) => {
   logGuilds();
   setInterval(logGuilds, GUILD_LOG_INTERVAL_MS);
   startBackups();
+  startSessionPruning();
+  // After the member cache, and not awaited: a slow Discord answer only delays this log line.
+  void checkSignIn(readyClient);
 });
+
+// Warns in the log when the site's sign-in can't work (D2).
+async function checkSignIn(readyClient: Client<true>) {
+  let application: { id: string; redirectUris: string[] } | null = null;
+  try {
+    const app = (await readyClient.rest.get(Routes.currentApplication())) as APIApplication;
+    application = { id: app.id, redirectUris: app.redirect_uris ?? [] };
+  } catch (err) {
+    console.error("Reading the Discord application's redirects failed:", err instanceof Error ? err.message : err);
+  }
+  for (const warning of signInWarnings(process.env, application)) console.warn(warning);
+}
+
+// Expired site sessions are deleted when read; this clears the abandoned ones daily.
+function startSessionPruning() {
+  const prune = () =>
+    pruneExpiredSessions()
+      .then((count) => count > 0 && console.log(`Removed ${count} expired site sessions`))
+      .catch((err) => console.error("Removing expired site sessions failed:", err));
+  void prune();
+  setInterval(prune, SESSION_PRUNE_INTERVAL_MS);
+}
 
 // Production only: set the BACKUP_* variables to a Railway bucket (docs/releasing.md).
 function startBackups() {

@@ -11,8 +11,8 @@ and the schedule post were removed so the new model starts clean, so the
 bot in `main` has no commands until phase 2 rebuilds them. Buttons on old
 posts reply privately that the view was retired. Production keeps its last
 release, which still has them, until a new release ships. The website
-(phase 0c) runs in the bot's own process; so far it's only a front page,
-with sign-in coming next.
+(phase 0c) runs in the bot's own process; so far it has a front page and
+Discord sign-in, and only its owner and officers will get in (D4).
 
 ## Development
 
