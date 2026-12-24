@@ -1,0 +1,16 @@
+// The site's pages: type-checked by `tsc -b` (declarations only, so the build
+// graph can reference it), bundled by Vite (../vite.config.ts).
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "emitDeclarationOnly": true,
+    "rootDir": "src",
+    "outDir": "../dist/client-types",
+    "tsBuildInfoFile": "../dist/client-types/.tsbuildinfo",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": [],
+    "jsx": "react-jsx"
+  },
+  "include": ["src/**/*.ts", "src/**/*.tsx", "src/**/*.d.ts"]
+}

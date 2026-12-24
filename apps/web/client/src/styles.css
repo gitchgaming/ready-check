@@ -1,0 +1,16 @@
+@import "tailwindcss";
+
+/* Dark by default (the plan's site rule); a light theme can come with the
+   design check. */
+:root {
+  color-scheme: dark;
+}
+
+body {
+  @apply bg-zinc-950 text-zinc-100 antialiased;
+}
+
+/* Focus is always visible, for keyboard users. */
+:focus-visible {
+  @apply outline-2 outline-offset-2 outline-indigo-400;
+}

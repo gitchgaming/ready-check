@@ -44,6 +44,11 @@ one commit on `main`; the PR title becomes the commit message and the release no
   (`ready-check#7940`) with `DISCORD_GUILD_ID` set to the test server, and its
   own Postgres database (`DATABASE_URL`, `DEPLOY_LANES=1`).
   Staging also takes ad hoc **branch deploys** (below).
+  The bot's process also serves the website (phase 0c) on Railway's `PORT`.
+  Until a service has a public address (Settings → Networking → Generate
+  Domain) nothing reaches it; once it does, set `SITE_URL` to that address
+  (`https://…`, no path), which sign-in's redirect is built from. A site
+  that can't start only logs, and the bot carries on.
 - **Production** — the Railway environment that tracks `production`, in the raid
   guild. Only a release changes it.
 

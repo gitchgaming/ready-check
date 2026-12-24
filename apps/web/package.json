@@ -1,0 +1,20 @@
+{
+  "name": "@ready-check/web",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The website and its API, on top of the shared core.",
+  "type": "module",
+  "exports": {
+    "./*.js": {
+      "source": "./src/*.ts",
+      "types": "./src/*.ts",
+      "default": "./dist/*.js"
+    }
+  },
+  "dependencies": {
+    "@ready-check/core": "0.1.0"
+  },
+  "scripts": {
+    "build": "tsc -b && vite build"
+  }
+}

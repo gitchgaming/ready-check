@@ -104,6 +104,20 @@ jobs:
               console.log(await runRestore(request, config, process.env.DATABASE_URL, bucket));
             "
           '
+      # The site (phase 0c) on its own entry point, as the image runs it: it
+      # starts, answers its health check and sends its security headers.
+      - name: The site starts with its security headers
+        run: |
+          docker run -d --name site -p 3000:3000 ready-check:ci node apps/web/dist/main.js
+          for _ in $(seq 1 30); do curl -sf localhost:3000/health && break; sleep 1; done
+          curl -sf -D headers.txt -o page.html localhost:3000/
+          cat headers.txt
+          grep -qi "^content-security-policy:.*frame-ancestors 'none'" headers.txt
+          grep -qi '^x-robots-tag: noindex' headers.txt
+          grep -qi '^strict-transport-security:' headers.txt
+          grep -q '<div id="root">' page.html
+          curl -sf localhost:3000/robots.txt | grep -q 'Disallow: /'
+          docker rm -f site
       # Ghost test raiders (C6) must be impossible in a release image: the
       # Dockerfile locks any build whose checkout has release.json.
       - name: Release builds are locked against ghosts

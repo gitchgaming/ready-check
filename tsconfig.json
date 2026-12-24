@@ -2,5 +2,5 @@
 // compiler options live in tsconfig.base.json; the tests have test/tsconfig.json.
 {
   "files": [],
-  "references": [{ "path": "packages/core" }, { "path": "apps/bot" }]
+  "references": [{ "path": "packages/core" }, { "path": "apps/web" }, { "path": "apps/bot" }]
 }
