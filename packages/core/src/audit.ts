@@ -1,6 +1,7 @@
 import { prisma } from "./db.js";
 import type { Prisma } from "./generated/prisma/client.js";
 import type { Actor } from "./accessControl.js";
+import { announce } from "./changes.js";
 
 // Every change writes its audit row in the same transaction (C3), so a change
 // and its record land together or not at all. AuditLog holds no names and no
@@ -34,16 +35,19 @@ function actorColumns(actor: Actor) {
 
 /**
  * Runs `change` and writes its audit row in one transaction. `entry` may be a
- * function of the change's result, for ids the change creates.
+ * function of the change's result, for ids the change creates. Once it has
+ * committed, the change is announced (changes.ts) for live updates.
  */
 export async function withAudit<T>(
   actor: Actor,
   entry: AuditEntry | ((result: T) => AuditEntry),
   change: (tx: Tx) => Promise<T>,
 ): Promise<T> {
-  return prisma.$transaction(async (tx) => {
+  let written: AuditEntry | undefined;
+  const result = await prisma.$transaction(async (tx) => {
     const result = await change(tx);
     const e = typeof entry === "function" ? entry(result) : entry;
+    written = e;
     await tx.auditLog.create({
       data: {
         ...actorColumns(actor),
@@ -62,4 +66,7 @@ export async function withAudit<T>(
     });
     return result;
   });
+  // Only once it has committed, so a page that refetches sees it (D6).
+  if (written) announce({ kind: "record", action: written.action, guildId: written.guildId, targetIds: written.targetIds ?? [] });
+  return result;
 }

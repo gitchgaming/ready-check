@@ -1,3 +1,5 @@
+import { guildOfPath, noteOwnChange } from "./live.js";
+
 export type Person = { id: string; displayName: string };
 export type ClosedReason = "not_open" | "starting" | "not_allowed";
 
@@ -135,6 +137,8 @@ export async function sendApi<T>(method: string, path: string, body?: unknown): 
     return { status: "notMappable", reason };
   }
   if (!res.ok) return { status: "unreachable" };
+  // The stream will echo this change; it's this page's own, so it isn't shown as someone else's (D6).
+  noteOwnChange(guildOfPath(path));
   return { status: "ok", data: json as T };
 }
 
@@ -167,3 +171,8 @@ export type GuildSetup = {
 };
 export type Holders = { holders: { displayName: string }[]; more: number };
 export type UnmapPreview = { losesAccess: number; includesYou: boolean; leavesNoLeaderRole: boolean };
+
+/** The officer home's data (D4), as a query (D6 refetches it). */
+export function fetchHome(): Promise<ApiResult<HomeData>> {
+  return fetchApi<HomeData>("/api/home").catch((): ApiResult<HomeData> => ({ status: "unreachable" }));
+}

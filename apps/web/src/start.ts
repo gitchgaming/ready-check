@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { serve, type ServerType } from "@hono/node-server";
 import { createSite, type SiteOptions } from "./app.js";
+import { eventHub } from "./events.js";
 import { allowedServerIds, authConfig, sitePort, siteUrl } from "./config.js";
 import { discordOAuth } from "./auth/oauth.js";
 import type { SiteAuth } from "./auth/routes.js";
@@ -86,7 +87,14 @@ export async function startSite(
     const boundPort = typeof address === "object" && address ? address.port : port;
     return {
       port: boundPort,
-      close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+      // Open streams first (they'd keep the server open), then the server.
+      close: async () => {
+        await eventHub(app)?.closeAll("restarting");
+        await new Promise<void>((resolve) => {
+          server.close(() => resolve());
+          if ("closeIdleConnections" in server) server.closeIdleConnections();
+        });
+      },
     };
   } catch (error) {
     console.error("The site didn't start; the bot carries on without it:", error);

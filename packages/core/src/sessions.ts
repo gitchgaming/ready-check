@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { prisma } from "./db.js";
+import { announce } from "./changes.js";
 import type { Person } from "./generated/prisma/client.js";
 
 // Site sessions (phase 0c, D2). The browser holds a random token in a
@@ -91,7 +92,22 @@ export async function findSession(
 /** Ends the session for a token, if there is one (sign-out). */
 export async function deleteSession(token: string): Promise<void> {
   if (!TOKEN_PATTERN.test(token)) return;
-  await prisma.session.deleteMany({ where: { tokenHash: hashToken(token) } });
+  const session = await prisma.session.findUnique({ where: { tokenHash: hashToken(token) }, select: { id: true } });
+  if (!session) return;
+  await prisma.session.deleteMany({ where: { id: session.id } });
+  announce({ kind: "sessionEnded", sessionId: session.id });
+}
+
+/**
+ * Whether a session is still live, without counting as a use (the stream's
+ * heartbeat, D6): a page left open mustn't keep its session alive on its
+ * own. Both limits count, 30 days from last use and 90 from sign-in.
+ */
+export async function sessionAlive(sessionId: string, now: Date = new Date()): Promise<boolean> {
+  const session = await prisma.session.findUnique({ where: { id: sessionId }, include: { person: true } });
+  if (!session) return false;
+  if (now >= session.expiresAt || now.getTime() >= session.createdAt.getTime() + SESSION_MAX_MS) return false;
+  return !session.person.forgottenAt && !session.person.isTest;
 }
 
 /** Deletes every session past its expiry or its 90 days (a daily job, so abandoned ones don't pile up); returns how many. */
@@ -105,6 +121,7 @@ export async function pruneExpiredSessions(now: Date = new Date()): Promise<numb
 /** Ends every session a person has (losing access, D4); returns how many. */
 export async function deleteSessionsFor(personId: string): Promise<number> {
   const { count } = await prisma.session.deleteMany({ where: { personId } });
+  if (count > 0) announce({ kind: "sessionsEnded", personId });
   return count;
 }
 

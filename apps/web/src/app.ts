@@ -11,6 +11,7 @@ import { setupRoutes, type EndSessions } from "./setup.js";
 import { originGuard } from "./guards.js";
 import { API_LIMIT, rateLimitGuard } from "./rateLimit.js";
 import { applySecurityHeaders } from "./headers.js";
+import { eventRoutes, type EventsOptions } from "./events.js";
 
 /** The largest request body the API and sign-in accept: the site shares the bot's process. */
 export const MAX_BODY_BYTES = 64 * 1024;
@@ -43,6 +44,8 @@ export type SiteOptions = {
   allowedServerIds?: readonly string[];
   /** What ends former holders' sessions after a role change (D5); core's endSessionsIfRefused by default. */
   endSessionsIfRefused?: EndSessions;
+  /** Live updates' timings and limits (D6); tests shorten them. */
+  events?: EventsOptions;
 };
 
 /**
@@ -62,11 +65,12 @@ export function createSite(options: SiteOptions = {}): Hono {
   });
 
   const clock = options.auth?.now ?? options.now ?? (() => new Date());
-  provideSiteContext(app, {
+  const site = {
     directory: options.directory ?? EMPTY_DIRECTORY,
     allowedServerIds: Object.freeze([...(options.allowedServerIds ?? [])]),
     now: clock,
-  });
+  };
+  provideSiteContext(app, site);
 
   guardedRoute(app, "GET", "/health", (c) => c.json({ ok: true }));
   guardedRoute(app, "GET", "/robots.txt", (c) => c.text(ROBOTS_TXT));
@@ -74,7 +78,10 @@ export function createSite(options: SiteOptions = {}): Hono {
   // Origin guard, then rate limit, then body limit: a cross-site request
   // never counts toward anyone's limit, and an oversized body still does.
   app.use(originGuard(options.siteOrigin));
-  app.use("/api/*", rateLimitGuard({ ...API_LIMIT, now: () => clock().getTime() }));
+  // The live-update stream has its own limit on opens (events.ts), so a
+  // flaky connection's reconnects never use up its pages' API limit.
+  const apiLimit = rateLimitGuard({ ...API_LIMIT, now: () => clock().getTime() });
+  app.use("/api/*", (c, next) => (c.req.path === "/api/events" ? next() : apiLimit(c, next)));
   const limit = bodyLimit({ maxSize: MAX_BODY_BYTES, onError: (c) => c.json({ error: "too_large" }, 413) });
   app.use("/api/*", limit);
   app.use("/auth/*", limit);
@@ -82,6 +89,7 @@ export function createSite(options: SiteOptions = {}): Hono {
   authRoutes(app, options.auth);
   homeRoutes(app);
   setupRoutes(app, options.endSessionsIfRefused);
+  eventRoutes(app, { ...options.events, site, logError });
   options.routes?.(app);
 
   // Any other /api path is a 404, and nothing under /api or /auth is ever

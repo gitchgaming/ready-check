@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { secondaryClass, type GateControl } from "../App.js";
 import { Combobox, type ComboOption } from "../components/Combobox.js";
@@ -18,6 +18,7 @@ import {
 } from "./api.js";
 import { ApiProblem, ConfirmBox, Loading, Step } from "./parts.js";
 import { useApiRefusal } from "./SetupPage.js";
+import { UpdatedJustNow, useLiveGuild } from "../LiveUpdates.js";
 
 // Steps 3 and 4: the guild's Guild Leader and Officer roles. Mapping a role
 // many people hold asks first; an unmap that takes someone's access asks
@@ -83,6 +84,7 @@ export function GuildRoles({
   return (
     <>
       <Step title={T.stepLeader}>
+        <UpdatedJustNow guildId={guildId} />
         <RoleLevel guild={data} level="GUILD_LEADER" canChange={data.can.mapLeaderRoles} onMap={map} onUnmap={unmap} />
         {data.can.mapLeaderRoles && ownerOnly && <p className="text-sm text-zinc-400">{T.leadHint}</p>}
       </Step>
@@ -133,8 +135,26 @@ export function RoleLevel({
   );
   const byId = new Map(guild.roles.map((r) => [r.id, r]));
   // A pick that asks first: the role and what to warn about.
-  const [pending, setPending] = useState<{ role: ServerRole; lines: string[]; action: string }>();
-  const pick = async (role: ServerRole) => {
+  const [pending, setPending] = useState<{ role: ServerRole; lines: string[]; action: string; changed?: boolean }>();
+  // Someone else changed this guild while the confirm was open: show the latest in place (D6).
+  const { revision } = useLiveGuild(guild.guild.id);
+  const seen = useRef(revision);
+  useEffect(() => {
+    if (seen.current === revision) return;
+    seen.current = revision;
+    if (!pending) return;
+    const latest = byId.get(pending.role.id);
+    if (!latest || !latest.mappable || latest.mappedAs === level) {
+      setPending(undefined);
+      return;
+    }
+    void warnings(latest).then((lines) =>
+      setPending((p) => (p && p.role.id === latest.id ? { ...p, role: latest, lines, changed: true } : p)),
+    );
+    // Only on a new revision; the rest is read fresh.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [revision]);
+  const warnings = async (role: ServerRole) => {
     const lines: string[] = [];
     // A role many people hold: a mis-tap on Raider would make every raider an officer.
     if (role.holders >= BIG_ROLE) lines.push(level === "GUILD_LEADER" ? T.becomeLeaders(role.holders, role.name) : T.becomeOfficers(role.holders, role.name));
@@ -144,6 +164,10 @@ export function RoleLevel({
       // Its holders keep the level it moves to, so only the last leader role is at stake.
       if (preview.status === "ok" && preview.data.leavesNoLeaderRole) lines.push(T.lastLeaderRole);
     }
+    return lines;
+  };
+  const pick = async (role: ServerRole) => {
+    const lines = await warnings(role);
     const moving = role.mappedAs !== undefined && role.mappedAs !== level;
     if (lines.length > 0) setPending({ role, lines, action: moving ? T.moveAnyway : T.mapAnyway });
     else await onMap(level, role);
@@ -152,7 +176,7 @@ export function RoleLevel({
     <div className="flex flex-col gap-3">
       {pending && (
         <ConfirmBox
-          lines={pending.lines}
+          lines={pending.changed ? [...pending.lines, text.live.changedUnderYou] : pending.lines}
           action={pending.action}
           onCancel={() => setPending(undefined)}
           onConfirm={async () => {
@@ -210,7 +234,23 @@ export function MappedRoleItem({
 }) {
   const [open, setOpen] = useState(false);
   const [confirm, setConfirm] = useState<UnmapPreview>();
+  const [changed, setChanged] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Someone else changed this guild while the confirm was open: re-read what removing it would do (D6).
+  const { revision } = useLiveGuild(guildId);
+  const seen = useRef(revision);
+  useEffect(() => {
+    if (seen.current === revision) return;
+    seen.current = revision;
+    if (!confirm) return;
+    void getUnmapPreview(guildId, mapped.roleId).then((preview) => {
+      if (preview.status !== "ok") return;
+      setConfirm((c) => (c ? preview.data : c));
+      setChanged(true);
+    });
+    // Only on a new revision.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [revision]);
   const holders = useQuery({
     queryKey: ["holders", guildId, mapped.roleId],
     queryFn: () => getHolders(guildId, mapped.roleId),
@@ -265,11 +305,16 @@ export function MappedRoleItem({
             ...(confirm.losesAccess > 0 ? [T.loseAccess(confirm.losesAccess, confirm.includesYou)] : []),
             ...(confirm.includesYou ? [T.lockOut] : []),
             ...(confirm.leavesNoLeaderRole ? [T.lastLeaderRole] : []),
+            ...(changed ? [text.live.changedUnderYou] : []),
           ]}
           action={T.remove}
-          onCancel={() => setConfirm(undefined)}
+          onCancel={() => {
+            setConfirm(undefined);
+            setChanged(false);
+          }}
           onConfirm={async () => {
             setConfirm(undefined);
+            setChanged(false);
             await onUnmap(confirm.includesYou);
           }}
         />

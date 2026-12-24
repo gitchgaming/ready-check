@@ -1,5 +1,6 @@
 import type { Client, Guild } from "discord.js";
 import type { MemberDirectory } from "@ready-check/core/accessControl.js";
+import { announce } from "@ready-check/core/changes.js";
 import { withGhosts } from "@ready-check/core/ghosts.js";
 import type { SiteDirectory } from "@ready-check/web/directory.js";
 
@@ -15,9 +16,20 @@ export async function ensureMembersCached(guild: Guild): Promise<void> {
   if (guild.members.cache.size < guild.memberCount) await guild.members.fetch();
 }
 
-/** Called once a server's startup member fetch finishes; member events keep it current after that. */
+/**
+ * Called once a server's startup member fetch finishes; member events keep
+ * it current after that. Announced, so pages that opened during the cold
+ * start (and said "starting") refetch (D6).
+ */
 export function markMembersCached(serverId: string): void {
+  if (cachedServers.has(serverId)) return;
   cachedServers.add(serverId);
+  announce({ kind: "server", serverId });
+}
+
+/** Whether a server's startup member fetch has finished. */
+export function membersCached(serverId: string): boolean {
+  return cachedServers.has(serverId);
 }
 
 /** For tests: forget which servers were fetched. */

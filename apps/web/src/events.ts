@@ -1,0 +1,331 @@
+import type { Context, Hono } from "hono";
+import { streamSSE, type SSEStreamingApi } from "hono/streaming";
+import { AccessDenied, authorize, checkAccess, type Actor } from "@ready-check/core/accessControl.js";
+import { onChange, type ChangeEvent } from "@ready-check/core/changes.js";
+import { prisma } from "@ready-check/core/db.js";
+import { sessionAlive } from "@ready-check/core/sessions.js";
+import { errorName } from "@ready-check/core/siteAccess.js";
+import { actorFor, guardedRoute, signedIn, siteReason, siteRefusal, type SiteContext, type SiteReason, type SignedIn } from "./access.js";
+import { addressKey, clientAddress, createRateLimiter } from "./rateLimit.js";
+
+// Live updates (D6): GET /api/events is a server-sent event stream that
+// tells a page which guilds changed, by id, so it refetches them through the
+// API like any other read (and its access checks). It never carries a name.
+// One hub per site listens to core's changes, gathers them for a moment,
+// and works out once per person which guilds they may see.
+
+export type EventsOptions = {
+  /** How often each stream rechecks its session and access, and pings (25 s). */
+  heartbeatMs?: number;
+  /** How long changes are gathered before they're sent (250 ms). */
+  coalesceMs?: number;
+  /** At most one change message per stream this often; the first at once, the rest merged and sent at the end (2 s). */
+  throttleMs?: number;
+  /** Streams one person may hold; one more replaces their oldest (5). */
+  maxPerPerson?: number;
+  /** Streams across everyone; past it, 503 busy (500). */
+  maxTotal?: number;
+  /** Opening a stream doesn't count against the API's limit; it has its own (30 per 5 minutes per address). */
+  opensPerWindow?: number;
+  opensWindowMs?: number;
+};
+
+export type ClosedReason = "signed_out" | "not_allowed" | "replaced" | "restarting";
+
+/** What the stream writes, in order: retry and ready first, then change, closed. */
+export type ChangeMessage = { guildIds: string[] } | { all: true };
+
+const DEFAULTS = {
+  heartbeatMs: 25_000,
+  coalesceMs: 250,
+  throttleMs: 2_000,
+  maxPerPerson: 5,
+  maxTotal: 500,
+  opensPerWindow: 30,
+  opensWindowMs: 5 * 60 * 1000,
+};
+
+/** How long a browser waits to reconnect on its own (the client runs its own reconnect too). */
+export const RETRY_MS = 5_000;
+/** Retry-After for a 503 busy, in seconds. */
+export const BUSY_RETRY_AFTER_S = 30;
+
+type Stream = {
+  id: number;
+  found: SignedIn;
+  sse: SSEStreamingApi;
+  done: () => void;
+  closed: boolean;
+  lastSentAt: number;
+  pendingAll: boolean;
+  pendingGuilds: Set<string>;
+  trailing?: ReturnType<typeof setTimeout>;
+};
+
+export type EventHub = {
+  /** Open streams. */
+  size(): number;
+  /** Sends closed (restarting) to every stream and ends it; for shutdown. */
+  closeAll(reason?: ClosedReason): Promise<void>;
+};
+
+const hubs = new WeakMap<Hono, EventHub>();
+
+/** The app's stream hub (startSite closes it on shutdown); undefined if it has none. */
+export function eventHub(app: Hono): EventHub | undefined {
+  return hubs.get(app);
+}
+
+export function eventRoutes(
+  app: Hono,
+  options: EventsOptions & { site: SiteContext; logError: (error: unknown, path: string) => void },
+): EventHub {
+  const config = { ...DEFAULTS, ...stripUndefined(options) };
+  const { site, logError } = options;
+  const streams = new Map<number, Stream>();
+  let nextId = 1;
+  let stopListening: (() => void) | undefined;
+  let heartbeat: ReturnType<typeof setInterval> | undefined;
+  let gathering: ChangeEvent[] = [];
+  let gatherTimer: ReturnType<typeof setTimeout> | undefined;
+  const opens = createRateLimiter({
+    limit: config.opensPerWindow,
+    windowMs: config.opensWindowMs,
+    now: () => site.now().getTime(),
+  });
+
+  const report = (err: unknown) => logError(new Error(`Live updates: ${errorName(err)}`), "/api/events");
+
+  const write = (stream: Stream, message: { event: string; data: string; retry?: number }) => {
+    if (stream.closed) return;
+    stream.sse.writeSSE(message).catch(() => undefined);
+  };
+
+  const remove = (stream: Stream) => {
+    if (!streams.has(stream.id)) return;
+    streams.delete(stream.id);
+    stream.closed = true;
+    if (stream.trailing) clearTimeout(stream.trailing);
+    stream.done();
+    if (streams.size === 0) stopHub();
+  };
+
+  const close = async (stream: Stream, reason: ClosedReason) => {
+    if (stream.closed) return;
+    const sse = stream.sse;
+    // Written before it counts as closed, then the stream ends.
+    await sse.writeSSE({ event: "closed", data: JSON.stringify({ reason }) }).catch(() => undefined);
+    remove(stream);
+    await sse.close().catch(() => undefined);
+  };
+
+  const startHub = () => {
+    if (stopListening) return;
+    stopListening = onChange((event) => {
+      gathering.push(event);
+      gatherTimer ??= setTimeout(() => {
+        gatherTimer = undefined;
+        const batch = gathering;
+        gathering = [];
+        deliver(batch).catch(report);
+      }, config.coalesceMs);
+    });
+    heartbeat = setInterval(() => {
+      beat().catch(report);
+    }, config.heartbeatMs);
+  };
+
+  function stopHub() {
+    stopListening?.();
+    stopListening = undefined;
+    if (heartbeat) clearInterval(heartbeat);
+    heartbeat = undefined;
+    if (gatherTimer) clearTimeout(gatherTimer);
+    gatherTimer = undefined;
+    gathering = [];
+  }
+
+  /** One batch of changes: sessions that ended close their streams; the rest become change messages. */
+  async function deliver(batch: ChangeEvent[]) {
+    const endedSessions = new Set<string>();
+    const endedPeople = new Set<string>();
+    const guildIds = new Set<string>();
+    const serverIds = new Set<string>();
+    for (const event of batch) {
+      if (event.kind === "sessionEnded") endedSessions.add(event.sessionId);
+      else if (event.kind === "sessionsEnded") endedPeople.add(event.personId);
+      else if (event.kind === "record") {
+        if (event.guildId) guildIds.add(event.guildId);
+      } else if (site.allowedServerIds.includes(event.serverId)) serverIds.add(event.serverId);
+    }
+    const closing: Promise<void>[] = [];
+    for (const stream of streams.values()) {
+      if (endedSessions.has(stream.found.sessionId) || endedPeople.has(stream.found.person.id)) {
+        closing.push(close(stream, "signed_out"));
+      }
+    }
+    await Promise.all(closing);
+    if (streams.size === 0 || (guildIds.size === 0 && serverIds.size === 0)) return;
+
+    // The guilds that changed, in listed servers only.
+    const guilds = await prisma.guild.findMany({
+      where: { OR: [{ id: { in: [...guildIds] } }, { serverId: { in: [...serverIds] } }] },
+      select: { id: true, serverId: true },
+    });
+    const changed = guilds.filter((g) => site.allowedServerIds.includes(g.serverId));
+
+    // Once per person, for all their streams.
+    const people = new Map<string, Stream[]>();
+    for (const stream of streams.values()) {
+      const list = people.get(stream.found.person.id) ?? [];
+      list.push(stream);
+      people.set(stream.found.person.id, list);
+    }
+    for (const list of people.values()) {
+      const found = list[0]!.found;
+      const actor = actorFor(found);
+      // Only the owner's list of servers changes when a server with no guild of theirs does.
+      const all = [...serverIds].some((id) => site.directory.ready(id) && site.directory.ownerId(id) === found.discordId);
+      const visible: string[] = [];
+      if (!all) {
+        for (const guild of changed) {
+          if (await mayView(actor, guild.id)) visible.push(guild.id);
+        }
+      }
+      if (!all && visible.length === 0) continue;
+      for (const stream of list) queue(stream, all ? { all: true } : { guildIds: visible });
+    }
+  }
+
+  const mayView = (actor: Actor, guildId: string) =>
+    checkAccess(site.directory, actor, "guild.viewSetup", { guildId }, { allowedServerIds: site.allowedServerIds });
+
+  /** Sends now if the stream hasn't had a change message within throttleMs; otherwise merges it into one sent at the window's end. */
+  function queue(stream: Stream, message: ChangeMessage) {
+    if (stream.closed) return;
+    if ("all" in message) stream.pendingAll = true;
+    else for (const id of message.guildIds) stream.pendingGuilds.add(id);
+    if (stream.trailing) return;
+    const wait = stream.lastSentAt + config.throttleMs - Date.now();
+    if (wait <= 0) {
+      flush(stream);
+      return;
+    }
+    stream.trailing = setTimeout(() => {
+      stream.trailing = undefined;
+      flush(stream);
+    }, wait);
+  }
+
+  function flush(stream: Stream) {
+    if (stream.closed || (!stream.pendingAll && stream.pendingGuilds.size === 0)) return;
+    const data: ChangeMessage = stream.pendingAll ? { all: true } : { guildIds: [...stream.pendingGuilds].sort() };
+    stream.pendingAll = false;
+    stream.pendingGuilds.clear();
+    stream.lastSentAt = Date.now();
+    write(stream, { event: "change", data: JSON.stringify(data) });
+  }
+
+  /** Every stream: a ping, then its session (without extending it) and site.enter, once per person. */
+  async function beat() {
+    const now = site.now();
+    const standing = new Map<string, Promise<"in" | "not_allowed">>();
+    for (const stream of [...streams.values()]) {
+      if (stream.closed) continue;
+      try {
+        if (!(await sessionAlive(stream.found.sessionId, now))) {
+          await close(stream, "signed_out");
+          continue;
+        }
+        const personId = stream.found.person.id;
+        if (!standing.has(personId)) standing.set(personId, entry(stream.found));
+        if ((await standing.get(personId)) === "not_allowed") {
+          await close(stream, "not_allowed");
+          continue;
+        }
+        stream.sse.write(": ping\n\n").catch(() => undefined);
+      } catch (err) {
+        report(err);
+      }
+    }
+  }
+
+  /** Still allowed in, or can't tell yet (a cold cache, which never closes a stream). */
+  async function entry(found: SignedIn): Promise<"in" | "not_allowed"> {
+    const refused = await siteRefusalFor(site, found);
+    return refused && refused !== "starting" ? "not_allowed" : "in";
+  }
+
+  guardedRoute(app, "GET", "/api/events", async (c) => {
+    const found = signedIn(c);
+    // site.enter is checked here, not by guardedRoute: a cold cache
+    // ("starting") still opens the stream, so the page hears when it warms.
+    const refused = await siteRefusal(c, found);
+    if (refused && refused !== "starting") return c.json({ error: "not_allowed", reason: refused }, 403);
+    const key = addressKey(clientAddress(c));
+    if (!opens.hit(key)) {
+      c.header("Retry-After", String(Math.max(1, Math.ceil(opens.retryAfterMs(key) / 1000))));
+      return c.json({ error: "rate_limited" }, 429);
+    }
+    if (streams.size >= config.maxTotal) {
+      c.header("Retry-After", String(BUSY_RETRY_AFTER_S));
+      return c.json({ error: "busy" }, 503);
+    }
+    // The oldest of this person's streams makes way.
+    const theirs = [...streams.values()].filter((s) => s.found.person.id === found.person.id);
+    for (const old of theirs.slice(0, Math.max(0, theirs.length - config.maxPerPerson + 1))) {
+      void close(old, "replaced");
+    }
+    return openStream(c, found);
+  });
+
+  function openStream(c: Context, found: SignedIn) {
+    c.header("X-Accel-Buffering", "no");
+    return streamSSE(c, async (sse) => {
+      let done!: () => void;
+      const ended = new Promise<void>((resolve) => (done = resolve));
+      const stream: Stream = {
+        id: nextId++,
+        found,
+        sse,
+        done,
+        closed: false,
+        lastSentAt: 0,
+        pendingAll: false,
+        pendingGuilds: new Set(),
+      };
+      streams.set(stream.id, stream);
+      startHub();
+      sse.onAbort(() => remove(stream));
+      c.req.raw.signal.addEventListener("abort", () => remove(stream), { once: true });
+      // ready only once the hub knows the stream, so no change can fall between.
+      await sse.writeSSE({ event: "ready", data: "{}", retry: RETRY_MS }).catch(() => undefined);
+      await ended;
+    });
+  }
+
+  const hub: EventHub = {
+    size: () => streams.size,
+    async closeAll(reason = "restarting") {
+      await Promise.all([...streams.values()].map((s) => close(s, reason)));
+      stopHub();
+    },
+  };
+  hubs.set(app, hub);
+  return hub;
+}
+
+/** site.enter for a stream's person, outside a request (the heartbeat). */
+async function siteRefusalFor(site: SiteContext, found: SignedIn): Promise<SiteReason | undefined> {
+  try {
+    await authorize(site.directory, actorFor(found), "site.enter", {}, { allowedServerIds: site.allowedServerIds });
+    return undefined;
+  } catch (err) {
+    if (err instanceof AccessDenied) return siteReason(err.rule);
+    throw err;
+  }
+}
+
+function stripUndefined<T extends object>(o: T): Partial<T> {
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
+}
