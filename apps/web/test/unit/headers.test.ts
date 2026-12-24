@@ -6,9 +6,6 @@ import { describe, expect, it, vi } from "vitest";
 import { createSite, ROBOTS_TXT, type SiteOptions } from "../../src/app.js";
 import { cacheControlFor, SECURITY_HEADERS } from "../../src/headers.js";
 
-/** What a browser sends on a request from the site itself (D3's origin guard). */
-const SAME_ORIGIN = { "sec-fetch-site": "same-origin" };
-
 // Built pages for the tests: an index.html, one hashed asset and a hidden
 // file, inside a folder whose parent holds a secret the site must never serve.
 const SECRET = "secret-outside-the-pages";
@@ -22,6 +19,9 @@ function builtPages(): string {
   writeFileSync(join(dir, ".env"), SECRET);
   return dir;
 }
+
+// What a browser sends with a change from the site's own page (D3's origin guard).
+const SAME_ORIGIN = { origin: "http://localhost" };
 
 function site(options: SiteOptions = {}) {
   return createSite({
@@ -151,7 +151,6 @@ describe("the site's routes", () => {
     expect(head.status).toBe(200);
     expectSecurityHeaders(head);
     for (const method of ["POST", "OPTIONS", "DELETE"]) {
-      // Same-origin, so the origin guard (D3) lets it reach the routes.
       const res = await site().request("/guilds/setup", { method, headers: SAME_ORIGIN });
       expect(res.status, method).toBe(404);
       expectSecurityHeaders(res);

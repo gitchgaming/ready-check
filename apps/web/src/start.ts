@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { serve, type ServerType } from "@hono/node-server";
 import { createSite, type SiteOptions } from "./app.js";
-import { authConfig, sitePort } from "./config.js";
+import { authConfig, sitePort, siteUrl } from "./config.js";
 import { discordOAuth } from "./auth/oauth.js";
 import type { SiteAuth } from "./auth/routes.js";
 
@@ -36,6 +36,15 @@ export function siteAuthFromEnv(env: NodeJS.ProcessEnv): SiteAuth | undefined {
   return { config, discord: discordOAuth({ clientId: config.clientId, clientSecret: config.clientSecret }) };
 }
 
+/** SITE_URL's origin, or undefined when it's unset or malformed (boot logs the latter). */
+function siteOriginFromEnv(env: NodeJS.ProcessEnv): string | undefined {
+  try {
+    return siteUrl(env)?.origin;
+  } catch {
+    return undefined;
+  }
+}
+
 export type RunningSite = { port: number; close: () => Promise<void> };
 
 /**
@@ -53,6 +62,7 @@ export async function startSite(
       staticDir: BUILT_PAGES_DIR,
       showErrorDetails: showsErrorDetails(process.env),
       auth: siteAuthFromEnv(process.env),
+      siteOrigin: siteOriginFromEnv(process.env),
       ...options,
     });
     const server = await new Promise<ServerType>((resolve, reject) => {
