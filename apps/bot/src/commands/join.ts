@@ -40,6 +40,7 @@ import { SPECS } from "@ready-check/core/specs.js";
 import type { WowClass } from "@ready-check/core/generated/prisma/client.js";
 import { memberDirectory } from "../lib/memberDirectory.js";
 import { personFor } from "../lib/people.js";
+import { frontPage } from "./site.js";
 
 // /join (E3): asking to join one of this server's guilds, in two private
 // steps: class, specs and how often they raid on a reply, then their name and
@@ -74,7 +75,8 @@ export const COMMITMENTS: Record<CommitmentPick, { name: string; hint: string; v
 };
 
 export const TEXT = {
-  noGuild: "This server has no guild on Ready Check yet. The server's owner can set one up on the site (/site).",
+  noGuild: (link: string | undefined) =>
+    `This server has no guild on Ready Check yet. The server's owner can set one up on ${link ? `[the site](${link})` : "the site (/site)"}.`,
   pickGuild: "This server has more than one guild. Which one do you want to join?",
   pickGuildMany: "This server has more than one guild. Use /join's guild option to pick one.",
   guildGone: "This guild no longer exists.",
@@ -467,7 +469,7 @@ async function firstView(interaction: BaseInteraction, guildId: string) {
 export async function execute(interaction: ChatInputCommandInteraction, _client?: Client): Promise<void> {
   const serverId = interaction.guildId;
   const guilds = serverId ? await serverGuilds(serverId) : [];
-  if (guilds.length === 0) return void (await interaction.reply(message(TEXT.noGuild)));
+  if (guilds.length === 0) return void (await interaction.reply(message(TEXT.noGuild(frontPage()))));
   const picked = interaction.options.getString("guild");
   if (picked) {
     const guild = guilds.find((g) => g.id === picked);
@@ -620,6 +622,7 @@ async function onForm(interaction: ModalSubmitInteraction, guild: { id: string; 
       return answer(interaction, tryAgain(guild, s, nameProblem(err), typed));
     }
     if (err instanceof InvalidJoin && err.reason === "note") {
+      keepNote(interaction.user.id, guild.id, note);
       return answer(interaction, tryAgain(guild, s, "Note to officers: at most 300 characters, with no hidden characters.", typed));
     }
     if (err instanceof InvalidJoin && (err.reason === "character-needed" || err.reason === "character-not-needed")) {

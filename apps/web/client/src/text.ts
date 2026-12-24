@@ -53,7 +53,8 @@ export const text = {
     noCharacter: "No character yet",
     waitingTitle: "Waiting to join",
     waitingNone: "Nobody is waiting to join.",
-    commitment: { EVERY_RAID: "Raider", WHEN_FREE: "Freelancer" } as const,
+    // What they asked for, not a place they already have.
+    commitment: { EVERY_RAID: "Wants Raider", WHEN_FREE: "Wants Freelancer" } as const,
     // The date and time as the viewer's browser writes them (RosterPage formats them).
     askedAt: (when: string) => `Asked ${when}`,
     counts: (raiders: number, trials: number, freelancers: number) =>
