@@ -12,7 +12,7 @@ import {
 } from "@ready-check/core/sessions.js";
 import type { AuthConfig } from "../config.js";
 import { currentSession, guardedRoute, siteContext, siteRefusal } from "../access.js";
-import { addressKey, clientAddress, createRateLimiter } from "../rateLimit.js";
+import { addressKey, clientAddress, createRateLimiter, type Limit } from "../rateLimit.js";
 import { clearSessionCookie, COOKIE_BASE, SESSION_COOKIE, sessionToken } from "./cookies.js";
 import { authorizeUrl, createPkce, type DiscordOAuth, randomState, safeReturnPath } from "./oauth.js";
 
@@ -83,10 +83,14 @@ function sameState(a: string, b: string): boolean {
 }
 
 /** Sign-in, its callback, sign-out and the session the pages read (D2). */
-export function authRoutes(app: Hono, auth: SiteAuth | undefined): void {
+export function authRoutes(
+  app: Hono,
+  auth: SiteAuth | undefined,
+  limits: { signIn?: Limit; callbacks?: Limit } = {},
+): void {
   const now = () => auth?.now?.() ?? new Date();
-  const perAddress = createRateLimiter({ ...SIGN_IN_LIMIT, now: () => now().getTime() });
-  const callbacks = createRateLimiter({ ...CALLBACK_TOTAL_LIMIT, now: () => now().getTime() });
+  const perAddress = createRateLimiter({ ...(limits.signIn ?? SIGN_IN_LIMIT), now: () => now().getTime() });
+  const callbacks = createRateLimiter({ ...(limits.callbacks ?? CALLBACK_TOTAL_LIMIT), now: () => now().getTime() });
   const overLimit = (c: Context) => !perAddress.hit(addressKey(clientAddress(c)));
 
   guardedRoute(app, "GET", "/auth/signin", (c) => {

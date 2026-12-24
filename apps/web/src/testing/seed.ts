@@ -1,0 +1,49 @@
+// TESTS AND PLAYWRIGHT ONLY (never built): the seed. It sets the database up
+// as the world's own people would, through core's audited functions and
+// every check they make: the owner creates each guild and maps its Guild
+// Leader role, the guild leader maps the Officer role.
+import type { MemberDirectory } from "@ready-check/core/accessControl.js";
+import { prisma } from "@ready-check/core/db.js";
+import { createGuild } from "@ready-check/core/guilds.js";
+import { mapGuildRole } from "@ready-check/core/guildRoles.js";
+import { personForDiscordUser } from "@ready-check/core/sessions.js";
+import { ALLOWED_SERVER_IDS, GUILD, PEOPLE, ROLE, type Who } from "./world.js";
+
+export type Seeded = { guildIds: { main: string; second: string }; personIds: Record<Who, string> };
+
+/** Empties the site's tables (never the audit log, which the app's user can't change) and seeds again. */
+export async function resetAndSeed(directory: MemberDirectory): Promise<Seeded> {
+  await prisma.$transaction([
+    prisma.session.deleteMany(),
+    prisma.guildCharacterNote.deleteMany(),
+    prisma.rosterCharacter.deleteMany(),
+    prisma.teamMember.deleteMany(),
+    prisma.team.deleteMany(),
+    prisma.guildMember.deleteMany(),
+    prisma.guildRole.deleteMany(),
+    prisma.guild.deleteMany(),
+    prisma.characterSpec.deleteMany(),
+    prisma.character.deleteMany(),
+    prisma.person.deleteMany(),
+  ]);
+  return seed(directory);
+}
+
+/** The world's guilds and mappings; run on an empty database (resetAndSeed). */
+export async function seed(directory: MemberDirectory): Promise<Seeded> {
+  const personIds = {} as Record<Who, string>;
+  for (const [who, p] of Object.entries(PEOPLE) as [Who, (typeof PEOPLE)[Who]][]) {
+    personIds[who] = (await personForDiscordUser({ id: p.discordId, username: p.name, globalName: p.name })).id;
+  }
+  const as = (who: Who) => ({ kind: "person" as const, person: { id: personIds[who], discordId: PEOPLE[who].discordId } });
+  const options = { allowedServerIds: ALLOWED_SERVER_IDS };
+
+  const main = await createGuild(directory, as("owner"), GUILD.main, options);
+  await mapGuildRole(directory, as("owner"), { guildId: main.id, roleId: ROLE.leader, level: "GUILD_LEADER" });
+  await mapGuildRole(directory, as("leader"), { guildId: main.id, roleId: ROLE.officer, level: "OFFICER" });
+
+  const second = await createGuild(directory, as("owner"), GUILD.second, options);
+  await mapGuildRole(directory, as("owner"), { guildId: second.id, roleId: ROLE.secondLeader, level: "GUILD_LEADER" });
+
+  return { guildIds: { main: main.id, second: second.id }, personIds };
+}

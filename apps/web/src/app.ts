@@ -9,7 +9,7 @@ import { EMPTY_DIRECTORY, type SiteDirectory } from "./directory.js";
 import { homeRoutes } from "./home.js";
 import { setupRoutes, type EndSessions } from "./setup.js";
 import { originGuard } from "./guards.js";
-import { API_LIMIT, rateLimitGuard } from "./rateLimit.js";
+import { API_LIMIT, rateLimitGuard, type Limit } from "./rateLimit.js";
 import { applySecurityHeaders } from "./headers.js";
 import { eventRoutes, type EventsOptions } from "./events.js";
 
@@ -46,6 +46,12 @@ export type SiteOptions = {
   endSessionsIfRefused?: EndSessions;
   /** Live updates' timings and limits (D6); tests shorten them. */
   events?: EventsOptions;
+  /**
+   * The rate limits (D3), each defaulting to its constant. Only the testing
+   * entry raises them (D7: every browser test shares 127.0.0.1); startSite's
+   * real entry never passes them.
+   */
+  limits?: { api?: Limit; signIn?: Limit; callbacks?: Limit; streamOpens?: Limit };
 };
 
 /**
@@ -80,16 +86,22 @@ export function createSite(options: SiteOptions = {}): Hono {
   app.use(originGuard(options.siteOrigin));
   // The live-update stream has its own limit on opens (events.ts), so a
   // flaky connection's reconnects never use up its pages' API limit.
-  const apiLimit = rateLimitGuard({ ...API_LIMIT, now: () => clock().getTime() });
+  const apiLimit = rateLimitGuard({ ...(options.limits?.api ?? API_LIMIT), now: () => clock().getTime() });
   app.use("/api/*", (c, next) => (c.req.path === "/api/events" ? next() : apiLimit(c, next)));
   const limit = bodyLimit({ maxSize: MAX_BODY_BYTES, onError: (c) => c.json({ error: "too_large" }, 413) });
   app.use("/api/*", limit);
   app.use("/auth/*", limit);
 
-  authRoutes(app, options.auth);
+  authRoutes(app, options.auth, options.limits);
   homeRoutes(app);
   setupRoutes(app, options.endSessionsIfRefused);
-  eventRoutes(app, { ...options.events, site, logError });
+  const opens = options.limits?.streamOpens;
+  eventRoutes(app, {
+    ...options.events,
+    ...(opens ? { opensPerWindow: opens.limit, opensWindowMs: opens.windowMs } : {}),
+    site,
+    logError,
+  });
   options.routes?.(app);
 
   // Any other /api path is a 404, and nothing under /api or /auth is ever

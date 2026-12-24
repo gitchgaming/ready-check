@@ -61,6 +61,47 @@ jobs:
       - run: npx tsc -p test
       - run: npm test
 
+  # The browser tests (D7): Playwright's Chromium, at phone and desktop
+  # sizes, against the testing site (fake sign-in and fake Discord, never in
+  # an image) on its own database. Traces and videos stay off; only the HTML
+  # report is kept, and only when a test fails. The Release workflow calls
+  # this workflow, so a release needs it too.
+  e2e:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      TEST_DATABASE_URL: postgresql://postgres@localhost:5432/ready_check_test
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Playwright's version
+        id: playwright
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - run: npm run e2e
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 7
+
   # Builds the production image and runs its boot steps up to the bot itself
   # (which needs a Discord token): the database choice, the migrations on a
   # scratch database, and loading every command; then a backup and a restore
@@ -172,7 +213,10 @@ jobs:
           # The fake sign-in for tests never reaches an image.
           curl -s -o /dev/null -w '%{http_code}' "$site/auth/test-signin?discordId=123456789012345678" > fake.txt
           grep -qx 404 fake.txt
-          docker exec site sh -c '! test -e apps/web/dist/testing && ! grep -rq test-signin apps/web/dist'
+          # Nor does the browser tests' fake Discord (D7), even from the site's own origin.
+          curl -s -o /dev/null -w '%{http_code}' -X POST -H "Origin: $site" -H 'Content-Type: application/json' -d '{"op":"reset"}' "$site/test/discord" > hook.txt
+          grep -qx 404 hook.txt
+          docker exec site sh -c '! test -e apps/web/dist/testing && ! grep -rq test-signin apps/web/dist && ! grep -rq /test/discord apps/web/dist'
           docker rm -f site
       # Ghost test raiders (C6) must be impossible in a release image: the
       # Dockerfile locks any build whose checkout has release.json.
