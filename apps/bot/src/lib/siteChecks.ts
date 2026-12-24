@@ -5,6 +5,10 @@ import { authConfig } from "@ready-check/web/config.js";
  * phone (D2): sign-in off because something is missing, or a redirect the
  * Discord application doesn't list. Never mentions the client secret's value.
  */
+/** Behind Railway's proxy, the origin guard (D3) has nothing to match without SITE_URL. */
+export const NO_SITE_URL =
+  "Without SITE_URL the site refuses every change, sign-out included: set it to the site's https address.";
+
 export function signInWarnings(
   env: NodeJS.ProcessEnv,
   application: { id: string; redirectUris: readonly string[] } | null,
@@ -17,7 +21,8 @@ export function signInWarnings(
   }
   if (!config) {
     const missing = ["DISCORD_CLIENT_ID", "DISCORD_CLIENT_SECRET", "SITE_URL"].filter((name) => !env[name]?.trim());
-    return [`Sign-in is off until ${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} set.`];
+    const off = `Sign-in is off until ${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} set.`;
+    return missing.includes("SITE_URL") ? [off, NO_SITE_URL] : [off];
   }
   if (!application) {
     return [`Sign-in's redirect couldn't be checked against the Discord application; make sure it lists ${config.redirectUri}.`];

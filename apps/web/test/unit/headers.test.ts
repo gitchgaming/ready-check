@@ -20,6 +20,9 @@ function builtPages(): string {
   return dir;
 }
 
+// What a browser sends with a change from the site's own page (D3's origin guard).
+const SAME_ORIGIN = { origin: "http://localhost" };
+
 function site(options: SiteOptions = {}) {
   return createSite({
     staticDir: builtPages(),
@@ -69,7 +72,7 @@ describe("the site's security headers", () => {
   });
 
   it("are on an error", async () => {
-    const res = await site().request("/boom", { method: "POST" });
+    const res = await site().request("/boom", { method: "POST", headers: SAME_ORIGIN });
     expect(res.status).toBe(500);
     expectSecurityHeaders(res);
     expect(res.headers.get("Cache-Control")).toBe("no-cache");
@@ -148,7 +151,7 @@ describe("the site's routes", () => {
     expect(head.status).toBe(200);
     expectSecurityHeaders(head);
     for (const method of ["POST", "OPTIONS", "DELETE"]) {
-      const res = await site().request("/guilds/setup", { method });
+      const res = await site().request("/guilds/setup", { method, headers: SAME_ORIGIN });
       expect(res.status, method).toBe(404);
       expectSecurityHeaders(res);
     }
@@ -158,14 +161,14 @@ describe("the site's routes", () => {
 describe("a request that throws", () => {
   it("logs and answers 500 without the error by default, as in production", async () => {
     const logError = vi.fn();
-    const res = await site({ logError }).request("/boom", { method: "POST" });
+    const res = await site({ logError }).request("/boom", { method: "POST", headers: SAME_ORIGIN });
     expect(res.status).toBe(500);
     expect(await res.json()).toEqual({ error: "server_error" });
     expect(logError).toHaveBeenCalledWith(expect.objectContaining({ message: "kaboom" }), "/boom");
   });
 
   it("names the error, but never its stack, when details are on", async () => {
-    const res = await site({ showErrorDetails: true }).request("/boom", { method: "POST" });
+    const res = await site({ showErrorDetails: true }).request("/boom", { method: "POST", headers: SAME_ORIGIN });
     const body = await res.text();
     expect(body).toContain("kaboom");
     expect(body).not.toMatch(/\bat .*\.ts:\d+/);

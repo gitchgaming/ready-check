@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { signInWarnings } from "../../src/lib/siteChecks.js";
+import { NO_SITE_URL, signInWarnings } from "../../src/lib/siteChecks.js";
 
 const env = {
   DISCORD_CLIENT_ID: "123",
@@ -36,15 +36,16 @@ describe("signInWarnings", () => {
   it("names what's missing when sign-in is off, never the secret", () => {
     expect(signInWarnings({ DISCORD_CLIENT_ID: "123" }, app([]))).toEqual([
       "Sign-in is off until DISCORD_CLIENT_SECRET, SITE_URL are set.",
+      NO_SITE_URL,
     ]);
-    expect(signInWarnings({ ...env, SITE_URL: "" }, app([]))).toEqual(["Sign-in is off until SITE_URL is set."]);
+    expect(signInWarnings({ ...env, SITE_URL: "" }, app([]))).toEqual(["Sign-in is off until SITE_URL is set.", NO_SITE_URL]);
     for (const warning of [...signInWarnings(env, app([])), ...signInWarnings({ ...env, SITE_URL: "nope" }, app([]))]) {
       expect(warning).not.toContain("shh-very-secret");
     }
   });
 
   it("still says sign-in is off when Discord's list couldn't be read", () => {
-    expect(signInWarnings({}, null)).toEqual(["Sign-in is off until DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, SITE_URL are set."]);
+    expect(signInWarnings({}, null)).toEqual(["Sign-in is off until DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, SITE_URL are set.", NO_SITE_URL]);
   });
 
   it("counts a variable of only spaces as missing", () => {
