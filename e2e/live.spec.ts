@@ -4,8 +4,15 @@ import { expect, test, type Browser, type Locator, type Page } from "@playwright
 import { PEOPLE, ROLE, ROLE_NAME, SERVER, apiGet, discord, reset, signInAs, type Who } from "./helpers.js";
 
 /** A new page in its own context (its own cookies), signed in as someone. */
+/** Every context a test opens, closed after it, so no page or stream outlives its test. */
+const opened: import("@playwright/test").BrowserContext[] = [];
+test.afterEach(async () => {
+  await Promise.all(opened.splice(0).map((c) => c.close()));
+});
+
 async function pageFor(browser: Browser, who: Who, next: string, contextOptions = {}): Promise<Page> {
   const context = await browser.newContext(contextOptions);
+  opened.push(context);
   const page = await context.newPage();
   await signInAs(page, who, next);
   return page;

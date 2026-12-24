@@ -30,7 +30,10 @@ export default defineConfig({
     command: "npx tsx --conditions=source e2e/serve.ts",
     url: `http://127.0.0.1:${PORT}/health`,
     env: { PORT: String(PORT), NODE_ENV: "test" },
-    reuseExistingServer: !process.env.CI,
+    // Always a fresh server: one left running would serve an old build.
+    reuseExistingServer: false,
+    // SIGTERM, so serve.ts stops the embedded Postgres it started.
+    gracefulShutdown: { signal: "SIGTERM", timeout: 5000 },
     timeout: 120_000,
     stdout: "pipe",
   },

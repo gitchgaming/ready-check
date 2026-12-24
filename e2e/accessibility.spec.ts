@@ -14,6 +14,8 @@ type State = {
   ready: string;
   before?: (ctx: { request: import("@playwright/test").APIRequestContext; baseURL: string }) => Promise<void>;
   after?: (page: Page) => Promise<void>;
+  /** Fakes the network before the page loads (busy, unreachable). */
+  route?: (page: Page) => Promise<void>;
 };
 
 const states = (guild: string): State[] => [
@@ -70,6 +72,35 @@ const states = (guild: string): State[] => [
     before: async ({ request, baseURL }) => {
       await discord(request, baseURL, { op: "setReady", serverId: SERVER.main, ready: false });
       await discord(request, baseURL, { op: "setReady", serverId: SERVER.second, ready: false });
+    },
+  },
+  {
+    name: "busy",
+    path: "/",
+    ready: "Ready Check is busy. Try again in 30 seconds.",
+    route: async (page) => {
+      await page.route("**/api/session", (r) => r.fulfill({ status: 429, headers: { "Retry-After": "30" }, body: '{"error":"rate_limited"}' }));
+    },
+  },
+  {
+    name: "unreachable",
+    path: "/",
+    ready: "Couldn't reach Ready Check. Check your connection and reload.",
+    route: async (page) => {
+      await page.route("**/api/session", (r) => r.abort());
+    },
+  },
+  {
+    name: "live updates paused",
+    who: "officer",
+    path: "/",
+    ready: "Test Guild",
+    // The stream can never connect, so after 10 s the paused bar shows.
+    route: async (page) => {
+      await page.route("**/api/events", (r) => r.abort());
+    },
+    after: async (page) => {
+      await expect(page.getByText("Live updates paused. Reconnecting…")).toBeVisible({ timeout: 20_000 });
     },
   },
   {
@@ -161,13 +192,12 @@ for (const name of STATE_NAMES) {
     const { guildIds } = await reset(request, baseURL!);
     const state = states(guildIds.main).find((s) => s.name === name)!;
     await state.before?.({ request, baseURL: baseURL! });
+    await state.route?.(page);
     if (state.who) await signInAs(page, state.who, state.path);
     else await page.goto(state.path);
     await expect(page.getByText(state.ready, { exact: true }).first()).toBeVisible();
     await state.after?.(page);
 
-    // `as never`: @axe-core/playwright brings its own playwright-core (1.66.1)
-    // beside @playwright/test's 1.63.0, so their Page types differ.
     const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"]).analyze();
     const serious = results.violations
       .filter((v) => v.impact === "serious" || v.impact === "critical")
@@ -175,6 +205,13 @@ for (const name of STATE_NAMES) {
     expect.soft(serious, "axe").toEqual([]);
 
     expect.soft(await smallTargets(page), "tap targets under 44 px").toEqual([]);
+    // Nothing scrolls sideways, and no page ever shows the API's raw answer.
+    const { scrollWidth, innerWidth, text } = await page.evaluate(() => {
+      const g = globalThis as unknown as { document: { documentElement: { scrollWidth: number }; body: { innerText: string } }; innerWidth: number };
+      return { scrollWidth: g.document.documentElement.scrollWidth, innerWidth: g.innerWidth, text: g.document.body.innerText };
+    });
+    expect.soft(scrollWidth, "scrolls sideways").toBeLessThanOrEqual(innerWidth);
+    expect.soft(text, "raw JSON on the page").not.toContain('{"error');
     // Focus is checked on the page as it loaded (tabbing closes open pickers).
     if (!state.after) expect.soft(await invisibleFocus(page), "focus not visible").toEqual([]);
   });
