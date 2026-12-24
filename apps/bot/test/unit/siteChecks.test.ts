@@ -65,3 +65,23 @@ describe("signInWarnings", () => {
     for (const warning of cases.flat()) expect(warning).not.toContain("shh-very-secret");
   });
 });
+
+describe("siteAccessWarnings", () => {
+  it("warns that nobody can get in while ALLOWED_SERVER_IDS is unset or blank", async () => {
+    const { siteAccessWarnings } = await import("../../src/lib/siteChecks.js");
+    for (const env of [{}, { ALLOWED_SERVER_IDS: " " }]) {
+      expect(siteAccessWarnings(env)).toContain("Nobody can get into the site until ALLOWED_SERVER_IDS is set.");
+    }
+  });
+
+  it("is quiet about the list when it's set", async () => {
+    const { siteAccessWarnings } = await import("../../src/lib/siteChecks.js");
+    expect(siteAccessWarnings({ ALLOWED_SERVER_IDS: "111111111111111111" })).not.toContain(
+      "Nobody can get into the site until ALLOWED_SERVER_IDS is set.",
+    );
+  });
+
+  // The contract also warns for each listed server the bot isn't in, but
+  // siteAccessWarnings(env) has no way to know the bot's servers.
+  it.todo("warns: The bot isn't in server <id> from ALLOWED_SERVER_IDS.");
+});
