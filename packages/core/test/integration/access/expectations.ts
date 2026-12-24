@@ -14,6 +14,7 @@ const leaders: Persona[] = ["leader"];
 /** Who may do each action in guild A (the spec's table). */
 export const ALLOWED: Record<(typeof ACTIONS)[number], readonly Persona[]> = {
   "character.manageOwn": everyone,
+  // E1: a person's own timezone (and, later, the rest of their profile).
   "profile.manageOwn": everyone,
   "membership.viewOwn": withRow,
   "audit.viewOwn": everyone,

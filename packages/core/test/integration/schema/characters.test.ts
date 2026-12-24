@@ -82,3 +82,71 @@ describe("GuildCharacterNote", () => {
     );
   });
 });
+
+describe("CharacterNameClaim (Rule character_name_guild)", () => {
+  async function claimFor(guildId: string, firstName: string, nameKey: string) {
+    const character = await makeCharacter((await makePerson()).id, { firstName });
+    return prisma.characterNameClaim.create({ data: { guildId, characterId: character.id, nameKey } });
+  }
+
+  it("refuses a second claim on one name key in one guild, whoever holds it", async () => {
+    const guild = await makeGuild();
+    await claimFor(guild.id, "Zulone", "zul ky");
+    await expectRefused(claimFor(guild.id, "Zultwo", "zul ky"), UNIQUE);
+  });
+
+  it("allows the same name key in two guilds", async () => {
+    const one = await makeGuild();
+    const two = await makeGuild();
+    await claimFor(one.id, "Zulone", "zul ky");
+    await claimFor(two.id, "Zultwo", "zul ky");
+    expect(await prisma.characterNameClaim.count()).toBe(2);
+  });
+
+  it("compares keys exactly: the database never lower-cases (core makes the key)", async () => {
+    const guild = await makeGuild();
+    await claimFor(guild.id, "Zulone", "zul ky");
+    await claimFor(guild.id, "Zultwo", "zül ky");
+    expect(await prisma.characterNameClaim.count()).toBe(2);
+  });
+
+  it("refuses a second claim for one character in one guild", async () => {
+    const guild = await makeGuild();
+    const character = await makeCharacter((await makePerson()).id);
+    await prisma.characterNameClaim.create({ data: { guildId: guild.id, characterId: character.id, nameKey: "a b" } });
+    await expectRefused(prisma.characterNameClaim.create({ data: { guildId: guild.id, characterId: character.id, nameKey: "c d" } }), UNIQUE);
+  });
+
+  it("goes with its guild and with its character", async () => {
+    const guild = await makeGuild();
+    const claim = await claimFor(guild.id, "Zulone", "zul ky");
+    await prisma.characterNameClaim.create({
+      data: { guildId: (await makeGuild()).id, characterId: claim.characterId, nameKey: "zul ky" },
+    });
+    await prisma.guild.delete({ where: { id: guild.id } });
+    expect(await prisma.characterNameClaim.count()).toBe(1);
+    await prisma.characterSpec.deleteMany({ where: { characterId: claim.characterId } });
+    await prisma.character.delete({ where: { id: claim.characterId } });
+    expect(await prisma.characterNameClaim.count()).toBe(0);
+  });
+});
+
+describe("Character after E1", () => {
+  it("has no realm, a required name key and an optional removedAt", async () => {
+    const row = await makeCharacter((await makePerson()).id);
+    expect(row).not.toHaveProperty("realm");
+    expect(row.removedAt).toBeNull();
+    expect(row.nameKey.length).toBeGreaterThan(0);
+  });
+
+  it("refuses a character without a name key", async () => {
+    const person = await makePerson();
+    await expectRefused(
+      prisma.$executeRawUnsafe(
+        `INSERT INTO "Character" (id, "personId", "firstName", "lastName", class) VALUES (gen_random_uuid(), $1::uuid, 'Zul', 'Ky', 'MAGE')`,
+        person.id,
+      ),
+      "23502",
+    );
+  });
+});
