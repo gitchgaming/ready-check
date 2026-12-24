@@ -107,7 +107,8 @@ export function LiveUpdates({
       {children}
       {/* Laid over the top edge (the toast has the bottom), so the page never shifts when it appears. */}
       <p
-        className={`pointer-events-none fixed inset-x-0 top-0 bg-zinc-900/95 px-4 py-1 text-center text-sm text-zinc-300 ${paused ? "" : "hidden"}`}
+        // Always in the page (sr-only while live), so screen readers announce it when it fills.
+        className={paused ? "pointer-events-none fixed inset-x-0 top-0 bg-zinc-900/95 px-4 py-1 text-center text-sm text-zinc-300" : "sr-only"}
         role="status"
       >
         {paused ? text.live.paused : ""}
