@@ -71,6 +71,43 @@ describe("sign-in's rate limit", () => {
   it("caps callbacks from everyone together", () => {
     expect(CALLBACK_TOTAL_LIMIT.limit).toBeGreaterThan(SIGN_IN_LIMIT.limit);
   });
+
+  /** A real sign-in up to the callback, so only the limit can stop it before Discord. */
+  async function validCallback(app: ReturnType<typeof site>, address: string) {
+    const start = await app.request("/auth/signin?next=/", from(address));
+    const cookie = start.headers.getSetCookie()[0]!.split(";")[0]!;
+    const state = new URL(start.headers.get("location")!).searchParams.get("state")!;
+    return app.request(`/auth/callback?code=c&state=${state}`, { headers: { cookie, "x-forwarded-for": address } });
+  }
+
+  it("refuses a valid callback over the limit without calling Discord", async () => {
+    const exchangeCode = vi.fn(async () => ({ accessToken: "t" }));
+    const app = site({ exchangeCode });
+    for (let i = 0; i < SIGN_IN_LIMIT.limit - 1; i++) await app.request("/auth/signin", from("203.0.113.20"));
+    // The sign-in start uses the last allowed hit; its callback is one over.
+    const res = await validCallback(app, "203.0.113.20");
+    expect(res.headers.get("location")).toMatch(/reason=rate_limited/);
+    expect(exchangeCode).not.toHaveBeenCalled();
+    expect(res.headers.getSetCookie().join()).not.toContain("rc_session=");
+  });
+
+  it("stays blocked until the window has fully passed", async () => {
+    const app = site();
+    for (let i = 0; i <= SIGN_IN_LIMIT.limit; i++) await app.request("/auth/signin", from("203.0.113.21"));
+    clock = new Date(clock.getTime() + SIGN_IN_LIMIT.windowMs - 1);
+    expect((await app.request("/auth/signin", from("203.0.113.21"))).headers.get("location")).toMatch(/reason=rate_limited/);
+  });
+
+  it("stops callbacks from many addresses once the shared cap is reached", async () => {
+    const exchangeCode = vi.fn(async () => ({ accessToken: "t" }));
+    const app = site({ exchangeCode });
+    for (let i = 0; i < CALLBACK_TOTAL_LIMIT.limit; i++) {
+      await app.request("/auth/callback?code=c&state=s", from(`198.18.${i >> 8}.${i & 255}`));
+    }
+    const res = await validCallback(app, "203.0.113.22");
+    expect(res.headers.get("location")).toMatch(/reason=rate_limited/);
+    expect(exchangeCode).not.toHaveBeenCalled();
+  });
 });
 
 describe("createRateLimiter and clientAddress", () => {
