@@ -1,6 +1,7 @@
 import { expect } from "vitest";
 import { prisma } from "@ready-check/core/db.js";
 import { characterNameKey } from "@ready-check/core/characters.js";
+import { guildNameKey } from "@ready-check/core/guilds.js";
 
 // Shared by the C1 schema rule tests (one passing and one refused write per
 // rule, as the C1 outline's step 4 asks). Rows are made with plain
@@ -64,7 +65,7 @@ export function makeGuild(data: { serverId?: string; name?: string } = {}) {
 }
 
 export function makeTeam(guildId: string, name = `Team ${next()}`) {
-  return prisma.team.create({ data: { guildId, name } });
+  return prisma.team.create({ data: { guildId, name, nameKey: guildNameKey(name) } });
 }
 
 export function makeCharacter(
