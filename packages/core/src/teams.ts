@@ -3,6 +3,7 @@ import { authorize, checkAccess, guildStanding, STANDINGS, type Actor, type Memb
 import { withAudit, type AuditEntry, type Tx } from "./audit.js";
 import { cleanGuildName, guildNameKey, hasForbiddenCharacters } from "./guilds.js";
 import { lockPersonCharacters, releaseNamesInGuild } from "./characters.js";
+import { GHOST_LOCK_PATH, GhostsNotAllowed, ghostsAllowed, type Env } from "./ghosts.js";
 import type { Character, CharacterSpec, Team, TeamMember, TeamMemberType } from "./generated/prisma/client.js";
 
 // E2 of phase 1: teams, places on them and their rosters. Officers create,
@@ -366,6 +367,13 @@ export async function getRoster(directory: MemberDirectory, actor: Actor, teamId
     },
   });
   const spec = (specs: CharacterSpec[], slot: "MAIN" | "OFF") => specs.find((s) => s.slot === slot)?.spec ?? null;
+  // Raiders, then Trials, then Freelancers, each A to Z by roster main, so the bot and the site agree.
+  const typeOrder: Record<TeamMemberType, number> = { RAIDER: 0, TRIAL: 1, FREE_LANCER: 2 };
+  const mainName = (p: (typeof places)[number]) => {
+    const main = p.characters.find((c) => c.isMain)?.character;
+    return main ? `${main.firstName} ${main.lastName}` : p.person.displayName;
+  };
+  places.sort((a, b) => typeOrder[a.type] - typeOrder[b.type] || mainName(a).localeCompare(mainName(b), "en") || a.id.localeCompare(b.id));
   return places.map((p) => ({
     teamMemberId: p.id,
     personId: p.personId,
@@ -451,7 +459,14 @@ async function placeInTx(tx: Tx, by: string, input: PlaceInput, now: Date): Prom
  * allowed: places a ghost through the same checks as anyone. Refuses
  * anyone who isn't a ghost, so it can't place a real person.
  */
-export async function placeGhostInTx(tx: Tx, by: string, input: PlaceInput): Promise<TeamMember> {
+export async function placeGhostInTx(
+  tx: Tx,
+  by: string,
+  input: PlaceInput,
+  env: Env = process.env,
+  lockPath: string = GHOST_LOCK_PATH,
+): Promise<TeamMember> {
+  if (!ghostsAllowed(env, lockPath)) throw new GhostsNotAllowed();
   const person = await tx.person.findUnique({ where: { id: input.personId }, select: { isTest: true } });
   if (!person?.isTest) throw new Error("Only ghosts are placed this way.");
   return placeInTx(tx, by, input, new Date());

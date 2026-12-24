@@ -50,6 +50,7 @@ export const text = {
     noGuilds: "No guild with teams you can see.",
     noTeams: "No teams yet.",
     empty: "Nobody on this team yet.",
+    noCharacter: "No character yet",
     counts: (raiders: number, trials: number, freelancers: number) =>
       `${raiders} ${raiders === 1 ? "Raider" : "Raiders"} · ${trials} ${trials === 1 ? "Trial" : "Trials"} · ${freelancers} ${freelancers === 1 ? "Freelancer" : "Freelancers"}`,
     type: { RAIDER: "Raider", TRIAL: "Trial", FREE_LANCER: "Freelancer" } as const,

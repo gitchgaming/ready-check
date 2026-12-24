@@ -26,7 +26,7 @@ export function isGhostId(discordId: string): boolean {
   return discordId.startsWith(GHOST_PREFIX);
 }
 
-type Env = Record<string, string | undefined>;
+export type Env = Record<string, string | undefined>;
 
 /**
  * The lock baked into release images. The Dockerfile writes it when the
@@ -342,7 +342,13 @@ export async function addGhosts(
         // An approved member's names are claimed in the guild, as anyone's are.
         await claimNamesInGuild(tx, person.id, input.guildId);
         // Placed through E2's own checks (approved member, live characters, one main).
-        await placeGhostInTx(tx, by, { teamId: input.teamId, personId: person.id, type: plan.type, characterIds, mainId: characterIds[0] });
+        await placeGhostInTx(
+          tx,
+          by,
+          { teamId: input.teamId, personId: person.id, type: plan.type, characterIds, mainId: characterIds[0] },
+          env,
+          lockPath,
+        );
         people.push(person);
       }
       return people;

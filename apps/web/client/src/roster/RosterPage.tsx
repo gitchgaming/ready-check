@@ -100,7 +100,11 @@ function Place({ place }: { place: StagingPlace }) {
         )}
         {place.reviewBy && <span className="text-sm text-zinc-400">{T.reviewBy(new Date(place.reviewBy).toLocaleDateString(undefined, { day: "numeric", month: "short" }))}</span>}
       </div>
-      {main && <p className="text-sm text-zinc-300">{T.specs(T.className[main.class], main.main, main.off)}</p>}
+      {main ? (
+        <p className="text-sm text-zinc-300">{T.specs(T.className[main.class], main.main, main.off)}</p>
+      ) : (
+        <p className="text-sm text-zinc-400">{T.noCharacter}</p>
+      )}
       {alts.map((alt) => (
         <p key={alt.id} className="text-sm text-zinc-400">
           {T.alt(T.characterName(alt.firstName, alt.lastName), T.className[alt.class], alt.main)}
