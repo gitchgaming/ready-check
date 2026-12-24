@@ -368,7 +368,11 @@ import the bot.
   Core: sessions and `personForDiscordUser`. Site (D4): the allowlist
   through `/api/session` and `/api/home`, every guarded route's 401 and
   403, the route table, and the pages' wording; bot: the watcher that ends
-  sessions.
+  sessions. Site (D6): the live-update stream through a real server
+  (`liveEvents.test.ts`, with `test/sse.ts` as its client: delivery within
+  2 s, two-guild isolation, throttling, limits, closing reasons, shutdown,
+  the cold cache) and the page's side (`live.test.ts`, a fake EventSource);
+  bot: which Discord events announce (`serverChanges.test.ts`).
 - The harness in `test/`: `forever.ts` has `resetForever` and factories with
   fixed UUIDs; `discord.ts` has minimal discord.js fakes (guild, members,
   channel, client, interactions) that record replies, updates and

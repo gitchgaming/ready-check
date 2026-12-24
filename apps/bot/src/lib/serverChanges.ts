@@ -17,7 +17,13 @@ export const SERVER_CHANGE_EVENTS = [
   "guildDelete",
 ] as const;
 
-type ServerOf = { id?: string; guild?: { id: string } };
+type ServerOf = {
+  id?: string;
+  guild?: { id: string };
+  displayName?: string;
+  nickname?: string | null;
+  roles?: { cache: { keys(): Iterable<string> } };
+};
 
 /**
  * Announces a server change for each of those events, only for a listed
@@ -34,6 +40,8 @@ export function announceServerChanges(
   const handler = (first: ServerOf, second?: ServerOf) => {
     // guildUpdate passes (before, after) guilds; the rest pass a member, role or guild.
     const subject = second ?? first;
+    // A member update counts only when their roles or name changed (not an avatar, say).
+    if (second?.roles && first.roles && sameMember(first, second)) return;
     const serverId = subject.guild?.id ?? subject.id;
     if (!serverId || !listed.has(serverId) || !options.isWarm(serverId)) return;
     announce({ kind: "server", serverId });
@@ -42,4 +50,11 @@ export function announceServerChanges(
   return () => {
     for (const event of SERVER_CHANGE_EVENTS) client.off(event, handler as (...args: unknown[]) => void);
   };
+}
+
+function sameMember(a: ServerOf, b: ServerOf): boolean {
+  if (a.displayName !== b.displayName || a.nickname !== b.nickname) return false;
+  const x = [...(a.roles?.cache.keys() ?? [])].sort();
+  const y = [...(b.roles?.cache.keys() ?? [])].sort();
+  return x.length === y.length && x.every((id, i) => id === y[i]);
 }

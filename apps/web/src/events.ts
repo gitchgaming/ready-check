@@ -166,6 +166,7 @@ export function eventRoutes(
     }
     await Promise.all(closing);
     if (streams.size === 0 || (guildIds.size === 0 && serverIds.size === 0)) return;
+    // (A server event with no guild still matters: its owner's list, and anyone's access.)
 
     // The guilds that changed, in listed servers only.
     const guilds = await prisma.guild.findMany({
@@ -184,6 +185,11 @@ export function eventRoutes(
     for (const list of people.values()) {
       const found = list[0]!.found;
       const actor = actorFor(found);
+      // A Discord change may have taken their access: close now, not at the next heartbeat.
+      if (serverIds.size > 0 && (await entry(found)) === "not_allowed") {
+        await Promise.all(list.map((stream) => close(stream, "not_allowed")));
+        continue;
+      }
       // Only the owner's list of servers changes when a server with no guild of theirs does.
       const all = [...serverIds].some((id) => site.directory.ready(id) && site.directory.ownerId(id) === found.discordId);
       const visible: string[] = [];

@@ -32,8 +32,8 @@ export type LiveOptions = {
 export const EVENTS_PATH = "/api/events";
 /** A reconnect waits a random 0 to 5 s on top of its backoff, so a deploy's reconnects spread out. */
 export const JITTER_MS = 5_000;
-/** Backoff after each failed connect: 5 s, then doubling, at most 60 s. */
-export const BACKOFF_MS = [5_000, 10_000, 20_000, 40_000, 60_000];
+/** Backoff before each reconnect: none the first time (just the jitter), then 5 s, doubling, at most 60 s. */
+export const BACKOFF_MS = [0, 5_000, 10_000, 20_000, 40_000, 60_000];
 export const PAUSED_AFTER_MS = 10_000;
 export const HIDDEN_CLOSE_MS = 5 * 60_000;
 /** The page's own changes are ignored for this long (it already shows them). */
