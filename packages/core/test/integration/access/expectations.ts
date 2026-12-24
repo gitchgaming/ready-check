@@ -28,6 +28,10 @@ export const ALLOWED: Record<(typeof ACTIONS)[number], readonly Persona[]> = {
   "note.view": officers,
   "note.write": officers,
   "ghosts.manage": officers,
+  // In the world's allowlist (its one server): the server owner, and officers
+  // and guild leaders of any guild there, guild B's included.
+  "site.enter": [...officers, "owner", "bOfficer", "bLeader"],
+  "guild.viewSetup": [...officers, "owner"],
   "guild.settings": leaders,
   "guild.mapOfficerRole": leaders,
   "officer.confirm": leaders,
@@ -62,3 +66,8 @@ export function targetFor(world: World, action: string, self: Persona) {
 }
 
 export const asPerson = (world: World, persona: Persona): Actor => ({ kind: "person", person: world.people[persona] });
+
+/** The site's own options for every check: its allowlist names guild A's server. */
+export function optionsFor(world: World) {
+  return { allowedServerIds: [world.guildA.serverId] };
+}

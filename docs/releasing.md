@@ -87,11 +87,17 @@ origin check and the allowlist) have shipped.
    seal it (the variable's ⋮ menu → **Seal**). Paste it only there: never
    into a chat, an issue or a file.
 6. Check that `DISCORD_CLIENT_ID` is that same app's client id (OAuth2 →
-   Client ID), then let the service redeploy.
+   Client ID).
+7. Set `ALLOWED_SERVER_IDS` to the servers whose owners, guild leaders and
+   officers may use the site (staging: the test server; production: the raid
+   guild's server), separated by commas. Unset, nobody gets in. In Discord,
+   with Developer Mode on (User Settings → Advanced), right-click the server
+   → **Copy Server ID**. Then let the service redeploy.
 
 At boot the bot logs a warning when sign-in is off (naming the missing
-variable), when Discord's app doesn't list the redirect, or when
-`DISCORD_CLIENT_ID` belongs to another app. Sign in from the site's front
+variable), when Discord's app doesn't list the redirect, when
+`DISCORD_CLIENT_ID` belongs to another app, when `ALLOWED_SERVER_IDS` is
+empty or malformed, or when it lists a server the bot isn't in. Sign in from the site's front
 page, sign out, and sign in again. The second time, Discord shouldn't ask
 again.
 

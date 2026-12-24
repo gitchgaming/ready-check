@@ -8,7 +8,7 @@ import {
   makeRosterCharacter,
   makeTeamMember,
 } from "../../../../../test/forever.js";
-import { ALLOWED, asPerson, targetFor } from "./expectations.js";
+import { ALLOWED, asPerson, optionsFor, targetFor } from "./expectations.js";
 import { OTHER_SERVER, PERSONAS, ROLE, SERVER, buildWorld, setGuild, type Persona, type World } from "./world.js";
 
 // C2 task 6, the edge cases: server owner alone and with an officer role,
@@ -57,7 +57,7 @@ describe("server owner", () => {
     const actor = asPerson(world, "owner");
     for (const action of ACTIONS.filter((a) => a !== "guild.create")) {
       const allowed = ALLOWED[action].includes("owner");
-      expect(await checkAccess(world.directory, actor, action, targetFor(world, action, "owner")), action).toBe(allowed);
+      expect(await checkAccess(world.directory, actor, action, targetFor(world, action, "owner"), optionsFor(world)), action).toBe(allowed);
     }
     expect(ALLOWED["guild.mapLeaderRole"]).toContain("owner");
     expect(ALLOWED["guild.settings"]).not.toContain("owner");
@@ -67,7 +67,7 @@ describe("server owner", () => {
     world.directory.setOwner(SERVER, world.people.officer.discordId);
     expect(await standingOf("officer")).toEqual({ standing: "OFFICER", serverOwner: true, cacheReady: true });
     const actor = asPerson(world, "officer");
-    const at = (action: string) => checkAccess(world.directory, actor, action, targetFor(world, action, "officer"));
+    const at = (action: string) => checkAccess(world.directory, actor, action, targetFor(world, action, "officer"), optionsFor(world));
     expect(await at("join.decide")).toBe(true);
     expect(await at("guild.mapLeaderRole")).toBe(true);
     expect(await at("guild.settings")).toBe(false);
@@ -136,7 +136,7 @@ describe("a team from another guild", () => {
       ["teamMember", world.guildB, world.teamA1],
     ] as const) {
       const target = { ...targetFor(world, action, persona), guildId: guild.id, teamId: team.id };
-      expect(await checkAccess(world.directory, asPerson(world, persona), action, target), persona).toBe(false);
+      expect(await checkAccess(world.directory, asPerson(world, persona), action, target, optionsFor(world)), persona).toBe(false);
     }
   });
 
@@ -163,7 +163,7 @@ describe("member cache not ready for the server", () => {
     for (const action of ACTIONS) {
       const target = targetFor(world, action, persona);
       const allowed = (ANYONE as readonly string[]).includes(action) && ALLOWED[action].includes(persona);
-      expect(await checkAccess(world.directory, asPerson(world, persona), action, target), action).toBe(allowed);
+      expect(await checkAccess(world.directory, asPerson(world, persona), action, target, optionsFor(world)), action).toBe(allowed);
     }
   });
 
@@ -262,10 +262,10 @@ describe("the agent", () => {
     const agent: Actor = { kind: "agent", officer: world.people[persona] };
     for (const action of ACTIONS.filter((a) => a !== "guild.create")) {
       const target = targetFor(world, action, persona);
-      const asThem = await checkAccess(world.directory, asPerson(world, persona), action, target);
+      const asThem = await checkAccess(world.directory, asPerson(world, persona), action, target, optionsFor(world));
       // Changing who has power stays with a person.
       const expected = AGENT_REFUSED.includes(action) ? false : asThem;
-      expect(await checkAccess(world.directory, agent, action, target), action).toBe(expected);
+      expect(await checkAccess(world.directory, agent, action, target, optionsFor(world)), action).toBe(expected);
     }
   });
 
@@ -284,7 +284,7 @@ describe("the system", () => {
   // refused everything.
   it.each(ACTIONS)("with a job nobody named is refused %s", async (action) => {
     const system: Actor = { kind: "system", job: "made-up-job" };
-    expect(await checkAccess(world.directory, system, action, targetFor(world, action, "leader"))).toBe(false);
+    expect(await checkAccess(world.directory, system, action, targetFor(world, action, "leader"), optionsFor(world))).toBe(false);
   });
 });
 

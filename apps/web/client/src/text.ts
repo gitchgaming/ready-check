@@ -3,12 +3,34 @@
 export const text = {
   appName: "Ready Check",
   tagline: "Raid rosters and attendance for your guild.",
-  rebuilding: "Ready Check is being rebuilt. Schedules and call-outs will be back soon.",
   loading: "Loading…",
   signIn: "Sign in with Discord",
   signedInAs: (name: string) => `Signed in as ${name}`,
   signOut: "Sign out",
-  whatsNext: "Officer setup comes next. There's nothing more to see here yet.",
+  // After a session ends (expired, or access changed and it was ended).
+  ended: "You've been signed out. Sign in again to continue.",
+  switchAccount: "To use a different account, sign out of Discord in this browser first.",
+  // The officer home page (D4).
+  nextPages: "Raider and officer pages come next.",
+  ownerNext: "Next: set up your guild here. That page is coming in the next update.",
+  noGuild: "No guild set up yet.",
+  serverLabel: (name: string) => `Server: ${name}`,
+  unknownServer: "Server: unknown. Check the bot is still in that server.",
+  leaderRoles: "Guild Leader roles",
+  officerRoles: "Officer roles",
+  noRoles: "None mapped yet",
+  unknownRole: "Unknown role",
+  // D5 (guild setup) should reword this to point at its page.
+  unknownRoleNote: "Deleted, or the bot can't see it. Map a new role when guild setup arrives.",
+  // The page for everyone the allowlist doesn't let in yet (D4).
+  closedTitle: "Ready Check isn't open yet",
+  // Phase 2 brings commands back: change this line then, or it goes stale.
+  closedRebuilding: "Ready Check is being rebuilt. Until it's back, keep calling out the way your guild does now.",
+  raiders: "Raiders: there's nothing to do here yet. Your officers will announce it in Discord when it opens.",
+  officerHint: "Officer? Ask your guild leader to map the Officer role.",
+  starting: "Ready Check is starting up. Try again in a minute.",
+  busy: (seconds: number) => `Ready Check is busy. Try again in ${seconds} ${seconds === 1 ? "second" : "seconds"}.`,
+  stillBusy: "Ready Check is still busy. Try again in a moment.",
   unreachable: "Couldn't reach Ready Check. Check your connection and reload.",
   signInFailedTitle: "Sign-in didn't finish",
   tryAgain: "Try again",

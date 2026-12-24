@@ -66,7 +66,7 @@ export async function createSession(
 export async function findSession(
   token: string,
   now: Date = new Date(),
-): Promise<{ sessionId: string; person: SignedInPerson } | null> {
+): Promise<{ sessionId: string; person: SignedInPerson; discordId: string } | null> {
   if (!TOKEN_PATTERN.test(token)) return null;
   const session = await prisma.session.findUnique({ where: { tokenHash: hashToken(token) }, include: { person: true } });
   if (!session) return null;
@@ -81,7 +81,11 @@ export async function findSession(
       data: { lastUsedAt: now, expiresAt: expiryFrom(now, session.createdAt) },
     });
   }
-  return { sessionId: session.id, person: { id: session.person.id, displayName: session.person.displayName } };
+  return {
+    sessionId: session.id,
+    person: { id: session.person.id, displayName: session.person.displayName },
+    discordId: session.person.discordId,
+  };
 }
 
 /** Ends the session for a token, if there is one (sign-out). */

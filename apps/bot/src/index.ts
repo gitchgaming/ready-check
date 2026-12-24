@@ -1,17 +1,20 @@
 import "dotenv/config";
-import { ActivityType, Client, Events, GatewayIntentBits, Routes, type APIApplication } from "discord.js";
+import { ActivityType, Client, Events, Routes, type APIApplication } from "discord.js";
+import { BOT_INTENTS } from "./lib/intents.js";
 import { routeInteraction } from "./interactions/router.js";
 import { backupConfig, dailyKeys, runBackup } from "./lib/backup.js";
 import { loadAppEmojis } from "@ready-check/core/emojis.js";
 import { assertNoGhostsOutsideStaging } from "@ready-check/core/ghosts.js";
 import { pruneExpiredSessions } from "@ready-check/core/sessions.js";
 import { describeGuild, describeGuilds } from "./lib/guilds.js";
-import { signInWarnings } from "./lib/siteChecks.js";
+import { missingServerWarnings, siteAccessWarnings, signInWarnings } from "./lib/siteChecks.js";
+import { watchSiteAccess } from "./lib/siteAccessWatch.js";
+import { deleteSessionsFor } from "@ready-check/core/sessions.js";
 import { deployLabel, lanesEnabled, readDeployInfo } from "./lib/lanes.js";
 import { readReleaseInfo, releaseLabel } from "./lib/release.js";
-import { ensureMembersCached, markMembersCached } from "./lib/memberDirectory.js";
+import { ensureMembersCached, markMembersCached, siteDirectory } from "./lib/memberDirectory.js";
 import { siteUrl } from "@ready-check/web/config.js";
-import { logUnhandledRejections, startSite } from "@ready-check/web/start.js";
+import { allowedServerIdsFromEnv, logUnhandledRejections, startSite } from "@ready-check/web/start.js";
 
 const token = process.env.DISCORD_TOKEN;
 if (!token) {
@@ -26,7 +29,17 @@ await assertNoGhostsOutsideStaging();
 // start, a request that throws, or a promise rejected with nobody waiting
 // only logs: the bot keeps running.
 logUnhandledRejections();
-const site = await startSite();
+const client = new Client({
+  intents: [...BOT_INTENTS],
+});
+// The site reads Discord only through the member cache (D4): until the cache
+// is warm, nobody gets in.
+const directory = siteDirectory(client);
+const allowedServerIds = allowedServerIdsFromEnv(process.env);
+for (const warning of siteAccessWarnings(process.env)) console.warn(warning);
+const site = await startSite({ directory, allowedServerIds });
+// Losing access in Discord ends their site sessions (D4).
+watchSiteAccess(client, { directory, allowedServerIds, endSessions: deleteSessionsFor });
 if (site) console.log(`Site listening on port ${site.port}${describeSiteUrl()}`);
 
 function describeSiteUrl(): string {
@@ -43,9 +56,6 @@ const GUILD_LOG_INTERVAL_MS = 24 * 60 * 60 * 1000; // list the servers daily, so
 const BACKUP_INTERVAL_MS = 24 * 60 * 60 * 1000; // back the database up daily
 const SESSION_PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000; // clear expired site sessions daily
 
-const client = new Client({
-  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers],
-});
 
 // A weekly check of the production logs looks for these (docs/releasing.md → Servers the bot is in).
 client.on(Events.GuildCreate, (guild) => console.log(`Joined server ${describeGuild(guild)}`));
@@ -79,6 +89,7 @@ client.once(Events.ClientReady, async (readyClient) => {
   startSessionPruning();
   // After the member cache, and not awaited: a slow Discord answer only delays this log line.
   void checkSignIn(readyClient);
+  for (const warning of missingServerWarnings(process.env, readyClient.guilds.cache.keys())) console.warn(warning);
 });
 
 // Warns in the log when the site's sign-in can't work (D2).

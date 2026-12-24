@@ -63,6 +63,13 @@ type Rule =
   | "teamMember"
   | "auditGuild"
   | "leaderOrServerOwner"
+  // Officer and above, or the owner of the guild's server: read-only views
+  // of the guild's setup (its name, server and mapped roles), never members,
+  // rosters or notes. Extends the owner's fail-safe to seeing what they can map.
+  | "officerOrServerOwner"
+  // The site's allowlist (D4): the owner, or an officer or guild leader of a
+  // guild, in a server the site lists (AccessOptions.allowedServerIds).
+  | "siteAllowlist"
   | "serverOwner";
 
 /** Every action and who may do it. An action missing from here is refused. */
@@ -88,6 +95,8 @@ export const ACTION_RULES = {
   "officer.confirm": { atLeast: "GUILD_LEADER" },
   "guild.mapLeaderRole": "leaderOrServerOwner",
   "guild.create": "serverOwner",
+  "guild.viewSetup": "officerOrServerOwner",
+  "site.enter": "siteAllowlist",
 } as const satisfies Record<string, Rule>;
 
 export type Action = keyof typeof ACTION_RULES;
@@ -125,7 +134,17 @@ export const AGENT_REFUSED: readonly Action[] = [
   "guild.mapLeaderRole",
   "guild.mapOfficerRole",
   "officer.confirm",
+  // The site is for people; an agent never signs in to it.
+  "site.enter",
 ];
+
+/**
+ * What the caller's own configuration adds to a check, never a request:
+ * the site reads ALLOWED_SERVER_IDS once at startup and passes it here.
+ */
+export interface AccessOptions {
+  allowedServerIds?: readonly string[];
+}
 
 /** A refusal. `rule` says which check refused, for logs; it never names other people. */
 export class AccessDenied extends Error {
@@ -197,8 +216,9 @@ export async function authorize(
   actor: Actor,
   action: Action | string,
   target: Target = {},
+  options: AccessOptions = {},
 ): Promise<void> {
-  const refusal = await refuse(directory, actor, action, target);
+  const refusal = await refuse(directory, actor, action, target, options);
   if (refusal) throw new AccessDenied(action, refusal);
 }
 
@@ -208,8 +228,9 @@ export async function checkAccess(
   actor: Actor,
   action: Action | string,
   target: Target = {},
+  options: AccessOptions = {},
 ): Promise<boolean> {
-  return (await refuse(directory, actor, action, target)) === undefined;
+  return (await refuse(directory, actor, action, target, options)) === undefined;
 }
 
 /** Whether the system actor may run this job. */
@@ -218,7 +239,13 @@ export function systemMayRun(actor: Actor, job: string): boolean {
 }
 
 /** Why `action` is refused, or undefined when it's allowed. */
-async function refuse(directory: MemberDirectory, actor: Actor, action: string, target: Target) {
+async function refuse(
+  directory: MemberDirectory,
+  actor: Actor,
+  action: string,
+  target: Target,
+  options: AccessOptions,
+) {
   const rule: Rule | undefined = Object.hasOwn(ACTION_RULES, action)
     ? ACTION_RULES[action as Action]
     : undefined;
@@ -249,6 +276,8 @@ async function refuse(directory: MemberDirectory, actor: Actor, action: string, 
     return undefined;
   }
 
+  if (rule === "siteAllowlist") return refuseSite(directory, actor, person, options.allowedServerIds ?? []);
+
   if (rule === "serverOwner") {
     if (!target.serverId) return "no-server";
     if (!directory.ready(target.serverId)) return "cache-not-ready";
@@ -261,6 +290,9 @@ async function refuse(directory: MemberDirectory, actor: Actor, action: string, 
   if (!cacheReady) return "cache-not-ready";
 
   if (rule === "visitor") return standing === "VISITOR" ? undefined : "not-visitor";
+  if (rule === "officerOrServerOwner") {
+    return rank(standing) >= rank("OFFICER") || serverOwner ? undefined : "below-officer";
+  }
   if (rule === "leaderOrServerOwner") return standing === "GUILD_LEADER" || serverOwner ? undefined : "not-leader";
   if (rule === "auditGuild") {
     if (rank(standing) >= rank("OFFICER")) return undefined;
@@ -277,6 +309,35 @@ async function refuse(directory: MemberDirectory, actor: Actor, action: string, 
     return onTeam ? undefined : "not-on-team";
   }
   return rank(standing) >= rank(rule.atLeast) ? undefined : `below-${rule.atLeast.toLowerCase()}`;
+}
+
+/**
+ * site.enter: allowed by the first listed, warm server where the person is
+ * the owner or an officer or guild leader of one of its guilds. Refused
+ * cache-not-ready when nothing passed and a listed server is still cold.
+ */
+async function refuseSite(
+  directory: MemberDirectory,
+  actor: Actor,
+  person: ActorPerson,
+  allowed: readonly string[],
+): Promise<string | undefined> {
+  if (allowed.length === 0) return "no-allowlist";
+  let cold = false;
+  for (const serverId of new Set(allowed)) {
+    if (!directory.ready(serverId)) {
+      cold = true;
+      continue;
+    }
+    if (!directory.isMember(serverId, person.discordId)) continue;
+    if (directory.ownerId(serverId) === person.discordId) return undefined;
+    const guilds = await prisma.guild.findMany({ where: { serverId }, select: { id: true } });
+    for (const guild of guilds) {
+      const { standing } = await guildStanding(directory, actor, guild.id);
+      if (rank(standing) >= rank("OFFICER")) return undefined;
+    }
+  }
+  return cold ? "cache-not-ready" : "not-allowed";
 }
 
 /**

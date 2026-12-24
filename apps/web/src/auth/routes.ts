@@ -11,10 +11,12 @@ import {
   SessionRefused,
 } from "@ready-check/core/sessions.js";
 import type { AuthConfig } from "../config.js";
+import { currentSession, guardedRoute, siteContext, siteRefusal } from "../access.js";
 import { addressKey, clientAddress, createRateLimiter } from "../rateLimit.js";
+import { clearSessionCookie, COOKIE_BASE, SESSION_COOKIE, sessionToken } from "./cookies.js";
 import { authorizeUrl, createPkce, type DiscordOAuth, randomState, safeReturnPath } from "./oauth.js";
 
-export const SESSION_COOKIE = "__Host-rc_session";
+export { clearSessionCookie, SESSION_COOKIE, sessionToken };
 export const OAUTH_COOKIE = "__Host-rc_oauth";
 /** How long a sign-in may take between leaving for Discord and coming back. */
 export const OAUTH_WINDOW_MS = 10 * 60 * 1000;
@@ -36,14 +38,7 @@ export const SIGN_IN_LIMIT = { limit: 20, windowMs: 10 * 60 * 1000 };
 /** Callbacks from everyone together, each of which calls Discord: 300 in 10 minutes. */
 export const CALLBACK_TOTAL_LIMIT = { limit: 300, windowMs: 10 * 60 * 1000 };
 
-const COOKIE_BASE = { httpOnly: true, secure: true, sameSite: "Lax", path: "/" } as const;
-
 type OAuthState = { state: string; verifier: string; next: string; issuedAt: number };
-
-/** The cookie's session token, if it has one. */
-export function sessionToken(c: Context): string | undefined {
-  return getCookie(c, SESSION_COOKIE) || undefined;
-}
 
 /**
  * Signs a person in: a new session (and token) every time, replacing any
@@ -54,10 +49,6 @@ export async function startSession(c: Context, personId: string, now: Date): Pro
   if (old) await deleteSession(old);
   const { token } = await createSession(personId, now);
   setCookie(c, SESSION_COOKIE, token, { ...COOKIE_BASE, maxAge: Math.floor(SESSION_MAX_MS / 1000) });
-}
-
-export function clearSessionCookie(c: Context): void {
-  deleteCookie(c, SESSION_COOKIE, COOKIE_BASE);
 }
 
 function failed(c: Context, reason: SignInFailure, next: string) {
@@ -98,7 +89,7 @@ export function authRoutes(app: Hono, auth: SiteAuth | undefined): void {
   const callbacks = createRateLimiter({ ...CALLBACK_TOTAL_LIMIT, now: () => now().getTime() });
   const overLimit = (c: Context) => !perAddress.hit(addressKey(clientAddress(c)));
 
-  app.get("/auth/signin", (c) => {
+  guardedRoute(app, "GET", "/auth/signin", (c) => {
     const next = safeReturnPath(c.req.query("next"));
     if (!auth) return failed(c, "unavailable", next);
     if (overLimit(c)) return failed(c, "rate_limited", next);
@@ -113,7 +104,7 @@ export function authRoutes(app: Hono, auth: SiteAuth | undefined): void {
     return c.redirect(url.toString(), 302);
   });
 
-  app.get("/auth/callback", async (c) => {
+  guardedRoute(app, "GET", "/auth/callback", async (c) => {
     const saved = readOAuthCookie(c);
     const next = saved?.next ?? "/";
     if (!auth) return failed(c, "unavailable", next);
@@ -161,20 +152,24 @@ export function authRoutes(app: Hono, auth: SiteAuth | undefined): void {
     return c.redirect(safeReturnPath(next), 302);
   });
 
-  app.post("/auth/signout", async (c) => {
+  guardedRoute(app, "POST", "/auth/signout", async (c) => {
     const token = sessionToken(c);
     if (token) await deleteSession(token);
     clearSessionCookie(c);
     return c.redirect("/", 303);
   });
 
-  app.get("/api/session", async (c) => {
-    const token = sessionToken(c);
-    const found = token ? await findSession(token, now()) : null;
-    if (!found) {
-      if (token) clearSessionCookie(c);
-      return c.json({ signedIn: false });
-    }
-    return c.json({ signedIn: true, person: found.person });
+  // Who's signed in, and whether the site is open to them (D4). A cookie
+  // whose session is gone says so (ended), and is cleared.
+  guardedRoute(app, "GET", "/api/session", async (c) => {
+    const found = await currentSession(c);
+    if (found === "ended") return c.json({ signedIn: false, ended: true });
+    if (!found) return c.json({ signedIn: false });
+    const { directory, allowedServerIds } = siteContext(c);
+    const refusal = await siteRefusal(c, found);
+    if (refusal === undefined) return c.json({ signedIn: true, person: found.person, access: "open" });
+    // Whether mapping a role could help them: they're in a listed server.
+    const inAllowedServer = allowedServerIds.some((id) => directory.ready(id) && directory.isMember(id, found.discordId));
+    return c.json({ signedIn: true, person: found.person, access: "closed", reason: refusal, inAllowedServer });
   });
 }

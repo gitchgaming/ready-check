@@ -68,7 +68,11 @@ describe("findSession", () => {
   it("finds the person behind a token", async () => {
     const person = await makePerson({ displayName: "Velenwyn" });
     const { token, sessionId } = await createSession(person.id, T0);
-    expect(await findSession(token, at(1000))).toEqual({ sessionId, person: { id: person.id, displayName: "Velenwyn" } });
+    expect(await findSession(token, at(1000))).toEqual({
+      sessionId,
+      person: { id: person.id, displayName: "Velenwyn" },
+      discordId: person.discordId,
+    });
   });
 
   it.each([

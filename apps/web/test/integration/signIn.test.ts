@@ -332,7 +332,7 @@ describe("GET /api/session", () => {
     const res = await get("/api/session", cookie);
     const text = await res.text();
     const person = await prisma.person.findUniqueOrThrow({ where: { discordId: ANA.id } });
-    expect(JSON.parse(text)).toEqual({ signedIn: true, person: { id: person.id, displayName: "Ana" } });
+    expect(JSON.parse(text)).toMatchObject({ signedIn: true, person: { id: person.id, displayName: "Ana" } });
     expect(text).not.toContain(token);
     expect(text).not.toContain(sha256(token));
     expect(res.headers.get("cache-control")).toBe("no-store");
@@ -340,7 +340,7 @@ describe("GET /api/session", () => {
 
   it.each(["__Host-rc_session=" + "A".repeat(43), "__Host-rc_session=garbage"])("clears a cookie for no session (%s)", async (cookie) => {
     const res = await get("/api/session", cookie);
-    expect(await res.json()).toEqual({ signedIn: false });
+    expect(await res.json()).toEqual({ signedIn: false, ended: true });
     expectCleared(res, "__Host-rc_session");
   });
 
@@ -356,7 +356,7 @@ describe("GET /api/session", () => {
     const { token, cookie } = await sessionCookieFrom(await signIn());
     clock = new Date(T0.getTime() + 30 * DAY);
     const res = await get("/api/session", cookie);
-    expect(await res.json()).toEqual({ signedIn: false });
+    expect(await res.json()).toEqual({ signedIn: false, ended: true });
     expectCleared(res, "__Host-rc_session");
     expect(await prisma.session.findUnique({ where: { tokenHash: sha256(token) } })).toBeNull();
   });
@@ -381,7 +381,7 @@ describe("POST /auth/signout", () => {
     expectCleared(res, "__Host-rc_session");
     expect(cookieNamed(res, "__Host-rc_session")!.attrs.httponly).toBe(true);
     expect(await prisma.session.findUnique({ where: { tokenHash: sha256(token) } })).toBeNull();
-    expect(await (await get("/api/session", cookie)).json()).toEqual({ signedIn: false });
+    expect(await (await get("/api/session", cookie)).json()).toEqual({ signedIn: false, ended: true });
   });
 
   it("goes home without a session too", async () => {

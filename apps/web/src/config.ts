@@ -44,3 +44,18 @@ export function authConfig(env: NodeJS.ProcessEnv = process.env): AuthConfig | n
   if (!clientId || !clientSecret || !url) return null;
   return { clientId, clientSecret, redirectUri: `${url.origin}/auth/callback` };
 }
+
+/**
+ * ALLOWED_SERVER_IDS (D4): the Discord servers whose owners, guild leaders
+ * and officers may use the site, as comma- or space-separated server ids.
+ * Unset or blank, nobody may. Anything that isn't a server id throws,
+ * naming the variable but never its value; the site then starts with
+ * nobody allowed.
+ */
+export function allowedServerIds(env: NodeJS.ProcessEnv = process.env): string[] {
+  const parts = (env.ALLOWED_SERVER_IDS ?? "").split(/[\s,]+/).filter(Boolean);
+  if (parts.some((part) => !/^\d{17,20}$/.test(part))) {
+    throw new Error("ALLOWED_SERVER_IDS must list Discord server ids (17 to 20 digits), separated by commas or spaces.");
+  }
+  return [...new Set(parts)];
+}

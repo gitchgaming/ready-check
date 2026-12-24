@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { serve, type ServerType } from "@hono/node-server";
 import { createSite, type SiteOptions } from "./app.js";
-import { authConfig, sitePort, siteUrl } from "./config.js";
+import { allowedServerIds, authConfig, sitePort, siteUrl } from "./config.js";
 import { discordOAuth } from "./auth/oauth.js";
 import type { SiteAuth } from "./auth/routes.js";
 
@@ -45,6 +45,16 @@ function siteOriginFromEnv(env: NodeJS.ProcessEnv): string | undefined {
   }
 }
 
+/** ALLOWED_SERVER_IDS, or nobody (logged) when it's malformed: the site fails closed. */
+export function allowedServerIdsFromEnv(env: NodeJS.ProcessEnv): string[] {
+  try {
+    return allowedServerIds(env);
+  } catch (err) {
+    console.error(`Nobody can get into the site: ${err instanceof Error ? err.message : String(err)}`);
+    return [];
+  }
+}
+
 export type RunningSite = { port: number; close: () => Promise<void> };
 
 /**
@@ -63,6 +73,7 @@ export async function startSite(
       showErrorDetails: showsErrorDetails(process.env),
       auth: siteAuthFromEnv(process.env),
       siteOrigin: siteOriginFromEnv(process.env),
+      allowedServerIds: allowedServerIdsFromEnv(process.env),
       ...options,
     });
     const server = await new Promise<ServerType>((resolve, reject) => {
