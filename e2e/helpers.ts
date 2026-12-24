@@ -23,3 +23,22 @@ export async function signInAs(page: Page, who: Who, next = "/"): Promise<void> 
   const params = new URLSearchParams({ discordId: p.discordId, name: p.name, next });
   await page.goto(`/auth/test-signin?${params}`);
 }
+
+/**
+ * A GET from inside the page, so it carries the page's session cookie as the
+ * pages' own calls do. (Playwright's request context won't send the
+ * __Host- cookie, which is Secure, over plain http.)
+ */
+export async function apiGet(page: Page, path: string): Promise<{ status: number; body: unknown }> {
+  return page.evaluate(async (p) => {
+    const res = await fetch(p, { credentials: "same-origin" });
+    const text = await res.text();
+    let body: unknown = text;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      // not JSON
+    }
+    return { status: res.status, body };
+  }, path);
+}

@@ -1,0 +1,181 @@
+// D7 test 5: every page, in every state, at both sizes: no serious or
+// critical axe violations, tap targets of at least 44 px, and visible focus
+// on every control Tab reaches.
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test, type Page } from "@playwright/test";
+import { PAGES } from "../apps/web/client/src/pages.js";
+import { PEOPLE, ROLE_NAME, SERVER, discord, reset, signInAs, type Who } from "./helpers.js";
+
+type State = {
+  name: string;
+  who?: Who;
+  path: string;
+  /** The heading or text that shows the state has loaded. */
+  ready: string;
+  before?: (ctx: { request: import("@playwright/test").APIRequestContext; baseURL: string }) => Promise<void>;
+  after?: (page: Page) => Promise<void>;
+};
+
+const states = (guild: string): State[] => [
+  { name: "front page, signed out", path: "/", ready: "Sign in with Discord" },
+  { name: "setup, signed out", path: "/setup", ready: "Sign in with Discord" },
+  { name: "sign-in failed", path: "/signin-failed?reason=cancelled", ready: "Sign-in didn't finish" },
+  { name: "sign-in failed, unknown reason", path: "/signin-failed", ready: "Sign-in didn't finish" },
+  { name: "not found", path: "/no-such-page", ready: "There's no page here" },
+  { name: "officer home", who: "officer", path: "/", ready: "Test Guild" },
+  { name: "owner home", who: "owner", path: "/", ready: "Test Guild" },
+  { name: "leader setup", who: "leader", path: `/setup?guild=${guild}`, ready: "Guild setup" },
+  { name: "owner setup, no guild picked", who: "owner", path: "/setup", ready: "Guild setup" },
+  {
+    name: "leader setup, picker open",
+    who: "leader",
+    path: `/setup?guild=${guild}`,
+    ready: "Guild setup",
+    after: async (page) => {
+      await page.getByRole("combobox", { name: "Add an Officer role" }).fill("");
+      await page.getByRole("combobox", { name: "Add an Officer role" }).press("ArrowDown");
+      await expect(page.getByRole("listbox")).toBeVisible();
+    },
+  },
+  {
+    name: "leader setup, confirm open",
+    who: "leader",
+    path: `/setup?guild=${guild}`,
+    ready: "Guild setup",
+    after: async (page) => {
+      await page.getByRole("listitem").filter({ hasText: ROLE_NAME.leader }).getByRole("button", { name: "Remove" }).click();
+      await expect(page.getByRole("alertdialog")).toBeVisible();
+    },
+  },
+  {
+    name: "leader setup, toast showing",
+    who: "leader",
+    path: `/setup?guild=${guild}`,
+    ready: "Guild setup",
+    after: async (page) => {
+      const picker = page.getByRole("combobox", { name: "Add an Officer role" });
+      await picker.fill(ROLE_NAME.council);
+      await picker.press("ArrowDown");
+      await picker.press("Enter");
+      await expect(page.getByText(`Mapped ${ROLE_NAME.council}.`)).toBeVisible();
+    },
+  },
+  { name: "closed, home", who: "raider", path: "/", ready: "Ready Check isn't open yet" },
+  { name: "closed, setup", who: "raider", path: "/setup", ready: "Ready Check isn't open yet" },
+  {
+    name: "starting",
+    who: "leader",
+    path: "/",
+    ready: "Ready Check is starting up. Try again in a minute.",
+    before: async ({ request, baseURL }) => {
+      await discord(request, baseURL, { op: "setReady", serverId: SERVER.main, ready: false });
+      await discord(request, baseURL, { op: "setReady", serverId: SERVER.second, ready: false });
+    },
+  },
+  {
+    name: "signed out by a change",
+    who: "officer",
+    path: "/",
+    ready: "Test Guild",
+    after: async (page) => {
+      await discord(page.context().request, new URL(page.url()).origin, {
+        op: "removeMember",
+        serverId: SERVER.main,
+        discordId: PEOPLE.officer.discordId,
+      });
+      await expect(page.getByText("You've been signed out. Sign in again to continue.")).toBeVisible();
+    },
+  },
+];
+
+test("every page has a state here", () => {
+  const covered = new Set(states("g").map((s) => new URL(s.path, "http://x").pathname));
+  for (const path of Object.values(PAGES)) expect(covered, path).toContain(path);
+});
+
+/**
+ * The few DOM types the in-page checks use. The tests type-check without the
+ * DOM library (it would leak into the bot's code), so the browser globals
+ * are read through globalThis.
+ */
+type El = {
+  getBoundingClientRect(): { width: number; height: number };
+  tagName: string;
+  textContent: string | null;
+  id: string;
+  outerHTML: string;
+  getAttribute(name: string): string | null;
+  closest(selector: string): unknown;
+  matches(selector: string): boolean;
+};
+type Dom = {
+  document: { querySelectorAll(selector: string): Iterable<El>; activeElement: El | null; body: El };
+  getComputedStyle(el: El): { visibility: string; display: string; outlineStyle: string; outlineWidth: string; boxShadow: string };
+};
+
+/** Controls a finger taps: links, buttons, inputs, options. Inline links inside running text are WCAG 2.5.8's exception. */
+async function smallTargets(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const { document, getComputedStyle } = globalThis as unknown as Dom;
+    const out: string[] = [];
+    const els = document.querySelectorAll("a[href], button, input, select, textarea, [role=option], [role=combobox], [tabindex]:not([tabindex='-1'])");
+    for (const el of els) {
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 && r.height === 0) continue;
+      const style = getComputedStyle(el);
+      if (style.visibility === "hidden" || style.display === "none") continue;
+      if (el.tagName === "A" && el.closest("p") && style.display === "inline") continue;
+      if (r.height < 44 || r.width < 44) out.push(`${el.tagName.toLowerCase()} "${(el.textContent || el.getAttribute("aria-label") || "").trim().slice(0, 40)}" ${Math.round(r.width)}x${Math.round(r.height)}`);
+    }
+    return out;
+  });
+}
+
+/** Tabs through the page; returns every focused control that shows no focus ring. */
+async function invisibleFocus(page: Page): Promise<string[]> {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  await page.locator("body").focus();
+  for (let i = 0; i < 40; i++) {
+    await page.keyboard.press("Tab");
+    const info = await page.evaluate(() => {
+      const { document, getComputedStyle } = globalThis as unknown as Dom;
+      const el = document.activeElement;
+      if (!el || el === document.body) return null;
+      const s = getComputedStyle(el);
+      const ring = (s.outlineStyle !== "none" && parseFloat(s.outlineWidth) > 0) || (s.boxShadow && s.boxShadow !== "none");
+      const key = el.id || el.outerHTML.slice(0, 120);
+      return { key, ring, label: `${el.tagName.toLowerCase()} "${(el.textContent || el.getAttribute("aria-label") || "").trim().slice(0, 40)}"`, visible: el.matches(":focus-visible") };
+    });
+    if (!info) break;
+    if (seen.has(info.key)) break;
+    seen.add(info.key);
+    if (!info.ring || !info.visible) out.push(info.label);
+  }
+  return out;
+}
+
+const STATE_NAMES = states("g").map((s) => s.name);
+for (const name of STATE_NAMES) {
+  test(`accessible: ${name}`, async ({ page, request, baseURL }) => {
+    const { guildIds } = await reset(request, baseURL!);
+    const state = states(guildIds.main).find((s) => s.name === name)!;
+    await state.before?.({ request, baseURL: baseURL! });
+    if (state.who) await signInAs(page, state.who, state.path);
+    else await page.goto(state.path);
+    await expect(page.getByText(state.ready, { exact: true }).first()).toBeVisible();
+    await state.after?.(page);
+
+    // `as never`: @axe-core/playwright brings its own playwright-core (1.66.1)
+    // beside @playwright/test's 1.63.0, so their Page types differ.
+    const results = await new AxeBuilder({ page: page as never }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"]).analyze();
+    const serious = results.violations
+      .filter((v) => v.impact === "serious" || v.impact === "critical")
+      .map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`);
+    expect.soft(serious, "axe").toEqual([]);
+
+    expect.soft(await smallTargets(page), "tap targets under 44 px").toEqual([]);
+    // Focus is checked on the page as it loaded (tabbing closes open pickers).
+    if (!state.after) expect.soft(await invisibleFocus(page), "focus not visible").toEqual([]);
+  });
+}
