@@ -190,6 +190,32 @@ describe("the name form", () => {
     expect(channel.sent).toHaveLength(0);
   });
 
+  it("says so when the officers' post can't go out, and keeps what they typed", async () => {
+    const i = withContext(
+      fakeChatInput({ commandName: "trial", subcommand: "join", userId: RAIDER, options: { "officers-channel": "999" } }),
+      RAIDER,
+    );
+    await trial.execute(i);
+    await pickMain("Arms");
+    const sent = await submitName({ first: "Ronan", last: "Ashvale" });
+    expect(payloadText(sent.updates[0])).toContain("couldn't be posted for the officers");
+    expect(payloadText((await start()).replies[0])).toContain("step 1 of 2");
+  });
+
+  it("answers a trial button it doesn't know", async () => {
+    await start();
+    const odd = withContext(fakeButton(`${trial.PREFIX}nonsense`, { userId: RAIDER }), RAIDER);
+    await route(odd);
+    expect(odd.replies).toHaveLength(1);
+  });
+
+  it("answers a trial form submitted where ghosts aren't allowed", async () => {
+    delete process.env.GHOSTS_ENABLED;
+    const late = withContext(fakeModalSubmit(`${trial.PREFIX}form`, { first: "Ronan", last: "Ashvale", note: "" }, { userId: RAIDER }), RAIDER);
+    await route(late);
+    expect(late.replies[0].content).toBe(RETIRED_VIEW_REPLY);
+  });
+
   it("reports both boxes' problems at once", async () => {
     await start();
     await pickMain("Arms");

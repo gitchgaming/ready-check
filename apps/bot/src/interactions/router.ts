@@ -40,6 +40,10 @@ export async function routeInteraction(
         await trial.handleComponent(interaction);
         return;
       }
+      if (interaction.isModalSubmit()) {
+        await interaction.reply({ content: RETIRED_VIEW_REPLY, flags: MessageFlags.Ephemeral });
+        return;
+      }
     }
 
     if (interaction.isMessageComponent()) {

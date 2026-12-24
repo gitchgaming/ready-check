@@ -463,8 +463,11 @@ async function onButton(interaction: ButtonInteraction): Promise<void> {
       components: [new TextDisplayBuilder().setContent("Cancelled. Nothing was sent.")],
       flags: MessageFlags.IsComponentsV2,
     });
+  } else {
+    await interaction.reply({ content: EXPIRED, flags: MessageFlags.Ephemeral });
   }
 }
+
 
 async function onSelect(interaction: StringSelectMenuInteraction): Promise<void> {
   const draft = drafts.get(interaction.user.id);
@@ -523,8 +526,6 @@ async function onForm(interaction: ModalSubmitInteraction): Promise<void> {
   };
   requests.set(request.id, request);
   drafts.delete(interaction.user.id);
-  await reply(interaction, requestSent(request));
-
   const channelId = officersChannels.get(interaction.user.id) ?? interaction.channelId;
   const channel = channelId ? await interaction.client.channels.fetch(channelId).catch(() => null) : null;
   if (channel && "send" in channel && typeof channel.send === "function") {
@@ -534,6 +535,14 @@ async function onForm(interaction: ModalSubmitInteraction): Promise<void> {
     });
     if (sent) request.post = { channelId: channel.id, messageId: sent.id };
   }
+  // Say so when the officers' post couldn't go out, rather than claim it did.
+  if (!request.post) {
+    requests.delete(request.id);
+    drafts.set(interaction.user.id, draft);
+    await reply(interaction, tryAgain("Your request couldn't be posted for the officers (the bot can't post in that channel). Try again, or pick another officers' channel with /trial join."));
+    return;
+  }
+  await reply(interaction, requestSent(request));
 }
 
 function memberJoinedAt(interaction: Interaction): number | null {
@@ -617,4 +626,5 @@ export async function handleComponent(interaction: Interaction): Promise<void> {
     if (kind === "form") return onForm(interaction);
     if ((kind === "approved" || kind === "declined") && id) return onDecision(interaction, kind, id);
   }
+  if (interaction.isRepliable()) await interaction.reply({ content: EXPIRED, flags: MessageFlags.Ephemeral });
 }
