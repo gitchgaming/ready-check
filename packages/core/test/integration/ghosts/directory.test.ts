@@ -8,7 +8,7 @@ import { OFFICER_ROLE, SERVER, STAGING, buildGhostWorld, type GhostWorld } from 
 // behind the same MemberDirectory interface, so the most a ghost can be is
 // a member. The access matrix gains ghost rows, with the cache ready and not.
 
-const SELF_ACTIONS = ["character.manageOwn", "membership.viewOwn", "audit.viewOwn"];
+const SELF_ACTIONS = ["character.manageOwn", "profile.manageOwn", "membership.viewOwn", "audit.viewOwn"];
 const MEMBER_ACTIONS = ["guild.view", "roster.view"];
 
 let world: GhostWorld;
@@ -70,7 +70,7 @@ describe("a ghost's standing and access on staging", () => {
     const raider: Actor = { kind: "person", person: world.raider };
     for (const action of ACTIONS) {
       const targetFor = (person: { id: string }) =>
-        action === "character.manageOwn" || action === "audit.viewOwn"
+        action === "character.manageOwn" || action === "profile.manageOwn" || action === "audit.viewOwn"
           ? { personId: person.id }
           : { guildId: world.guild.id, teamId: world.teamA.id };
       const asGhost = await checkAccess(directory, ghost, action, targetFor((ghost as { person: { id: string } }).person));

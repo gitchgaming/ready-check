@@ -3,7 +3,9 @@ import { prisma } from "@ready-check/core/db.js";
 import { AccessDenied } from "@ready-check/core/accessControl.js";
 import { GHOST_BATCH_LIMIT, GHOST_PRESETS, GHOST_PREFIX, addGhosts } from "@ready-check/core/ghosts.js";
 import { SPECS } from "@ready-check/core/specs.js";
+import { claimNamesInGuild } from "@ready-check/core/characters.js";
 import { makeCharacter, makeForeverTeam, makeGuildMember, makePerson } from "../../../../../test/forever.js";
+import { expectClaimsMatchMemberships } from "../../../../../test/characters.js";
 import { STAGING, buildGhostWorld, ghostRowCount, ghostsOn, realRows, type GhostWorld } from "./setup.js";
 
 // C6 task 4: the ghost maker. Seeded presets give the same pool every time,
@@ -75,6 +77,18 @@ describe("every ghost", () => {
   it("has a different id from every other ghost", async () => {
     const people = await add("full40");
     expect(new Set(people.map((p) => p.discordId)).size).toBe(people.length);
+  });
+});
+
+describe("name claims (E1)", () => {
+  it("claims every ghost character's name in the guild, as a real character's would be", async () => {
+    // The world's real members were made by factories, which take no claims: claim theirs first.
+    for (const m of await prisma.guildMember.findMany({ where: { guildId: world.guild.id } })) {
+      await prisma.$transaction((tx) => claimNamesInGuild(tx, m.personId, world.guild.id));
+    }
+    await add("full40");
+    await add("alts", { count: 5 });
+    await expectClaimsMatchMemberships();
   });
 });
 

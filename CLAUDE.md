@@ -102,7 +102,9 @@ Vite 8 with Tailwind 4, in the bot's own process.
   `createGuild`, `updateGuildBasics`, name and timezone rules), `appRole.ts`, `ghosts.ts`,
   `sessions.ts` (site sessions, `sessionAlive` and `personForDiscordUser`),
   `changes.ts` (D6: `announce` and `onChange`, the in-process hub of
-  changes), `siteAccess.ts`
+  changes), `characters.ts` (E1: a person's own characters and timezone,
+  the name rules, `NAME_LETTERS`, and the per-guild name claims with
+  `claimNamesInGuild`/`releaseNamesInGuild` under a per-person lock), `siteAccess.ts`
   (`endSessionsIfRefused`),
   `specs.ts` (each class's specs and their roles), `emojis.ts`
   (loads application emojis by name) and `time.ts` (Discord timestamps,
@@ -110,7 +112,7 @@ Vite 8 with Tailwind 4, in the bot's own process.
 - The schema is the Forever model (C1): `Person`, `Session`, `Guild`,
   `GuildRole`, `GuildMember`, `Team`, `TeamMember` (one player's place on a
   team), `RosterCharacter` (one of their characters on it, main or alt),
-  `Character`, `CharacterSpec`, `GuildCharacterNote`, `AuditLog`,
+  `Character`, `CharacterSpec`, `CharacterNameClaim` (E1), `GuildCharacterNote`, `AuditLog`,
   `AuditText`. C4 dropped today's six tables (`20261224000000_drop_old_views`).
   Rules Prisma can't express are hand-written SQL at the end of their
   migration (`20261223000000_forever_core`), each named in a `Rule` comment
@@ -188,12 +190,20 @@ Vite 8 with Tailwind 4, in the bot's own process.
   characters on it are `RosterCharacter`s, one active roster main plus alts.
   Sign-ups, call-outs and attendance will point at the `TeamMember`, so a
   call-out covers every character.
-- **Characters.** Every Forever character has a first and a last name, 2 to
-  12 letters each, accents allowed. Players enter both; views choose what to
-  show. Full names are unique per guild, ignoring capitals but not accents,
-  and core checks that (phase 1), since it spans tables. A `Character` is
+- **Characters** (E1, `characters.ts`). Every Forever character has a first
+  and a last name, 2 to 12 letters each from `NAME_LETTERS` (A–Z, Latin-1
+  and Latin Extended-A letters, minus look-alikes), stored as the game
+  shows them: a capital, then lower case. No realms. Players enter both;
+  views choose what to show. Full names are unique per guild, ignoring
+  capitals but not accents (`characterNameKey`: NFC `toLowerCase()`, never
+  Postgres's `lower()`; ß stays apart from ss): a `CharacterNameClaim` per
+  guild where the person is pending or approved, under a unique index, and
+  every path touching a person's characters or claims takes
+  `lockPersonCharacters` first. Removing is soft (`removedAt`); a rostered
+  character can't be removed or change class, and a pending or approved
+  person keeps at least one. At most 10 live characters. A `Character` is
   shared across guilds; officer notes (`GuildCharacterNote`) belong to the
-  guild that wrote them.
+  guild that wrote them. `"self"` actions refuse a forgotten person.
 - **Access is one table, deny by default** (`ACTION_RULES` in
   `accessControl.ts`). Every new action gets a row and a line in the access
   matrix test. The guild is resolved from the records a request names, never

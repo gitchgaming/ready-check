@@ -14,6 +14,8 @@ const leaders: Persona[] = ["leader"];
 /** Who may do each action in guild A (the spec's table). */
 export const ALLOWED: Record<(typeof ACTIONS)[number], readonly Persona[]> = {
   "character.manageOwn": everyone,
+  // E1: a person's own timezone (and, later, the rest of their profile).
+  "profile.manageOwn": everyone,
   "membership.viewOwn": withRow,
   "audit.viewOwn": everyone,
   "join.request": ["visitor", "declined", "left", "owner", "bOfficer", "bLeader"],
@@ -47,6 +49,7 @@ export function targetFor(world: World, action: string, self: Persona) {
   const { guildA, teamA1, people } = world;
   switch (action) {
     case "character.manageOwn":
+    case "profile.manageOwn":
     case "audit.viewOwn":
       return { personId: people[self].id };
     case "roster.view":

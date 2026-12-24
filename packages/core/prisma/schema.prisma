@@ -102,6 +102,7 @@ model Guild {
   members        GuildMember[]
   teams          Team[]
   characterNotes GuildCharacterNote[]
+  nameClaims     CharacterNameClaim[]
 
   @@unique([serverId, name])
 }
@@ -255,23 +256,29 @@ enum WowClass {
 }
 
 // One WoW character, shared across guilds. Forever gives every character a
-// first and a last name, 2 to 12 letters each; views choose which to show.
-// Names aren't unique here: within a guild, no two members' characters share
-// a full name (ignoring capitals, not accents), which core checks, since it
-// spans tables.
+// first and a last name, 2 to 12 letters each, stored in the game's form
+// ("Zul Ky"); views choose which to show. Names aren't unique here: within a
+// guild, no two members' characters share a full name (ignoring capitals,
+// not accents), which CharacterNameClaim enforces (E1). No realm: Forever's
+// characters are told apart by name (2026-12-24).
 model Character {
-  id        String   @id @default(uuid()) @db.Uuid
-  personId  String   @db.Uuid
+  id        String    @id @default(uuid()) @db.Uuid
+  personId  String    @db.Uuid
   firstName String
   lastName  String
-  realm     String
+  // characterNameKey(firstName, lastName): NFC, lower case. Core computes it,
+  // never Postgres's lower(), which follows the database's locale.
+  nameKey   String
   class     WowClass
-  createdAt DateTime @default(now())
+  createdAt DateTime  @default(now())
+  // Removing is soft, so roster history, notes and audit keep pointing here.
+  removedAt DateTime?
 
   person  Person               @relation(fields: [personId], references: [id])
   specs   CharacterSpec[]
   rosters RosterCharacter[]
   notes   GuildCharacterNote[]
+  claims  CharacterNameClaim[]
 
   // The target of RosterCharacter's same-person link.
   @@unique([id, personId])
@@ -302,6 +309,26 @@ model CharacterSpec {
 
   @@unique([characterId, slot])
   @@unique([characterId, spec])
+}
+
+// A character's name, taken in one guild: the person is pending or approved
+// there and the character isn't removed (E1). Core keeps these in step under
+// a lock per person (characters.ts).
+// Rule character_name_guild: no two characters in a guild share a name key,
+// even when two requests race.
+model CharacterNameClaim {
+  id          String   @id @default(uuid()) @db.Uuid
+  guildId     String   @db.Uuid
+  characterId String   @db.Uuid
+  nameKey     String
+  createdAt   DateTime @default(now())
+
+  guild     Guild     @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  character Character @relation(fields: [characterId], references: [id], onDelete: Cascade)
+
+  @@unique([guildId, nameKey])
+  @@unique([guildId, characterId])
+  @@index([characterId])
 }
 
 // One guild's officer note on one character. Notes belong to the guild that

@@ -1,3 +1,4 @@
+import { claimNamesInGuild } from "@ready-check/core/characters.js";
 import type { Guild, Person, Team } from "@ready-check/core/generated/prisma/client.js";
 import type { Actor } from "@ready-check/core/accessControl.js";
 import { prisma } from "@ready-check/core/db.js";
@@ -64,6 +65,8 @@ export async function buildGhostWorld(): Promise<GhostWorld> {
   const raiderOnA = await makeTeamMember(teamA, raider, officer);
   const raiderMain = await makeCharacter(raider, { firstName: "Realtank", lastName: "Ironhide" });
   await makeRosterCharacter(raiderOnA, raiderMain);
+  // The factory skips core, so claim the raider's name as core would have (E1).
+  await prisma.$transaction((tx) => claimNamesInGuild(tx, raider.id, guild.id));
 
   const directory = new FakeDirectory();
   directory

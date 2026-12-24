@@ -197,6 +197,11 @@ the same names), `/ghosts list` and `/ghosts remove`. Ghosts are never
 mentioned, pinged or messaged, and a removed ghost is forgotten like a real
 "forget me".
 
+The characters migration (`20261224020000_characters`, E1) deletes every
+ghost's characters, since SQL can't compute their name keys. After it reaches
+staging, run `/ghosts remove` then `/ghosts add` to rebuild the pool; ghosts
+made from then on follow the same name rules and claims as everyone's.
+
 ## Database users
 
 The bot connects to Postgres as an app user, `ready_check_app`, that can read

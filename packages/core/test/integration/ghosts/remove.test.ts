@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@ready-check/core/db.js";
 import { AccessDenied } from "@ready-check/core/accessControl.js";
 import { addGhosts, removeGhosts } from "@ready-check/core/ghosts.js";
-import { makeForeverTeam, makeGuildRole } from "../../../../../test/forever.js";
+import { expectClaimsMatchMemberships, makeForeverTeam, makeGuildRole } from "../../../../../test/forever.js";
 import { OFFICER_ROLE, STAGING, buildGhostWorld, ghostsOn, realRows, type GhostWorld } from "./setup.js";
 
 // C6 task 5: removing ghosts ends their places and forgets them, the same
@@ -22,8 +22,10 @@ describe("removing a team's ghosts", () => {
   it("ends their places, leaves the guild and forgets them, and returns how many", async () => {
     const onA = await add(world.teamA.id, 4);
     const onB = await add(world.teamB.id, 3, "other");
+    await expectClaimsMatchMemberships();
 
     expect(await remove(world.teamA.id)).toBe(4);
+    await expectClaimsMatchMemberships();
 
     for (const person of onA) {
       const memberships = await prisma.teamMember.findMany({ where: { personId: person.id }, include: { characters: true } });

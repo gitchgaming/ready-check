@@ -37,8 +37,8 @@ describe.each(ACTIONS.filter((a) => a !== "guild.create"))("%s", (action) => {
 });
 
 describe("own-only actions", () => {
-  it.each(["character.manageOwn", "audit.viewOwn"])("%s refuses someone else's id, even for the guild leader", async (action) => {
-    for (const persona of ["member", "officer", "leader", "owner"] as Persona[]) {
+  it.each(["character.manageOwn", "profile.manageOwn", "audit.viewOwn"])("%s refuses someone else's id, even for the guild leader", async (action) => {
+    for (const persona of ["pending", "member", "officer", "leader", "owner"] as Persona[]) {
       const target = { personId: world.people.teamMember.id };
       expect(await checkAccess(world.directory, asPerson(world, persona), action, target, optionsFor(world)), persona).toBe(false);
     }

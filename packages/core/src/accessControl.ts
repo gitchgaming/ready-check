@@ -77,6 +77,7 @@ type Rule =
 /** Every action and who may do it. An action missing from here is refused. */
 export const ACTION_RULES = {
   "character.manageOwn": "self",
+  "profile.manageOwn": "self",
   "membership.viewOwn": "self",
   "audit.viewOwn": "self",
   "join.request": "visitor",
@@ -276,6 +277,13 @@ async function refuse(
   const guildId = scope;
 
   if (rule === "self") {
+    // A forgotten person has no own data left to manage, whatever their session says.
+    const me = await prisma.person.findUnique({ where: { id: person.id }, select: { forgottenAt: true } });
+    if (!me || me.forgottenAt) return "forgotten";
+    // Fail closed: these name whose data they touch, every time.
+    if ((action === "character.manageOwn" || action === "profile.manageOwn") && target.personId === undefined && target.characterId === undefined) {
+      return "no-target";
+    }
     if (target.personId !== undefined && target.personId !== person.id) return "not-self";
     if (target.characterId !== undefined) {
       const character = await prisma.character.findUnique({ where: { id: target.characterId } });
