@@ -11,6 +11,7 @@ import {
   GHOST_BATCH_LIMIT,
   GHOST_PRESETS,
   GhostsNotAllowed,
+  LeaderRoleNotHeld,
   addGhosts,
   listGhosts,
   removeGhosts,
@@ -166,6 +167,7 @@ export async function execute(interaction: ChatInputCommandInteraction, client: 
   } catch (err) {
     if (err instanceof GhostsNotAllowed) return void (await reply(interaction, "Ghost raiders are only allowed on staging."));
     if (err instanceof AccessDenied) return void (await reply(interaction, "You can't do that here. Ghosts need an officer of this server's guild."));
+    if (err instanceof LeaderRoleNotHeld) return void (await reply(interaction, "Pick a role you hold for `leader-role:`."));
     if (err instanceof RoleNotMappable) return void (await reply(interaction, "That role can't be mapped. Pick a normal role you hold."));
     if (err instanceof RangeError) return void (await reply(interaction, err.message));
     throw err;

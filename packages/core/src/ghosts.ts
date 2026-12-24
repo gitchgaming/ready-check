@@ -52,6 +52,14 @@ export function ghostsAllowed(env: Env = process.env, lockPath: string = GHOST_L
   return env.GHOSTS_ENABLED === "1" && env.RAILWAY_ENVIRONMENT_NAME === "staging" && !ghostsLocked(lockPath);
 }
 
+/** /ghosts setup's leader role must be one the person holds, so mapping it lets them manage teams. */
+export class LeaderRoleNotHeld extends Error {
+  constructor() {
+    super("Pick a role you hold.");
+    this.name = "LeaderRoleNotHeld";
+  }
+}
+
 export class GhostsNotAllowed extends Error {
   constructor() {
     super("Ghost test raiders are only allowed on staging.");
@@ -462,6 +470,11 @@ export async function setUpTestGuild(
   lockPath: string = GHOST_LOCK_PATH,
 ): Promise<{ guildId: string; guildName: string; teamId: string; teamName: string; madeGuild: boolean; madeTeam: boolean }> {
   if (!ghostsAllowed(env, lockPath)) throw new GhostsNotAllowed();
+
+  // Checked before anything is saved, so a role they don't hold never leaves a mapping behind.
+  if (actor.kind !== "person" || !directory.roles(input.serverId, actor.person.discordId).includes(input.leaderRoleId)) {
+    throw new LeaderRoleNotHeld();
+  }
 
   let guild: { id: string; name: string } | null = await serverTestGuild(input.serverId);
   const madeGuild = !guild;

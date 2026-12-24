@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@ready-check/core/db.js";
 import type { Actor } from "@ready-check/core/accessControl.js";
-import { GhostsNotAllowed, serverTestGuild, setUpTestGuild } from "@ready-check/core/ghosts.js";
+import { GhostsNotAllowed, LeaderRoleNotHeld, serverTestGuild, setUpTestGuild } from "@ready-check/core/ghosts.js";
 import { makeForeverTeam, makeGuild, makeGuildRole, makePerson, resetForever } from "../../../../../test/forever.js";
 import { FakeDirectory } from "../access/directory.js";
 import { PRODUCTION, STAGING } from "./setup.js";
@@ -90,6 +90,15 @@ describe("/ghosts setup", () => {
     const second = await setUp();
     expect(second).toMatchObject({ guildId: first.guildId, teamId: first.teamId, madeGuild: false, madeTeam: false });
     expect(await prisma.team.count()).toBe(1);
+  });
+
+  it("refuses a role they don't hold before saving anything", async () => {
+    directory.defineRole(SERVER, "role-not-held");
+    const mine = await makeGuild({ serverId: SERVER, name: "Mine" });
+    await expect(setUp("role-not-held")).rejects.toBeInstanceOf(LeaderRoleNotHeld);
+    expect(await roles(mine.id)).toEqual([]);
+    expect(await prisma.team.count()).toBe(0);
+    expect(await prisma.guild.count()).toBe(1);
   });
 
   it("is refused outside staging", async () => {
