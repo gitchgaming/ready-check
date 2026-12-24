@@ -4,6 +4,7 @@
  * a fixed id (`fixedId`), so snapshots and assertions stay stable.
  */
 import { prisma } from "@ready-check/core/db.js";
+import { characterNameKey } from "@ready-check/core/characters.js";
 import { ownerSql } from "./testDatabase.js";
 import type {
   AuditLog,
@@ -147,13 +148,15 @@ export async function makeCharacter(
 ): Promise<Character> {
   const id = over.id ?? nextId("Character");
   const specId = nextId("CharacterSpec");
+  const firstName = over.firstName ?? "Thrallgrim";
+  const lastName = over.lastName ?? "Stormborn";
   return prisma.character.create({
     data: {
       id,
       personId: person.id,
-      firstName: "Thrallgrim",
-      lastName: "Stormborn",
-      realm: "Forever",
+      firstName,
+      lastName,
+      nameKey: characterNameKey(firstName, lastName),
       class: "WARRIOR",
       ...over,
       specs: { create: { id: specId, slot: "MAIN", ...mainSpec } },

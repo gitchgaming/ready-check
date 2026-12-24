@@ -1,5 +1,6 @@
 import { expect } from "vitest";
 import { prisma } from "@ready-check/core/db.js";
+import { characterNameKey } from "@ready-check/core/characters.js";
 
 // Shared by the C1 schema rule tests (one passing and one refused write per
 // rule, as the C1 outline's step 4 asks). Rows are made with plain
@@ -15,7 +16,7 @@ import { prisma } from "@ready-check/core/db.js";
 //   RosterCharacter.teamMemberId + teamId + personId (one combined link to
 //     TeamMember) and characterId + personId (one combined link to Character),
 //     isMain, endedAt
-//   Character.firstName, lastName, realm, class (DRUID | …)
+//   Character.firstName, lastName, nameKey, class (DRUID | …)
 //   CharacterSpec.spec, role (TANK | HEALER | DAMAGE), slot (MAIN | OFF)
 //   GuildCharacterNote.guildId, characterId, officerNote
 // The audit tables' append-only rights are C3's, so they're tested there.
@@ -68,16 +69,18 @@ export function makeTeam(guildId: string, name = `Team ${next()}`) {
 
 export function makeCharacter(
   personId: string,
-  data: { firstName?: string; lastName?: string; realm?: string } = {},
+  data: { firstName?: string; lastName?: string } = {},
 ) {
   // Names are letters only (a core rule), so the default spells the serial out in letters.
   const letters = (n: number) => [...String(n)].map((d) => "abcdefghij"[Number(d)]).join("");
+  const firstName = data.firstName ?? `Char${letters(next())}`;
+  const lastName = data.lastName ?? "Stormborn";
   return prisma.character.create({
     data: {
       personId,
-      firstName: data.firstName ?? `Char${letters(next())}`,
-      lastName: data.lastName ?? "Stormborn",
-      realm: data.realm ?? "Forever",
+      firstName,
+      lastName,
+      nameKey: characterNameKey(firstName, lastName),
       class: "DRUID",
     },
   });

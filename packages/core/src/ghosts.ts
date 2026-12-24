@@ -6,6 +6,7 @@ import { withAudit, type Tx } from "./audit.js";
 import { mapGuildRole } from "./guildRoles.js";
 import type { Person, TeamMemberType, WowClass } from "./generated/prisma/client.js";
 import { SPECS } from "./specs.js";
+import { characterNameKey, claimNamesInGuild, cleanCharacterName } from "./characters.js";
 
 // Ghost test raiders (C6): pretend players, only ever on staging, so views can
 // be tried at full size. A ghost is a Person with isTest set and a Discord id
@@ -18,8 +19,6 @@ import { SPECS } from "./specs.js";
 export const GHOST_PREFIX = "ghost:";
 /** The most ghosts one request makes. */
 export const GHOST_BATCH_LIMIT = 50;
-/** The realm on every ghost character. */
-export const GHOST_REALM = "Staging";
 
 export function isGhostId(discordId: string): boolean {
   return discordId.startsWith(GHOST_PREFIX);
@@ -235,7 +234,7 @@ function nameMaker(seed: number | string, taken: Set<string>) {
     for (;;) {
       const firstName = (made === 1 ? from(ACCENTED_STARTS) : from(FIRST_STARTS)) + from(FIRST_ENDS);
       const lastName = made === 0 ? from(LONG_LASTS) : from(LAST_STARTS) + from(LAST_ENDS);
-      const key = fullNameKey(firstName, lastName);
+      const key = characterNameKey(firstName, lastName);
       if (!NAME_PART.test(firstName) || !NAME_PART.test(lastName) || taken.has(key)) continue;
       taken.add(key);
       made++;
@@ -244,19 +243,18 @@ function nameMaker(seed: number | string, taken: Set<string>) {
   };
 }
 
-/** How full names compare within a guild: capitals ignored, accents kept. */
-export function fullNameKey(firstName: string, lastName: string): string {
-  return `${firstName} ${lastName}`.toLocaleLowerCase("en-US");
-}
-
-/** The full names of every character belonging to someone in the guild. */
+/**
+ * The name keys taken in the guild, so new ghosts never clash with anyone:
+ * its claims (E1), and to be safe the live characters of everyone pending or
+ * approved there, which the claims should already cover.
+ */
 async function guildNames(tx: Tx, guildId: string): Promise<Set<string>> {
+  const claims = await tx.characterNameClaim.findMany({ where: { guildId }, select: { nameKey: true } });
   const characters = await tx.character.findMany({
-    // Removed ghosts are forgotten, which frees their names.
-    where: { person: { forgottenAt: null, guildMembers: { some: { guildId } } } },
-    select: { firstName: true, lastName: true },
+    where: { removedAt: null, person: { guildMembers: { some: { guildId, status: { in: ["PENDING", "APPROVED"] } } } } },
+    select: { nameKey: true },
   });
-  return new Set(characters.map((ch) => fullNameKey(ch.firstName, ch.lastName)));
+  return new Set([...claims, ...characters].map((c) => c.nameKey));
 }
 
 // ---------------------------------------------------------------- add and remove
@@ -327,9 +325,11 @@ export async function addGhosts(
           data: { teamId: input.teamId, personId: person.id, type: plan.type, addedById: by },
         });
         for (const [i, ch] of [plan.main, ...plan.alts].entries()) {
-          const name = i === 0 ? mainName : nextName();
+          const made = i === 0 ? mainName : nextName();
+          // The same name rules as everyone's (E1).
+          const name = { firstName: cleanCharacterName(made.firstName, "first"), lastName: cleanCharacterName(made.lastName, "last") };
           const character = await tx.character.create({
-            data: { personId: person.id, ...name, realm: GHOST_REALM, class: ch.wowClass },
+            data: { personId: person.id, ...name, nameKey: characterNameKey(name.firstName, name.lastName), class: ch.wowClass },
           });
           const specs = [{ spec: ch.mainSpec, slot: "MAIN" as const }, ...(ch.offSpec ? [{ spec: ch.offSpec, slot: "OFF" as const }] : [])];
           for (const s of specs) {
@@ -341,6 +341,8 @@ export async function addGhosts(
             data: { teamMemberId: teamMember.id, teamId: input.teamId, personId: person.id, characterId: character.id, isMain: i === 0 },
           });
         }
+        // An approved member's names are claimed in the guild, as anyone's are.
+        await claimNamesInGuild(tx, person.id, input.guildId);
         people.push(person);
       }
       return people;
@@ -396,6 +398,8 @@ export async function removeGhosts(
       });
       await tx.teamMember.updateMany({ where: { ...mine, endedAt: null }, data: { endedAt: now } });
       await tx.guildMember.updateMany({ where: { ...mine, leftAt: null }, data: { status: "LEFT", leftAt: now } });
+      // Gone from every guild, so their names are free everywhere.
+      await tx.characterNameClaim.deleteMany({ where: { character: { personId: { in: ids }, person: { isTest: true } } } });
       for (const id of ids) {
         await tx.person.update({
           where: { id, isTest: true },
