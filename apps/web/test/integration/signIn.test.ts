@@ -94,7 +94,12 @@ beforeEach(async () => {
 
 const get = (path: string, cookie?: string) => site.request(path, { headers: cookie ? { cookie } : {} });
 const post = (path: string, cookie?: string, body?: string) =>
-  site.request(path, { method: "POST", headers: cookie ? { cookie } : {}, body });
+  site.request(path, {
+    method: "POST",
+    // From the site's own page, as D3's origin guard requires.
+    headers: { origin: "http://localhost", ...(cookie ? { cookie } : {}) },
+    body,
+  });
 
 /** Starts a sign-in; returns the oauth cookie as a Cookie header and the state Discord would echo. */
 async function start(next = "/guilds/setup") {

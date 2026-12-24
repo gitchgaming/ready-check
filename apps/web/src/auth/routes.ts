@@ -11,7 +11,7 @@ import {
   SessionRefused,
 } from "@ready-check/core/sessions.js";
 import type { AuthConfig } from "../config.js";
-import { clientAddress, createRateLimiter } from "../rateLimit.js";
+import { addressKey, clientAddress, createRateLimiter } from "../rateLimit.js";
 import { authorizeUrl, createPkce, type DiscordOAuth, randomState, safeReturnPath } from "./oauth.js";
 
 export const SESSION_COOKIE = "__Host-rc_session";
@@ -96,7 +96,7 @@ export function authRoutes(app: Hono, auth: SiteAuth | undefined): void {
   const now = () => auth?.now?.() ?? new Date();
   const perAddress = createRateLimiter({ ...SIGN_IN_LIMIT, now: () => now().getTime() });
   const callbacks = createRateLimiter({ ...CALLBACK_TOTAL_LIMIT, now: () => now().getTime() });
-  const overLimit = (c: Context) => !perAddress.hit(clientAddress(c));
+  const overLimit = (c: Context) => !perAddress.hit(addressKey(clientAddress(c)));
 
   app.get("/auth/signin", (c) => {
     const next = safeReturnPath(c.req.query("next"));

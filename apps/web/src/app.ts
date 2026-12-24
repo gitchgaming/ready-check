@@ -4,6 +4,8 @@ import { Hono } from "hono";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { bodyLimit } from "hono/body-limit";
 import { authRoutes, type SiteAuth } from "./auth/routes.js";
+import { originGuard } from "./guards.js";
+import { API_LIMIT, rateLimitGuard } from "./rateLimit.js";
 import { applySecurityHeaders } from "./headers.js";
 
 /** The largest request body the API and sign-in accept: the site shares the bot's process. */
@@ -27,6 +29,10 @@ export type SiteOptions = {
   routes?: (app: Hono) => void;
   /** Discord sign-in; without it, sign-in says it's unavailable (D2). */
   auth?: SiteAuth;
+  /** SITE_URL's origin: the only one allowed to send changes (D3). Unset, the request's own. */
+  siteOrigin?: string;
+  /** The clock for rate limits when there's no auth (tests move it). */
+  now?: () => Date;
 };
 
 /**
@@ -48,9 +54,14 @@ export function createSite(options: SiteOptions = {}): Hono {
   app.get("/health", (c) => c.json({ ok: true }));
   app.get("/robots.txt", (c) => c.text(ROBOTS_TXT));
 
+  // Origin guard, then body limit, then rate limit: a cross-site request
+  // never counts toward anyone's limit.
+  app.use(originGuard(options.siteOrigin));
   const limit = bodyLimit({ maxSize: MAX_BODY_BYTES, onError: (c) => c.json({ error: "too_large" }, 413) });
   app.use("/api/*", limit);
   app.use("/auth/*", limit);
+  const clock = options.auth?.now ?? options.now ?? (() => new Date());
+  app.use("/api/*", rateLimitGuard({ ...API_LIMIT, now: () => clock().getTime() }));
 
   authRoutes(app, options.auth);
   options.routes?.(app);
