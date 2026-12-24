@@ -291,6 +291,14 @@ describe("GET /auth/callback, failing", () => {
     await expectFailure(await signIn(), "refused");
   });
 
+  it("re-checks next on a failure too, even if the cookie was tampered with", async () => {
+    const s = await start("/guilds/setup");
+    const saved = JSON.parse(Buffer.from(s.oauth!.value, "base64url").toString());
+    const forged = Buffer.from(JSON.stringify({ ...saved, next: "//evil.com" })).toString("base64url");
+    const res = await get(`/auth/callback?error=access_denied&state=${encodeURIComponent(s.state)}`, `__Host-rc_oauth=${forged}`);
+    expect(new URL(res.headers.get("location")!, "https://site").searchParams.get("next")).toBe("/");
+  });
+
   it("a failed sign-in keeps the session you came with", async () => {
     const before = await sessionCookieFrom(await signIn());
     discord.exchangeCode.mockRejectedValueOnce(new Error("invalid_grant"));
@@ -392,7 +400,10 @@ describe("without sign-in configured", () => {
   it.each(["/auth/signin?next=/x", "/auth/callback?code=x&state=y"])("%s says sign-in is unavailable", async (path) => {
     const res = await createSite({ logError: () => {} }).request(path);
     expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe("/signin-failed?reason=unavailable");
+    const location = new URL(res.headers.get("location")!, "https://site");
+    expect(location.pathname).toBe("/signin-failed");
+    expect(location.searchParams.get("reason")).toBe("unavailable");
+    expect(location.searchParams.get("next") ?? "/").toMatch(/^\/(?!\/)/);
   });
 
   it("still answers /api/session", async () => {
