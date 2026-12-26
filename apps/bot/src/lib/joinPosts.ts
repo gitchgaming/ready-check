@@ -64,7 +64,7 @@ function decisionLine(r: RequestForPost, dmFailed: boolean): string | undefined 
   else if (r.status === "APPROVED") {
     line = `**Approved** by ${r.decidedBy ? mentionFor(r.decidedBy) : "an officer"} · ${r.decidedTeam ? placeText(r) : `${placeText(r)} · no team yet`}`;
   } else if (r.status === "DECLINED") line = `**Declined** by ${r.decidedBy ? mentionFor(r.decidedBy) : "an officer"}`;
-  else if (r.status === "WITHDRAWN") line = "**Withdrawn** by them";
+  else if (r.status === "WITHDRAWN") line = "**They withdrew their request.**";
   else line = "**No longer waiting**";
   if (dmFailed) line += "\n-# They couldn't be reached by DM.";
   return line;
@@ -286,8 +286,11 @@ export function startJoinPosts(client: Client): () => void {
 
 /** Once a server's cache is warm: posts its waiting requests that have no post, and redraws the last day's decisions. */
 export async function sweepJoinPosts(client: Client, serverId: string): Promise<void> {
+  // notify: a decision whose DM a restart cut off is sent now (sendOutcome
+  // only sends while the outcome is unseen, and the post's line still shows
+  // if it fails again).
   const ids = await requestsToRedraw(serverId);
-  await Promise.all(ids.map((id) => enqueue(id, () => sync(client, id, false))));
+  await Promise.all(ids.map((id) => enqueue(id, () => sync(client, id, true))));
 }
 
 // ---------------------------------------------------------------- the notice on the next reply

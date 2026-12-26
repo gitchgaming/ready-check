@@ -179,6 +179,8 @@ model GuildMember {
   removedBy Person? @relation("removedBy", fields: [removedById], references: [id])
 
   @@unique([guildId, personId])
+  // E4: the router's lookup of a person's waiting outcomes, before every command.
+  @@index([personId, outcomeUnseen])
 }
 
 // One raid team in a guild, with one roster.

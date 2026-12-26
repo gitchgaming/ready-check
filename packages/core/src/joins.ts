@@ -706,14 +706,16 @@ export async function waitingOutcomes(discordId: string): Promise<string[]> {
   return rows.map((r) => r.id);
 }
 
-/** For the boot sweep: a server's pending requests (posted or not) and its posted requests decided in the last day. */
+/** For the boot sweep: a server's pending requests (posted or not), its posted requests decided in the last day, and the last day's outcomes no DM delivered. */
 export async function requestsToRedraw(serverId: string, now = new Date()): Promise<string[]> {
   const rows = await prisma.guildMember.findMany({
     where: {
-      guild: { serverId, alertsChannelId: { not: null } },
+      guild: { serverId },
       OR: [
-        { status: "PENDING" },
+        { status: "PENDING", guild: { alertsChannelId: { not: null } } },
         { requestMessageId: { not: null }, decidedAt: { gte: new Date(now.getTime() - DAY) } },
+        // A decision whose DM a restart may have cut off.
+        { outcomeUnseen: true, decidedAt: { gte: new Date(now.getTime() - DAY) } },
       ],
     },
     orderBy: { requestedAt: "asc" },

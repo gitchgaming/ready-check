@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@ready-check/core/db.js";
-import { requestToJoin, resetJoinAttempts, withdrawRequest } from "@ready-check/core/joins.js";
+import { declineRequest, requestToJoin, resetJoinAttempts, withdrawRequest } from "@ready-check/core/joins.js";
 import { updateGuildSettings } from "@ready-check/core/guilds.js";
 import type { Actor } from "@ready-check/core/accessControl.js";
 import type { Guild, GuildMember, Person, Team } from "@ready-check/core/generated/prisma/client.js";
@@ -159,6 +159,21 @@ describe("the post", () => {
     expect(channel.sent.filter((m) => !m.deleted)).toHaveLength(1);
   });
 
+  it("the boot sweep sends a decision's DM that a restart cut off, once", async () => {
+    await setup();
+    const row = await ask();
+    stop();
+    await declineRequest(directory, as(officer), { memberId: row.id, requestedAt: row.requestedAt, askAgain: "now" });
+    expect(dmsOf(client).get(ASKER)).toBeUndefined();
+    stop = startJoinPosts(client);
+    await sweepJoinPosts(client, SERVER);
+    await settle();
+    await sweepJoinPosts(client, SERVER);
+    await settle();
+    expect(dmsOf(client).get(ASKER)).toHaveLength(1);
+    expect(payloadText(latest())).toContain("**Declined**");
+  });
+
   it("a deleted post is posted again while the request waits", async () => {
     await setup();
     await ask();
@@ -173,7 +188,7 @@ describe("the post", () => {
     await ask();
     await withdrawRequest(directory, as(asker), guild.id);
     await settle();
-    expect(payloadText(latest())).toContain("**Withdrawn** by them");
+    expect(payloadText(latest())).toContain("**They withdrew their request.**");
     expect(ids(latest()).filter((i) => i.startsWith("rc-req:"))).toHaveLength(0);
   });
 
@@ -259,7 +274,7 @@ describe("Approve and Decline", () => {
     const again = fakeButton(stale, base(LEADER));
     await handleRequest(again);
     // personFor keeps names current from Discord: the fake user's name is its id.
-    expect(payloadText(again.replies[0])).toContain(`Already decided by ${OFFICER}.`);
+    expect(payloadText(again.replies[0])).toContain(`${OFFICER} already approved them.`);
     expect(again.modals).toHaveLength(0);
   });
 

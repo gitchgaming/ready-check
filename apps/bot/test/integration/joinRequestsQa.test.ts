@@ -278,7 +278,7 @@ describe("QA: refusals", () => {
     const id = idFor("approve");
     await withdrawRequest(directory, as(asker), guild.id);
     await settle();
-    expect(payloadText(latest())).toContain("**Withdrawn** by them");
+    expect(payloadText(latest())).toContain("**They withdrew their request.**");
     const button = await press("approve", OFFICER, id);
     expect(payloadText(button.replies[0])).toContain("They withdrew their request.");
     expect(button.modals).toHaveLength(0);

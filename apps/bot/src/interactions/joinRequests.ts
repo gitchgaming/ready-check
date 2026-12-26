@@ -34,7 +34,8 @@ const TEAMS_SHOWN = 24;
 export const REQ_TEXT = {
   notOfficer: (guild: string) => `Only officers and guild leaders of ${guild} can decide join requests.`,
   starting: "Ready Check is starting up. Try again in a minute.",
-  decidedBy: (name: string) => `Already decided by ${name}.`,
+  decidedBy: (name: string, status: string) =>
+    status === "APPROVED" ? `${name} already approved them.` : status === "DECLINED" ? `${name} already declined them.` : "That request was already decided.",
   withdrew: "They withdrew their request.",
   replaced: "That request was replaced by a newer one.",
   teamRemoved: "That team was removed. Press Approve again.",
@@ -92,7 +93,7 @@ async function refused(interaction: BaseInteraction, ref: ReqRef, err: unknown, 
     void redrawPost(interaction.client, ref.memberId);
     if (err.status === "WITHDRAWN") return REQ_TEXT.withdrew;
     const by = err.byPersonId ? await prisma.person.findUnique({ where: { id: err.byPersonId }, select: { displayName: true } }) : null;
-    return REQ_TEXT.decidedBy(by ? escapeMarkdown(by.displayName) : "an officer");
+    return REQ_TEXT.decidedBy(by ? escapeMarkdown(by.displayName) : "An officer", err.status);
   }
   return undefined;
 }
