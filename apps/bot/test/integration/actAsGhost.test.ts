@@ -8,6 +8,7 @@ import { routeInteraction } from "../../src/interactions/router.js";
 import { actingAs, stopActing } from "../../src/lib/actingAs.js";
 import { markMembersCached, resetMembersCached } from "../../src/lib/memberDirectory.js";
 import { personFor } from "../../src/lib/people.js";
+import { MessageFlags } from "discord.js";
 import {
   fakeButton,
   fakeChannel,
@@ -113,9 +114,10 @@ describe("/ghosts be", () => {
     const ghostId = actingAs(OFFICER)!;
     expect(ghostId).toBeDefined();
 
-    // The real /join screens, as the ghost.
+    // The real /join screens, as the ghost, each saying who they are.
     let view = last(await slash("join", OFFICER));
     expect(payloadText(view)).not.toContain("already in");
+    expect(payloadText(view)).toContain("👻 Acting as Ghost visitor · `/ghosts be-me` to be yourself");
     view = last(await choose(idOf(view, "cls")!, String(join.CLASSES.indexOf("ROGUE" as any)), OFFICER));
     view = last(await choose(idOf(view, "main")!, "0", OFFICER));
     const form = (await press(idOf(view, "next")!, OFFICER)).modals[0];
@@ -125,12 +127,25 @@ describe("/ghosts be", () => {
 
     const pending = await prisma.guildMember.findFirstOrThrow({ where: { guildId: guild.id, status: "PENDING" } });
     expect(pending.personId).toBe(ghostId);
-    expect(text(await slash("join", OFFICER))).toContain("waiting for an officer");
+    const waiting = text(await slash("join", OFFICER));
+    expect(waiting).toContain("waiting for an officer");
+    // Named after their character now.
+    expect(waiting).toContain("👻 Acting as Ghosty Visitor");
+
+    // An update of their own private reply carries it; /ghosts's replies don't.
+    const pendingView = last(await slash("join", OFFICER));
+    const withdraw = withContext(fakeButton(idOf(pendingView, "withdraw")!, base(OFFICER)), OFFICER);
+    Object.assign(withdraw, { message: { flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2 } });
+    await route(withdraw);
+    expect(payloadText(last(withdraw))).toContain("👻 Acting as Ghosty Visitor");
+    expect((await slash("ghosts", OFFICER, "list")).replies[0].content).not.toContain("Acting as");
 
     // /ghosts still knows who they really are.
     expect((await slash("ghosts", OFFICER, "be-me")).replies[0].content).toBe("You're yourself again.");
     expect(actingAs(OFFICER)).toBeUndefined();
-    expect(text(await slash("join", OFFICER))).toContain("You're already in Forever.");
+    const back = text(await slash("join", OFFICER));
+    expect(back).toContain("You're already in Forever.");
+    expect(back).not.toContain("Acting as");
   });
 
   it("is refused to someone who isn't an officer, who stays themselves", async () => {

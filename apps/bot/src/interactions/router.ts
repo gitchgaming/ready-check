@@ -1,6 +1,7 @@
-import { MessageFlags, type Client, type Interaction } from "discord.js";
+import { MessageFlags, TextDisplayBuilder, type Client, type Interaction } from "discord.js";
 import { commands, type Command } from "../commands/index.js";
 import * as join from "../commands/join.js";
+import { actingFooter } from "../lib/people.js";
 
 const defaultCommandsByName = new Map(commands.map((c) => [c.data.name, c]));
 
@@ -19,6 +20,13 @@ export async function routeInteraction(
   commandsByName: ReadonlyMap<string, Command> = defaultCommandsByName,
 ): Promise<void> {
   try {
+    // Staging: someone acting as a ghost sees who they are under every private reply (not /ghosts's own).
+    const isGhostsCommand = (interaction.isChatInputCommand() || interaction.isAutocomplete()) && interaction.commandName === "ghosts";
+    if (!isGhostsCommand && interaction.isRepliable()) {
+      const footer = await actingFooter(interaction.user);
+      if (footer) addFooter(interaction, footer);
+    }
+
     if (interaction.isChatInputCommand()) {
       const command = commandsByName.get(interaction.commandName);
       if (!command) return;
@@ -54,4 +62,43 @@ export async function routeInteraction(
       await interaction.reply({ content: "Something went wrong handling that.", flags: MessageFlags.Ephemeral }).catch(() => null);
     }
   }
+}
+
+type Payload = { content?: string; components?: unknown[]; flags?: unknown } | string;
+
+function has(flags: unknown, flag: MessageFlags): boolean {
+  if (typeof flags === "number" || typeof flags === "bigint") return (BigInt(flags) & BigInt(flag)) !== 0n;
+  if (Array.isArray(flags)) return flags.some((f) => has(f, flag));
+  if (flags && typeof flags === "object" && "has" in flags && typeof flags.has === "function") return Boolean(flags.has(flag));
+  return false;
+}
+
+/** The payload with the footer at its end: a text block on a Components V2 message, a line under the content otherwise. */
+export function withFooter(payload: Payload, footer: string, v2?: boolean): Payload {
+  const p = typeof payload === "string" ? { content: payload } : payload;
+  if (v2 ?? has(p.flags, MessageFlags.IsComponentsV2)) {
+    return { ...p, components: [...(p.components ?? []), new TextDisplayBuilder().setContent(footer)] };
+  }
+  return { ...p, content: p.content ? `${p.content}\n${footer}` : footer };
+}
+
+/**
+ * Wraps the interaction's private replies so each ends with the footer:
+ * replies and follow-ups sent ephemerally, and updates of a message that is
+ * itself private (never a channel post such as the Join post).
+ */
+function addFooter(interaction: Interaction, footer: string): void {
+  const i = interaction as unknown as Record<string, unknown> & { message?: { flags?: unknown } | null };
+  const wrap = (name: string, when: (p: Payload) => boolean, v2?: () => boolean | undefined) => {
+    const original = i[name];
+    if (typeof original !== "function") return;
+    i[name] = (payload: Payload, ...rest: unknown[]) =>
+      original.call(interaction, when(payload) ? withFooter(payload, footer, v2?.()) : payload, ...rest);
+  };
+  const ephemeral = (p: Payload) => typeof p !== "string" && has(p.flags, MessageFlags.Ephemeral);
+  const privateMessage = () => has(i.message?.flags, MessageFlags.Ephemeral);
+  wrap("reply", ephemeral);
+  wrap("followUp", ephemeral);
+  // An update keeps the message's own V2 flag even when the payload leaves it out.
+  wrap("update", privateMessage, () => (has(i.message?.flags, MessageFlags.IsComponentsV2) ? true : undefined));
 }
