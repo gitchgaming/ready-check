@@ -9,6 +9,7 @@ import {
   ghostToBe,
   ghostsAskToJoin,
   ghostsInServer,
+  removeGhosts,
   withGhosts,
 } from "@ready-check/core/ghosts.js";
 import { joinState } from "@ready-check/core/joins.js";
@@ -62,6 +63,17 @@ describe("/ghosts be", () => {
     await expect(ghostToBe(world.directory, world.asOfficer, { serverId: "elsewhere" }, STAGING)).rejects.toThrow(AccessDenied);
   });
 
+  it("leaves no ghost behind: removing every ghost forgets this guild's visitors who never asked", async () => {
+    const fresh = await be();
+    const second = await ghostToBe(world.directory, world.asOfficer, { serverId: SERVER }, STAGING);
+    const asked = await ask(1);
+    expect(await removeGhosts(world.directory, world.asOfficer, { guildId: world.guild.id, teamId: world.teamA.id }, STAGING)).toBe(0);
+    expect(await removeGhosts(world.directory, world.asOfficer, { guildId: world.guild.id }, STAGING)).toBe(3);
+    for (const id of [fresh.id, second.id, asked[0].id]) {
+      expect((await prisma.person.findUniqueOrThrow({ where: { id } })).forgottenAt).not.toBeNull();
+    }
+  });
+
   for (const [name, env] of Object.entries(NOT_ALLOWED)) {
     it(`refuses ${name} and writes nothing`, async () => {
       const before = await ghostRowCount();
@@ -88,6 +100,21 @@ describe("/ghosts ask", () => {
     expect(joins.map((a) => a.actorPersonId).sort()).toEqual(asked.map((p) => p.id).sort());
     await expectClaimsMatchMemberships();
     expect(await realRows()).toEqual(real);
+  });
+
+  it("makes each ghost just before it asks, and stops cleanly when the guild is full", async () => {
+    const { PENDING_PER_GUILD } = await import("@ready-check/core/joins.js");
+    const ghosts = await ask(2);
+    // Fill the guild up to one short of its limit with pending rows.
+    const filler = await prisma.person.createManyAndReturn({
+      data: Array.from({ length: PENDING_PER_GUILD - 3 }, (_, i) => ({ discordId: `9${String(i).padStart(17, "0")}`, displayName: `P${i}` })),
+    });
+    await prisma.guildMember.createMany({ data: filler.map((p) => ({ guildId: world.guild.id, personId: p.id, status: "PENDING" as const, requestedAt: new Date() })) });
+    const before = await prisma.person.count({ where: { isTest: true } });
+    const more = await ask(5);
+    expect(more).toHaveLength(1);
+    expect(await prisma.person.count({ where: { isTest: true } })).toBe(before + 1);
+    expect(ghosts).toHaveLength(2);
   });
 
   it("shows them in the /ghosts be picker as asked to join", async () => {

@@ -208,8 +208,12 @@ guild in the server):
   guilds. From then on `/join`, its buttons and every other command treat
   you as that ghost (`apps/bot/src/lib/people.ts`), while `/ghosts` itself
   still knows it's you. `/ghosts be-me`, or any deploy or restart, makes you
-  yourself again (the choice lives only in memory). Each is audited as
-  `ghosts.actAs`, by you, naming the ghost. The site is never affected.
+  yourself again (the choice lives only in memory). Every private reply
+  ends with "👻 Acting as …" meanwhile. Choosing a ghost is audited as
+  `ghosts.actAs`, by you, naming the ghost; what the ghost then does is
+  audited as the ghost. The site is never affected. A new visitor shows in
+  the `ghost:` picker once it has asked to join, and `/ghosts remove` (no
+  team) forgets the ones that never did.
 - `/ghosts ask count:` has new ghosts ask to join a guild through `/join`'s
   own rules (a character each, some Freelancers, some notes), so there are
   requests to review as an officer.

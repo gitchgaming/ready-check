@@ -311,8 +311,12 @@ Vite 8 with Tailwind 4, in the bot's own process.
   (a fresh visitor or an existing ghost) until `/ghosts be-me` or a restart:
   `personFor` in `lib/people.ts` swaps them, from an in-memory map
   (`lib/actingAs.ts`), and `/ghosts` uses `realPersonFor`. `/ghosts ask`
-  has ghosts ask to join through `requestToJoin`. "View as" (with the views) is audited as the owner
-  acting as the ghost. `docs/releasing.md` → Ghost test raiders.
+  has ghosts ask to join through `requestToJoin`, each ghost made just
+  before it asks. While acting, the router ends every private reply with
+  "👻 Acting as …" (`withFooter`). What a ghost does is audited with the
+  ghost as actor; the link to the real person is the `ghosts.actAs` entry
+  (by them, naming the ghost). `/ghosts remove` with no team also forgets
+  the guild's ghost visitors that never asked. `docs/releasing.md` → Ghost test raiders.
 - **The site shares the bot's process** (phase 0c), so nothing on it may
   stop the bot: a site that can't start, a request that throws, or a
   promise rejected with nobody waiting only logs (`startSite`, `createSite`'s

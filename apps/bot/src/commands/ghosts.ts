@@ -71,9 +71,9 @@ export const data = new SlashCommandBuilder()
   .addSubcommand((sub) =>
     sub
       .setName("be")
-      .setDescription("Act as a ghost: /join and its buttons treat you as them until /ghosts be-me")
+      .setDescription("Act as a ghost (a new visitor if ghost is left empty) until /ghosts be-me")
       .addStringOption((o) =>
-        o.setName("ghost").setDescription("Which ghost (a new visitor with no characters if left out)").setAutocomplete(true),
+        o.setName("ghost").setDescription("Empty: a new visitor. Lists ghosts once they've been in a guild here").setAutocomplete(true),
       ),
   )
   .addSubcommand((sub) => sub.setName("be-me").setDescription("Stop acting as a ghost and be yourself again"))

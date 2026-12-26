@@ -11,7 +11,7 @@ const TEST_TEAM = "Test Team";
 import type { Person, TeamMemberType, WowClass } from "./generated/prisma/client.js";
 import { SPECS } from "./specs.js";
 import { characterNameKey, claimNamesInGuild, cleanCharacterName } from "./characters.js";
-import { TooManyRequests, requestToJoin } from "./joins.js";
+import { PENDING_PER_GUILD, TooManyRequests, requestToJoin } from "./joins.js";
 
 // Ghost test raiders (C6): pretend players, only ever on staging, so views can
 // be tried at full size. A ghost is a Person with isTest set and a Discord id
@@ -392,7 +392,19 @@ export async function removeGhosts(
     },
     select: { id: true },
   });
-  const ids = ghosts.map((g) => g.id);
+  // Ghost visitors from /ghosts be who never asked belong to no guild, so
+  // removing every ghost takes them too.
+  // Only those made from this guild (their ghosts.actAs or ghosts.add entry names it).
+  const madeHere = input.teamId
+    ? []
+    : await prisma.auditLog.findMany({ where: { guildId: input.guildId, action: { in: ["ghosts.actAs", "ghosts.add"] } }, select: { targetIds: true } });
+  const guildless = madeHere.length
+    ? await prisma.person.findMany({
+        where: { id: { in: madeHere.flatMap((a) => a.targetIds) }, isTest: true, forgottenAt: null, guildMembers: { none: {} } },
+        select: { id: true },
+      })
+    : [];
+  const ids = [...ghosts, ...guildless].map((g) => g.id);
   if (ids.length === 0) return 0;
 
   return withAudit(
@@ -425,6 +437,16 @@ export async function removeGhosts(
       }
       return ids.length;
     },
+  );
+}
+
+/** Forgets a ghost who never got into a guild (its request lost the race for the last pending place). */
+async function forgetGuildlessGhost(actor: Actor, guildId: string, id: string): Promise<void> {
+  await withAudit(actor, { action: "ghosts.remove", guildId, subjectIds: [id], targetIds: [id], change: { count: 1 } }, (tx) =>
+    tx.person.updateMany({
+      where: { id, isTest: true, guildMembers: { none: {} } },
+      data: { forgottenAt: new Date(), discordId: `${GHOST_PREFIX}${randomUUID()}` },
+    }),
   );
 }
 
@@ -604,30 +626,29 @@ export async function ghostsAskToJoin(
   }
   await authorize(directory, actor, "ghosts.manage", { guildId: input.guildId });
   const plans = presetPlans("full40");
-  const made = await withAudit(
-    actor,
-    (rows: { person: Person }[]) => ({
-      action: "ghosts.add",
-      guildId: input.guildId,
-      subjectIds: rows.map((r) => r.person.id),
-      targetIds: rows.map((r) => r.person.id),
-      change: { preset: "visitors", count: rows.length },
-    }),
-    async (tx) => {
-      const nextName = nameMaker(input.seed ?? Date.now(), await guildNames(tx, input.guildId));
-      const rows: { person: Person; name: { firstName: string; lastName: string } }[] = [];
-      for (let i = 0; i < input.count; i++) {
-        const name = nextName();
+  const seed = input.seed ?? Date.now();
+  const asked: Person[] = [];
+  // Each ghost is made just before it asks, so stopping early leaves none behind.
+  for (let i = 0; i < input.count; i++) {
+    if ((await prisma.guildMember.count({ where: { guildId: input.guildId, status: "PENDING" } })) >= PENDING_PER_GUILD) break;
+    const { person, name } = await withAudit(
+      actor,
+      (made: { person: Person }) => ({
+        action: "ghosts.add",
+        guildId: input.guildId,
+        subjectIds: [made.person.id],
+        targetIds: [made.person.id],
+        change: { preset: "visitors", count: 1 },
+      }),
+      async (tx) => {
+        // The same seed walks the same names, skipping those taken by now (the batch's earlier ghosts included).
+        const name = nameMaker(seed, await guildNames(tx, input.guildId))();
         const person = await tx.person.create({
           data: { discordId: `${GHOST_PREFIX}${randomUUID()}`, displayName: name.firstName, isTest: true },
         });
-        rows.push({ person, name });
-      }
-      return rows;
-    },
-  );
-  const asked: Person[] = [];
-  for (const [i, { person, name }] of made.entries()) {
+        return { person, name };
+      },
+    );
     const plan = plans[(i * 7) % plans.length].main;
     try {
       await requestToJoin(withGhosts(directory, env), { kind: "person", person }, {
@@ -638,7 +659,11 @@ export async function ghostsAskToJoin(
         character: { ...name, wowClass: plan.wowClass, main: plan.mainSpec, off: plan.offSpec },
       });
     } catch (err) {
-      if (err instanceof TooManyRequests && err.scope === "guild") break;
+      // Lost a race for the last pending place: forget the ghost that couldn't ask.
+      if (err instanceof TooManyRequests && err.scope === "guild") {
+        await forgetGuildlessGhost(actor, input.guildId, person.id);
+        break;
+      }
       throw err;
     }
     asked.push(person);

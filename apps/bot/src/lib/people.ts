@@ -1,4 +1,4 @@
-import type { User } from "discord.js";
+import { escapeMarkdown, type User } from "discord.js";
 import { prisma } from "@ready-check/core/db.js";
 import { personForDiscordUser } from "@ready-check/core/sessions.js";
 import type { Person } from "@ready-check/core/generated/prisma/client.js";
@@ -25,4 +25,22 @@ export async function personFor(user: DiscordUser): Promise<Person> {
 /** The user's own Person, even while acting as a ghost (for /ghosts itself). */
 export function realPersonFor(user: DiscordUser): Promise<Person> {
   return personForDiscordUser(user);
+}
+
+/**
+ * While a user acts as a ghost, the line every private reply ends with, so
+ * nobody forgets who they are: "👻 Acting as Thalion Frostward · /ghosts
+ * be-me to be yourself". Undefined when they're themselves.
+ */
+export async function actingFooter(user: DiscordUser): Promise<string | undefined> {
+  if (!actingAs(user.id)) return undefined;
+  const ghost = await personFor(user);
+  if (!ghost.isTest) return undefined;
+  const main = await prisma.character.findFirst({
+    where: { personId: ghost.id, removedAt: null },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { firstName: true, lastName: true },
+  });
+  const name = main ? `${main.firstName} ${main.lastName}` : ghost.displayName;
+  return `-# 👻 Acting as ${escapeMarkdown(name)} · \`/ghosts be-me\` to be yourself`;
 }
