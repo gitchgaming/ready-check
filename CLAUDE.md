@@ -100,7 +100,8 @@ Vite 8 with Tailwind 4, in the bot's own process.
   `/join` (`join.ts`, E3: asking to join a guild in two private steps; its
   draft lives in its custom ids, `rc-join:<action>:<guildId>:<state>`, so
   a restart never loses it) and `/raidlead` (`raidlead.ts`: the officers'
-  commands, for now `join-post`, which posts an Ask to join button)
+  commands, for now `join-post`, which posts an Ask to join button that
+  says what the post is for, with an optional `message` from the officer)
   everywhere, and on staging `/ghosts` (`ghosts.ts`).
 - `apps/bot/src/interactions/router.ts` — routes slash commands and
   autocomplete by command name (`index.ts` only sets up the client). Every
