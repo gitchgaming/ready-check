@@ -375,7 +375,7 @@ export interface WaitingRequest {
 }
 
 /**
- * A guild's pending requests, newest first, for officers (join.decide): who,
+ * A guild's pending requests, oldest first (whoever has waited longest), for officers (join.decide): who,
  * their characters, Raider or Freelancer and when they asked. No Discord ids
  * and no note (E2's staging page shows it; E4 and E6 decide on them).
  */
@@ -384,7 +384,7 @@ export async function listJoinRequests(directory: MemberDirectory, actor: Actor,
   await authorize(directory, actor, "join.decide", { guildId });
   const rows = await prisma.guildMember.findMany({
     where: { guildId, status: "PENDING" },
-    orderBy: [{ requestedAt: "desc" }, { id: "asc" }],
+    orderBy: [{ requestedAt: "asc" }, { id: "asc" }],
     include: {
       person: {
         select: {

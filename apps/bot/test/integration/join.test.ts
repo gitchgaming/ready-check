@@ -182,6 +182,40 @@ describe("/raidlead join-post", () => {
   });
 });
 
+describe("/raidlead join-post's words", () => {
+  const post = async (options: Record<string, unknown> = {}) => {
+    const channel = fakeChannel();
+    const run = fakeChatInput({ commandName: "raidlead", subcommand: "join-post", userId: OFFICER, guild: discordGuild as never, channel, options });
+    await raidlead.execute(run, fakeClient());
+    return { run, channel, text: channel.sent[0] ? payloadText(channel.sent[0].payloads[0] as never) : "" };
+  };
+
+  it("says what the post is for and what people are joining", async () => {
+    const { text } = await post();
+    expect(text).toContain("## Join Ascend");
+    expect(text).toContain("Ascend keeps its raid roster on Ready Check.");
+    expect(text).toContain("Raider or a Freelancer");
+    expect(text).not.toContain("Trial");
+  });
+
+  it("shows the officer's optional message, and nothing pings", async () => {
+    const { channel, text } = await post({ message: "Recruiting **healers** for Tuesday nights. <@123>" });
+    expect(text).toContain("Recruiting **healers** for Tuesday nights.");
+    expect((channel.sent[0]!.payloads[0] as { allowedMentions: unknown }).allowedMentions).toEqual({ parse: [] });
+  });
+
+  it("refuses a message with hidden characters, posting nothing", async () => {
+    const { run, channel } = await post({ message: "Hi\u202Ethere" });
+    expect(run.replies[0]).toMatchObject({ content: raidlead.TEXT.badMessage });
+    expect(channel.sent).toHaveLength(0);
+  });
+
+  it("registers the message as optional, at most 500 characters", () => {
+    const sub = raidlead.data.toJSON().options![0] as { options: { name: string; required?: boolean; max_length?: number }[] };
+    expect(sub.options.find((o) => o.name === "message")).toMatchObject({ required: false, max_length: 500 });
+  });
+});
+
 describe("the router", () => {
   it("sends rc-join: ids to /join, and an old /trial button gets the retired reply", async () => {
     const press = fakeButton("trial:next", base());
