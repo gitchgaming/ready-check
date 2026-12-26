@@ -367,15 +367,33 @@ function withdrawConfirm(guild: { id: string; name: string }) {
   return privately(box);
 }
 
-/** The Join post's message: one Ask to join button, no pings. */
-export function joinPost(guild: { id: string; name: string }) {
-  const box = new ContainerBuilder()
-    .addTextDisplayComponents((t) => t.setContent(`Ask to join **${escapeMarkdown(guild.name)}** on Ready Check.`))
-    .addActionRowComponents(
-      new ActionRowBuilder<ButtonBuilder>().addComponents(
-        new ButtonBuilder().setCustomId(id("start", guild.id)).setLabel("Ask to join").setStyle(ButtonStyle.Primary),
-      ),
-    );
+/** The most an officer's message on the Join post may hold. */
+export const JOIN_POST_MESSAGE_MAX = 500;
+
+/**
+ * The Join post's message: what it's for and what people are joining, an
+ * officer's optional message, and one Ask to join button. No pings.
+ */
+export function joinPost(guild: { id: string; name: string }, officerMessage?: string) {
+  const name = escapeMarkdown(guild.name);
+  const box = new ContainerBuilder().addTextDisplayComponents((t) =>
+    t.setContent(
+      [
+        `## Join ${name}`,
+        `${name} keeps its raid roster on Ready Check. Ask to join, and one of its officers will look at your request.`,
+        "You'll pick your class and specs, whether you want to be a Raider or a Freelancer, and your character's name. It takes about a minute, and only you see it.",
+      ].join("\n"),
+    ),
+  );
+  if (officerMessage) {
+    box.addSeparatorComponents((sep) => sep);
+    box.addTextDisplayComponents((t) => t.setContent(officerMessage));
+  }
+  box.addActionRowComponents(
+    new ActionRowBuilder<ButtonBuilder>().addComponents(
+      new ButtonBuilder().setCustomId(id("start", guild.id)).setLabel("Ask to join").setStyle(ButtonStyle.Primary),
+    ),
+  );
   return { components: [box], flags: MessageFlags.IsComponentsV2 as const, allowedMentions: NO_PINGS };
 }
 
