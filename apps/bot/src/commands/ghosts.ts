@@ -12,7 +12,11 @@ import {
   GHOST_PRESETS,
   GhostsNotAllowed,
   LeaderRoleNotHeld,
+  NotAGhost,
   addGhosts,
+  ghostToBe,
+  ghostsAskToJoin,
+  ghostsInServer,
   listGhosts,
   removeGhosts,
   serverTestGuild,
@@ -21,7 +25,9 @@ import {
 } from "@ready-check/core/ghosts.js";
 import { RoleNotMappable } from "@ready-check/core/guildRoles.js";
 import { memberDirectory } from "../lib/memberDirectory.js";
-import { personFor } from "../lib/people.js";
+import { realPersonFor } from "../lib/people.js";
+import { startActing, stopActing } from "../lib/actingAs.js";
+import { autocomplete as guildAutocomplete, serverGuilds } from "./join.js";
 
 // /ghosts (C6): ghost test raiders on staging. Registered only when
 // ghostsAllowed(); core checks again on every call, and checks the caller's
@@ -62,6 +68,22 @@ export const data = new SlashCommandBuilder()
       .addStringOption((o) => o.setName("seed").setDescription("Any word; the same seed gives the same names"))
       .addStringOption((o) => o.setName("team").setDescription("Which team (the only team if left out)").setAutocomplete(true)),
   )
+  .addSubcommand((sub) =>
+    sub
+      .setName("be")
+      .setDescription("Act as a ghost: /join and its buttons treat you as them until /ghosts be-me")
+      .addStringOption((o) =>
+        o.setName("ghost").setDescription("Which ghost (a new visitor with no characters if left out)").setAutocomplete(true),
+      ),
+  )
+  .addSubcommand((sub) => sub.setName("be-me").setDescription("Stop acting as a ghost and be yourself again"))
+  .addSubcommand((sub) =>
+    sub
+      .setName("ask")
+      .setDescription("Have new ghosts ask to join a guild, so there are requests to review")
+      .addIntegerOption((o) => o.setName("count").setDescription("How many (3 if left out)").setMinValue(1).setMaxValue(GHOST_BATCH_LIMIT))
+      .addStringOption((o) => o.setName("guild").setDescription("Which guild (only needed when this server has several)").setAutocomplete(true)),
+  )
   .addSubcommand((sub) => sub.setName("list").setDescription("List this server's ghost raiders"))
   .addSubcommand((sub) =>
     sub
@@ -93,6 +115,9 @@ export function noTeamReply(guild: { name: string; teams: unknown[] }, typed: st
 
 /** The team picker: this server's guild's teams whose names contain what's typed (a team's id is its value). */
 export async function autocomplete(interaction: AutocompleteInteraction): Promise<void> {
+  const focused = interaction.options.getFocused(true).name;
+  if (focused === "guild") return guildAutocomplete(interaction);
+  if (focused === "ghost") return ghostAutocomplete(interaction);
   const serverId = interaction.guildId;
   const guild = serverId ? await serverTestGuild(serverId) : null;
   const typed = interaction.options.getFocused().toLowerCase();
@@ -100,14 +125,78 @@ export async function autocomplete(interaction: AutocompleteInteraction): Promis
   await interaction.respond(teams.map((t) => ({ name: t.name.slice(0, 100), value: t.id })));
 }
 
+const STATUS_LABELS: Record<string, string> = {
+  PENDING: "asked to join",
+  APPROVED: "member",
+  DECLINED: "declined",
+  LEFT: "left",
+  WITHDRAWN: "withdrew",
+  REMOVED: "removed",
+};
+
+/** One ghost as the picker and replies name them: "👻 Thalion Frostward (YIKES: asked to join)". */
+export function ghostLabel(g: { name: string; memberships: { guildName: string; status: string }[] }): string {
+  const where = g.memberships.map((m) => `${m.guildName}: ${STATUS_LABELS[m.status] ?? m.status.toLowerCase()}`).join(", ");
+  return `👻 ${g.name}${where ? ` (${where})` : ""}`;
+}
+
+/** The ghost picker: this server's live ghosts whose names contain what's typed (the value is the ghost's person id). */
+async function ghostAutocomplete(interaction: AutocompleteInteraction): Promise<void> {
+  const serverId = interaction.guildId;
+  const typed = interaction.options.getFocused().toLowerCase();
+  const ghosts = serverId ? await ghostsInServer(serverId) : [];
+  await interaction.respond(
+    ghosts
+      .filter((g) => g.name.toLowerCase().includes(typed))
+      .slice(0, 25)
+      .map((g) => ({ name: ghostLabel(g).slice(0, 100), value: g.id })),
+  );
+}
+
+/** What /ghosts be says: who they are now and how to stop. */
+export function beReply(name: string, fresh: boolean): string {
+  const who = fresh ? `a new ghost visitor, **${escapeMarkdown(name)}**, with no characters and no guild` : `**${escapeMarkdown(name)}**`;
+  return (
+    `👻 You're now ${who}. \`/join\`, Ask to join buttons and other commands treat you as them. ` +
+    "`/ghosts` still knows it's you. Run `/ghosts be-me` to be yourself again (a deploy does it too)."
+  );
+}
+
 export async function execute(interaction: ChatInputCommandInteraction, client: Client): Promise<void> {
   const serverId = interaction.guildId;
   if (!serverId) return void (await reply(interaction, "Use this in a server."));
   const directory = memberDirectory(client);
-  const actor: Actor = { kind: "person", person: await personFor(interaction.user) };
+  const actor: Actor = { kind: "person", person: await realPersonFor(interaction.user) };
   const sub = interaction.options.getSubcommand();
 
   try {
+    if (sub === "be-me") {
+      const was = stopActing(interaction.user.id);
+      return void (await reply(interaction, was ? "You're yourself again." : "You weren't acting as a ghost."));
+    }
+
+    if (sub === "be") {
+      const ghostId = interaction.options.getString("ghost") ?? undefined;
+      const ghost = await ghostToBe(directory, actor, { serverId, ghostId });
+      startActing(interaction.user.id, ghost.id);
+      const named = ghostId ? (await ghostsInServer(serverId)).find((g) => g.id === ghost.id)?.name : undefined;
+      return void (await reply(interaction, beReply(named ?? ghost.displayName, !ghostId)));
+    }
+
+    if (sub === "ask") {
+      const guilds = await serverGuilds(serverId);
+      const picked = interaction.options.getString("guild");
+      const target = picked ? guilds.find((g) => g.id === picked) : guilds.length === 1 ? guilds[0] : undefined;
+      if (guilds.length === 0) return void (await reply(interaction, "This server has no guild yet. Run `/ghosts setup` first."));
+      if (!target) return void (await reply(interaction, picked ? "That guild no longer exists." : "This server has more than one guild. Pick one with `guild:`."));
+      const count = interaction.options.getInteger("count") ?? 3;
+      const asked = await ghostsAskToJoin(directory, actor, { guildId: target.id, serverId, count });
+      const guildName = `**${escapeMarkdown(target.name)}**`;
+      if (asked.length === 0) return void (await reply(interaction, `${guildName} already has as many requests waiting as it can hold.`));
+      const short = asked.length < count ? ` (${guildName} is full, so ${count - asked.length} didn't ask)` : "";
+      return void (await reply(interaction, `👻 ${asked.length} ghost${asked.length === 1 ? "" : "s"} asked to join ${guildName}${short}. Their requests are waiting for an officer.`));
+    }
+
     if (sub === "setup") {
       const role = interaction.options.getRole("leader-role", true);
       const done = await setUpTestGuild(directory, actor, { serverId, leaderRoleId: role.id });
@@ -169,6 +258,7 @@ export async function execute(interaction: ChatInputCommandInteraction, client: 
     if (err instanceof AccessDenied) return void (await reply(interaction, "You can't do that here. Ghosts need an officer of this server's guild."));
     if (err instanceof LeaderRoleNotHeld) return void (await reply(interaction, "Pick a role you hold for `leader-role:`."));
     if (err instanceof RoleNotMappable) return void (await reply(interaction, "That role can't be mapped. Pick a normal role you hold."));
+    if (err instanceof NotAGhost) return void (await reply(interaction, "That ghost isn't here any more. Pick one from the list."));
     if (err instanceof RangeError) return void (await reply(interaction, err.message));
     throw err;
   }

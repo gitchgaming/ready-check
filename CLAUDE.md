@@ -306,7 +306,12 @@ Vite 8 with Tailwind 4, in the bot's own process.
   `person_test_id` rule), they hold no roles, and `withGhosts` adds them to
   the member directory. Anything that names a person to Discord goes
   through `apps/bot/src/lib/ghostGuard.ts`, so a ghost is never mentioned,
-  pinged or messaged. "View as" (with the views) is audited as the owner
+  pinged or messaged. To test both sides of a workflow from one
+  account, `/ghosts be` (officers) makes the bot treat its caller as a ghost
+  (a fresh visitor or an existing ghost) until `/ghosts be-me` or a restart:
+  `personFor` in `lib/people.ts` swaps them, from an in-memory map
+  (`lib/actingAs.ts`), and `/ghosts` uses `realPersonFor`. `/ghosts ask`
+  has ghosts ask to join through `requestToJoin`. "View as" (with the views) is audited as the owner
   acting as the ghost. `docs/releasing.md` → Ghost test raiders.
 - **The site shares the bot's process** (phase 0c), so nothing on it may
   stop the bot: a site that can't start, a request that throws, or a
