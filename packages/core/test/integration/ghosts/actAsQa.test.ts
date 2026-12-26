@@ -38,10 +38,8 @@ describe("QA: /ghosts ask", () => {
     expect(await prisma.guildMember.count({ where: { guildId: world.guild.id, status: "PENDING" } })).toBe(PENDING_PER_GUILD);
   });
 
-  // BUG: ghostsAskToJoin makes every ghost first, then stops asking at the
-  // limit, so the rest are left with no guild row, out of reach of /ghosts
-  // list and remove. Undecided: make them one at a time, or remove the rest.
-  it.fails("makes no ghost that didn't ask when the queue is full", async () => {
+  // A ghost with no guild row is in no /ghosts list, so remove can't reach it.
+  it("makes no ghost that didn't ask when the queue is full", async () => {
     await fillQueue(PENDING_PER_GUILD - 2);
     const before = await ghostCount();
     const asked = await ask(5);

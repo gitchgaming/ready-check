@@ -3,6 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@ready-check/core/db.js";
 import { actingAs, startActing, stopActing } from "../../src/lib/actingAs.js";
 import { personFor, realPersonFor } from "../../src/lib/people.js";
+import { SlashCommandBuilder, type ChatInputCommandInteraction } from "discord.js";
+import type { Command } from "../../src/commands/index.js";
+import { routeInteraction, withFooter } from "../../src/interactions/router.js";
+import { fakeChatInput, fakeClient, payloadText } from "../../../../test/discord.js";
 import { makePerson, resetForever } from "../../../../test/forever.js";
 
 // QA for PR 73: what personFor gives someone acting as a ghost, whatever
@@ -75,5 +79,56 @@ describe("QA: acting as a ghost", () => {
     const g = await ghost();
     startActing(ME.id, g.id);
     expect((await personFor({ id: "410000000000000003", username: "you" })).id).not.toBe(g.id);
+  });
+});
+
+// ---------------------------------------------------------------- the footer
+
+const cmd = (name: string, run: (i: ChatInputCommandInteraction) => Promise<unknown>): [string, Command] => [
+  name,
+  { data: new SlashCommandBuilder().setName(name).setDescription("qa"), execute: async (i) => void (await run(i)) },
+];
+const COMMANDS = new Map<string, Command>([
+  cmd("private", (i) => i.reply({ content: "Hello", flags: 64 })),
+  cmd("publicly", (i) => i.reply({ content: "Hello all" })),
+  cmd("ghosts", (i) => i.reply({ content: "Ghosts", flags: 64 })),
+]);
+const client = fakeClient();
+async function run(name: string) {
+  const i = fakeChatInput({ commandName: name, userId: ME.id });
+  await routeInteraction(i, client, COMMANDS);
+  return i;
+}
+const FOOTER = "Acting as";
+
+describe("QA: the acting footer", () => {
+  beforeEach(async () => {
+    const g = await ghost();
+    startActing(ME.id, g.id);
+  });
+
+  it("ends private replies, never public ones or /ghosts's", async () => {
+    expect((await run("private")).replies[0].content).toContain(FOOTER);
+    expect((await run("publicly")).replies[0].content).not.toContain(FOOTER);
+    expect((await run("ghosts")).replies[0].content).not.toContain(FOOTER);
+  });
+
+  it("goes away after be-me", async () => {
+    stopActing(ME.id);
+    expect((await run("private")).replies[0].content).not.toContain(FOOTER);
+  });
+
+  it("escapes the ghost's name and keeps it one line", async () => {
+    const g = await prisma.person.create({ data: { discordId: `ghost:${randomUUID()}`, displayName: "*Boo*", isTest: true } });
+    startActing(ME.id, g.id);
+    const text = (await run("private")).replies[0].content as string;
+    expect(text).toContain("\\*Boo\\*");
+  });
+
+  it("withFooter: a V2 payload gets a text block, a plain one a line under its content", () => {
+    const v2 = withFooter({ components: [], flags: 32768 | 64 }, "-# f") as { components: unknown[] };
+    expect(payloadText(v2 as never)).toContain("-# f");
+    expect(withFooter({ content: "a", flags: 64 }, "-# f")).toMatchObject({ content: "a\n-# f" });
+    expect(withFooter("a", "-# f")).toMatchObject({ content: "a\n-# f" });
   });
 });
