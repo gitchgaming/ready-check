@@ -1,12 +1,14 @@
 import { MessageFlags, SlashCommandBuilder, type AutocompleteInteraction, type ChatInputCommandInteraction, type Client } from "discord.js";
 import { authorize, AccessDenied, type Actor } from "@ready-check/core/accessControl.js";
 import { personFor } from "../lib/people.js";
-import { directoryOf, joinPost, serverGuilds, autocomplete as guildAutocomplete } from "./join.js";
+import { cleanParagraph } from "@ready-check/core/guilds.js";
+import { JOIN_POST_MESSAGE_MAX, directoryOf, joinPost, serverGuilds, autocomplete as guildAutocomplete } from "./join.js";
 
 // /raidlead (E3): the officers' commands, together so a server can hide them
 // from raiders in its Integrations settings. For now one: join-post, which
-// posts a Join button in this channel (new action join.post, officers; it
-// writes nothing, so it isn't audited). Phase 2 adds more here.
+// posts a Join button in this channel, with what it's for and an optional
+// message from the officer (new action join.post, officers; it writes
+// nothing, so it isn't audited). Phase 2 adds more here.
 
 export const TEXT = {
   noGuild: "This server has no guild on Ready Check yet.",
@@ -16,6 +18,7 @@ export const TEXT = {
   starting: "Ready Check is starting up. Try again in a minute.",
   cantPost: "I can't post in this channel. Check my permissions here, or use another channel.",
   posted: "Posted. Anyone in this server can ask to join from it.",
+  badMessage: `Your message can be at most ${JOIN_POST_MESSAGE_MAX} characters, with no hidden characters. Nothing was posted.`,
 } as const;
 
 export const data = new SlashCommandBuilder()
@@ -26,6 +29,12 @@ export const data = new SlashCommandBuilder()
     sub
       .setName("join-post")
       .setDescription("Post an Ask to join button in this channel")
+      .addStringOption((o) =>
+        o
+          .setName("message")
+          .setDescription("Optional: a message from the officers, shown on the post")
+          .setMaxLength(JOIN_POST_MESSAGE_MAX),
+      )
       .addStringOption((o) => o.setName("guild").setDescription("Which guild (only needed when this server has several)").setAutocomplete(true)),
   );
 
@@ -49,9 +58,13 @@ export async function execute(interaction: ChatInputCommandInteraction, _client?
     if (err instanceof AccessDenied) return void (await reply(interaction, err.rule === "cache-not-ready" ? TEXT.starting : TEXT.notOfficer));
     throw err;
   }
+  // The officer's own words: markdown allowed, nothing pings, no hidden characters.
+  const raw = interaction.options.getString("message");
+  const message = raw ? cleanParagraph(raw, JOIN_POST_MESSAGE_MAX) : undefined;
+  if (message === null) return void (await reply(interaction, TEXT.badMessage));
   const channel = interaction.channel;
   if (!channel || !("send" in channel) || typeof channel.send !== "function") return void (await reply(interaction, TEXT.cantPost));
-  const sent = await channel.send(joinPost(guild)).catch((err: unknown) => {
+  const sent = await channel.send(joinPost(guild, message)).catch((err: unknown) => {
     console.error("Join post: couldn't post:", err);
     return null;
   });
