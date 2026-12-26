@@ -2,7 +2,7 @@ import type { Context, Hono } from "hono";
 import { z } from "zod";
 import { AccessDenied, checkAccess, guildStanding, type Target } from "@ready-check/core/accessControl.js";
 import { prisma } from "@ready-check/core/db.js";
-import { GuildNameTaken, InvalidGuildInput, createGuild, updateGuildBasics } from "@ready-check/core/guilds.js";
+import { GuildNameTaken, InvalidGuildInput, createGuild, updateGuildBasics, updateGuildSettings } from "@ready-check/core/guilds.js";
 import {
   MappingConflict,
   RoleNotMappable,
@@ -14,7 +14,7 @@ import {
 import { accessAfterUnmap, endSessionsIfRefused, errorName } from "@ready-check/core/siteAccess.js";
 import type { Guild, GuildRoleLevel } from "@ready-check/core/generated/prisma/client.js";
 import { actorFor, guardedRoute, signedIn, siteContext, siteReason } from "./access.js";
-import type { SiteDirectory } from "./directory.js";
+import type { SiteChannel, SiteDirectory } from "./directory.js";
 
 // D5: the guild setup page's API. Every route is guarded (guardedRoute:
 // 401, then 403, then the route's own 400s), a hostile id never reaches the
@@ -128,7 +128,10 @@ export function setupRoutes(app: Hono, endSessions: EndSessions = endSessionsIfR
       const can = {
         mapLeaderRoles: await checkAccess(directory, actor, "guild.mapLeaderRole", target),
         mapOfficerRoles: await checkAccess(directory, actor, "guild.mapOfficerRole", target),
+        editSettings: await checkAccess(directory, actor, "guild.settings", target),
       };
+      const channels = directory.listChannels(serverId);
+      const current = guild.alertsChannelId ? channels.find((ch) => ch.id === guild.alertsChannelId) : undefined;
       const roles = directory.listRoles(serverId);
       const position = new Map(roles.map((r) => [r.id, r.position]));
       const mappings = (level: GuildRoleLevel) =>
@@ -146,6 +149,17 @@ export function setupRoutes(app: Hono, endSessions: EndSessions = endSessionsIfR
         guild: { ...guildJson(guild), serverName: directory.serverName(serverId) ?? null },
         can,
         mappings: { leader: mappings("GUILD_LEADER"), officer: mappings("OFFICER") },
+        // E4: where join requests are posted, and auto-approve. Channel
+        // names only for those who may change them.
+        settings: {
+          autoApprove: guild.autoApprove,
+          channel: guild.alertsChannelId
+            ? current
+              ? channelJson(current)
+              : { id: guild.alertsChannelId, name: null, missing: ["view", "send", "history"], everyoneCanView: false }
+            : null,
+        },
+        ...(can.editSettings ? { channels: channels.map(channelJson) } : {}),
         roles: roles.map((role) => {
           const reason = mappingRefusal(directory, serverId, role.id);
           return {
@@ -263,6 +277,44 @@ export function setupRoutes(app: Hono, endSessions: EndSessions = endSessionsIfR
     { target: guildTarget },
   );
 
+  // E4: the officer channel (in the guild's own server, where the bot can
+  // View, Send and Read Message History) and auto-approve. Core checks who
+  // may and audits; the channel is checked here, since only the site's
+  // directory knows channels.
+  guardedRoute(
+    app,
+    "PUT",
+    "/api/guilds/:guildId/settings",
+    async (c) => {
+      const found = signedIn(c);
+      const { directory } = siteContext(c);
+      const body = await jsonObject(c);
+      if (!body) return invalid(c, "body");
+      const guild = await routeGuild(c);
+      const input: { alertsChannelId?: unknown; autoApprove?: unknown } = {};
+      if ("alertsChannelId" in body) {
+        const raw = body.alertsChannelId;
+        if (raw !== null) {
+          const id = snowflake.safeParse(raw);
+          if (!id.success) return invalid(c, "alertsChannelId");
+          const channel = directory.listChannels(guild.serverId).find((ch) => ch.id === id.data);
+          if (!channel) return invalid(c, "alertsChannelId");
+          const missing = missingPermissions(channel);
+          if (missing.length) return c.json({ error: "bot_cannot_post", missing }, 422);
+        }
+        input.alertsChannelId = raw;
+      }
+      if ("autoApprove" in body) input.autoApprove = body.autoApprove;
+      try {
+        const saved = await updateGuildSettings(directory, actorFor(found), guild.id, input);
+        return c.json({ settings: { alertsChannelId: saved.alertsChannelId, autoApprove: saved.autoApprove } });
+      } catch (err) {
+        return answerError(c, err);
+      }
+    },
+    { target: guildTarget },
+  );
+
   for (const [segment, level] of [
     ["leader-roles", "GUILD_LEADER"],
     ["officer-roles", "OFFICER"],
@@ -319,6 +371,18 @@ export function setupRoutes(app: Hono, endSessions: EndSessions = endSessionsIfR
     );
   }
 }
+
+/** What the bot is missing in a channel to post join requests and edit them later. */
+function missingPermissions(channel: SiteChannel): ("view" | "send" | "history")[] {
+  return (["view", "send", "history"] as const).filter((p) => !channel.botCan[p]);
+}
+
+const channelJson = (channel: SiteChannel) => ({
+  id: channel.id,
+  name: channel.name,
+  missing: missingPermissions(channel),
+  everyoneCanView: channel.everyoneCanView,
+});
 
 /** A role's holders by name, never a ghost, even if the directory lists one. */
 function holdersOf(directory: SiteDirectory, serverId: string, roleId: string) {

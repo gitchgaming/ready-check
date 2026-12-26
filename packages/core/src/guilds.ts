@@ -9,7 +9,7 @@ import type { Guild } from "./generated/prisma/client.js";
 
 /** A field that isn't valid; the value itself is never repeated. */
 export class InvalidGuildInput extends Error {
-  constructor(readonly field: "name" | "timezone") {
+  constructor(readonly field: "name" | "timezone" | "alertsChannelId" | "autoApprove") {
     super(`The guild's ${field} isn't valid.`);
     this.name = "InvalidGuildInput";
   }
@@ -172,4 +172,46 @@ export async function updateGuildBasics(
   } catch (err) {
     nameRace(err);
   }
+}
+
+const SNOWFLAKE = /^\d{17,20}$/;
+
+/**
+ * E4: a guild leader's settings: the officer channel (a Discord channel id,
+ * or null for none) and auto-approve. The caller (the site) has already
+ * checked the channel is in the guild's own server and the bot can post
+ * there, since core's directory knows no channels. A no-op writes nothing.
+ */
+export async function updateGuildSettings(
+  directory: MemberDirectory,
+  actor: Actor,
+  guildId: string,
+  input: { alertsChannelId?: unknown; autoApprove?: unknown },
+): Promise<Guild> {
+  await authorize(directory, actor, "guild.settings", { guildId });
+  const guild = await prisma.guild.findUnique({ where: { id: guildId } });
+  if (!guild) throw new AccessDenied("guild.settings", "guild-missing");
+  const channel = input.alertsChannelId;
+  if (channel !== undefined && channel !== null && (typeof channel !== "string" || !SNOWFLAKE.test(channel))) {
+    throw new InvalidGuildInput("alertsChannelId");
+  }
+  if (input.autoApprove !== undefined && typeof input.autoApprove !== "boolean") {
+    throw new InvalidGuildInput("autoApprove");
+  }
+  const alertsChannelId = channel === undefined ? guild.alertsChannelId : (channel as string | null);
+  const autoApprove = input.autoApprove === undefined ? guild.autoApprove : (input.autoApprove as boolean);
+  if (alertsChannelId === guild.alertsChannelId && autoApprove === guild.autoApprove) return guild;
+  return withAudit(
+    actor,
+    {
+      action: "guild.settings",
+      guildId: guild.id,
+      targetIds: [guild.id],
+      change: {
+        before: { alertsChannelId: guild.alertsChannelId, autoApprove: guild.autoApprove },
+        after: { alertsChannelId, autoApprove },
+      },
+    },
+    (tx) => tx.guild.update({ where: { id: guild.id }, data: { alertsChannelId, autoApprove } }),
+  );
 }

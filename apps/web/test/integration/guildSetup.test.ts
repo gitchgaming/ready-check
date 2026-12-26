@@ -223,7 +223,7 @@ describe("GET /api/guilds/:guildId/setup", () => {
     const { status, body, raw } = await setup("leader");
     expect(status).toBe(200);
     expect(body.guild).toEqual({ id: one.id, name: "Guild One", timezone: "America/Chicago", serverId: S1, serverName: "Main Server" });
-    expect(body.can).toEqual({ mapLeaderRoles: true, mapOfficerRoles: true });
+    expect(body.can).toEqual({ mapLeaderRoles: true, mapOfficerRoles: true, editSettings: true });
     expect(body.mappings.leader).toEqual([{ roleId: ROLE.leader, name: "Guild Master", holders: 1 }]);
     expect(body.mappings.officer).toEqual([{ roleId: ROLE.officer, name: "Officer", holders: 1 }]);
     // Counts only: no member's name appears anywhere in it.
@@ -252,13 +252,13 @@ describe("GET /api/guilds/:guildId/setup", () => {
   it("tells the owner they can map leader roles but not officer roles", async () => {
     const { status, body } = await setup("owner");
     expect(status).toBe(200);
-    expect(body.can).toEqual({ mapLeaderRoles: true, mapOfficerRoles: false });
+    expect(body.can).toEqual({ mapLeaderRoles: true, mapOfficerRoles: false, editSettings: false });
   });
 
   it("lets an officer look, without changing anything", async () => {
     const { status, body } = await setup("officer");
     expect(status).toBe(200);
-    expect(body.can).toEqual({ mapLeaderRoles: false, mapOfficerRoles: false });
+    expect(body.can).toEqual({ mapLeaderRoles: false, mapOfficerRoles: false, editSettings: false });
   });
 
   it("shows a mapped role Discord has deleted with no name and no holders", async () => {

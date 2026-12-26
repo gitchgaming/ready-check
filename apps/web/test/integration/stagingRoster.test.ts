@@ -68,7 +68,7 @@ describe("GET /api/staging/roster", () => {
     expect(t!.roster[0]!.reviewBy).not.toBeNull();
   });
 
-  it("lists who's waiting to join for officers, newest first, without the note or Discord ids (E3)", async () => {
+  it("lists who's waiting to join for officers, without the note or Discord ids (E3)", async () => {
     resetJoinAttempts();
     const visitor = await makePerson({ discordId: "900000000000000003", displayName: "Vee" });
     directory.join(S1, visitor.discordId);
@@ -85,5 +85,23 @@ describe("GET /api/staging/roster", () => {
     expect(raw).not.toContain(visitor.discordId);
     const body = JSON.parse(raw) as { guilds: { waiting?: { commitment: string; characters: { firstName: string; main: string }[] }[] }[] };
     expect(body.guilds[0]!.waiting).toEqual([expect.objectContaining({ commitment: "WHEN_FREE", characters: [expect.objectContaining({ firstName: "Abe", main: "Holy" })] })]);
+  });
+
+  it("puts whoever has waited longest first", async () => {
+    resetJoinAttempts();
+    for (const [i, first] of ["Abe", "Bea", "Cid"].entries()) {
+      const p = await makePerson({ discordId: `90000000000000001${i}` });
+      directory.join(S1, p.discordId);
+      await requestToJoin(directory, { kind: "person", person: p }, {
+        guildId: guild.id,
+        fromServerId: S1,
+        commitment: "EVERY_RAID",
+        character: { firstName: first, lastName: "Ky", wowClass: "ROGUE", main: "Subtlety" },
+      });
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    const res = await site(true).request("/api/staging/roster", { headers: { cookie: await cookieFor(officer) } });
+    const body = (await res.json()) as { guilds: { waiting: { characters: { firstName: string }[] }[] }[] };
+    expect(body.guilds[0]!.waiting.map((w) => w.characters[0]!.firstName)).toEqual(["Abe", "Bea", "Cid"]);
   });
 });

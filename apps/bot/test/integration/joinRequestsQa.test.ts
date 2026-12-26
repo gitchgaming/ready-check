@@ -1,0 +1,576 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { SlashCommandBuilder, type ChatInputCommandInteraction } from "discord.js";
+import { prisma } from "@ready-check/core/db.js";
+import { approveRequest, declineRequest, requestToJoin, resetJoinAttempts, withdrawRequest } from "@ready-check/core/joins.js";
+import { createCharacter } from "@ready-check/core/characters.js";
+import { updateGuildSettings } from "@ready-check/core/guilds.js";
+import type { Actor } from "@ready-check/core/accessControl.js";
+import type { Guild, GuildMember, Person, Team } from "@ready-check/core/generated/prisma/client.js";
+import type { Command } from "../../src/commands/index.js";
+import * as join from "../../src/commands/join.js";
+import { handleRequest } from "../../src/interactions/joinRequests.js";
+import { routeInteraction } from "../../src/interactions/router.js";
+import { joinPostsIdle, resetJoinPosts, startJoinPosts, sweepJoinPosts } from "../../src/lib/joinPosts.js";
+import { makeForeverTeam, makeGuild, makeGuildMember, makeGuildRole, makePerson, resetForever } from "../../../../test/forever.js";
+import {
+  dmsOf,
+  fakeAutocomplete,
+  fakeButton,
+  fakeChannel,
+  fakeChatInput,
+  fakeClient,
+  fakeGuild,
+  fakeModalSubmit,
+  flattenComponents,
+  payloadText,
+  type FakeChannel,
+} from "../../../../test/discord.js";
+import { FakeDirectory } from "../../../../packages/core/test/integration/access/directory.js";
+
+// QA for E4's Discord side (the e4-approve contract): the cases the
+// builder's joinPosts.test.ts leaves out. The post's note and characters,
+// a decision racing the first post, channels it can't use, the forms'
+// fields, every refusal a press or a submit can meet, and the outcome
+// notice: only on a new private reply, once, and kept when that reply fails.
+
+const SERVER = "111111111111111111";
+const LEADER_ROLE = "501";
+const OFFICER_ROLE = "502";
+const LEADER = "900000000000000001";
+const OFFICER = "900000000000000002";
+const ASKER = "900000000000000005";
+const OTHER = "900000000000000006";
+const CHANNEL = "333333333333333333";
+
+let directory: FakeDirectory;
+let guild: Guild;
+let team: Team;
+let leader: Person;
+let officer: Person;
+let asker: Person;
+let channel: FakeChannel;
+let client: ReturnType<typeof fakeClient>;
+let stop: (() => void) | undefined;
+const discordGuild = fakeGuild({ id: SERVER });
+const as = (person: Person): Actor => ({ kind: "person", person });
+const base = (userId: string) => ({ userId, guild: discordGuild as never, client });
+
+function setup({ closedDms = [] as string[], channelServer = SERVER } = {}) {
+  channel = fakeChannel(CHANNEL, { guildId: channelServer });
+  client = fakeClient({ channels: [channel], closedDms });
+  stop = startJoinPosts(client);
+}
+
+beforeEach(async () => {
+  await resetForever();
+  resetJoinAttempts();
+  resetJoinPosts();
+  guild = await makeGuild({ serverId: SERVER, name: "Ascend" });
+  leader = await makePerson({ discordId: LEADER, displayName: "Kael" });
+  officer = await makePerson({ discordId: OFFICER, displayName: "Mira" });
+  asker = await makePerson({ discordId: ASKER, displayName: "Gitch" });
+  await makeGuildRole(guild, leader, { roleId: LEADER_ROLE, level: "GUILD_LEADER" });
+  await makeGuildRole(guild, leader, { roleId: OFFICER_ROLE, level: "OFFICER" });
+  await makeGuildMember(guild, leader);
+  await makeGuildMember(guild, officer);
+  team = await makeForeverTeam(guild, { name: "Main Raid" });
+  directory = new FakeDirectory()
+    .join(SERVER, LEADER, [LEADER_ROLE])
+    .join(SERVER, OFFICER, [OFFICER_ROLE])
+    .join(SERVER, ASKER)
+    .join(SERVER, OTHER);
+  join.setJoinDirectory(() => directory);
+  await updateGuildSettings(directory, as(leader), guild.id, { alertsChannelId: CHANNEL });
+});
+afterEach(() => {
+  stop?.();
+  stop = undefined;
+});
+
+const settle = async () => {
+  await new Promise<void>((r) => setImmediate(() => setImmediate(r)));
+  await joinPostsIdle();
+};
+const ids = (payload: unknown) => flattenComponents(payload as never).map((c) => c.custom_id ?? c.customId).filter(Boolean) as string[];
+const reqIds = (payload: unknown) => ids(payload).filter((i) => i.startsWith("rc-req:"));
+const latest = () => channel.sent[0]!.payloads.at(-1) as never;
+const row = () => prisma.guildMember.findFirstOrThrow({ where: { personId: asker.id, guildId: guild.id } });
+
+async function ask(opts: { note?: string; commitment?: "EVERY_RAID" | "WHEN_FREE"; settled?: boolean } = {}): Promise<GuildMember> {
+  const r = await requestToJoin(directory, as(asker), {
+    guildId: guild.id,
+    fromServerId: SERVER,
+    commitment: opts.commitment ?? "EVERY_RAID",
+    note: opts.note,
+    character: { firstName: "Zul", lastName: "Ky", wowClass: "ROGUE", main: "Subtlety", off: "Combat" },
+  });
+  if (opts.settled !== false) await settle();
+  return r;
+}
+
+const idFor = (action: "approve" | "decline") => reqIds(latest()).find((i) => i.startsWith(`rc-req:${action}:`))!;
+
+async function press(action: "approve" | "decline", userId = OFFICER, id = idFor(action)) {
+  const button = fakeButton(id, base(userId));
+  await handleRequest(button);
+  return button;
+}
+
+/** The form's fields by custom id (each label's component). */
+const fieldsOf = (form: { components: { component?: { custom_id?: string } }[] }) =>
+  new Map(form.components.map((c) => c.component).filter(Boolean).map((c) => [c!.custom_id!, c as any]));
+
+async function submit(action: "approve" | "decline", values: Record<string, string | null>, userId = OFFICER, fromMessage = true) {
+  const button = await press(action, userId);
+  const form = button.modals[0];
+  expect(form, payloadText((button.replies[0] ?? {}) as never)).toBeTruthy();
+  const done = fakeModalSubmit(form.custom_id, values, { ...base(userId), fromMessage });
+  await handleRequest(done);
+  await settle();
+  return { button, form, done };
+}
+
+// ---------------------------------------------------------------- the post
+
+describe("QA: the post", () => {
+  it("cuts the note at 5 lines with an ellipsis, escapes it, and never pings", async () => {
+    setup();
+    await ask({ note: "one\ntwo\nthree\nfour\n**five**\nsix\n<@&123> seven" });
+    const text = payloadText(latest());
+    expect(text).toContain("> one");
+    expect(text).toContain("> \\*\\*five\\*\\*");
+    expect(text).toContain("> …");
+    expect(text).not.toContain("six");
+    expect(text).not.toContain("seven");
+    expect((latest() as { allowedMentions: unknown }).allowedMentions).toEqual({ parse: [] });
+  });
+
+  it("with no note shows no Note line, and says Freelancer for a when-free request", async () => {
+    setup();
+    await ask({ commitment: "WHEN_FREE" });
+    const text = payloadText(latest());
+    expect(text).not.toContain("Note:");
+    expect(text).toContain("Wants to join as: Freelancer");
+  });
+
+  it("lists several characters, the first as main", async () => {
+    setup();
+    await createCharacter(directory, as(asker), { personId: asker.id, firstName: "Ala", lastName: "Ron", wowClass: "PRIEST", main: "Holy" });
+    await createCharacter(directory, as(asker), { personId: asker.id, firstName: "Bel", lastName: "Dor", wowClass: "WARRIOR", main: "Arms" });
+    await requestToJoin(directory, as(asker), { guildId: guild.id, fromServerId: SERVER, commitment: "EVERY_RAID" });
+    await settle();
+    const text = payloadText(latest());
+    expect(text).toMatch(/\*\*Ala Ron\*\*, Priest \(main\) · Holy/);
+    expect(text).toMatch(/\*\*Bel Dor\*\*, Warrior · Arms/);
+  });
+
+  it("a decision made before the first post is drawn gives one post, already decided, with no buttons", async () => {
+    setup();
+    const r = await ask({ settled: false });
+    await approveRequest(directory, as(officer), { memberId: r.id, requestedAt: r.requestedAt.getTime(), type: "TRIAL" });
+    await settle();
+    expect(channel.sent).toHaveLength(1);
+    expect(payloadText(latest())).toContain(`**Approved** by <@${OFFICER}>`);
+    expect(reqIds(latest())).toHaveLength(0);
+  });
+
+  it("posts nothing when the guild has no officer channel", async () => {
+    setup();
+    await prisma.guild.update({ where: { id: guild.id }, data: { alertsChannelId: null } });
+    await ask();
+    expect(channel.sent).toHaveLength(0);
+    expect((await row()).requestMessageId).toBeNull();
+  });
+
+  it("a channel that refuses the post only logs: nothing is recorded, and the next sweep posts it", async () => {
+    setup();
+    const realSend = channel.send.bind(channel);
+    channel.send = async () => {
+      throw Object.assign(new Error("Missing Permissions"), { code: 50013 });
+    };
+    await ask();
+    expect((await row()).requestMessageId).toBeNull();
+    channel.send = realSend;
+    await sweepJoinPosts(client, SERVER);
+    await settle();
+    expect(channel.sent).toHaveLength(1);
+    expect((await row()).requestMessageId).toBe(channel.sent[0]!.id);
+  });
+
+  it("the channel of another server posts nothing on the sweep either", async () => {
+    setup({ channelServer: "222222222222222222" });
+    await ask();
+    await sweepJoinPosts(client, SERVER);
+    await settle();
+    expect(channel.sent).toHaveLength(0);
+  });
+
+  it("a deleted post isn't posted again once the request is decided", async () => {
+    setup();
+    const r = await ask();
+    channel.sent[0]!.deleted = true;
+    await approveRequest(directory, as(officer), { memberId: r.id, requestedAt: r.requestedAt.getTime(), type: "TRIAL" });
+    await settle();
+    expect(channel.sent).toHaveLength(1);
+    expect((await row()).requestMessageId).toBeNull();
+  });
+
+  it("the sweep never posts a withdrawn request", async () => {
+    setup();
+    await prisma.guild.update({ where: { id: guild.id }, data: { alertsChannelId: null } });
+    await ask();
+    await withdrawRequest(directory, as(asker), guild.id);
+    await prisma.guild.update({ where: { id: guild.id }, data: { alertsChannelId: CHANNEL } });
+    await sweepJoinPosts(client, SERVER);
+    await settle();
+    expect(channel.sent).toHaveLength(0);
+  });
+});
+
+// ---------------------------------------------------------------- the forms
+
+describe("QA: the forms", () => {
+  it("Approve's team select has No team yet first and picked, and only live teams", async () => {
+    setup();
+    const gone = await makeForeverTeam(guild, { name: "Old Raid" });
+    await prisma.team.update({ where: { id: gone.id }, data: { removedAt: new Date() } });
+    await ask();
+    const button = await press("approve");
+    const select = fieldsOf(button.modals[0]).get("team");
+    expect(select.options[0]).toMatchObject({ label: "No team yet", value: "none", default: true });
+    const labels = select.options.map((o: { label: string }) => o.label);
+    expect(labels).toContain("Main Raid");
+    expect(labels).not.toContain("Old Raid");
+    expect(fieldsOf(button.modals[0]).get("type").options.find((o: { default?: boolean }) => o.default).value).toBe("TRIAL");
+  });
+
+  it("24 teams all fit; a 25th leaves only No team yet and says to place them on the site", async () => {
+    setup();
+    for (let i = 2; i <= 24; i++) await makeForeverTeam(guild, { name: `Team ${String(i).padStart(2, "0")}` });
+    await ask();
+    let select = fieldsOf((await press("approve")).modals[0]).get("team");
+    expect(select.options).toHaveLength(25);
+    await makeForeverTeam(guild, { name: "Team 25" });
+    const button = await press("approve");
+    select = fieldsOf(button.modals[0]).get("team");
+    expect(select.options).toHaveLength(1);
+    expect(JSON.stringify(button.modals[0])).toContain("more teams than fit here");
+  });
+
+  it("Decline's form: an optional reason and the ask-again choice, a week picked", async () => {
+    setup();
+    await ask();
+    const button = await press("decline");
+    const fields = fieldsOf(button.modals[0]);
+    expect(fields.get("reason").required).toBe(false);
+    const again = fields.get("askAgain");
+    expect(again.options.map((o: { value: string }) => o.value)).toEqual(["week", "now"]);
+    expect(again.options.find((o: { default?: boolean }) => o.default).value).toBe("week");
+  });
+});
+
+// ---------------------------------------------------------------- refusals
+
+describe("QA: refusals", () => {
+  it("a withdrawn request's press says they withdrew, and the post shows Withdrawn", async () => {
+    setup();
+    await ask();
+    const id = idFor("approve");
+    await withdrawRequest(directory, as(asker), guild.id);
+    await settle();
+    expect(payloadText(latest())).toContain("**They withdrew their request.**");
+    const button = await press("approve", OFFICER, id);
+    expect(payloadText(button.replies[0])).toContain("They withdrew their request.");
+    expect(button.modals).toHaveLength(0);
+  });
+
+  it("a press while the cache is cold says it's starting, and opens no form", async () => {
+    setup();
+    await ask();
+    directory.setReady(SERVER, false);
+    const button = await press("approve");
+    expect(payloadText(button.replies[0])).toContain("starting up");
+    expect(button.modals).toHaveLength(0);
+  });
+
+  it("a non-officer's submit is refused and decides nothing", async () => {
+    setup();
+    await ask();
+    const form = (await press("approve")).modals[0];
+    const done = fakeModalSubmit(form.custom_id, { type: "RAIDER", team: "none" }, base(OTHER));
+    await handleRequest(done);
+    expect(payloadText(done.replies[0])).toContain("Only officers and guild leaders of Ascend");
+    expect((await row()).status).toBe("PENDING");
+  });
+
+  it("a form submitted after they asked again says it was replaced and decides nothing", async () => {
+    setup();
+    await ask();
+    const form = (await press("approve")).modals[0];
+    await withdrawRequest(directory, as(asker), guild.id);
+    await new Promise((r) => setTimeout(r, 5));
+    await requestToJoin(directory, as(asker), { guildId: guild.id, fromServerId: SERVER, commitment: "EVERY_RAID" });
+    await settle();
+    const done = fakeModalSubmit(form.custom_id, { type: "RAIDER", team: "none" }, base(OFFICER));
+    await handleRequest(done);
+    expect(payloadText(done.updates[0])).toContain("replaced by a newer one");
+    expect(payloadText(done.followUps[0] as never)).toContain("replaced by a newer one");
+    expect((await row()).status).toBe("PENDING");
+  });
+
+  it("someone who left the server can't be approved, and can still be declined", async () => {
+    setup();
+    await ask();
+    directory.leave(SERVER, ASKER);
+    const approve = await submit("approve", { type: "RAIDER", team: "none" });
+    expect(payloadText(approve.done.replies[0])).toContain("no longer in the server");
+    expect((await row()).status).toBe("PENDING");
+    await submit("decline", { reason: null, askAgain: "now" });
+    expect((await row()).status).toBe("DECLINED");
+  });
+
+  it("a team removed while the form was open says so and decides nothing", async () => {
+    setup();
+    await ask();
+    const form = (await press("approve")).modals[0];
+    await prisma.team.update({ where: { id: team.id }, data: { removedAt: new Date() } });
+    const done = fakeModalSubmit(form.custom_id, { type: "RAIDER", team: team.id }, base(OFFICER));
+    await handleRequest(done);
+    expect(payloadText(done.replies[0])).toContain("That team was removed.");
+    expect((await row()).status).toBe("PENDING");
+  });
+
+  it("a team of another guild is refused", async () => {
+    setup();
+    const other = await makeGuild({ serverId: SERVER, name: "Elsewhere" });
+    const theirs = await makeForeverTeam(other, { name: "Their Raid" });
+    await ask();
+    const form = (await press("approve")).modals[0];
+    const done = fakeModalSubmit(form.custom_id, { type: "RAIDER", team: theirs.id }, base(OFFICER));
+    await handleRequest(done);
+    expect(done.updates).toHaveLength(0);
+    expect((await row()).status).toBe("PENDING");
+  });
+
+  it("a reason with a hidden character is refused, naming the limit", async () => {
+    setup();
+    await ask();
+    const { done } = await submit("decline", { reason: "no\u200bthanks", askAgain: "week" });
+    expect(payloadText(done.replies[0])).toContain("no hidden characters");
+    expect((await row()).status).toBe("PENDING");
+  });
+
+  it("a tampered type or ask-again value decides nothing", async () => {
+    setup();
+    await ask();
+    await expect(submit("approve", { type: "OFFICER", team: "none" })).rejects.toThrow();
+    await expect(submit("decline", { reason: null, askAgain: "never" })).rejects.toThrow();
+    expect((await row()).status).toBe("PENDING");
+  });
+
+  it("an id that doesn't parse says something went wrong", async () => {
+    setup();
+    for (const id of ["rc-req:approve:abc:notanumber", "rc-req:approve", "rc-req:frobnicate:abc:1"]) {
+      const button = fakeButton(id, base(OFFICER));
+      await handleRequest(button);
+      expect(payloadText(button.replies[0])).toContain("Something went wrong");
+    }
+  });
+
+  it("a submit from a form that wasn't opened from the post replies privately", async () => {
+    setup();
+    await ask();
+    const { done } = await submit("decline", { reason: null, askAgain: "now" }, OFFICER, false);
+    expect(done.updates).toHaveLength(0);
+    expect(done.replies[0].flags & 64).toBe(64);
+    expect((await row()).status).toBe("DECLINED");
+  });
+});
+
+// ---------------------------------------------------------------- the outcome
+
+function command(name: string, run: (i: ChatInputCommandInteraction) => Promise<void>): [string, Command] {
+  return [name, { data: new SlashCommandBuilder().setName(name).setDescription("qa"), execute: run }];
+}
+const QA_COMMANDS = new Map<string, Command>([
+  command("private", async (i) => void (await i.reply({ content: "Hello", flags: 64 }))),
+  command("public", async (i) => void (await i.reply({ content: "Hello all" }))),
+  command("form", async (i) => void (await i.showModal({ toJSON: () => ({ custom_id: "qa-form" }) } as never))),
+]);
+
+async function declinedWithClosedDms() {
+  setup({ closedDms: [ASKER] });
+  await ask();
+  await submit("decline", { reason: "Full", askAgain: "now" });
+  expect((await row()).outcomeUnseen).toBe(true);
+}
+
+async function run(name: string, userId = ASKER) {
+  const i = fakeChatInput({ commandName: name, ...base(userId) });
+  await routeInteraction(i, client, QA_COMMANDS).catch(() => undefined);
+  return i;
+}
+
+describe("QA: the outcome", () => {
+  it("a DM that went marks the outcome seen, so no reply carries it", async () => {
+    setup();
+    await ask();
+    await submit("decline", { reason: null, askAgain: "now" });
+    expect((await row()).outcomeUnseen).toBe(false);
+    expect(payloadText((await run("private")).replies[0])).not.toContain("declined");
+  });
+
+  it("is not carried by a form, a public reply or autocomplete, and waits for the next private reply", async () => {
+    await declinedWithClosedDms();
+    const form = await run("form");
+    expect(form.modals).toHaveLength(1);
+    const pub = await run("public");
+    expect(payloadText(pub.replies[0])).not.toContain("declined");
+    const auto = fakeAutocomplete({ commandName: "join", focused: "guild", ...base(ASKER) });
+    await routeInteraction(auto, client, QA_COMMANDS);
+    expect((await row()).outcomeUnseen).toBe(true);
+
+    const priv = await run("private");
+    const text = payloadText(priv.replies[0]);
+    expect(text).toContain("Your request to join **Ascend** was declined.");
+    expect(text).toContain("Reason: Full");
+    expect(text).toContain("Hello");
+    expect(priv.replies[0].flags & (64 | 32768)).toBe(64 | 32768);
+    expect(priv.replies[0].allowedMentions).toEqual({ parse: [] });
+    expect((await row()).outcomeUnseen).toBe(false);
+  });
+
+  it("puts the outcome first, before the reply's own text", async () => {
+    await declinedWithClosedDms();
+    const text = payloadText((await run("private")).replies[0]);
+    expect(text.indexOf("declined")).toBeLessThan(text.indexOf("Hello"));
+  });
+
+  it("a reply that fails keeps the outcome for the next one", async () => {
+    await declinedWithClosedDms();
+    const failing = fakeChatInput({ commandName: "private", ...base(ASKER) });
+    (failing as { reply: unknown }).reply = async () => {
+      throw Object.assign(new Error("Unknown interaction"), { code: 10062 });
+    };
+    await routeInteraction(failing, client, QA_COMMANDS).catch(() => undefined);
+    expect((await row()).outcomeUnseen).toBe(true);
+    expect(payloadText((await run("private")).replies[0])).toContain("declined");
+  });
+
+  it("is someone else's business: another person's replies never carry it", async () => {
+    await declinedWithClosedDms();
+    expect(payloadText((await run("private", OTHER)).replies[0])).not.toContain("declined");
+    expect((await row()).outcomeUnseen).toBe(true);
+  });
+
+  it("the post keeps the couldn't-be-reached line across a redraw", async () => {
+    await declinedWithClosedDms();
+    await sweepJoinPosts(client, SERVER);
+    await settle();
+    expect(payloadText(latest())).toContain("They couldn't be reached by DM.");
+  });
+
+  it("an approval with no team says an officer will place them", async () => {
+    setup();
+    await ask();
+    await submit("approve", { type: "TRIAL", team: "none" });
+    const dm = payloadText(dmsOf(client).get(ASKER)![0] as never);
+    expect(dm).toContain("You're in **Ascend** as a Trial. An officer will place you on a team soon.");
+    expect(payloadText(latest())).toContain("Trial · no team yet");
+  });
+
+  it("sends one DM per decision, even when the sweep redraws the post", async () => {
+    setup();
+    await ask();
+    await submit("approve", { type: "TRIAL", team: "none" });
+    await sweepJoinPosts(client, SERVER);
+    await settle();
+    expect(dmsOf(client).get(ASKER)).toHaveLength(1);
+  });
+});
+
+// ---------------------------------------------------------------- a DM a restart cut off
+
+describe("QA: the startup DM", () => {
+  /** A decision made while no listener runs, as if the bot restarted before its DM. */
+  async function decidedWhileDown(how: "approve" | "decline" = "decline") {
+    const r = await ask();
+    stop?.();
+    stop = undefined;
+    const input = { memberId: r.id, requestedAt: r.requestedAt.getTime() };
+    if (how === "approve") await approveRequest(directory, as(officer), { ...input, type: "TRIAL" });
+    else await declineRequest(directory, as(officer), { ...input, askAgain: "now" });
+    await settle();
+    expect(dmsOf(client).get(ASKER)).toBeUndefined();
+    expect((await row()).outcomeUnseen).toBe(true);
+  }
+
+  it("the sweep sends it once, and a second sweep sends nothing more", async () => {
+    setup();
+    await decidedWhileDown();
+    await sweepJoinPosts(client, SERVER);
+    await settle();
+    expect(dmsOf(client).get(ASKER)).toHaveLength(1);
+    expect(payloadText(dmsOf(client).get(ASKER)![0] as never)).toContain("was declined");
+    expect((await row()).outcomeUnseen).toBe(false);
+    await sweepJoinPosts(client, SERVER);
+    await settle();
+    expect(dmsOf(client).get(ASKER)).toHaveLength(1);
+  });
+
+  it("is sent even when the guild has no officer channel (so the request was never posted)", async () => {
+    setup();
+    await prisma.guild.update({ where: { id: guild.id }, data: { alertsChannelId: null } });
+    await decidedWhileDown("approve");
+    expect((await row()).requestMessageId).toBeNull();
+    await sweepJoinPosts(client, SERVER);
+    await settle();
+    expect(dmsOf(client).get(ASKER)).toHaveLength(1);
+  });
+
+  it("with DMs closed it stays waiting for their next reply, and the post says so", async () => {
+    setup({ closedDms: [ASKER] });
+    await decidedWhileDown();
+    await sweepJoinPosts(client, SERVER);
+    await settle();
+    expect((await row()).outcomeUnseen).toBe(true);
+    expect(payloadText(latest())).toContain("They couldn't be reached by DM.");
+  });
+
+  it("isn't sent for a decision more than a day old", async () => {
+    setup();
+    await decidedWhileDown();
+    await prisma.guildMember.updateMany({ where: { personId: asker.id }, data: { decidedAt: new Date(Date.now() - 25 * 60 * 60 * 1000) } });
+    await sweepJoinPosts(client, SERVER);
+    await settle();
+    expect(dmsOf(client).get(ASKER)).toBeUndefined();
+  });
+
+  it("an auto-approval is never DMed by the sweep", async () => {
+    setup();
+    await updateGuildSettings(directory, as(leader), guild.id, { autoApprove: true });
+    await ask();
+    await sweepJoinPosts(client, SERVER);
+    await settle();
+    expect(dmsOf(client).get(ASKER)).toBeUndefined();
+  });
+
+  it("a sweep of another server sends nothing", async () => {
+    setup();
+    await decidedWhileDown();
+    await sweepJoinPosts(client, "222222222222222222");
+    await settle();
+    expect(dmsOf(client).get(ASKER)).toBeUndefined();
+  });
+});
+
+describe("QA: a second press names the outcome", () => {
+  it("says who declined them", async () => {
+    setup();
+    await ask();
+    const stale = idFor("approve");
+    await submit("decline", { reason: null, askAgain: "now" });
+    const again = await press("approve", LEADER, stale);
+    expect(payloadText(again.replies[0])).toContain(`${OFFICER} already declined them.`);
+  });
+});

@@ -33,3 +33,21 @@ it("uses placeGhostInTx only in teams.ts and ghosts.ts", () => {
 it("uses writeAudit only in audit.ts and characters.ts", () => {
   expect(users("writeAudit")).toEqual(["packages/core/src/audit.ts", "packages/core/src/characters.ts"]);
 });
+
+it("uses placeInTx only in teams.ts and joins.ts (E4's approve)", () => {
+  expect(users("placeInTx")).toEqual(["packages/core/src/joins.ts", "packages/core/src/teams.ts"]);
+});
+
+// E4: the post's reads and bookkeeping skip the action table (system job
+// join.notify), so only the bot's post module may call them, never a site route.
+it.each(["requestForPost", "recordRequestPost", "forgetRequestPost", "outcomeDelivered", "waitingOutcomes", "requestsToRedraw"])(
+  "uses %s only in joins.ts and the bot's joinPosts.ts",
+  (name) => {
+    expect(users(name)).toEqual(["apps/bot/src/lib/joinPosts.ts", "packages/core/src/joins.ts"]);
+  },
+);
+
+it("names no system job as an action too (E4 security review)", async () => {
+  const { ACTION_RULES, SYSTEM_JOBS } = await import("@ready-check/core/accessControl.js");
+  expect(SYSTEM_JOBS.filter((job) => Object.hasOwn(ACTION_RULES, job))).toEqual([]);
+});

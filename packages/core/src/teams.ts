@@ -414,7 +414,7 @@ async function checkRoster(tx: Tx, personId: string, characterIds: unknown, main
   return { ids, mainId: main };
 }
 
-interface PlaceInput {
+export interface PlaceInput {
   teamId: string;
   personId: string;
   type: TeamMemberType;
@@ -423,8 +423,12 @@ interface PlaceInput {
   reviewBy?: Date;
 }
 
-/** The shared inner step: team row, then the person's lock, then every check again. */
-async function placeInTx(tx: Tx, by: string, input: PlaceInput, now: Date): Promise<TeamMember> {
+/**
+ * The shared inner step: team row, then the person's lock, then every check
+ * again. Exported for joins.ts (E4's approve), which has authorized and
+ * locked the guild and team rows first; an import-guard test keeps it there.
+ */
+export async function placeInTx(tx: Tx, by: string, input: PlaceInput, now: Date): Promise<TeamMember> {
   const team = await lockTeam(tx, input.teamId, "share");
   if (team.removedAt) throw new TeamRemoved();
   await lockPersonCharacters(tx, input.personId);

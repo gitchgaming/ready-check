@@ -142,6 +142,8 @@ function fakeMessage(payload: unknown, id: string = snowflake()): FakeMessage {
 
 export interface FakeChannel {
   id: string;
+  /** The server it's in (E4 checks a post's channel is the guild's own). */
+  guildId: string | null;
   /** Messages posted with `send`, oldest first. */
   sent: FakeMessage[];
   messages: { cache: Map<string, FakeMessage>; fetch(id: string): Promise<FakeMessage> };
@@ -151,16 +153,18 @@ export interface FakeChannel {
   seedMessage(id: string, opts?: { v2?: boolean }): FakeMessage;
 }
 
-export function fakeChannel(id: string = CHANNEL_ID): FakeChannel {
+export function fakeChannel(id: string = CHANNEL_ID, { guildId = null }: { guildId?: string | null } = {}): FakeChannel {
   const cache = new Map<string, FakeMessage>();
   const channel: FakeChannel = {
     id,
+    guildId,
     sent: [],
     messages: {
       cache,
       async fetch(messageId) {
         const message = cache.get(messageId);
-        if (!message || message.deleted) throw new Error(`Unknown Message ${messageId}`);
+        // As Discord's API error: code 10008, Unknown Message.
+        if (!message || message.deleted) throw Object.assign(new Error(`Unknown Message ${messageId}`), { code: 10008 });
         return message;
       },
     },
@@ -185,9 +189,16 @@ export interface FakeClientOptions {
   channels?: FakeChannel[];
   /** Application emoji names; each renders as `<:name:id>`. */
   emojis?: string[];
+  /** Users whose DMs are closed: a DM to them fails, as Discord's 50007. */
+  closedDms?: string[];
 }
 
-export function fakeClient({ guilds = [], channels = [], emojis = [] }: FakeClientOptions = {}): Client<true> {
+/** DMs the fake client sent, by user id (`dmsOf(client)`). */
+const sentDms = new WeakMap<object, Map<string, unknown[]>>();
+export const dmsOf = (client: Client): Map<string, unknown[]> => sentDms.get(client) ?? new Map();
+
+export function fakeClient({ guilds = [], channels = [], emojis = [], closedDms = [] }: FakeClientOptions = {}): Client<true> {
+  const dms = new Map<string, unknown[]>();
   const emojiCollection = new Collection(
     emojis.map((name, i) => {
       const id = String(9000 + i);
@@ -210,8 +221,21 @@ export function fakeClient({ guilds = [], channels = [], emojis = [] }: FakeClie
         return channel;
       },
     },
+    users: {
+      async fetch(id: string) {
+        return {
+          id,
+          async send(payload: unknown) {
+            if (closedDms.includes(id)) throw Object.assign(new Error("Cannot send messages to this user"), { code: 50007 });
+            dms.set(id, [...(dms.get(id) ?? []), payload]);
+            return { id: snowflake() };
+          },
+        };
+      },
+    },
     application: { emojis: { fetch: async () => emojiCollection } },
   };
+  sentDms.set(client, dms);
   return client as unknown as Client<true>;
 }
 
@@ -226,6 +250,8 @@ interface Recorded {
   responses: { name: string; value: string | number }[][];
   /** Forms passed to `showModal`, as JSON. */
   modals: any[];
+  /** Payloads passed to `followUp`, after the first response. */
+  followUps: unknown[];
 }
 
 interface BaseOptions {
@@ -234,14 +260,16 @@ interface BaseOptions {
   /** Grants Manage Events (officer) when true. */
   officer?: boolean;
   channel?: FakeChannel | null;
+  client?: Client;
 }
 
-function baseInteraction({ userId = "user-1", guild = null, officer = false, channel = null }: BaseOptions) {
+function baseInteraction({ userId = "user-1", guild = null, officer = false, channel = null, client }: BaseOptions) {
   const recorded: Recorded & { replied: boolean; deferred: boolean } = {
     replies: [],
     updates: [],
     responses: [],
     modals: [],
+    followUps: [],
     replied: false,
     deferred: false,
   };
@@ -250,6 +278,7 @@ function baseInteraction({ userId = "user-1", guild = null, officer = false, cha
     guild,
     guildId: guild?.id ?? null,
     channel,
+    client,
     memberPermissions: new PermissionsBitField(officer ? PermissionsBitField.Flags.ManageEvents : 0n),
     isRepliable: () => true,
     isChatInputCommand: () => false,
@@ -273,6 +302,10 @@ function baseInteraction({ userId = "user-1", guild = null, officer = false, cha
       if (recorded.replied) throw new Error("Interaction has already been acknowledged.");
       recorded.replied = true;
       recorded.updates.push(payload);
+    },
+    async followUp(payload: unknown) {
+      if (!recorded.replied) throw new Error("The reply to this interaction has not been sent or deferred.");
+      recorded.followUps.push(payload);
     },
     async respond(choices: { name: string; value: string | number }[]) {
       recorded.responses.push(choices);

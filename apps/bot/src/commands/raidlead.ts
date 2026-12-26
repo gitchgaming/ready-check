@@ -1,3 +1,4 @@
+import { prisma } from "@ready-check/core/db.js";
 import { MessageFlags, SlashCommandBuilder, type AutocompleteInteraction, type ChatInputCommandInteraction, type Client } from "discord.js";
 import { authorize, AccessDenied, type Actor } from "@ready-check/core/accessControl.js";
 import { personFor } from "../lib/people.js";
@@ -18,6 +19,7 @@ export const TEXT = {
   starting: "Ready Check is starting up. Try again in a minute.",
   cantPost: "I can't post in this channel. Check my permissions here, or use another channel.",
   posted: "Posted. Anyone in this server can ask to join from it.",
+  noOfficerChannel: "No officer channel yet: requests won't be posted anywhere. A guild leader can pick one on the site's setup page.",
   badMessage: `Your message can be at most ${JOIN_POST_MESSAGE_MAX} characters, with no hidden characters. Nothing was posted.`,
 } as const;
 
@@ -68,5 +70,8 @@ export async function execute(interaction: ChatInputCommandInteraction, _client?
     console.error("Join post: couldn't post:", err);
     return null;
   });
-  await reply(interaction, sent ? TEXT.posted : TEXT.cantPost);
+  if (!sent) return void (await reply(interaction, TEXT.cantPost));
+  // E4: say so when requests have nowhere to go.
+  const { alertsChannelId } = await prisma.guild.findUniqueOrThrow({ where: { id: guild.id }, select: { alertsChannelId: true } });
+  await reply(interaction, alertsChannelId ? TEXT.posted : `${TEXT.posted}\n${TEXT.noOfficerChannel}`);
 }

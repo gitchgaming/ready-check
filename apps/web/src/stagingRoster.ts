@@ -18,7 +18,7 @@ export type StagingRosterGuild = {
   id: string;
   name: string;
   teams: (TeamSummary & { roster: RosterEntry[] })[];
-  /** E3: pending requests, newest first; only for officers (join.decide), otherwise absent. */
+  /** E3: pending requests, oldest first; only for officers (join.decide), otherwise absent. */
   waiting?: WaitingRequest[];
 };
 
