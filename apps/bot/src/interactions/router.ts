@@ -1,8 +1,11 @@
-import { ContainerBuilder, MessageFlags, type Client, type Interaction } from "discord.js";
+import { ContainerBuilder, MessageFlags, TextDisplayBuilder, type Client, type Interaction } from "discord.js";
 import { commands, type Command } from "../commands/index.js";
 import * as join from "../commands/join.js";
 import { handleRequest } from "./joinRequests.js";
 import { REQ_PREFIX, outcomeNotices } from "../lib/joinPosts.js";
+import { actingFooter } from "../lib/people.js";
+import { actingAs } from "../lib/actingAs.js";
+import { prisma } from "@ready-check/core/db.js";
 
 const defaultCommandsByName = new Map(commands.map((c) => [c.data.name, c]));
 
@@ -23,6 +26,12 @@ export async function routeInteraction(
   try {
     // E4: a join outcome no DM delivered goes on the person's next new reply.
     if (interaction.isChatInputCommand() || interaction.isMessageComponent()) await carryOutcomes(interaction);
+    // Staging: someone acting as a ghost sees who they are under every private reply (not /ghosts's own).
+    const isGhostsCommand = (interaction.isChatInputCommand() || interaction.isAutocomplete()) && interaction.commandName === "ghosts";
+    if (!isGhostsCommand && interaction.isRepliable()) {
+      const footer = await actingFooter(interaction.user);
+      if (footer) addFooter(interaction, footer);
+    }
 
     if (interaction.isChatInputCommand()) {
       const command = commandsByName.get(interaction.commandName);
@@ -67,7 +76,7 @@ export async function routeInteraction(
   }
 }
 
-type Payload = { content?: string; components?: unknown[]; flags?: number | bigint; [key: string]: unknown };
+type OutcomePayload = { content?: string; components?: unknown[]; flags?: number | bigint; [key: string]: unknown };
 
 /**
  * Wraps the interaction's `reply` so its first new reply carries the
@@ -77,13 +86,16 @@ type Payload = { content?: string; components?: unknown[]; flags?: number | bigi
  */
 async function carryOutcomes(interaction: Interaction): Promise<void> {
   if (!interaction.isRepliable()) return;
-  const notices = await outcomeNotices(interaction.user.id).catch(() => undefined);
+  // Staging: while acting as a ghost, the ghost's outcomes, so one account sees what a newcomer is told.
+  const ghostId = actingAs(interaction.user.id);
+  const ghost = ghostId ? await prisma.person.findUnique({ where: { id: ghostId }, select: { discordId: true } }) : null;
+  const notices = await outcomeNotices(ghost?.discordId ?? interaction.user.id).catch(() => undefined);
   if (!notices) return;
   const original = interaction.reply.bind(interaction) as (payload: unknown) => Promise<unknown>;
   let carried = false;
   (interaction as { reply: unknown }).reply = async (payload: unknown) => {
     if (carried || typeof payload !== "object" || payload === null) return original(payload);
-    const p = payload as Payload;
+    const p = payload as OutcomePayload;
     const flags = Number(p.flags ?? 0);
     // Only a private reply carries them: an outcome is nobody else's business.
     if ((flags & MessageFlags.Ephemeral) === 0) return original(payload);
@@ -102,4 +114,43 @@ async function carryOutcomes(interaction: Interaction): Promise<void> {
     await notices.delivered().catch(() => undefined);
     return result;
   };
+}
+
+type Payload = { content?: string; components?: unknown[]; flags?: unknown } | string;
+
+function has(flags: unknown, flag: MessageFlags): boolean {
+  if (typeof flags === "number" || typeof flags === "bigint") return (BigInt(flags) & BigInt(flag)) !== 0n;
+  if (Array.isArray(flags)) return flags.some((f) => has(f, flag));
+  if (flags && typeof flags === "object" && "has" in flags && typeof flags.has === "function") return Boolean(flags.has(flag));
+  return false;
+}
+
+/** The payload with the footer at its end: a text block on a Components V2 message, a line under the content otherwise. */
+export function withFooter(payload: Payload, footer: string, v2?: boolean): Payload {
+  const p = typeof payload === "string" ? { content: payload } : payload;
+  if (v2 ?? has(p.flags, MessageFlags.IsComponentsV2)) {
+    return { ...p, components: [...(p.components ?? []), new TextDisplayBuilder().setContent(footer)] };
+  }
+  return { ...p, content: p.content ? `${p.content}\n${footer}` : footer };
+}
+
+/**
+ * Wraps the interaction's private replies so each ends with the footer:
+ * replies and follow-ups sent ephemerally, and updates of a message that is
+ * itself private (never a channel post such as the Join post).
+ */
+function addFooter(interaction: Interaction, footer: string): void {
+  const i = interaction as unknown as Record<string, unknown> & { message?: { flags?: unknown } | null };
+  const wrap = (name: string, when: (p: Payload) => boolean, v2?: () => boolean | undefined) => {
+    const original = i[name];
+    if (typeof original !== "function") return;
+    i[name] = (payload: Payload, ...rest: unknown[]) =>
+      original.call(interaction, when(payload) ? withFooter(payload, footer, v2?.()) : payload, ...rest);
+  };
+  const ephemeral = (p: Payload) => typeof p !== "string" && has(p.flags, MessageFlags.Ephemeral);
+  const privateMessage = () => has(i.message?.flags, MessageFlags.Ephemeral);
+  wrap("reply", ephemeral);
+  wrap("followUp", ephemeral);
+  // An update keeps the message's own V2 flag even when the payload leaves it out.
+  wrap("update", privateMessage, () => (has(i.message?.flags, MessageFlags.IsComponentsV2) ? true : undefined));
 }

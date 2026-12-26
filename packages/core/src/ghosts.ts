@@ -11,6 +11,7 @@ const TEST_TEAM = "Test Team";
 import type { Person, TeamMemberType, WowClass } from "./generated/prisma/client.js";
 import { SPECS } from "./specs.js";
 import { characterNameKey, claimNamesInGuild, cleanCharacterName } from "./characters.js";
+import { PENDING_PER_GUILD, TooManyRequests, requestToJoin } from "./joins.js";
 
 // Ghost test raiders (C6): pretend players, only ever on staging, so views can
 // be tried at full size. A ghost is a Person with isTest set and a Discord id
@@ -391,7 +392,19 @@ export async function removeGhosts(
     },
     select: { id: true },
   });
-  const ids = ghosts.map((g) => g.id);
+  // Ghost visitors from /ghosts be who never asked belong to no guild, so
+  // removing every ghost takes them too.
+  // Only those made from this guild (their ghosts.actAs or ghosts.add entry names it).
+  const madeHere = input.teamId
+    ? []
+    : await prisma.auditLog.findMany({ where: { guildId: input.guildId, action: { in: ["ghosts.actAs", "ghosts.add"] } }, select: { targetIds: true } });
+  const guildless = madeHere.length
+    ? await prisma.person.findMany({
+        where: { id: { in: madeHere.flatMap((a) => a.targetIds) }, isTest: true, forgottenAt: null, guildMembers: { none: {} } },
+        select: { id: true },
+      })
+    : [];
+  const ids = [...ghosts, ...guildless].map((g) => g.id);
   if (ids.length === 0) return 0;
 
   return withAudit(
@@ -424,6 +437,16 @@ export async function removeGhosts(
       }
       return ids.length;
     },
+  );
+}
+
+/** Forgets a ghost who never got into a guild (its request lost the race for the last pending place). */
+async function forgetGuildlessGhost(actor: Actor, guildId: string, id: string): Promise<void> {
+  await withAudit(actor, { action: "ghosts.remove", guildId, subjectIds: [id], targetIds: [id], change: { count: 1 } }, (tx) =>
+    tx.person.updateMany({
+      where: { id, isTest: true, guildMembers: { none: {} } },
+      data: { forgottenAt: new Date(), discordId: `${GHOST_PREFIX}${randomUUID()}` },
+    }),
   );
 }
 
@@ -494,4 +517,156 @@ export async function setUpTestGuild(
   const existing = await prisma.team.findFirst({ where: { guildId, removedAt: null }, orderBy: { createdAt: "asc" } });
   const team = existing ?? (await createTeam(directory, actor, { guildId, name: TEST_TEAM }));
   return { guildId, guildName: guild.name, teamId: team.id, teamName: team.name, madeGuild, madeTeam: !existing };
+}
+
+// ---------------------------------------------------------------- testing as a ghost
+
+/**
+ * Staging: one Discord account can play both sides of a workflow. `/ghosts be`
+ * makes the bot treat the caller as a ghost (a fresh visitor, or a ghost
+ * already in the guild), and `/ghosts ask` has ghosts ask to join, so an
+ * officer has requests to review. Both need ghosts.manage in a guild of the
+ * server, and both are audited.
+ */
+export class NotAGhost extends Error {
+  constructor() {
+    super("That isn't a ghost here.");
+    this.name = "NotAGhost";
+  }
+}
+
+/** The first guild of the server where the actor may manage ghosts; refuses (as for the oldest guild) when there's none. */
+async function ghostGuildFor(directory: MemberDirectory, actor: Actor, serverId: string): Promise<string> {
+  const guilds = await prisma.guild.findMany({ where: { serverId }, orderBy: { createdAt: "asc" }, select: { id: true } });
+  for (const g of guilds) if (await checkAccess(directory, actor, "ghosts.manage", { guildId: g.id })) return g.id;
+  await authorize(directory, actor, "ghosts.manage", { guildId: guilds[0]?.id ?? NIL_UUID });
+  throw new Error("unreachable");
+}
+
+const NIL_UUID = "00000000-0000-0000-0000-000000000000";
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const GHOST_VISITOR_NAME = "Ghost visitor";
+
+/**
+ * The ghost the caller will act as: the one named, which must be a live
+ * ghost who has been in one of this server's guilds, or else a fresh ghost
+ * visitor with no characters and no guild. Audited as `ghosts.actAs`, by the
+ * real person, naming the ghost.
+ */
+export async function ghostToBe(
+  directory: MemberDirectory,
+  actor: Actor,
+  input: { serverId: string; ghostId?: string },
+  env: Env = process.env,
+  lockPath: string = GHOST_LOCK_PATH,
+): Promise<Person> {
+  if (!ghostsAllowed(env, lockPath)) throw new GhostsNotAllowed();
+  const guildId = await ghostGuildFor(directory, actor, input.serverId);
+  const ghostId = input.ghostId === undefined ? undefined : UUID.test(input.ghostId) ? input.ghostId : NIL_UUID;
+  return withAudit(
+    actor,
+    (ghost: Person) => ({ action: "ghosts.actAs", guildId, subjectIds: [ghost.id], targetIds: [ghost.id], change: { fresh: ghostId === undefined } }),
+    async (tx) => {
+      if (ghostId === undefined) {
+        return tx.person.create({ data: { discordId: `${GHOST_PREFIX}${randomUUID()}`, displayName: GHOST_VISITOR_NAME, isTest: true } });
+      }
+      const ghost = await tx.person.findFirst({
+        where: { id: ghostId, isTest: true, forgottenAt: null, guildMembers: { some: { guild: { serverId: input.serverId } } } },
+      });
+      if (!ghost) throw new NotAGhost();
+      return ghost;
+    },
+  );
+}
+
+/** The live ghosts of a server's guilds, for the `/ghosts be` picker: main character's name (or display name) and status. */
+export async function ghostsInServer(serverId: string) {
+  const rows = await prisma.person.findMany({
+    where: { isTest: true, forgottenAt: null, guildMembers: { some: { guild: { serverId } } } },
+    select: {
+      id: true,
+      displayName: true,
+      characters: { where: { removedAt: null }, orderBy: { createdAt: "asc" }, take: 1, select: { firstName: true, lastName: true } },
+      guildMembers: { where: { guild: { serverId } }, select: { status: true, guild: { select: { name: true } } } },
+    },
+    orderBy: { createdAt: "desc" },
+    take: 200,
+  });
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.characters[0] ? `${r.characters[0].firstName} ${r.characters[0].lastName}` : r.displayName,
+    memberships: r.guildMembers.map((m) => ({ guildName: m.guild.name, status: m.status })),
+  }));
+}
+
+const GHOST_NOTES = [
+  "Hi! Raided as main tank last tier, happy to heal too.",
+  "Found you through a friend.\nI can make most raid nights.",
+  "Returning player, still gearing up.",
+];
+
+/**
+ * Has `count` new ghosts ask to join the guild, each with one character from
+ * the full-40 mix, through E3's own requestToJoin (so every rule applies and
+ * each request is audited as the ghost's own). Most ask as Raiders, every
+ * third as a Freelancer, and every other one leaves a note. Stops early,
+ * without failing, when the guild's pending limit is reached. Returns the
+ * ghosts who asked.
+ */
+export async function ghostsAskToJoin(
+  directory: MemberDirectory,
+  actor: Actor,
+  input: { guildId: string; serverId: string; count: number; seed?: number | string },
+  env: Env = process.env,
+  lockPath: string = GHOST_LOCK_PATH,
+): Promise<Person[]> {
+  if (!ghostsAllowed(env, lockPath)) throw new GhostsNotAllowed();
+  if (!Number.isInteger(input.count) || input.count < 1 || input.count > GHOST_BATCH_LIMIT) {
+    throw new RangeError(`Make between 1 and ${GHOST_BATCH_LIMIT} ghosts at a time.`);
+  }
+  await authorize(directory, actor, "ghosts.manage", { guildId: input.guildId });
+  const plans = presetPlans("full40");
+  const seed = input.seed ?? Date.now();
+  const asked: Person[] = [];
+  // Each ghost is made just before it asks, so stopping early leaves none behind.
+  for (let i = 0; i < input.count; i++) {
+    if ((await prisma.guildMember.count({ where: { guildId: input.guildId, status: "PENDING" } })) >= PENDING_PER_GUILD) break;
+    const { person, name } = await withAudit(
+      actor,
+      (made: { person: Person }) => ({
+        action: "ghosts.add",
+        guildId: input.guildId,
+        subjectIds: [made.person.id],
+        targetIds: [made.person.id],
+        change: { preset: "visitors", count: 1 },
+      }),
+      async (tx) => {
+        // The same seed walks the same names, skipping those taken by now (the batch's earlier ghosts included).
+        const name = nameMaker(seed, await guildNames(tx, input.guildId))();
+        const person = await tx.person.create({
+          data: { discordId: `${GHOST_PREFIX}${randomUUID()}`, displayName: name.firstName, isTest: true },
+        });
+        return { person, name };
+      },
+    );
+    const plan = plans[(i * 7) % plans.length].main;
+    try {
+      await requestToJoin(withGhosts(directory, env), { kind: "person", person }, {
+        guildId: input.guildId,
+        fromServerId: input.serverId,
+        commitment: i % 3 === 2 ? "WHEN_FREE" : "EVERY_RAID",
+        note: i % 2 === 0 ? GHOST_NOTES[(i / 2) % GHOST_NOTES.length] : undefined,
+        character: { ...name, wowClass: plan.wowClass, main: plan.mainSpec, off: plan.offSpec },
+      });
+    } catch (err) {
+      // Lost a race for the last pending place: forget the ghost that couldn't ask.
+      if (err instanceof TooManyRequests && err.scope === "guild") {
+        await forgetGuildlessGhost(actor, input.guildId, person.id);
+        break;
+      }
+      throw err;
+    }
+    asked.push(person);
+  }
+  return asked;
 }

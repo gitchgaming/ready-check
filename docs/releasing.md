@@ -200,6 +200,24 @@ the same names), `/ghosts list` and `/ghosts remove`. Ghosts are never
 mentioned, pinged or messaged, and a removed ghost is forgotten like a real
 "forget me".
 
+To try both sides of a workflow from one Discord account (officers of a
+guild in the server):
+
+- `/ghosts be` makes you a new ghost visitor, with no characters and no
+  guild; `/ghosts be ghost:` picks a ghost already in one of the server's
+  guilds. From then on `/join`, its buttons and every other command treat
+  you as that ghost (`apps/bot/src/lib/people.ts`), while `/ghosts` itself
+  still knows it's you. `/ghosts be-me`, or any deploy or restart, makes you
+  yourself again (the choice lives only in memory). Every private reply
+  ends with "👻 Acting as …" meanwhile. Choosing a ghost is audited as
+  `ghosts.actAs`, by you, naming the ghost; what the ghost then does is
+  audited as the ghost. The site is never affected. A new visitor shows in
+  the `ghost:` picker once it has asked to join, and `/ghosts remove` (no
+  team) forgets the ones that never did.
+- `/ghosts ask count:` has new ghosts ask to join a guild through `/join`'s
+  own rules (a character each, some Freelancers, some notes), so there are
+  requests to review as an officer.
+
 The characters migration (`20261224020000_characters`, E1) deletes every
 ghost's characters, since SQL can't compute their name keys. After it reaches
 staging, run `/ghosts remove` then `/ghosts add` to rebuild the pool; ghosts
