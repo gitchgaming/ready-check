@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { SlashCommandBuilder, type ChatInputCommandInteraction } from "discord.js";
 import { prisma } from "@ready-check/core/db.js";
-import { approveRequest, requestToJoin, resetJoinAttempts, withdrawRequest } from "@ready-check/core/joins.js";
+import { approveRequest, declineRequest, requestToJoin, resetJoinAttempts, withdrawRequest } from "@ready-check/core/joins.js";
 import { createCharacter } from "@ready-check/core/characters.js";
 import { updateGuildSettings } from "@ready-check/core/guilds.js";
 import type { Actor } from "@ready-check/core/accessControl.js";
@@ -486,5 +486,91 @@ describe("QA: the outcome", () => {
     await sweepJoinPosts(client, SERVER);
     await settle();
     expect(dmsOf(client).get(ASKER)).toHaveLength(1);
+  });
+});
+
+// ---------------------------------------------------------------- a DM a restart cut off
+
+describe("QA: the startup DM", () => {
+  /** A decision made while no listener runs, as if the bot restarted before its DM. */
+  async function decidedWhileDown(how: "approve" | "decline" = "decline") {
+    const r = await ask();
+    stop?.();
+    stop = undefined;
+    const input = { memberId: r.id, requestedAt: r.requestedAt.getTime() };
+    if (how === "approve") await approveRequest(directory, as(officer), { ...input, type: "TRIAL" });
+    else await declineRequest(directory, as(officer), { ...input, askAgain: "now" });
+    await settle();
+    expect(dmsOf(client).get(ASKER)).toBeUndefined();
+    expect((await row()).outcomeUnseen).toBe(true);
+  }
+
+  it("the sweep sends it once, and a second sweep sends nothing more", async () => {
+    setup();
+    await decidedWhileDown();
+    await sweepJoinPosts(client, SERVER);
+    await settle();
+    expect(dmsOf(client).get(ASKER)).toHaveLength(1);
+    expect(payloadText(dmsOf(client).get(ASKER)![0] as never)).toContain("was declined");
+    expect((await row()).outcomeUnseen).toBe(false);
+    await sweepJoinPosts(client, SERVER);
+    await settle();
+    expect(dmsOf(client).get(ASKER)).toHaveLength(1);
+  });
+
+  it("is sent even when the guild has no officer channel (so the request was never posted)", async () => {
+    setup();
+    await prisma.guild.update({ where: { id: guild.id }, data: { alertsChannelId: null } });
+    await decidedWhileDown("approve");
+    expect((await row()).requestMessageId).toBeNull();
+    await sweepJoinPosts(client, SERVER);
+    await settle();
+    expect(dmsOf(client).get(ASKER)).toHaveLength(1);
+  });
+
+  it("with DMs closed it stays waiting for their next reply, and the post says so", async () => {
+    setup({ closedDms: [ASKER] });
+    await decidedWhileDown();
+    await sweepJoinPosts(client, SERVER);
+    await settle();
+    expect((await row()).outcomeUnseen).toBe(true);
+    expect(payloadText(latest())).toContain("They couldn't be reached by DM.");
+  });
+
+  it("isn't sent for a decision more than a day old", async () => {
+    setup();
+    await decidedWhileDown();
+    await prisma.guildMember.updateMany({ where: { personId: asker.id }, data: { decidedAt: new Date(Date.now() - 25 * 60 * 60 * 1000) } });
+    await sweepJoinPosts(client, SERVER);
+    await settle();
+    expect(dmsOf(client).get(ASKER)).toBeUndefined();
+  });
+
+  it("an auto-approval is never DMed by the sweep", async () => {
+    setup();
+    await updateGuildSettings(directory, as(leader), guild.id, { autoApprove: true });
+    await ask();
+    await sweepJoinPosts(client, SERVER);
+    await settle();
+    expect(dmsOf(client).get(ASKER)).toBeUndefined();
+  });
+
+  it("a sweep of another server sends nothing", async () => {
+    setup();
+    await decidedWhileDown();
+    await sweepJoinPosts(client, "222222222222222222");
+    await settle();
+    expect(dmsOf(client).get(ASKER)).toBeUndefined();
+  });
+});
+
+describe("QA: a second press names the outcome", () => {
+  it("says who declined them", async () => {
+    setup();
+    await ask();
+    const stale = idFor("approve");
+    await submit("decline", { reason: null, askAgain: "now" });
+    const again = await press("approve", LEADER, stale);
+    expect(payloadText(again.replies[0])).toContain(`${OFFICER} already declined them.`);
   });
 });
