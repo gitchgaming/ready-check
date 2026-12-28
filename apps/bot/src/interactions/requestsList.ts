@@ -75,7 +75,7 @@ export async function handleRequestsList(interaction: MessageComponentInteractio
   const [action, guildId = "", pageText = "0", ...extra] = interaction.customId.slice(REQ_LIST_PREFIX.length).split(":") as [ListAction, string?, string?];
   const shown = /^\d{1,3}$/.test(pageText) ? Number(pageText) : 0;
   const known = ["prev", "next", "refresh", "guild"].includes(action) && extra.length === 0;
-  if (!known) return void (await interaction.update(strip(requestsNotice("Something went wrong handling that."))));
+  if (!known) return void (await interaction.update(strip(requestsNotice(REQ_LIST_TEXT.wentWrong))));
   if (action === "guild") {
     const value = interaction.isStringSelectMenu() ? (interaction.values[0] ?? "") : "";
     return void (await interaction.update(strip(await drawList(interaction, value, 0))));

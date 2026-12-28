@@ -191,8 +191,10 @@ Vite 8 with Tailwind 4, in the bot's own process.
 - `apps/bot/src/lib/` — `memberDirectory.ts` (also `siteDirectory`),
   `joinPosts.ts` (E4: each join request's post in the officer channel,
   redrawn from current state, the outcome DM and the reply notice;
-  `escapeNote`, which escapes what people type so masked links, headings,
-  lists and `-#` never format),
+  `escapeNote` and `escapeName`, which escape what people type and every
+  name so masked links, headings, lists and `-#` never format; every `[`
+  and `]` is escaped, as discord.js's maskedLink option catches only the
+  first link on a line),
   `siteAccessWatch.ts` (ends site sessions on Discord events, D4),
   `serverChanges.ts` (announces Discord changes in listed, warm servers, D6),
   `intents.ts` (`BOT_INTENTS`: Guilds, GuildMembers, GuildModeration for

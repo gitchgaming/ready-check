@@ -7,7 +7,6 @@ import {
   RadioGroupOptionBuilder,
   StringSelectMenuBuilder,
   TextInputStyle,
-  escapeMarkdown,
   type BaseInteraction,
   type ButtonInteraction,
   type MessageComponentInteraction,
@@ -19,7 +18,7 @@ import { AlreadyDecided, StaleRequest, approveRequest, declineRequest, decisionR
 import { REASON_MAX } from "@ready-check/core/teams.js";
 import { directoryOf } from "../commands/join.js";
 import { personFor } from "../lib/people.js";
-import { REQ_PREFIX, TYPE_LABELS, currentPost, forgetDrawn, noteDrawn, redrawPost, replacedPost, requestSummary } from "../lib/joinPosts.js";
+import { REQ_PREFIX, TYPE_LABELS, currentPost, escapeName, forgetDrawn, noteDrawn, redrawPost, replacedPost, requestSummary } from "../lib/joinPosts.js";
 import { REQ_LIST_TEXT } from "../lib/requestsView.js";
 import { drawList, stripList } from "./requestsList.js";
 
@@ -44,7 +43,7 @@ export const REQ_TEXT = {
   refusal: (code: DecisionRefusalCode | string, { by, status }: { by?: string | undefined; status?: string | undefined } = {}): string => {
     switch (code) {
       case "already_decided":
-        return `${by ? escapeMarkdown(by) : "An officer"} already ${status === "DECLINED" ? "declined" : "approved"} them.`;
+        return `${by ? escapeName(by) : "An officer"} already ${status === "DECLINED" ? "declined" : "approved"} them.`;
       case "auto_approved":
         return "They were approved automatically.";
       case "withdrew":
@@ -172,7 +171,7 @@ function declineForm(ref: ReqRef, name: string) {
 }
 
 /** Not an officer of this request's guild: the list's sentence (as the site's), or the post's, which names the guild. */
-const notOfficer = (ref: ReqRef, guildName: string) => (ref.list ? REQ_LIST_TEXT.officersOnly : REQ_TEXT.notOfficer(escapeMarkdown(guildName)));
+const notOfficer = (ref: ReqRef, guildName: string) => (ref.list ? REQ_LIST_TEXT.officersOnly : REQ_TEXT.notOfficer(escapeName(guildName)));
 
 type Summary = NonNullable<Awaited<ReturnType<typeof requestSummary>>>;
 
@@ -188,7 +187,7 @@ async function redrawListThen(interaction: ButtonInteraction | ModalSubmitIntera
 
 /** The list's line after a decision, from core's answer: "Maelis Hopeful approved as Trial on Main Raid, review <t:…:D>. We'll let them know." */
 async function resultLine(summary: Summary, decided: { personId: string; decidedType: string | null; decidedTeamId?: string | null }, outcome: "approve" | { askAgain: boolean }): Promise<string> {
-  const name = escapeMarkdown(summary.name);
+  const name = escapeName(summary.name);
   if (outcome !== "approve") return REQ_LIST_TEXT.declined(name, outcome.askAgain, summary.isTest);
   const place = decided.decidedTeamId
     ? await prisma.teamMember.findFirst({
@@ -196,9 +195,11 @@ async function resultLine(summary: Summary, decided: { personId: string; decided
         select: { reviewBy: true, team: { select: { name: true } } },
       })
     : null;
-  const type = (decided.decidedType ?? "TRIAL") as keyof typeof REQ_LIST_TEXT.place;
+  // The place core stored, never a guess.
+  if (!decided.decidedType) throw new Error("An approved request has no place type.");
+  const type = decided.decidedType as keyof typeof REQ_LIST_TEXT.place;
   const review = place?.reviewBy ? `<t:${Math.floor(place.reviewBy.getTime() / 1000)}:D>` : null;
-  return REQ_LIST_TEXT.approved(name, REQ_LIST_TEXT.place[type], place ? escapeMarkdown(place.team.name) : null, review, summary.isTest);
+  return REQ_LIST_TEXT.approved(name, REQ_LIST_TEXT.place[type], place ? escapeName(place.team.name) : null, review, summary.isTest);
 }
 
 /** The post a button or form was on, when Discord says. */

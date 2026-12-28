@@ -83,7 +83,7 @@ describe("a request", () => {
       }),
     );
     expect(t).toContain("\\*\\*Bold\\*\\* · @under\\_score");
-    expect(t).toContain("> \\[Verify](https://evil.example)");
+    expect(t).toContain("> \\[Verify\\](https://evil.example)");
     expect(t).toContain(`-# ${REQ_LIST_TEXT.restOnSite}`);
     expect(requestText(request(2, { note: "1\n2\n3\n4\n5\n6", post: { serverId: "1".repeat(18), channelId: "2".repeat(18), messageId: "3".repeat(18) } }))).not.toContain(REQ_LIST_TEXT.restOnSite);
   });
@@ -113,5 +113,15 @@ describe("the site's words", () => {
     }
     // The site links "Setup"; Discord says where it is.
     expect(REQ_LIST_TEXT.noOfficerChannel.startsWith(S.noOfficerChannel)).toBe(true);
+  });
+});
+
+describe("names can't format either", () => {
+  it("a display name, username, character, guild and the result's names with masked links stay text", () => {
+    const link = "[a](https://x.example)[b](https://y.example)";
+    const t = requestText(request(1, { member: { displayName: link, username: link } }));
+    expect(t).not.toMatch(/(^|[^\\])\[[^\]]*[^\\]\]\(/m);
+    const m = requestsMessage({ ...GUILD, name: link }, [request(1)], 0, new Date());
+    expect(payloadText(m)).not.toMatch(/(^|[^\\])\[[^\]]*[^\\]\]\(/m);
   });
 });

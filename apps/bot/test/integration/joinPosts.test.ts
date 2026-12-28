@@ -146,12 +146,22 @@ describe("the post", () => {
     await setup();
     await ask(["[Verify your account](https://evil.example/login)", "# Big", "-# small", "- item", "1. first"].join("\n"));
     const text = payloadText(latest());
-    expect(text).toContain("> \\[Verify your account](https://evil.example/login)");
+    expect(text).toContain("> \\[Verify your account\\](https://evil.example/login)");
     expect(text).toContain("> \\# Big");
     expect(text).toContain("> \\-# small");
     expect(text).toContain("> \\- item");
     expect(text).toContain("> 1\\. first");
     expect(text).not.toMatch(/(^|[^\\])\[Verify your account\]\(/m);
+  });
+
+  it("escapes every masked link on a line, the <…> form included", async () => {
+    await setup();
+    await ask("[one](https://a.example) and [two](https://b.example) [three](<https://c.example>)");
+    const text = payloadText(latest());
+    // No unescaped [ … ]( anywhere: each bracket carries its backslash.
+    expect(text).not.toMatch(/(^|[^\\])\[[^\]]*[^\\]\]\(/m);
+    expect(text).toContain("\\[two\\](https://b.example)");
+    expect(text).toContain("\\[three\\](<https://c.example>)");
   });
 
   it("posts nothing to a channel of another server", async () => {
