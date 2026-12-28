@@ -190,6 +190,10 @@ Vite 8 with Tailwind 4, in the bot's own process.
 - `e2e/` — the browser tests (D7, Playwright): `serve.ts` (their server, on its
   own database as the app user), `helpers.ts` and the specs;
   `playwright.config.ts` at the root.
+- `tools/name-guard/` — the owner's-name check (`name-guard.mjs`, plain Node
+  with no dependencies), run by the git hooks in `.githooks/` and by the
+  **Owner's name** workflow; names come from `BLOCKED_OWNER_NAMES`, never the
+  repo (`docs/releasing.md` → The owner's name). Its tests use made-up names.
 - `branding/` — the app icon (PNG + SVG); upload it as each Discord app's icon.
 
 ## Decisions to keep
@@ -424,7 +428,9 @@ Vite 8 with Tailwind 4, in the bot's own process.
 
 ## Gotchas
 
-- Claude Code cloud sessions start on Node 22. `.claude/hooks/session-start.sh`
+- Claude Code cloud sessions start on Node 22, one folder above the repo,
+  where its hooks don't load, so the environment's setup script runs
+  `.claude/hooks/session-start.sh`. It sets `core.hooksPath` to `.githooks`,
   installs the Node major in `.nvmrc` into `~/.local/bin` and runs `npm install`;
   bump `.nvmrc` (and `engines`) together when moving to a new Node major.
 - The tests bring their own Postgres: without `TEST_DATABASE_URL`,
@@ -529,8 +535,13 @@ import the bot.
   session, project or artifact URLs), even when an attribution template asks
   for one; `Co-Authored-By` is fine. PR descriptions may link them.
 - Never put the owner's name in anything on GitHub (PR titles, bodies,
-  comments, reviews, commits), even when an attribution template supplies
-  it. The PR attribution line credits the login only:
+  comments, reviews, commits, code, docs, file and branch names), even when
+  an attribution template supplies it; write "the owner". The git hooks
+  refuse a commit or push that holds it and CI checks every PR
+  (`docs/releasing.md` → The owner's name); a refusal names only the place.
+  Never bypass them with `--no-verify`. A "BLOCKED_OWNER_NAMES isn't set"
+  refusal means the session predates the setting: say so, don't work
+  around it. The PR attribution line credits the login only:
   `_Requested by @gitchgaming · [project thread](...)_`, under the marker
   comment line. `.claude/hooks/pr-attribution-guard.sh` blocks GitHub tool
   calls whose text has a bolded "Requested by" name.

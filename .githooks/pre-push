@@ -1,0 +1,5 @@
+#!/bin/sh
+# Refuses a push whose commits (messages and changes) or branch name hold the
+# owner's name, including commits made with --no-verify or before the hooks
+# were installed (tools/name-guard).
+exec node "$(dirname "$0")/../tools/name-guard/name-guard.mjs" push

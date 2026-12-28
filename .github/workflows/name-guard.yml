@@ -1,0 +1,39 @@
+# The second net for the owner's name (the first is the git hooks in
+# .githooks): every commit in the PR (messages, changes, file names), its
+# branch name, title and description. It reruns when the title or description
+# is edited. The names come from the BLOCKED_OWNER_NAMES secret and are never
+# printed; a match names only the place. See docs/releasing.md → The owner's name.
+name: Owner's name
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: name-guard-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  owner-name:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+      - name: Look for the owner's name
+        env:
+          BLOCKED_OWNER_NAMES: ${{ secrets.BLOCKED_OWNER_NAMES }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_BRANCH: ${{ github.event.pull_request.head.ref }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: node tools/name-guard/name-guard.mjs range "$BASE_SHA" "$HEAD_SHA"

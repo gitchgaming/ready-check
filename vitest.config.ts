@@ -16,7 +16,7 @@ export default defineConfig({
   test: {
     // Each workspace keeps its tests in its own test/; the shared harness
     // (database factories, discord.js fakes, the test world) is in test/.
-    include: ["packages/*/test/**/*.test.ts", "apps/*/test/**/*.test.ts"],
+    include: ["packages/*/test/**/*.test.ts", "apps/*/test/**/*.test.ts", "tools/*/test/**/*.test.ts"],
     // Each test file gets its own Postgres database, copied from a template that
     // globalSetup migrates once per run, so files run in parallel.
     globalSetup: ["test/globalSetup.ts"],
