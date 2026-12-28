@@ -307,6 +307,16 @@ function baseInteraction({ userId = "user-1", guild = null, officer = false, cha
       if (!recorded.replied) throw new Error("The reply to this interaction has not been sent or deferred.");
       recorded.followUps.push(payload);
     },
+    /** A deferred reply: "thinking…" until editReply; the edit is recorded as the reply. */
+    async deferReply() {
+      if (recorded.replied) throw new Error("Interaction has already been acknowledged.");
+      recorded.replied = true;
+      recorded.deferred = true;
+    },
+    async editReply(payload: unknown) {
+      if (!recorded.replied) throw new Error("The reply to this interaction has not been sent or deferred.");
+      recorded.replies.push(payload);
+    },
     async respond(choices: { name: string; value: string | number }[]) {
       recorded.responses.push(choices);
     },

@@ -1,13 +1,14 @@
 // TESTS AND PLAYWRIGHT ONLY (never built): the seed. It sets the database up
 // as the world's own people would, through core's audited functions and
 // every check they make: the owner creates each guild and maps its Guild
-// Leader role, the guild leader maps the Officer role.
+// Leader role, the guild leader maps the Officer role and seeds E5's pool.
 import type { MemberDirectory } from "@ready-check/core/accessControl.js";
 import { prisma } from "@ready-check/core/db.js";
 import { createGuild } from "@ready-check/core/guilds.js";
 import { mapGuildRole } from "@ready-check/core/guildRoles.js";
 import { personForDiscordUser } from "@ready-check/core/sessions.js";
-import { ALLOWED_SERVER_IDS, GUILD, PEOPLE, ROLE, type Who } from "./world.js";
+import { seedGuild } from "@ready-check/core/seed.js";
+import { ALLOWED_SERVER_IDS, GUILD, PEOPLE, ROLE, SERVER, seedDiscordId, type Who } from "./world.js";
 
 export type Seeded = { guildIds: { main: string; second: string }; personIds: Record<Who, string> };
 
@@ -41,6 +42,10 @@ export async function seed(directory: MemberDirectory): Promise<Seeded> {
   const main = await createGuild(directory, as("owner"), GUILD.main, options);
   await mapGuildRole(directory, as("owner"), { guildId: main.id, roleId: ROLE.leader, level: "GUILD_LEADER" });
   await mapGuildRole(directory, as("leader"), { guildId: main.id, roleId: ROLE.officer, level: "OFFICER" });
+
+  // E5: the realistic pool in the main guild, as the guild leader seeds it,
+  // as ordinary people (the step checks this is a local test database).
+  await seedGuild(directory, as("leader") as never, { guildId: main.id, serverId: SERVER.main, mode: { kind: "testWorld", discordIdFor: seedDiscordId } });
 
   const second = await createGuild(directory, as("owner"), GUILD.second, options);
   await mapGuildRole(directory, as("owner"), { guildId: second.id, roleId: ROLE.secondLeader, level: "GUILD_LEADER" });

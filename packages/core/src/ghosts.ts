@@ -4,7 +4,8 @@ import { prisma } from "./db.js";
 import { authorize, checkAccess, type Actor, type MemberDirectory } from "./accessControl.js";
 import { withAudit, type Tx } from "./audit.js";
 import { mapGuildRole } from "./guildRoles.js";
-import { createTeam, placeGhostInTx } from "./teams.js";
+import { createTeam, placeGhostInTx, removeTeam } from "./teams.js";
+import { seedTeamsToRemove } from "./seed.js";
 
 const TEST_GUILD = "Test Guild";
 const TEST_TEAM = "Test Team";
@@ -405,8 +406,14 @@ export async function removeGhosts(
       })
     : [];
   const ids = [...ghosts, ...guildless].map((g) => g.id);
-  if (ids.length === 0) return 0;
+  const removed = ids.length === 0 ? 0 : await forgetGhosts(actor, input, ids);
+  // E5: the seed's own teams go too, through removeTeam's check and audit,
+  // when only ghosts were ever placed on them (seedTeamsToRemove).
+  if (!input.teamId) for (const teamId of await seedTeamsToRemove(input.guildId)) await removeTeam(directory, actor, teamId);
+  return removed;
+}
 
+async function forgetGhosts(actor: Actor, input: { guildId: string; teamId?: string }, ids: string[]): Promise<number> {
   return withAudit(
     actor,
     {
