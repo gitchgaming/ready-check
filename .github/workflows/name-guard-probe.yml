@@ -63,3 +63,17 @@ jobs:
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
         run: node tools/name-guard/name-guard.mjs range "$BASE_SHA" "$HEAD_SHA"
+      - name: Describe the secret's shape (no values)
+        if: always()
+        env:
+          BLOCKED_OWNER_NAMES: ${{ secrets.BLOCKED_OWNER_NAMES }}
+        run: |
+          node -e '
+            const raw = process.env.BLOCKED_OWNER_NAMES ?? "";
+            const entries = raw.split(/[,;\n\r]+/).map((e) => e.trim()).filter(Boolean);
+            console.log("length", raw.length, "entries", entries.length);
+            console.log("lengths", entries.map((e) => e.length).join(" "));
+            console.log("entries with a space", entries.filter((e) => /\s/.test(e)).length);
+            console.log("has the test word as its own entry", entries.some((e) => e.toLowerCase() === "qorvexilla"));
+            console.log("has the test word anywhere", raw.toLowerCase().includes("qorvexilla"));
+          '
