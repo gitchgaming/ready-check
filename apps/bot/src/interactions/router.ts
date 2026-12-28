@@ -1,6 +1,7 @@
 import { ContainerBuilder, MessageFlags, TextDisplayBuilder, type Client, type Interaction } from "discord.js";
 import { commands, type Command } from "../commands/index.js";
 import * as join from "../commands/join.js";
+import * as roster from "../commands/roster.js";
 import { handleRequest } from "./joinRequests.js";
 import { REQ_PREFIX, outcomeNotices } from "../lib/joinPosts.js";
 import { actingFooter } from "../lib/people.js";
@@ -56,6 +57,12 @@ export async function routeInteraction(
     // The officers' Approve and Decline, and their forms (E4).
     if ((interaction.isMessageComponent() || interaction.isModalSubmit()) && interaction.customId.startsWith(REQ_PREFIX)) {
       await handleRequest(interaction);
+      return;
+    }
+
+    // /roster's Previous, Next, Refresh and team dropdown (E6.2).
+    if (interaction.isMessageComponent() && interaction.customId.startsWith(roster.ROSTER_PREFIX)) {
+      await roster.handleComponent(interaction);
       return;
     }
 

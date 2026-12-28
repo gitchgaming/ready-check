@@ -180,7 +180,7 @@ function TeamRoster({ guildId, teamId, control }: { guildId: string; teamId: str
             <h4 id={headingId} className="text-lg font-semibold">
               {`${T.group[type]} (${group.length})`}
             </h4>
-            <ul className="grid grid-cols-1 gap-x-8 lg:grid-cols-2" aria-labelledby={headingId}>
+            <ul className="gap-x-8 lg:columns-2" aria-labelledby={headingId}>
               {group.map((place) => (
                 <Place key={place.teamMemberId} place={place} now={now} sharedFirstNames={sharedFirstNames} />
               ))}
@@ -198,7 +198,8 @@ function Place({ place, now, sharedFirstNames }: { place: RosterPlace; now: Date
   const main = mainOf(place);
   const alts = place.characters.filter((c) => c !== main);
   return (
-    <li className="flex flex-col gap-1 border-t border-zinc-800 py-3">
+    // break-inside-avoid: in two columns (filled left first, A to Z down each), a person never splits.
+    <li className="flex break-inside-avoid flex-col gap-1 border-t border-zinc-800 py-3">
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-medium">{main ? T.characterName(main.firstName, main.lastName) : place.displayName}</span>
         {place.type === "TRIAL" && <span className="rounded-full border border-sky-400 px-2 py-0.5 text-sm text-sky-200">{trialWeek(place.addedAt, now)}</span>}
