@@ -8,7 +8,7 @@ import { fetchHome, type ApiResult, type Person } from "../session.js";
 import { text } from "../text.js";
 import { getRoster, getTeams, type PlaceType, type RosterData, type RosterPlace, type TeamsData } from "./api.js";
 import { getRequests } from "../requests/api.js";
-import { alsoOnLine, altLine, rolesLine, summaryLine, trialWeek } from "./wording.js";
+import { alsoOnLine, altLine, limitedLine, rolesLine, summaryLine, trialWeek } from "./wording.js";
 
 // E6.1: a team's roster, for officers (roster.view) until E10. The guild and
 // team live in the address bar; live updates refetch through the guild's
@@ -229,6 +229,7 @@ function Place({ place, now, sharedFirstNames }: { place: RosterPlace; now: Date
             {altLine(alt, main, { className: T.className[alt.class], fullMain: sharedFirstNames.has(main.firstName) })}
           </p>
         ))}
+      {place.limitedTo && place.limitedTo.length > 0 && <p className="text-sm text-zinc-300">{limitedLine(place.limitedTo)}</p>}
       {(place.alsoOn ?? []).map((a) => (
         <p key={`${a.teamName}-${a.type}`} className="text-sm text-zinc-400">
           {alsoOnLine(a)}

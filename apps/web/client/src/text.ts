@@ -1,5 +1,12 @@
 // Every word the site shows people lives here, so wording stays consistent and
 // can be reviewed in one place (phase 0c rule: user-facing text in one place).
+/** "A", "A and B", "A, B and C": the same on both doors (the bot's rosterView). */
+export function listNames(names: string[] | string): string {
+  if (!Array.isArray(names)) return names;
+  if (names.length <= 1) return names[0] ?? "";
+  return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+}
+
 export const text = {
   appName: "Ready Check",
   tagline: "Raid rosters and attendance for your guild.",
@@ -151,6 +158,8 @@ export const text = {
     freelancersLine: "Freelancers can join any of the guild's teams.",
     /** "Also Raider on Alt Raid (Healbot Stormborn)" */
     alsoOn: (place: string, team: string, main: string | null) => `Also ${place} on ${team}${main ? ` (${main})` : ""}`,
+    /** A limited Freelancer's teams: "Freelancer · Main Raid only", "… · Main Raid and Alt Raid only", "… · A, B and C only". */
+    limitedTo: (teams: string[] | string) => `Freelancer · ${listNames(teams)} only`,
     reviewDue: "Review due",
     characterName: (first: string, last: string) => `${first} ${last}`,
     /** "Paladin · Holy · off Protection" */

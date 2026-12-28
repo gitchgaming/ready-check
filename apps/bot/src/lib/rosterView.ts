@@ -54,6 +54,17 @@ export function alsoOnLine(a: { type: keyof typeof PLACE_NAME; teamName: string;
   return `Also ${PLACE_NAME[a.type]} on ${a.teamName}${a.mainName ? ` (${a.mainName})` : ""}`;
 }
 
+/** "A", "A and B", "A, B and C", as the site's listNames. */
+export function listNames(names: string[]): string {
+  if (names.length <= 1) return names[0] ?? "";
+  return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+}
+
+/** "Freelancer · Main Raid only": a limited Freelancer's chosen teams, as the site's limitedLine. */
+export function limitedLine(teams: string[]): string {
+  return `Freelancer · ${listNames(teams)} only`;
+}
+
 /** "Trial, week N": whole weeks since the place started, plus one; a start in the future is week 1. */
 export function trialWeek(addedAt: Date | string, now: Date): string {
   const days = Math.floor((now.getTime() - new Date(addedAt).getTime()) / DAY);
@@ -99,7 +110,8 @@ function personLines(e: RosterEntry, now: Date, shared: Set<string>): string {
   if (e.reviewDue) parts.push("**⚠ Review due**");
   const alts = e.characters.filter((c) => c !== main).map((alt) => `↳ ${escapeMarkdown(altLine(alt, main, { className: CLASS_NAME[alt.class], fullMain: shared.has(main.firstName) }))}`);
   const also = (e.alsoOn ?? []).map((a) => `-# ${escapeMarkdown(alsoOnLine(a))}`);
-  return [parts.join(" · "), ...alts, ...also].join("\n");
+  const limit = e.limitedTo && e.limitedTo.length > 0 ? [`-# ${escapeMarkdown(limitedLine(e.limitedTo))}`] : [];
+  return [parts.join(" · "), ...alts, ...limit, ...also].join("\n");
 }
 
 export type RosterTeam = { id: string; name: string; guildName: string; counts: Counts };

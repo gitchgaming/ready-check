@@ -43,18 +43,20 @@ model Person {
   isTest      Boolean   @default(false)
   createdAt   DateTime  @default(now())
 
-  sessions         Session[]
-  characters       Character[]
-  guildMembers     GuildMember[]     @relation("member")
-  decidedMembers   GuildMember[]     @relation("decidedBy")
-  teamMembers      TeamMember[]      @relation("member")
-  addedTeamMembers TeamMember[]      @relation("addedBy")
-  endedTeamMembers TeamMember[]      @relation("endedBy")
-  removedMembers   GuildMember[]     @relation("removedBy")
-  freelancerIn     GuildFreelancer[] @relation("freelancer")
-  addedFreelancers GuildFreelancer[] @relation("freelancerAddedBy")
-  endedFreelancers GuildFreelancer[] @relation("freelancerEndedBy")
-  mappedRoles      GuildRole[]
+  sessions             Session[]
+  characters           Character[]
+  guildMembers         GuildMember[]         @relation("member")
+  decidedMembers       GuildMember[]         @relation("decidedBy")
+  teamMembers          TeamMember[]          @relation("member")
+  addedTeamMembers     TeamMember[]          @relation("addedBy")
+  endedTeamMembers     TeamMember[]          @relation("endedBy")
+  removedMembers       GuildMember[]         @relation("removedBy")
+  freelancerIn         GuildFreelancer[]     @relation("freelancer")
+  addedFreelancers     GuildFreelancer[]     @relation("freelancerAddedBy")
+  endedFreelancers     GuildFreelancer[]     @relation("freelancerEndedBy")
+  addedFreelancerTeams GuildFreelancerTeam[] @relation("freelancerTeamAddedBy")
+  endedFreelancerTeams GuildFreelancerTeam[] @relation("freelancerTeamEndedBy")
+  mappedRoles          GuildRole[]
 }
 
 // One signed-in browser. Only a hash of the session id is stored.
@@ -103,12 +105,13 @@ model Guild {
   leaderConfirmsOfficers Boolean  @default(false)
   createdAt              DateTime @default(now())
 
-  roles          GuildRole[]
-  members        GuildMember[]
-  teams          Team[]
-  freelancers    GuildFreelancer[]
-  characterNotes GuildCharacterNote[]
-  nameClaims     CharacterNameClaim[]
+  roles           GuildRole[]
+  members         GuildMember[]
+  teams           Team[]
+  freelancers     GuildFreelancer[]
+  freelancerTeams GuildFreelancerTeam[]
+  characterNotes  GuildCharacterNote[]
+  nameClaims      CharacterNameClaim[]
 
   @@unique([serverId, name])
 }
@@ -202,9 +205,10 @@ model Team {
   // restoreTeam can bring it back.
   removedAt DateTime?
 
-  guild            Guild             @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  guild            Guild                 @relation(fields: [guildId], references: [id], onDelete: Cascade)
   members          TeamMember[]
   rosterCharacters RosterCharacter[]
+  freelancerTeams  GuildFreelancerTeam[]
 
   // Live teams' names are unique per guild ignoring capitals, even in a race.
   @@unique([guildId, nameKey], map: "team_name_key", where: raw("\"removedAt\" IS NULL"))
@@ -323,16 +327,52 @@ model GuildFreelancer {
   endedAt   DateTime?
   endedById String?         @db.Uuid
   endReason PlaceEndReason?
+  // Limited to the teams in GuildFreelancerTeam (the team limit). False means
+  // any team, with no active team rows: core keeps that rule.
+  limited   Boolean         @default(false)
 
-  guild   Guild   @relation(fields: [guildId], references: [id], onDelete: Cascade)
-  person  Person  @relation("freelancer", fields: [personId], references: [id])
-  addedBy Person? @relation("freelancerAddedBy", fields: [addedById], references: [id])
-  endedBy Person? @relation("freelancerEndedBy", fields: [endedById], references: [id])
+  guild   Guild                 @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  person  Person                @relation("freelancer", fields: [personId], references: [id])
+  teams   GuildFreelancerTeam[]
+  addedBy Person?               @relation("freelancerAddedBy", fields: [addedById], references: [id])
+  endedBy Person?               @relation("freelancerEndedBy", fields: [endedById], references: [id])
 
   @@unique([guildId, personId], map: "GuildFreelancer_active_key", where: raw("\"endedAt\" IS NULL"))
-  // The target of the team limit's same-guild link (next PR).
+  // The target of GuildFreelancerTeam's same-guild link.
   @@unique([id, guildId])
   @@index([personId])
+}
+
+// One team a limited guild Freelancer may sign up for. Both links stay in
+// one guild through composite keys; ended rows stay as history.
+model GuildFreelancerTeam {
+  id                String                   @id @default(uuid()) @db.Uuid
+  guildId           String                   @db.Uuid
+  guildFreelancerId String                   @db.Uuid
+  teamId            String                   @db.Uuid
+  addedById         String?                  @db.Uuid
+  addedAt           DateTime                 @default(now())
+  endedAt           DateTime?
+  endedById         String?                  @db.Uuid
+  endReason         FreelancerTeamEndReason?
+
+  guild      Guild           @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  freelancer GuildFreelancer @relation(fields: [guildFreelancerId, guildId], references: [id, guildId], onDelete: Cascade)
+  team       Team            @relation(fields: [teamId, guildId], references: [id, guildId], onDelete: Cascade)
+  addedBy    Person?         @relation("freelancerTeamAddedBy", fields: [addedById], references: [id])
+  endedBy    Person?         @relation("freelancerTeamEndedBy", fields: [endedById], references: [id])
+
+  @@unique([guildFreelancerId, teamId], map: "GuildFreelancerTeam_active_key", where: raw("\"endedAt\" IS NULL"))
+  @@index([teamId])
+}
+
+// Why a Freelancer's chosen team stopped counting.
+enum FreelancerTeamEndReason {
+  // Feature 4: an officer changed the list.
+  LIMIT_CHANGED
+  TEAM_REMOVED
+  // The Freelancer place ended, for any reason.
+  FREELANCER_ENDED
 }
 
 enum WowClass {

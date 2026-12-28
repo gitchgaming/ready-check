@@ -243,9 +243,12 @@ export async function removeTeam(directory: MemberDirectory, actor: Actor, teamI
     const team = await lockTeam(tx, id, "update");
     if (team.removedAt) throw new NothingToChange({ places: 0 });
     const places = await tx.teamMember.findMany({ where: { teamId: id, endedAt: null }, select: { id: true, personId: true } });
-    await lockPeople(tx, places.map((p) => p.personId));
+    const chosenBy = await tx.guildFreelancerTeam.findMany({ where: { teamId: id, endedAt: null }, select: { freelancer: { select: { personId: true } } } });
+    await lockPeople(tx, [...places.map((p) => p.personId), ...chosenBy.map((c) => c.freelancer.personId)]);
     const now = new Date();
     await tx.rosterCharacter.updateMany({ where: { teamId: id, endedAt: null }, data: { endedAt: now } });
+    // Limited Freelancers who chose it lose it; they stay limited, even with no team left.
+    await tx.guildFreelancerTeam.updateMany({ where: { teamId: id, endedAt: null }, data: { endedAt: now, endedById: by, endReason: "TEAM_REMOVED" } });
     await tx.teamMember.updateMany({
       where: { teamId: id, endedAt: null },
       data: { endedAt: now, endedById: by, endReason: "TEAM_REMOVED" },
@@ -309,7 +312,20 @@ export async function restoreTeam(directory: MemberDirectory, actor: Actor, team
       orderBy: [{ addedAt: "asc" }, { id: "asc" }],
       include: { person: { select: { displayName: true } } },
     });
-    await lockPeople(tx, ended.map((p) => p.personId));
+    // The Freelancer limits this removal ended (only those: same time, same reason).
+    const chosen = await tx.guildFreelancerTeam.findMany({
+      where: { teamId: id, endReason: "TEAM_REMOVED", endedAt: removedAt },
+      select: { id: true, guildFreelancerId: true, freelancer: { select: { personId: true } } },
+    });
+    // Every person first, in sorted order, before anything about them is read.
+    await lockPeople(tx, [...ended.map((p) => p.personId), ...chosen.map((c) => c.freelancer.personId)]);
+    for (const c of chosen) {
+      const f = await tx.guildFreelancer.findUnique({ where: { id: c.guildFreelancerId }, select: { endedAt: true, limited: true } });
+      // Only while that Freelancer place is still active and limited, and has no row for this team.
+      if (!f || f.endedAt || !f.limited) continue;
+      if (await tx.guildFreelancerTeam.findFirst({ where: { guildFreelancerId: c.guildFreelancerId, teamId: id, endedAt: null } })) continue;
+      await tx.guildFreelancerTeam.update({ where: { id: c.id }, data: { endedAt: null, endedById: null, endReason: null } });
+    }
     const restoredPeople: string[] = [];
     const switched: RestoreSwitched[] = [];
     const noFreeCharacter: RestoreResult["noFreeCharacter"] = [];
@@ -396,11 +412,17 @@ export interface TeamSummary {
   counts: { raiders: number; trials: number; freelancers: number };
 }
 
-/** The guild's active Freelancers, as person ids. */
-async function guildFreelancerIds(guildId: string): Promise<Set<string>> {
-  const rows = await prisma.guildFreelancer.findMany({ where: { guildId, endedAt: null }, select: { personId: true } });
-  return new Set(rows.map((r) => r.personId));
+/** The guild's active Freelancers, with the live teams a limited one chose. */
+async function guildFreelancers(guildId: string): Promise<{ personId: string; teams: Set<string> | null }[]> {
+  const rows = await prisma.guildFreelancer.findMany({
+    where: { guildId, endedAt: null },
+    select: { personId: true, limited: true, teams: { where: { endedAt: null }, select: { teamId: true } } },
+  });
+  return rows.map((r) => ({ personId: r.personId, teams: r.limited ? new Set(r.teams.map((t) => t.teamId)) : null }));
 }
+
+/** A guild Freelancer shows on a team when unlimited, or limited with that team chosen. */
+const freelancesFor = (teamId: string) => ({ OR: [{ limited: false }, { teams: { some: { teamId, endedAt: null } } }] });
 
 /** The guild's live teams with their counts. */
 export async function listTeams(directory: MemberDirectory, actor: Actor, guildId: string): Promise<TeamSummary[]> {
@@ -411,14 +433,15 @@ export async function listTeams(directory: MemberDirectory, actor: Actor, guildI
     where: { teamId: { in: teams.map((t) => t.id) }, endedAt: null },
     select: { teamId: true, type: true, personId: true },
   });
-  const freelancers = await guildFreelancerIds(id);
+  const freelancers = await guildFreelancers(id);
   const count = (teamId: string, type: TeamMemberType) => places.filter((p) => p.teamId === teamId && p.type === type).length;
   return teams.map((t) => {
     const here = new Set(places.filter((p) => p.teamId === t.id).map((p) => p.personId));
+    const listed = freelancers.filter((f) => !here.has(f.personId) && (f.teams === null || f.teams.has(t.id)));
     return {
       id: t.id,
       name: t.name,
-      counts: { raiders: count(t.id, "RAIDER"), trials: count(t.id, "TRIAL"), freelancers: [...freelancers].filter((p) => !here.has(p)).length },
+      counts: { raiders: count(t.id, "RAIDER"), trials: count(t.id, "TRIAL"), freelancers: listed.length },
     };
   });
 }
@@ -453,6 +476,8 @@ export interface RosterEntry {
   reviewDue: boolean;
   /** Their places on the guild's other live teams, with the main there. Only this guild's. */
   alsoOn: { type: TeamMemberType; teamName: string; mainName: string | null }[];
+  /** A limited guild Freelancer's live chosen teams in this guild, A to Z; null when they may sign up for any team (and for places). */
+  limitedTo: string[] | null;
   characters: RosterCharacterEntry[];
 }
 
@@ -491,8 +516,9 @@ export async function getRoster(directory: MemberDirectory, actor: Actor, teamId
   });
   const here = new Set(places.map((p) => p.personId));
   const freelancers = await prisma.guildFreelancer.findMany({
-    where: { guildId: team.guildId, endedAt: null },
+    where: { guildId: team.guildId, endedAt: null, ...freelancesFor(id) },
     include: {
+      teams: { where: { endedAt: null, team: { removedAt: null } }, select: { team: { select: { name: true, nameKey: true } } } },
       person: {
         select: {
           displayName: true,
@@ -540,6 +566,7 @@ export async function getRoster(directory: MemberDirectory, actor: Actor, teamId
     reviewBy: officer ? p.reviewBy : null,
     reviewDue: officer && p.type === "TRIAL" && p.reviewBy !== null && p.reviewBy <= endOfToday,
     alsoOn: alsoOn(p.personId),
+    limitedTo: null,
     characters: p.characters
       .sort((a, b) => Number(b.isMain) - Number(a.isMain) || a.addedAt.getTime() - b.addedAt.getTime())
       .map((rc) => characterEntry(rc.character, rc.isMain)),
@@ -562,6 +589,7 @@ export async function getRoster(directory: MemberDirectory, actor: Actor, teamId
       reviewBy: null,
       reviewDue: false,
       alsoOn: alsoOn(f.personId),
+      limitedTo: f.limited ? f.teams.map((t) => t.team).sort((a, b) => a.nameKey.localeCompare(b.nameKey, "en")).map((t) => t.name) : null,
       characters: f.person.characters.map((c) => characterEntry(c, false)),
     }));
   return [...placed, ...guildWide];
@@ -922,6 +950,10 @@ export async function removeFromGuild(
       await tx.rosterCharacter.updateMany({ where: { teamMemberId: { in: places.map((p) => p.id) }, endedAt: null }, data: { endedAt: now } });
       await tx.teamMember.updateMany({ where: { id: { in: places.map((p) => p.id) } }, data: { endedAt: now, endedById: by, endReason: "REMOVED_FROM_GUILD" } });
       // Their guild Freelancer place ends too (feature 3).
+      await tx.guildFreelancerTeam.updateMany({
+        where: { guildId, freelancer: { personId, endedAt: null }, endedAt: null },
+        data: { endedAt: now, endedById: by, endReason: "FREELANCER_ENDED" },
+      });
       await tx.guildFreelancer.updateMany({ where: { guildId, personId, endedAt: null }, data: { endedAt: now, endedById: by, endReason: "REMOVED_FROM_GUILD" } });
       await tx.guildMember.update({ where: { id: member.id }, data: { status: "LEFT", leftAt: now, removedById: by } });
       await releaseNamesInGuild(tx, personId, guildId);
