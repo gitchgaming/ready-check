@@ -9,7 +9,9 @@ import {
 } from "discord.js";
 import { onChange } from "@ready-check/core/changes.js";
 import {
+  PEOPLE_ACTIONS,
   POST_ACTIONS,
+  postedRequestsOf,
   forgetRequestPost,
   outcomeDelivered,
   recordRequestPost,
@@ -95,8 +97,15 @@ export interface DrawOptions {
   dmFailed?: boolean;
 }
 
+/** What a post says once its person is forgotten: no name, note or character, and no buttons. */
+export const FORGOTTEN_POST = "**This request is no longer waiting.** The person's details were removed.";
+
 /** The officers' post for one request, drawn from its current state. */
 export function drawPost(r: RequestForPost, options: DrawOptions = {}) {
+  if (r.forgotten) {
+    const box = new ContainerBuilder().addTextDisplayComponents((t) => t.setContent(`## Join request · ${escapeName(r.guildName)}\n${FORGOTTEN_POST}`));
+    return { components: [box], flags: MessageFlags.IsComponentsV2 as const, allowedMentions: NO_PINGS };
+  }
   const lines = [`## Join request · ${escapeName(r.guildName)}`];
   const many = r.characters.length > 1;
   r.characters.forEach((c, i) => {
@@ -336,7 +345,16 @@ export async function requestSummary(memberId: string) {
 /** Follows every request change; returns a function that stops. */
 export function startJoinPosts(client: Client): () => void {
   return onChange((event) => {
-    if (event.kind !== "record" || !(POST_ACTIONS as readonly string[]).includes(event.action)) return;
+    if (event.kind !== "record") return;
+    if ((PEOPLE_ACTIONS as readonly string[]).includes(event.action) && event.guildId) {
+      // One after another, so removing many people edits their posts at a pace Discord's limits allow.
+      const guildId = event.guildId;
+      const people = event.targetIds;
+      return enqueue(`people:${guildId}`, async () => {
+        for (const id of await postedRequestsOf(guildId, people)) await enqueue(id, () => sync(client, id, false));
+      });
+    }
+    if (!(POST_ACTIONS as readonly string[]).includes(event.action)) return;
     const memberId = event.targetIds[0];
     if (!memberId) return;
     const notify = event.action === "join.approve" || event.action === "join.decline";
