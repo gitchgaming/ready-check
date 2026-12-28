@@ -10,6 +10,11 @@
 # the secret. The PR's commits are fetched as data and only read with git;
 # nothing from them runs. (A PR that adds or changes this workflow is
 # checked by the copy on main, or not at all while main has none.)
+#
+# Only PRs from this repository get the secret. A fork could otherwise send
+# guessed names and learn the real ones from which lines fail, so a fork's PR
+# gets a step without the secret that always fails, never a skipped job
+# (a skipped required check counts as passing).
 name: Owner's name
 
 on:
@@ -37,12 +42,19 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 26
+      - name: Refuse a PR from a fork
+        if: github.event.pull_request.head.repo.full_name != github.repository
+        run: |
+          echo "::error title=Owner's name::This check runs only for branches in this repository. Push the branch here and open the PR from it."
+          exit 1
       - name: Fetch the PR's commits (as data, never checked out)
+        if: github.event.pull_request.head.repo.full_name == github.repository
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           REPO_URL: ${{ github.server_url }}/${{ github.repository }}
         run: git fetch --no-tags "$REPO_URL" "+refs/pull/$PR_NUMBER/head:refs/remotes/pr/head"
       - name: Look for the owner's name
+        if: github.event.pull_request.head.repo.full_name == github.repository
         env:
           BLOCKED_OWNER_NAMES: ${{ secrets.BLOCKED_OWNER_NAMES }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}

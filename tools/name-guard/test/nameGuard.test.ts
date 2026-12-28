@@ -271,6 +271,20 @@ describe("the pull request check", () => {
     expect(workflow).toMatch(/types: \[[^\]]*edited/);
   });
 
+  it("gives the secret only to PRs from this repository, and fails a fork's instead of skipping it", async () => {
+    const { readFileSync } = await import("node:fs");
+    const workflow = readFileSync(resolve(import.meta.dirname, "../../../.github/workflows/name-guard.yml"), "utf8");
+    const steps = workflow.split(/\n      - /).slice(1);
+    const sameRepo = "if: github.event.pull_request.head.repo.full_name == github.repository";
+    const secretSteps = steps.filter((step) => step.includes("secrets."));
+    expect(secretSteps).toHaveLength(1);
+    expect(secretSteps[0]).toContain(sameRepo);
+    const fork = steps.find((step) => step.includes("head.repo.full_name != github.repository"));
+    expect(fork).toContain("exit 1");
+    expect(fork).not.toContain("secrets.");
+    expect(workflow).not.toMatch(/^    if:/m); // no job-level condition that could skip it
+  });
+
   it("fails clearly when the secret is missing", () => {
     const head = sneak("src/a.ts", "a\n", "Add a");
     const result = range(base, head, {}, null);

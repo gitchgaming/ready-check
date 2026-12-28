@@ -437,7 +437,9 @@ also match ordinary words.
   again when the title or description is edited. It runs on
   `pull_request_target`, so the workflow and the checker are always main's
   copy and a PR can't change what sees the secret; the PR's commits are only
-  read with git. So a PR that adds or changes the check is checked by main's
+  read with git. Only PRs from branches in this repository get the secret; a
+fork's PR always fails the check, since guessed names and the failing lines
+would otherwise give the real ones away. So a PR that adds or changes the check is checked by main's
   copy, or, for the PR that added it, not at all on GitHub. The names come
   from the `BLOCKED_OWNER_NAMES` repository secret, which Actions hides in
   logs.
