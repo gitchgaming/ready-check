@@ -179,7 +179,9 @@ async function smallTargets(page: Page): Promise<string[]> {
     const out: string[] = [];
     const els = document.querySelectorAll("a[href], button, input, select, textarea, [role=option], [role=combobox], [tabindex]:not([tabindex='-1'])");
     for (const el of els) {
-      const r = el.getBoundingClientRect();
+      // A radio or checkbox is drawn at its usual size; its label row is what's tapped, so that's what's measured.
+      const box = el.tagName === "INPUT" && /^(radio|checkbox)$/.test(el.getAttribute("type") ?? "") ? ((el.closest("label") as El | null) ?? el) : el;
+      const r = box.getBoundingClientRect();
       if (r.width === 0 && r.height === 0) continue;
       const style = getComputedStyle(el);
       if (style.visibility === "hidden" || style.display === "none") continue;
