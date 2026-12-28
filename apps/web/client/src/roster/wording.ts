@@ -18,7 +18,17 @@ export function trialWeek(addedAt: Date | string, now: Date): string {
 }
 
 type Named = { firstName: string; lastName: string };
-/** "Shieldy Shieldheart, alt of Thalorindale" */
-export function altLine(alt: Named, main: Named): string {
-  return T.altOf(T.characterName(alt.firstName, alt.lastName), main.firstName);
+/**
+ * "Shieldy Shieldheart · Warrior, alt of Thalorindale": the main's first name,
+ * since their full name is on the line above, or the full name where two of
+ * the team's mains share a first name (`fullMain`).
+ */
+export function altLine(alt: Named, main: Named, options: { className?: string; fullMain?: boolean } = {}): string {
+  return T.altOf(T.characterName(alt.firstName, alt.lastName), options.className ?? null, options.fullMain ? T.characterName(main.firstName, main.lastName) : main.firstName);
+}
+
+/** "6 Tanks · 12 Healers · 24 Damage" from each person's roster main's role. */
+export function rolesLine(mainRoles: ("TANK" | "HEALER" | "DAMAGE" | null)[]): string {
+  const n = (r: string) => mainRoles.filter((x) => x === r).length;
+  return T.roles(n("TANK"), n("HEALER"), n("DAMAGE"));
 }

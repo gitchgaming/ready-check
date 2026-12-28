@@ -7,7 +7,7 @@ import { PAGES } from "../pages.js";
 import { fetchHome, type ApiResult, type Person } from "../session.js";
 import { text } from "../text.js";
 import { getRequests, getRoster, getTeams, type PlaceType, type RosterData, type RosterPlace, type TeamsData, type Waiting } from "./api.js";
-import { altLine, summaryLine, trialWeek } from "./wording.js";
+import { altLine, rolesLine, summaryLine, trialWeek } from "./wording.js";
 
 // E6.1: a team's roster, for officers (roster.view) until E10. The guild and
 // team live in the address bar; live updates refetch through the guild's
@@ -18,7 +18,7 @@ const GROUPS: PlaceType[] = ["RAIDER", "TRIAL", "FREE_LANCER"];
 const selectClass = "min-h-11 rounded-md border border-zinc-600 bg-zinc-900 px-3 text-zinc-100";
 
 export function RosterPage() {
-  return <Gate top open={(person, control) => <Roster person={person} control={control} />} />;
+  return <Gate top wide open={(person, control) => <Roster person={person} control={control} />} />;
 }
 
 function Loading() {
@@ -127,7 +127,7 @@ function GuildRoster({ guildId, teamId, control }: { guildId: string; teamId: st
       <Picker
         label={T.teamLabel}
         value={known ? picked : ""}
-        options={[...(known ? [] : [{ value: "", label: T.teamGone }]), ...data.teams.map((t) => ({ value: t.id, label: T.teamOption(t.name, people(t.counts)) }))]}
+        options={[...(known ? [] : [{ value: "", label: T.pickTeam }]), ...data.teams.map((t) => ({ value: t.id, label: T.teamOption(t.name, people(t.counts)) }))]}
         onChange={(team) => void navigate({ search: { guild: guildId, team } })}
       />
       <UpdatedJustNow guildId={guildId} />
@@ -161,14 +161,18 @@ function TeamRoster({ guildId, teamId, control }: { guildId: string; teamId: str
   if (result.status !== "ok") return result.status === "unreachable" || result.status === "busy" ? <Unreachable /> : <Loading />;
   const { team, roster: places }: RosterData = result.data;
   const now = new Date();
+  const firstNames = places.map((p) => mainOf(p)?.firstName).filter((n): n is string => n !== undefined);
+  const sharedFirstNames = new Set(firstNames.filter((n, i) => firstNames.indexOf(n) !== i));
   return (
     <section className="flex flex-col gap-4" aria-labelledby={`team-${team.id}`}>
       <h3 id={`team-${team.id}`} className="text-xl font-semibold">
         {team.name}
       </h3>
       <p className="text-zinc-300">{summaryLine(team.counts, team.name)}</p>
+      {places.length > 0 && <p className="text-zinc-300">{rolesLine(places.map((p) => mainOf(p)?.mainRole ?? null))}</p>}
       {GROUPS.map((type) => {
-        const group = places.filter((p) => p.type === type);
+        // Trials with a review due first: they're what an officer opens that group for.
+        const group = places.filter((p) => p.type === type).sort((a, b) => Number(b.reviewDue) - Number(a.reviewDue));
         if (group.length === 0) return null;
         const headingId = `group-${team.id}-${type}`;
         return (
@@ -176,9 +180,9 @@ function TeamRoster({ guildId, teamId, control }: { guildId: string; teamId: str
             <h4 id={headingId} className="text-lg font-semibold">
               {`${T.group[type]} (${group.length})`}
             </h4>
-            <ul className="flex flex-col" aria-labelledby={headingId}>
+            <ul className="grid grid-cols-1 gap-x-8 lg:grid-cols-2" aria-labelledby={headingId}>
               {group.map((place) => (
-                <Place key={place.teamMemberId} place={place} now={now} />
+                <Place key={place.teamMemberId} place={place} now={now} sharedFirstNames={sharedFirstNames} />
               ))}
             </ul>
           </section>
@@ -188,8 +192,10 @@ function TeamRoster({ guildId, teamId, control }: { guildId: string; teamId: str
   );
 }
 
-function Place({ place, now }: { place: RosterPlace; now: Date }) {
-  const main = place.characters.find((c) => c.isMain) ?? place.characters[0];
+const mainOf = (place: RosterPlace) => place.characters.find((c) => c.isMain) ?? place.characters[0];
+
+function Place({ place, now, sharedFirstNames }: { place: RosterPlace; now: Date; sharedFirstNames: Set<string> }) {
+  const main = mainOf(place);
   const alts = place.characters.filter((c) => c !== main);
   return (
     <li className="flex flex-col gap-1 border-t border-zinc-800 py-3">
@@ -203,7 +209,7 @@ function Place({ place, now }: { place: RosterPlace; now: Date }) {
       {main &&
         alts.map((alt) => (
           <p key={alt.id} className="text-sm text-zinc-400">
-            {altLine(alt, main)}
+            {altLine(alt, main, { className: T.className[alt.class], fullMain: sharedFirstNames.has(main.firstName) })}
           </p>
         ))}
     </li>

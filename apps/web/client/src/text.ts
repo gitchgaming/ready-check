@@ -72,9 +72,15 @@ export const text = {
     reviewDue: "Review due",
     characterName: (first: string, last: string) => `${first} ${last}`,
     /** "Paladin · Holy · off Protection" */
-    specs: (className: string, main: string | null, off: string | null) => [className, main, off ? `off ${off}` : null].filter(Boolean).join(" · "),
-    /** "Shieldy Shieldheart, alt of Thalorindale" */
-    altOf: (alt: string, mainFirstName: string) => `${alt}, alt of ${mainFirstName}`,
+    specs: (className: string, main: string | null, off: string | null) => [className, main, off ? `off-spec ${off}` : null].filter(Boolean).join(" · "),
+    /** "Shieldy Shieldheart · Warrior, alt of Thalorindale" (the main's full name where two mains share a first name). */
+    altOf: (alt: string, className: string | null, main: string) => `${[alt, className].filter(Boolean).join(" · ")}, alt of ${main}`,
+    /** "6 Tanks · 12 Healers · 24 Damage", from each person's roster main, leaving out a role of 0. */
+    roles: (tanks: number, healers: number, damage: number) =>
+      [tanks ? `${tanks} ${tanks === 1 ? "Tank" : "Tanks"}` : null, healers ? `${healers} ${healers === 1 ? "Healer" : "Healers"}` : null, damage ? `${damage} Damage` : null]
+        .filter(Boolean)
+        .join(" · "),
+    pickTeam: "Pick a team",
     // E3's waiting list, kept until E6.3's requests page.
     waitingTitle: "Waiting to join",
     waitingNone: "Nobody is waiting to join.",

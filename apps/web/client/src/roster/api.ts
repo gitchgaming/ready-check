@@ -5,7 +5,17 @@ import { fetchApi, fetchApiOrMissing, type ApiResult } from "../session.js";
 
 export type PlaceType = "RAIDER" | "TRIAL" | "FREE_LANCER";
 export type WowClass = "DRUID" | "HUNTER" | "MAGE" | "PALADIN" | "PRIEST" | "ROGUE" | "SHAMAN" | "WARLOCK" | "WARRIOR";
-export type RosterCharacter = { id: string; firstName: string; lastName: string; class: WowClass; main: string | null; off: string | null; isMain: boolean };
+export type SpecRole = "TANK" | "HEALER" | "DAMAGE";
+export type RosterCharacter = {
+  id: string;
+  firstName: string;
+  lastName: string;
+  class: WowClass;
+  main: string | null;
+  off: string | null;
+  mainRole: SpecRole | null;
+  isMain: boolean;
+};
 export type RosterPlace = {
   teamMemberId: string;
   personId: string;

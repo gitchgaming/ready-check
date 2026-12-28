@@ -23,9 +23,10 @@ import { text, type SignInFailureReason } from "./text.js";
 // gate that shows a page only to someone the site lets in (router.tsx
 // puts them on their paths).
 
-export function Layout({ children, top = false }: { children: ReactNode; top?: boolean }) {
+export function Layout({ children, top = false, wide = false }: { children: ReactNode; top?: boolean; wide?: boolean }) {
+  // wide (E6.1's roster): the phone column, widening from about 1024 px.
   return (
-    <main className={`mx-auto flex min-h-dvh max-w-md flex-col gap-6 px-6 py-12 ${top ? "" : "justify-center"}`}>
+    <main className={`mx-auto flex min-h-dvh ${wide ? "max-w-md lg:max-w-5xl" : "max-w-md"} flex-col gap-6 px-6 py-12 ${top ? "" : "justify-center"}`}>
       <header className="flex items-center gap-3">
         <img src="/icon.svg" alt="" width={48} height={48} className="rounded-lg" />
         <h1 className="text-3xl font-semibold">{text.appName}</h1>
@@ -53,7 +54,7 @@ export type GateControl = { busy: BusyControl; signedOut: () => void; reload: ()
  * Shows `open` only to someone the site lets in; everyone else gets the
  * signed-out page, "isn't open yet", or a busy or unreachable note.
  */
-export function Gate({ open, top = false }: { open: (person: Person, control: GateControl) => ReactNode; top?: boolean }) {
+export function Gate({ open, top = false, wide = false }: { open: (person: Person, control: GateControl) => ReactNode; top?: boolean; wide?: boolean }) {
   const [session, setSession] = useState<SessionState>({ status: "loading" });
   // Each load remounts the view, so the officer home fetches again.
   const [generation, setGeneration] = useState(0);
@@ -82,7 +83,7 @@ export function Gate({ open, top = false }: { open: (person: Person, control: Ga
   const starting = session.status === "closed" && session.reason === "starting";
   const live = session.status === "open" || starting;
   return (
-    <Layout top={top && session.status === "open"}>
+    <Layout top={top && session.status === "open"} wide={wide && session.status === "open"}>
       {live ? (
         <LiveUpdates
           onChange={starting ? () => load() : undefined}

@@ -352,7 +352,17 @@ export interface RosterEntry {
   reviewBy: Date | null;
   /** A Trial whose review date is the end of today or earlier, in the guild's timezone; false wherever reviewBy is hidden. */
   reviewDue: boolean;
-  characters: { id: string; firstName: string; lastName: string; class: Character["class"]; main: string | null; off: string | null; isMain: boolean }[];
+  characters: {
+    id: string;
+    firstName: string;
+    lastName: string;
+    class: Character["class"];
+    main: string | null;
+    off: string | null;
+    /** The main spec's role (E6.1's role counts). */
+    mainRole: CharacterSpec["role"] | null;
+    isMain: boolean;
+  }[];
 }
 
 /** A team's active places, roster main first. Never Discord ids, join notes or officer notes. */
@@ -397,6 +407,7 @@ export async function getRoster(directory: MemberDirectory, actor: Actor, teamId
         class: rc.character.class,
         main: spec(rc.character.specs, "MAIN"),
         off: spec(rc.character.specs, "OFF"),
+        mainRole: rc.character.specs.find((s) => s.slot === "MAIN")?.role ?? null,
         isMain: rc.isMain,
       })),
   }));
