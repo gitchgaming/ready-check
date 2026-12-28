@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@ready-check/core/db.js";
 import { declineRequest, requestToJoin, resetJoinAttempts, withdrawRequest } from "@ready-check/core/joins.js";
 import { updateGuildSettings } from "@ready-check/core/guilds.js";
+import { announce } from "@ready-check/core/changes.js";
+import { removeFromGuild } from "@ready-check/core/teams.js";
 import type { Actor } from "@ready-check/core/accessControl.js";
 import type { Guild, GuildMember, Person, Team } from "@ready-check/core/generated/prisma/client.js";
 import * as join from "../../src/commands/join.js";
@@ -214,6 +216,106 @@ describe("the post", () => {
     expect(ids(latest()).filter((i) => i.startsWith("rc-req:"))).toHaveLength(0);
   });
 
+  // Requests that end with no decision (staging's /ghosts remove, an officer
+  // removing someone pending): the post stops looking open.
+  it("removing a pending person from the guild edits the post: no longer waiting, no buttons", async () => {
+    await setup();
+    await ask();
+    await removeFromGuild(directory, as(leader), { guildId: guild.id, personId: asker.id });
+    await settle();
+    expect(channel.sent).toHaveLength(1);
+    expect(payloadText(latest())).toContain("**No longer waiting**");
+    expect(ids(latest()).filter((i) => i.startsWith("rc-req:"))).toHaveLength(0);
+  });
+
+  it("a forgotten person's post (a removed ghost) shows no name, note or character, and no buttons", async () => {
+    await setup();
+    await ask("Please let me in");
+    // What /ghosts remove does to a ghost: left, and forgotten.
+    await prisma.guildMember.updateMany({ where: { personId: asker.id }, data: { status: "LEFT", leftAt: new Date() } });
+    await prisma.person.update({ where: { id: asker.id }, data: { forgottenAt: new Date() } });
+    announce({ kind: "record", action: "ghosts.remove", guildId: guild.id, targetIds: [asker.id] });
+    await settle();
+    const text = payloadText(latest());
+    expect(text).toContain("The person's details were removed.");
+    for (const gone of ["Zul", "Ky", "Gitch", ASKER, "Please let me in", "Subtlety"]) expect(text).not.toContain(gone);
+    expect(ids(latest()).filter((i) => i.startsWith("rc-req:"))).toHaveLength(0);
+  });
+
+  it("removing an approved member leaves their decided post as it was", async () => {
+    await setup();
+    await ask();
+    await submit("approve", { type: "TRIAL", team: "none" });
+    const before = payloadText(latest());
+    const edits = post().payloads.length;
+    await removeFromGuild(directory, as(leader), { guildId: guild.id, personId: asker.id });
+    await settle();
+    expect(post().payloads.length).toBe(edits);
+    expect(payloadText(latest())).toBe(before);
+  });
+
+  it("pressing Approve on an old post of a request that ended says so privately and redraws the post", async () => {
+    await setup();
+    await ask();
+    const approve = ids(latest()).find((i) => i.startsWith("rc-req:approve:"))!;
+    // Ended with no announcement reaching the post (a restart, or before this fix).
+    await prisma.guildMember.updateMany({ where: { personId: asker.id }, data: { status: "LEFT", leftAt: new Date() } });
+    await prisma.person.update({ where: { id: asker.id }, data: { forgottenAt: new Date() } });
+    const button = fakeButton(approve, base(OFFICER));
+    await handleRequest(button);
+    await settle();
+    expect(payloadText(button.replies[0] as never)).toContain("They're no longer waiting to join.");
+    expect(button.modals).toHaveLength(0);
+    expect(payloadText(latest())).toContain("The person's details were removed.");
+    expect(payloadText(latest())).not.toContain("Zul");
+  });
+
+  it("the boot sweep redraws a post whose request ended with no decision in the last day", async () => {
+    await setup();
+    await ask();
+    stop();
+    await prisma.guildMember.updateMany({ where: { personId: asker.id }, data: { status: "LEFT", leftAt: new Date() } });
+    await sweepJoinPosts(client, SERVER);
+    await settle();
+    expect(payloadText(latest())).toContain("**No longer waiting**");
+    expect(ids(latest()).filter((i) => i.startsWith("rc-req:"))).toHaveLength(0);
+  });
+
+  it("removing many at once edits each post once, one after another", async () => {
+    await setup();
+    const people: Person[] = [];
+    for (let i = 0; i < 5; i++) {
+      const p = await makePerson({ discordId: `90000000000000010${i}`, displayName: `Ghost ${i}` });
+      directory.join(SERVER, p.discordId);
+      await requestToJoin(directory, as(p), {
+        guildId: guild.id,
+        fromServerId: SERVER,
+        commitment: "EVERY_RAID",
+        character: { firstName: "Zul", lastName: `Ky${"abcde"[i]}`, wowClass: "ROGUE", main: "Subtlety" },
+      });
+      people.push(p);
+    }
+    await settle();
+    expect(channel.sent).toHaveLength(5);
+    let editing = 0;
+    let most = 0;
+    for (const m of channel.sent) {
+      const edit = m.edit.bind(m);
+      m.edit = async (payload: unknown) => {
+        most = Math.max(most, ++editing);
+        await new Promise((r) => setTimeout(r, 5));
+        editing--;
+        return edit(payload as never);
+      };
+    }
+    await prisma.guildMember.updateMany({ where: { personId: { in: people.map((p) => p.id) } }, data: { status: "LEFT", leftAt: new Date() } });
+    announce({ kind: "record", action: "ghosts.remove", guildId: guild.id, targetIds: people.map((p) => p.id) });
+    await new Promise((r) => setTimeout(r, 200));
+    await settle();
+    for (const m of channel.sent) expect(payloadText(m.payloads.at(-1) as never)).toContain("**No longer waiting**");
+    expect(most).toBe(1);
+  });
+
   it("a ghost has no mention and no join date", () => {
     const text = payloadText(
       drawPost(
@@ -227,6 +329,7 @@ describe("the post", () => {
           discordId: "ghost:1",
           displayName: "Boo",
           isTest: true,
+          forgotten: false,
           status: "PENDING",
           commitment: "WHEN_FREE",
           note: null,

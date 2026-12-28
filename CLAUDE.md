@@ -307,7 +307,12 @@ Vite 8 with Tailwind 4, in the bot's own process.
   or Freelancer with no team, one `join.request` row with `auto: true`.
   The outcome is a DM; when that fails `outcomeUnseen` stays set and the
   router puts it on their next private reply, then clears it. A ghost is
-  never DMed.
+  never DMed. A request that ends with no decision (an officer removes the
+  person, `member.remove`; `/ghosts remove`) has its post redrawn too, from
+  `PEOPLE_ACTIONS` through `postedRequestsOf` (undecided requests only, so a
+  decided post keeps its decision), one post at a time; a forgotten
+  person's post shows no name, note or character (`FORGOTTEN_POST`), and
+  the boot sweep redraws the last day's.
   From `/raidlead requests` (E6.4) the same buttons and forms carry
   `:list:<page>`: a stale press, a refused submit and a decision redraw
   the list (`update`, then a private `followUp` for a refusal), and the
