@@ -89,7 +89,7 @@ describe("GET /api/session", () => {
 
   it.each(["officer", "leader", "owner"] as const)("is open for the %s", async (who) => {
     const { body } = await get(site(), "/api/session", await cookieFor(people[who]));
-    expect(body).toEqual({ signedIn: true, person: { id: people[who].id, displayName: people[who].displayName }, access: "open", pages: expect.any(Array) });
+    expect(body).toEqual({ signedIn: true, person: { id: people[who].id, displayName: people[who].displayName }, access: "open", pages: expect.any(Array), waiting: expect.any(Number) });
   });
 
   it.each(["member", "stranger"] as const)("is closed, not open yet, for a %s", async (who) => {
@@ -157,7 +157,7 @@ describe("GET /api/home refusals", () => {
 });
 
 describe("GET /api/home", () => {
-  const guildOneCard = (canViewRoster = false) => ({
+  const guildOneCard = (canViewRoster = false, canDecide = canViewRoster) => ({
     id: guildOne.id,
     name: "Guild One",
     serverName: "Main Server",
@@ -167,6 +167,7 @@ describe("GET /api/home", () => {
       { id: ROLE.unnamed, name: null },
     ]),
     canViewRoster,
+    canDecide,
   });
   const normalise = (body: Record<string, unknown>) => {
     const guilds = byId(body.guilds as { id: string; officerRoles: { id: string }[]; leaderRoles: { id: string }[] }[]).map(
@@ -186,7 +187,7 @@ describe("GET /api/home", () => {
     expect(normalise(body)).toEqual({
       guilds: byId([
         guildOneCard(),
-        { id: guildThree.id, name: "Guild Three", serverName: "Main Server", leaderRoles: [], officerRoles: [], canViewRoster: false },
+        { id: guildThree.id, name: "Guild Three", serverName: "Main Server", leaderRoles: [], officerRoles: [], canViewRoster: false, canDecide: false },
       ]),
       ownedServersWithoutGuild: [{ id: S3, name: "New Server" }],
     });
@@ -205,8 +206,8 @@ describe("GET /api/home", () => {
 
   it("names the menu's pages in the session: Roster only where roster.view passes (E6.1)", async () => {
     const pages = async (who: keyof typeof people) => (await get(site(), "/api/session", await cookieFor(people[who]))).body.pages;
-    expect(await pages("officer")).toEqual(["home", "roster", "setup"]);
-    expect(await pages("leader")).toEqual(["home", "roster", "setup"]);
+    expect(await pages("officer")).toEqual(["home", "roster", "requests", "setup"]);
+    expect(await pages("leader")).toEqual(["home", "roster", "requests", "setup"]);
     expect(await pages("owner")).toEqual(["home", "setup"]);
   });
 

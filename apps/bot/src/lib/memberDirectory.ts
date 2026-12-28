@@ -93,6 +93,11 @@ export function siteDirectory(client: Client): SiteDirectory {
         .map((r) => ({ id: r.id, name: r.name, managed: r.managed, everyone: r.id === g.id, position: r.position }))
         .sort((a, b) => b.position - a.position);
     },
+    // E6.3: a member's names, from the cache; a ghost is never in it.
+    memberName: (serverId, discordId) => {
+      const m = client.guilds.cache.get(serverId)?.members.cache.get(discordId);
+      return m ? { displayName: m.displayName, username: m.user.username } : undefined;
+    },
     // From the cache, like every read here; ghosts hold no roles in Discord.
     holders: (serverId, roleId) => {
       const g = client.guilds.cache.get(serverId);

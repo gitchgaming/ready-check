@@ -1,7 +1,7 @@
 import { prisma } from "./db.js";
 import { AccessDenied, authorize, guildStanding, type Actor, type MemberDirectory, type Standing } from "./accessControl.js";
 import { withAudit, type Tx } from "./audit.js";
-import { cleanReason, InvalidPlaceType, placeInTx, TeamRemoved } from "./teams.js";
+import { AlreadyOnTeam, cleanReason, InvalidPlaceType, InvalidReason, InvalidRoster, NotApprovedMember, placeInTx, TeamRemoved } from "./teams.js";
 import { cleanParagraph } from "./guilds.js";
 import {
   claimNamesInGuild,
@@ -124,6 +124,56 @@ export class InvalidDecision extends Error {
     super(`That decision isn't valid (${field}).`);
     this.name = "InvalidDecision";
   }
+}
+
+/**
+ * E6.3: every refusal approveRequest and declineRequest can give, as a code
+ * both doors word the same (the site's text.ts, the bot's REQ_TEXT).
+ */
+export const DECISION_REFUSALS = [
+  "already_decided",
+  "auto_approved",
+  "withdrew",
+  "no_longer_waiting",
+  "replaced",
+  "not_in_server",
+  "own_request",
+  "team_removed",
+  "already_on_team",
+  "no_characters",
+  "bad_reason",
+  "bad_request",
+] as const;
+export type DecisionRefusalCode = (typeof DECISION_REFUSALS)[number];
+export interface DecisionRefusal {
+  code: DecisionRefusalCode;
+  /** For already_decided: what they decided. */
+  status?: "APPROVED" | "DECLINED";
+  /** For already_decided: the deciding officer's name, unless they were forgotten. */
+  by?: string;
+}
+
+/** A decision's refusal as a code, with who decided; undefined for anything else (access refusals included). */
+export async function decisionRefusal(err: unknown): Promise<DecisionRefusal | undefined> {
+  if (err instanceof AlreadyDecided) {
+    if (err.status === "WITHDRAWN") return { code: "withdrew" };
+    if (err.status === "LEFT" || err.status === "PENDING") return { code: "no_longer_waiting" };
+    if (err.status === "APPROVED" && !err.byPersonId) return { code: "auto_approved" };
+    const by = err.byPersonId
+      ? await prisma.person.findUnique({ where: { id: err.byPersonId }, select: { displayName: true, forgottenAt: true } })
+      : null;
+    return { code: "already_decided", status: err.status, ...(by && !by.forgottenAt ? { by: by.displayName } : {}) };
+  }
+  if (err instanceof StaleRequest) return { code: "replaced" };
+  if (err instanceof NotInServer) return { code: "not_in_server" };
+  if (err instanceof OwnRequest) return { code: "own_request" };
+  if (err instanceof TeamRemoved) return { code: "team_removed" };
+  if (err instanceof AlreadyOnTeam) return { code: "already_on_team" };
+  if (err instanceof NotApprovedMember) return { code: "no_longer_waiting" };
+  if (err instanceof InvalidRoster) return { code: "no_characters" };
+  if (err instanceof InvalidReason) return { code: "bad_reason" };
+  if (err instanceof InvalidPlaceType || err instanceof InvalidDecision) return { code: "bad_request" };
+  return undefined;
 }
 
 /** How long a declined person waits before asking again, unless the officer waives it. */
@@ -368,37 +418,68 @@ export async function withdrawRequest(directory: MemberDirectory, actor: Actor, 
 
 export interface WaitingRequest {
   memberId: string;
+  personId: string;
+  /** For the site's directory lookup of their server name; never sent to a page. */
+  discordId: string;
   displayName: string;
   commitment: Commitment;
   requestedAt: Date;
+  /** requestedAt in milliseconds: what a decision sends back (E6.3). */
+  requestedAtMs: number;
+  note: string | null;
+  /** The officers' post, only when its ids are snowflakes in the guild's own server. */
+  post: { serverId: string; channelId: string; messageId: string } | null;
+  isTest: boolean;
+  /** False only for the officer's own request when they aren't a guild leader (OwnRequest). */
+  mayDecide: boolean;
   characters: { id: string; firstName: string; lastName: string; class: string; main: string | null; off: string | null }[];
 }
 
+const SNOWFLAKE = /^\d{17,20}$/;
+
 /**
  * A guild's pending requests, oldest first (whoever has waited longest), for officers (join.decide): who,
- * their characters, Raider or Freelancer and when they asked. No Discord ids
- * and no note (E2's staging page shows it; E4 and E6 decide on them).
+ * their characters, Raider or Freelancer, when they asked, their note and
+ * the officers' post (E6.3's requests page). The actor's standing is worked
+ * out once per list.
  */
 export async function listJoinRequests(directory: MemberDirectory, actor: Actor, guildIdRaw: unknown): Promise<WaitingRequest[]> {
   const guildId = asUuid(guildIdRaw);
   await authorize(directory, actor, "join.decide", { guildId });
-  const rows = await prisma.guildMember.findMany({
+  const [rows, guild, { standing }] = await Promise.all([
+    prisma.guildMember.findMany({
     where: { guildId, status: "PENDING" },
     orderBy: [{ requestedAt: "asc" }, { id: "asc" }],
     include: {
       person: {
         select: {
+          discordId: true,
+          isTest: true,
           displayName: true,
           characters: { where: { removedAt: null }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], include: { specs: true } },
         },
       },
     },
-  });
+    }),
+    prisma.guild.findUniqueOrThrow({ where: { id: guildId }, select: { serverId: true } }),
+    guildStanding(directory, actor, guildId),
+  ]);
+  const me = actingPersonId(actor);
   return rows.map((r) => ({
     memberId: r.id,
+    personId: r.personId,
+    discordId: r.person.discordId,
     displayName: r.person.displayName,
     commitment: r.commitment,
     requestedAt: r.requestedAt,
+    requestedAtMs: r.requestedAt.getTime(),
+    note: r.joinNote,
+    post:
+      r.requestChannelId && r.requestMessageId && SNOWFLAKE.test(guild.serverId) && SNOWFLAKE.test(r.requestChannelId) && SNOWFLAKE.test(r.requestMessageId)
+        ? { serverId: guild.serverId, channelId: r.requestChannelId, messageId: r.requestMessageId }
+        : null,
+    isTest: r.person.isTest,
+    mayDecide: r.personId !== me || standing === "GUILD_LEADER",
     characters: r.person.characters.map((c) => ({
       id: c.id,
       firstName: c.firstName,

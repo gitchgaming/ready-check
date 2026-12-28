@@ -44,7 +44,76 @@ export const text = {
   },
   // D5: the guild setup page.
   // E6.1: the menu on every signed-in page.
-  menu: { label: "Pages", home: "Home", roster: "Roster", setup: "Setup" },
+  menu: { label: "Pages", home: "Home", roster: "Roster", requests: "Requests", requestsWaiting: (n: number) => `Requests (${n})`, setup: "Setup" },
+  // E6.3: the requests page (join.decide: officers and guild leaders).
+  requests: {
+    title: "Requests",
+    officersOnly: "Only officers and guild leaders can decide join requests.",
+    guildLabel: "Guild",
+    count: (n: number) => (n === 0 ? "Nobody is waiting to join." : `${n} waiting to join`),
+    noOfficerChannel: "No officer channel is set, so requests aren't posted in Discord. A guild leader can set one on",
+    setupLink: "Setup",
+    /** "Gitch · @gitch"; a ghost is a test raider. */
+    who: (displayName: string, username: string | null) => (username ? `${displayName} · @${username}` : displayName),
+    testRaider: "Test raider",
+    /** "Asked 2 hours ago · 28 Dec, 18:05" (the page formats both). */
+    asked: (ago: string, when: string) => `Asked ${ago} · ${when}`,
+    wants: { EVERY_RAID: "Wants to join as Raider", WHEN_FREE: "Wants to join as Freelancer" } as const,
+    mainMark: " (main)",
+    noteLabel: "Note",
+    openPost: "Open the post in Discord",
+    approve: (first: string) => `Approve ${first}`,
+    decline: (first: string) => `Decline ${first}`,
+    cancel: "Cancel",
+    close: "Close",
+    placeLabel: "Place",
+    place: { RAIDER: "Raider", TRIAL: "Trial", FREE_LANCER: "Freelancer" } as const,
+    teamLabel: "Team",
+    noTeam: "No team yet",
+    reasonLabel: "Reason",
+    reasonHint: "They'll see it.",
+    reasonCount: (n: number, max: number) => `${n} of ${max}`,
+    askAgainLabel: "They can ask again",
+    askAgain: { week: "In 7 days", now: "Straight away" } as const,
+    deciding: "Saving…",
+    ownRequest: "Another officer has to decide your request.",
+    /** "Approved as Trial on Main Raid, review Jan 25. We'll let them know." */
+    approved: (place: string, team: string | null, review: string | null, ghost: boolean) =>
+      `Approved as ${place}${team ? ` on ${team}` : ", no team yet"}${review ? `, review ${review}` : ""}.${ghost ? "" : " We'll let them know."}`,
+    declined: (now: boolean, ghost: boolean) => `Declined.${now ? " They can ask again straight away." : ""}${ghost ? "" : " We'll let them know."}`,
+    /** Every code in core's DECISION_REFUSALS; the bot's REQ_TEXT.refusal says the same. */
+    refusal: (code: string, { by, status }: { by?: string | undefined; status?: string | undefined } = {}): string => {
+      switch (code) {
+        case "already_decided":
+          return `${by ?? "An officer"} already ${status === "DECLINED" ? "declined" : "approved"} them.`;
+        case "auto_approved":
+          return "They were approved automatically.";
+        case "withdrew":
+          return "They withdrew their request.";
+        case "no_longer_waiting":
+          return "They're no longer waiting to join.";
+        case "replaced":
+          return "That request was replaced by a newer one.";
+        case "not_in_server":
+          return "They're no longer in the server, so they can't be approved. You can still decline.";
+        case "own_request":
+          return "Another officer has to decide your request.";
+        case "team_removed":
+          return "That team was removed. Pick another.";
+        case "already_on_team":
+          return "They're already on that team. Pick another, or No team yet.";
+        case "no_characters":
+          return "They have no characters to place. Approve with No team yet.";
+        case "bad_reason":
+          return "Reason: at most 200 characters, with no hidden characters.";
+        default:
+          return "Something went wrong handling that.";
+      }
+    },
+    notAllowed: "You can't decide this request.",
+    starting: "Ready Check is starting up. Try again in a minute.",
+    unreachable: "Couldn't reach Ready Check. Try again.",
+  },
   // E6.1: the roster page (officers until E10).
   roster: {
     title: "Roster",
@@ -81,14 +150,9 @@ export const text = {
         .filter(Boolean)
         .join(" · "),
     pickTeam: "Pick a team",
-    // E3's waiting list, kept until E6.3's requests page.
-    waitingTitle: "Waiting to join",
-    waitingNone: "Nobody is waiting to join.",
-    // What they asked for, not a place they already have.
-    commitment: { EVERY_RAID: "Wants Raider", WHEN_FREE: "Wants Freelancer" } as const,
-    // The date and time as the viewer's browser writes them (RosterPage formats them).
-    askedAt: (when: string) => `Asked ${when}`,
-    alt: (name: string, className: string, main: string | null) => `Alt: ${[name, className, main].filter(Boolean).join(" · ")}`,
+    // E6.3: the line that leads to the requests page.
+    waitingLine: (n: number) => `${n} waiting to join`,
+    reviewRequests: "Review requests",
     className: {
       DRUID: "Druid",
       HUNTER: "Hunter",

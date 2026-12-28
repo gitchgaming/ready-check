@@ -38,8 +38,10 @@ export const ROUTE_ACTIONS: Readonly<Record<string, RouteAction>> = Object.freez
   // E6.1: the roster page (officers until E10).
   "GET /api/guilds/:guildId/teams": "roster.view",
   "GET /api/teams/:teamId/roster": "roster.view",
-  // E3's waiting list on the roster page, until E6.3's requests page.
+  // E6.3: the requests page.
   "GET /api/guilds/:guildId/requests": "join.decide",
+  "POST /api/requests/:memberId/approve": "join.decide",
+  "POST /api/requests/:memberId/decline": "join.decide",
 });
 
 /**
@@ -49,7 +51,7 @@ export const ROUTE_ACTIONS: Readonly<Record<string, RouteAction>> = Object.freez
 export type RouteAction = Action | "public" | "session";
 
 /** The site's pages; the client's own list (client/src/pages.ts) must match. */
-export const PAGE_PATHS = ["/", "/setup", "/roster", "/signin-failed"] as const;
+export const PAGE_PATHS = ["/", "/setup", "/roster", "/requests", "/signin-failed"] as const;
 
 /** What guarded routes check against: set once by createSite, never by a request. */
 export type SiteContext = {

@@ -15,8 +15,8 @@ import {
 } from "discord.js";
 import { prisma } from "@ready-check/core/db.js";
 import { AccessDenied, checkAccess, type Actor } from "@ready-check/core/accessControl.js";
-import { AlreadyDecided, NotInServer, OwnRequest, StaleRequest, approveRequest, declineRequest } from "@ready-check/core/joins.js";
-import { InvalidReason, REASON_MAX, TeamRemoved } from "@ready-check/core/teams.js";
+import { AlreadyDecided, StaleRequest, approveRequest, declineRequest, decisionRefusal, type DecisionRefusalCode } from "@ready-check/core/joins.js";
+import { REASON_MAX } from "@ready-check/core/teams.js";
 import { directoryOf } from "../commands/join.js";
 import { personFor } from "../lib/people.js";
 import { REQ_PREFIX, TYPE_LABELS, currentPost, redrawPost, replacedPost, requestSummary } from "../lib/joinPosts.js";
@@ -34,14 +34,35 @@ const TEAMS_SHOWN = 24;
 export const REQ_TEXT = {
   notOfficer: (guild: string) => `Only officers and guild leaders of ${guild} can decide join requests.`,
   starting: "Ready Check is starting up. Try again in a minute.",
-  decidedBy: (name: string, status: string) =>
-    status === "APPROVED" ? `${name} already approved them.` : status === "DECLINED" ? `${name} already declined them.` : "That request was already decided.",
-  withdrew: "They withdrew their request.",
-  replaced: "That request was replaced by a newer one.",
-  teamRemoved: "That team was removed. Press Approve again.",
-  notInServer: "They're no longer in the server, so they can't be approved. You can still decline.",
-  ownRequest: "Another officer has to decide your request.",
-  badReason: `Reason: at most ${REASON_MAX} characters, with no hidden characters.`,
+  /** E6.3: every code in core's DECISION_REFUSALS, in the site's words (text.requests.refusal); a name is escaped. */
+  refusal: (code: DecisionRefusalCode | string, { by, status }: { by?: string | undefined; status?: string | undefined } = {}): string => {
+    switch (code) {
+      case "already_decided":
+        return `${by ? escapeMarkdown(by) : "An officer"} already ${status === "DECLINED" ? "declined" : "approved"} them.`;
+      case "auto_approved":
+        return "They were approved automatically.";
+      case "withdrew":
+        return "They withdrew their request.";
+      case "no_longer_waiting":
+        return "They're no longer waiting to join.";
+      case "replaced":
+        return "That request was replaced by a newer one.";
+      case "not_in_server":
+        return "They're no longer in the server, so they can't be approved. You can still decline.";
+      case "own_request":
+        return "Another officer has to decide your request.";
+      case "team_removed":
+        return "That team was removed. Pick another.";
+      case "already_on_team":
+        return "They're already on that team. Pick another, or No team yet.";
+      case "no_characters":
+        return "They have no characters to place. Approve with No team yet.";
+      case "bad_reason":
+        return `Reason: at most ${REASON_MAX} characters, with no hidden characters.`;
+      default:
+        return "Something went wrong handling that.";
+    }
+  },
   gone: "That request no longer exists.",
   tooManyTeams: "-# This guild has more teams than fit here. Pick No team yet and place them on the site.",
   wentWrong: "Something went wrong handling that.",
@@ -82,20 +103,12 @@ function field(interaction: ModalSubmitInteraction, id: string): string | undefi
 async function refused(interaction: BaseInteraction, ref: ReqRef, err: unknown, guildName: string): Promise<string | undefined> {
   if (err instanceof AccessDenied) {
     if (err.rule === "cache-not-ready") return REQ_TEXT.starting;
-    if (err.rule === "team-missing" || err.rule === "team-not-in-guild") return REQ_TEXT.teamRemoved;
+    if (err.rule === "team-missing" || err.rule === "team-not-in-guild") return REQ_TEXT.refusal("team_removed");
     return REQ_TEXT.notOfficer(escapeMarkdown(guildName));
   }
-  if (err instanceof TeamRemoved) return REQ_TEXT.teamRemoved;
-  if (err instanceof NotInServer) return REQ_TEXT.notInServer;
-  if (err instanceof OwnRequest) return REQ_TEXT.ownRequest;
-  if (err instanceof InvalidReason) return REQ_TEXT.badReason;
-  if (err instanceof AlreadyDecided) {
-    void redrawPost(interaction.client, ref.memberId);
-    if (err.status === "WITHDRAWN") return REQ_TEXT.withdrew;
-    const by = err.byPersonId ? await prisma.person.findUnique({ where: { id: err.byPersonId }, select: { displayName: true } }) : null;
-    return REQ_TEXT.decidedBy(by ? escapeMarkdown(by.displayName) : "An officer", err.status);
-  }
-  return undefined;
+  if (err instanceof AlreadyDecided) void redrawPost(interaction.client, ref.memberId);
+  const refusal = await decisionRefusal(err);
+  return refusal ? REQ_TEXT.refusal(refusal.code, refusal) : undefined;
 }
 
 /** Approve's form: the place (Trial picked for a Raider request, Freelancer for a Freelancer one) and the team. */
@@ -164,7 +177,7 @@ async function onPress(interaction: ButtonInteraction, ref: ReqRef) {
             .then((row) => new AlreadyDecided(row?.decidedById ?? null, row?.status ?? summary.status));
     if (err instanceof StaleRequest) {
       await interaction.update(replacedPost());
-      return void (await interaction.followUp(privately(REQ_TEXT.replaced)));
+      return void (await interaction.followUp(privately(REQ_TEXT.refusal("replaced"))));
     }
     const text = await refused(interaction, ref, err, summary.guildName);
     return void (await interaction.reply(privately(text ?? REQ_TEXT.wentWrong)));
@@ -197,9 +210,9 @@ async function onSubmit(interaction: ModalSubmitInteraction, ref: ReqRef) {
     }
   } catch (err) {
     if (err instanceof StaleRequest) {
-      if (!interaction.isFromMessage()) return void (await interaction.reply(privately(REQ_TEXT.replaced)));
+      if (!interaction.isFromMessage()) return void (await interaction.reply(privately(REQ_TEXT.refusal("replaced"))));
       await interaction.update(replacedPost());
-      return void (await interaction.followUp(privately(REQ_TEXT.replaced)));
+      return void (await interaction.followUp(privately(REQ_TEXT.refusal("replaced"))));
     }
     const text = await refused(interaction, ref, err, summary.guildName);
     if (text) return void (await interaction.reply(privately(text)));

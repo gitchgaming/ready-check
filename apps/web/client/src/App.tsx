@@ -153,7 +153,7 @@ function SessionView({
     case "open":
       return (
         <>
-          <Menu pages={session.pages} />
+          <Menu pages={session.pages} waiting={session.waiting} />
           {open(session.person)}
         </>
       );
@@ -388,6 +388,7 @@ export function SignInFailed() {
 const MENU: Record<MenuPage, { to: string; label: string }> = {
   home: { to: PAGES.home, label: text.menu.home },
   roster: { to: PAGES.roster, label: text.menu.roster },
+  requests: { to: PAGES.requests, label: text.menu.requests },
   setup: { to: PAGES.setup, label: text.menu.setup },
 };
 
@@ -396,13 +397,26 @@ const MENU: Record<MenuPage, { to: string; label: string }> = {
  * that wraps on a phone; the current page is underlined and aria-current,
  * never marked by colour alone.
  */
-export function Menu({ pages }: { pages: MenuPage[] }) {
+export function Menu({ pages, waiting: first = 0 }: { pages: MenuPage[]; waiting?: number }) {
   const path = useRouterState({ select: (s) => s.location.pathname });
+  // E6.3: the waiting count, refetched on live updates (the "menu" key).
+  const count = useQuery({
+    queryKey: ["menu"],
+    queryFn: async () => {
+      const s = await fetchSession();
+      return s.status === "open" ? s.waiting : first;
+    },
+    initialData: first,
+    staleTime: Infinity,
+    enabled: pages.includes("requests"),
+  });
+  const waiting = count.data ?? first;
   return (
     <nav aria-label={text.menu.label}>
       <ul className="flex flex-wrap gap-2">
         {pages.map((page) => {
-          const { to, label } = MENU[page];
+          const { to } = MENU[page];
+          const label = page === "requests" && waiting > 0 ? text.menu.requestsWaiting(waiting) : MENU[page].label;
           const current = path === to;
           return (
             <li key={page}>

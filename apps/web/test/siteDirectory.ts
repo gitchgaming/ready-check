@@ -6,6 +6,7 @@ export class FakeSiteDirectory extends FakeDirectory {
   private serverNames = new Map<string, string>();
   private roleNames = new Map<string, string>();
   private memberNames = new Map<string, string>();
+  private usernames = new Map<string, string>();
   private channels = new Map<string, SiteChannel[]>();
 
   /** E4: a text channel in a server; by default the bot can do everything there and @everyone can't see it. */
@@ -47,9 +48,17 @@ export class FakeSiteDirectory extends FakeDirectory {
   }
 
   /** A member's display name in a server, for holders lists. */
-  nameMember(serverId: string, discordId: string, name: string): this {
+  nameMember(serverId: string, discordId: string, name: string, username?: string): this {
     this.memberNames.set(`${serverId}/${discordId}`, name);
+    if (username) this.usernames.set(`${serverId}/${discordId}`, username);
     return this;
+  }
+
+  /** E6.3: a named member's display name and @username (their name in lower case when no username was given). */
+  memberName(serverId: string, discordId: string) {
+    const displayName = this.memberNames.get(`${serverId}/${discordId}`);
+    if (displayName === undefined || discordId.startsWith("ghost:") || !this.isMember(serverId, discordId)) return undefined;
+    return { displayName, username: this.usernames.get(`${serverId}/${discordId}`) ?? displayName.toLowerCase().replace(/\s+/g, "") };
   }
 
   serverName(serverId: string): string | undefined {
