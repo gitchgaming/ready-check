@@ -63,7 +63,7 @@ jobs:
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
         run: node tools/name-guard/name-guard.mjs range "$BASE_SHA" "$HEAD_SHA"
-      - name: Describe the secret's shape (no values)
+      - name: "Shape: Secret is set"
         if: always()
         env:
           BLOCKED_OWNER_NAMES: ${{ secrets.BLOCKED_OWNER_NAMES }}
@@ -71,9 +71,55 @@ jobs:
           node -e '
             const raw = process.env.BLOCKED_OWNER_NAMES ?? "";
             const entries = raw.split(/[,;\n\r]+/).map((e) => e.trim()).filter(Boolean);
-            console.log("length", raw.length, "entries", entries.length);
-            console.log("lengths", entries.map((e) => e.length).join(" "));
-            console.log("entries with a space", entries.filter((e) => /\s/.test(e)).length);
-            console.log("has the test word as its own entry", entries.some((e) => e.toLowerCase() === "qorvexilla"));
-            console.log("has the test word anywhere", raw.toLowerCase().includes("qorvexilla"));
+            process.exit((raw.trim().length > 0) ? 0 : 1);
+          '
+      - name: "Shape: More than one entry"
+        if: always()
+        env:
+          BLOCKED_OWNER_NAMES: ${{ secrets.BLOCKED_OWNER_NAMES }}
+        run: |
+          node -e '
+            const raw = process.env.BLOCKED_OWNER_NAMES ?? "";
+            const entries = raw.split(/[,;\n\r]+/).map((e) => e.trim()).filter(Boolean);
+            process.exit((entries.length > 1) ? 0 : 1);
+          '
+      - name: "Shape: No entry has a space"
+        if: always()
+        env:
+          BLOCKED_OWNER_NAMES: ${{ secrets.BLOCKED_OWNER_NAMES }}
+        run: |
+          node -e '
+            const raw = process.env.BLOCKED_OWNER_NAMES ?? "";
+            const entries = raw.split(/[,;\n\r]+/).map((e) => e.trim()).filter(Boolean);
+            process.exit((entries.every((e) => !/\s/.test(e))) ? 0 : 1);
+          '
+      - name: "Shape: Test word is its own entry"
+        if: always()
+        env:
+          BLOCKED_OWNER_NAMES: ${{ secrets.BLOCKED_OWNER_NAMES }}
+        run: |
+          node -e '
+            const raw = process.env.BLOCKED_OWNER_NAMES ?? "";
+            const entries = raw.split(/[,;\n\r]+/).map((e) => e.trim()).filter(Boolean);
+            process.exit((entries.some((e) => e.toLowerCase() === "qorvexilla")) ? 0 : 1);
+          '
+      - name: "Shape: Test word is anywhere"
+        if: always()
+        env:
+          BLOCKED_OWNER_NAMES: ${{ secrets.BLOCKED_OWNER_NAMES }}
+        run: |
+          node -e '
+            const raw = process.env.BLOCKED_OWNER_NAMES ?? "";
+            const entries = raw.split(/[,;\n\r]+/).map((e) => e.trim()).filter(Boolean);
+            process.exit((raw.toLowerCase().includes("qorvexilla")) ? 0 : 1);
+          '
+      - name: "Shape: No quotes or equals sign"
+        if: always()
+        env:
+          BLOCKED_OWNER_NAMES: ${{ secrets.BLOCKED_OWNER_NAMES }}
+        run: |
+          node -e '
+            const raw = process.env.BLOCKED_OWNER_NAMES ?? "";
+            const entries = raw.split(/[,;\n\r]+/).map((e) => e.trim()).filter(Boolean);
+            process.exit((!/["\x27=]/.test(raw)) ? 0 : 1);
           '
