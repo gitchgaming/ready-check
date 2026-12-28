@@ -329,6 +329,7 @@ function GuildCard({ guild }: { guild: HomeGuild }) {
       <p className="text-sm text-zinc-400">{guild.serverName ? text.serverLabel(guild.serverName) : text.unknownServer}</p>
       <RoleList title={text.leaderRoles} roles={guild.leaderRoles} />
       <RoleList title={text.officerRoles} roles={guild.officerRoles} />
+      {(guild.freelancersWithNoTeam ?? 0) > 0 && <p className="text-sm text-amber-200">{text.freelancersWithNoTeam(guild.freelancersWithNoTeam!)}</p>}
       <div className="flex flex-wrap gap-2">
         {guild.canViewRoster && (
           <Link to={PAGES.roster} search={{ guild: guild.id }} className={secondaryClass}>

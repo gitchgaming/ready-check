@@ -23,6 +23,7 @@ import {
 import type { TeamMemberType } from "@ready-check/core/generated/prisma/client.js";
 import { CLASS_LABELS, specLabel } from "../commands/join.js";
 import { mentionFor } from "./ghostGuard.js";
+import { listNames } from "./words.js";
 
 // E4: each join request's post in the guild's officer channel, and the
 // outcome for the person (a DM, or a notice on their next new reply).
@@ -74,7 +75,11 @@ const named = (p: { discordId: string; displayName: string }) => mentionFor({ di
 
 /** Where they'll be, for the decision line and the DM: "Trial on Main Raid" or "Trial". */
 const placeText = (r: RequestForPost) =>
-  r.decidedType ? `${TYPE_LABELS[r.decidedType]}${r.decidedTeam ? ` on ${escapeName(r.decidedTeam.name)}` : ""}` : "";
+  r.decidedType
+    ? `${TYPE_LABELS[r.decidedType]}${r.decidedTeam ? ` on ${escapeName(r.decidedTeam.name)}` : ""}${
+        r.decidedType === "FREE_LANCER" ? ` for ${r.decidedLimit ? `${listNames(r.decidedLimit.map(escapeName))} only` : "any team"}` : ""
+      }`
+    : "";
 
 /** The decision line under the request, or undefined while it's waiting. */
 function decisionLine(r: RequestForPost, dmFailed: boolean): string | undefined {
@@ -82,8 +87,8 @@ function decisionLine(r: RequestForPost, dmFailed: boolean): string | undefined 
   if (r.status === "PENDING") return undefined;
   // Someone approved who has since left or was removed: the post keeps its decision.
   const status = r.status === "LEFT" && r.decidedType ? "APPROVED" : r.status;
-  // Feature 3: a Freelancer belongs to the guild, so "no team yet" is only for Raiders and Trials.
-  const where = r.decidedTeam || r.decidedType === "FREE_LANCER" ? placeText(r) : `${placeText(r)} · no team yet`;
+  // A Freelancer belongs to the guild, so "team to be decided" is only for Raiders and Trials.
+  const where = r.decidedTeam || r.decidedType === "FREE_LANCER" ? placeText(r) : `${placeText(r)} · team to be decided`;
   if (status === "APPROVED" && r.auto) line = `**Approved automatically** · ${where}`;
   else if (status === "APPROVED") {
     line = `**Approved** by ${r.decidedBy ? named(r.decidedBy) : "an officer"} · ${where}`;
@@ -158,7 +163,9 @@ export function outcomeText(r: RequestForPost): string | undefined {
     const where = r.decidedTeam
       ? `You're in ${guild}. An officer placed you as a ${placeText(r)}.`
       : r.decidedType === "FREE_LANCER"
-        ? `You're in ${guild} as a Freelancer. Freelancers can join any of the guild's teams.`
+        ? r.decidedLimit
+          ? `You're in ${guild} as a Freelancer. You can sign up for ${listNames(r.decidedLimit.map(escapeName))}.`
+          : `You're in ${guild} as a Freelancer. You can sign up for any of the guild's teams.`
         : `You're in ${guild}${r.decidedType ? ` as a ${TYPE_LABELS[r.decidedType]}` : ""}. An officer will place you on a team soon.`;
     return `${where}\nSay hi in the server, and add your alts with /profile (coming soon).`;
   }

@@ -17,13 +17,15 @@ import {
 } from "discord.js";
 import { prisma } from "@ready-check/core/db.js";
 import { AccessDenied, checkAccess, type Actor } from "@ready-check/core/accessControl.js";
-import { AlreadyDecided, FreelancerNoTeam, StaleRequest, approveRequest, declineRequest, decisionRefusal, type DecisionRefusalCode } from "@ready-check/core/joins.js";
+import { AlreadyDecided, StaleRequest, approveRequest, declineRequest, decisionRefusal, type DecisionRefusalCode } from "@ready-check/core/joins.js";
+import { freelancerLimitOf } from "@ready-check/core/freelancers.js";
 import { REASON_MAX } from "@ready-check/core/teams.js";
 import { directoryOf } from "../commands/join.js";
 import { personFor } from "../lib/people.js";
 import { REQ_PREFIX, TYPE_LABELS, currentPost, escapeName, forgetDrawn, noteDrawn, redrawPost, replacedPost, requestSummary } from "../lib/joinPosts.js";
 import { REQ_LIST_TEXT } from "../lib/requestsView.js";
 import { drawList, stripList } from "./requestsList.js";
+import { PICKER_TEXT, applyTap, decision, decodeState, fingerprint, parsePickerId, pickerMessage, startPick, type Pick, type PickerTeam } from "../lib/approvePicker.js";
 
 // E4: an officer's Approve and Decline on a join request's post, and their
 // forms. Every press and submit is checked again with join.decide from the
@@ -35,9 +37,10 @@ import { drawList, stripList } from "./requestsList.js";
 
 const NO_PINGS = { parse: [] as never[] };
 const V2_PRIVATE = MessageFlags.Ephemeral | MessageFlags.IsComponentsV2;
+/** Old Approve forms still open when this deploys: their select's "no team" value. */
 const NO_TEAM = "none";
-/** A form's select holds 25 options: "No team yet" and 24 teams. */
-const TEAMS_SHOWN = 24;
+/** Refusals after which the request can't be decided from this picker any more. */
+const FINAL = new Set(["already_decided", "auto_approved", "withdrew", "no_longer_waiting", "replaced", "own_request", "not_in_server"]);
 
 export const REQ_TEXT = {
   notOfficer: (guild: string) => `Only officers and guild leaders of ${guild} can decide join requests.`,
@@ -65,13 +68,13 @@ export const REQ_TEXT = {
       case "team_removed":
         return "That team was removed. Pick another.";
       case "already_on_team":
-        return "They're already on that team. Pick another, or No team yet.";
+        return "They're already on that team. Pick another, or Team to be decided.";
       case "no_characters":
-        return "They have no characters to place. Approve with No team yet.";
+        return "They have no characters to place. Approve with Team to be decided.";
       case "freelancer_no_team":
-        return "Freelancers aren't placed on a team. Pick No team yet.";
+        return "Freelancers aren't placed on a team. Pick their teams instead.";
       case "main_elsewhere":
-        return `${main ? escapeName(main) : "Their main"} is already the main on ${team ? escapeName(team) : "another team"}. Approve with No team yet, then place them with another character.`;
+        return `${main ? escapeName(main) : "Their main"} is already the main on ${team ? escapeName(team) : "another team"}. Approve with Team to be decided, then place them with another character.`;
       case "bad_reason":
         return `Reason: at most ${REASON_MAX} characters, with no hidden characters.`;
       default:
@@ -79,33 +82,11 @@ export const REQ_TEXT = {
     }
   },
   gone: "That request no longer exists.",
-  /** Feature 3: the button under the freelancer_no_team refusal. */
-  approveFree: "Approve as Freelancer",
-  tooManyTeams: "-# This guild has more teams than fit here. Pick No team yet and place them on the site.",
   wentWrong: "Something went wrong handling that.",
 } as const;
 
 const privately = (text: string) => ({
   components: [new ContainerBuilder().addTextDisplayComponents((t) => t.setContent(text))],
-  flags: V2_PRIVATE,
-  allowedMentions: NO_PINGS,
-});
-
-/**
- * Feature 3: the freelancer_no_team refusal, with one button that approves
- * as Freelancer with no team: rc-req:approve-free:<memberId>:<ms>, no list
- * mark; a press updates this same message and runs every check again.
- */
-const freelancerNoTeam = (ref: ReqRef) => ({
-  components: [
-    new ContainerBuilder()
-      .addTextDisplayComponents((t) => t.setContent(REQ_TEXT.refusal("freelancer_no_team")))
-      .addActionRowComponents(
-        new ActionRowBuilder<ButtonBuilder>().addComponents(
-          new ButtonBuilder().setCustomId(`${REQ_PREFIX}approve-free:${ref.memberId}:${ref.requestedAt}`).setLabel(REQ_TEXT.approveFree).setStyle(ButtonStyle.Success),
-        ),
-      ),
-  ],
   flags: V2_PRIVATE,
   allowedMentions: NO_PINGS,
 });
@@ -153,32 +134,6 @@ async function refused(interaction: BaseInteraction, ref: ReqRef, err: unknown, 
   if (err instanceof AlreadyDecided) void redrawPost(interaction.client, ref.memberId);
   const refusal = await decisionRefusal(err);
   return refusal ? REQ_TEXT.refusal(refusal.code, refusal) : undefined;
-}
-
-/** Approve's form: the place (Trial picked for a Raider request, Freelancer for a Freelancer one) and the team. */
-async function approveForm(ref: ReqRef, summary: NonNullable<Awaited<ReturnType<typeof requestSummary>>>) {
-  const teams = await prisma.team.findMany({ where: { guildId: summary.guildId, removedAt: null }, orderBy: { nameKey: "asc" }, select: { id: true, name: true } });
-  const picked = summary.commitment === "EVERY_RAID" ? "TRIAL" : "FREE_LANCER";
-  const types = ["RAIDER", "TRIAL", "FREE_LANCER"] as const;
-  const select = new StringSelectMenuBuilder()
-    .setCustomId("team")
-    .addOptions({ label: "No team yet", value: NO_TEAM, default: true })
-    .setRequired(true);
-  if (teams.length <= TEAMS_SHOWN) select.addOptions(teams.map((t) => ({ label: t.name.slice(0, 100), value: t.id })));
-  const modal = new ModalBuilder()
-    .setCustomId(`${REQ_PREFIX}approve-form:${ref.memberId}:${ref.requestedAt}${mark(ref)}`)
-    .setTitle(`Approve ${summary.name}`.slice(0, 45))
-    .addLabelComponents(
-      new LabelBuilder().setLabel("Place").setRadioGroupComponent(
-        new RadioGroupBuilder()
-          .setCustomId("type")
-          .setRequired(true)
-          .addOptions(types.map((t) => new RadioGroupOptionBuilder().setLabel(TYPE_LABELS[t]).setValue(t).setDefault(t === picked))),
-      ),
-      new LabelBuilder().setLabel("Team (Raiders and Trials only)").setStringSelectMenuComponent(select),
-    );
-  if (teams.length > TEAMS_SHOWN) modal.addTextDisplayComponents((t) => t.setContent(REQ_TEXT.tooManyTeams));
-  return modal;
 }
 
 function declineForm(ref: ReqRef, name: string) {
@@ -236,7 +191,8 @@ async function resultLine(summary: Summary, decided: { personId: string; decided
   if (!decided.decidedType) throw new Error("An approved request has no place type.");
   const type = decided.decidedType as keyof typeof REQ_LIST_TEXT.place;
   const review = place?.reviewBy ? `<t:${Math.floor(place.reviewBy.getTime() / 1000)}:D>` : null;
-  return REQ_LIST_TEXT.approved(name, REQ_LIST_TEXT.place[type], place ? escapeName(place.team.name) : null, review, summary.isTest);
+  const limit = type === "FREE_LANCER" ? await freelancerLimitOf(summary.guildId, decided.personId) : null;
+  return REQ_LIST_TEXT.approved(name, REQ_LIST_TEXT.place[type], place ? escapeName(place.team.name) : null, review, summary.isTest, limit?.map(escapeName) ?? null);
 }
 
 /** The post a button or form was on, when Discord says. */
@@ -280,7 +236,12 @@ async function onPress(interaction: ButtonInteraction, ref: ReqRef) {
     const text = await refused(interaction, ref, err, summary.guildName);
     return void (await interaction.reply(privately(text ?? REQ_TEXT.wentWrong)));
   }
-  await interaction.showModal(ref.action === "approve" ? await approveForm(ref, summary) : declineForm(ref, summary.name));
+  if (ref.action !== "approve") return void (await interaction.showModal(declineForm(ref, summary.name)));
+  // Option B: one private message that redraws as they tap; from the list, the list message itself.
+  const teams = await liveTeams(summary.guildId);
+  const picker = pickerMessage({ ...pickerBase(ref, summary, teams), pick: startPick(summary.commitment, sortedIds(teams)) });
+  if (ref.list) return void (await interaction.update(stripFlags(picker)));
+  await interaction.reply(picker);
 }
 
 /** A submitted Approve or Decline form. */
@@ -317,9 +278,8 @@ async function onSubmit(interaction: ModalSubmitInteraction, ref: ReqRef) {
       }
       const text = err instanceof StaleRequest ? REQ_TEXT.refusal("replaced") : await refused(interaction, ref, err, summary.guildName);
       if (!text) throw err;
-      return redrawListThen(interaction, { ...ref, list: ref.list }, summary, text, err instanceof FreelancerNoTeam ? freelancerNoTeam(ref) : undefined);
+      return redrawListThen(interaction, { ...ref, list: ref.list }, summary, text);
     }
-    if (err instanceof FreelancerNoTeam) return void (await interaction.reply(freelancerNoTeam(ref)));
     if (err instanceof StaleRequest) {
       if (!interaction.isFromMessage()) return void (await interaction.reply(privately(REQ_TEXT.refusal("replaced"))));
       await interaction.update(replacedPost());
@@ -345,22 +305,91 @@ async function onSubmit(interaction: ModalSubmitInteraction, ref: ReqRef) {
   } else await interaction.reply(privately("Done."));
 }
 
-/** "Approve as Freelancer" under a freelancer_no_team refusal: approves with no team, then says so in that same message. */
-async function onApproveFree(interaction: ButtonInteraction, ref: ReqRef) {
+// ---------------------------------------------------------------- option B's picker
+
+/** The guild's live teams, for the picker. */
+const liveTeams = (guildId: string): Promise<PickerTeam[]> =>
+  prisma.team.findMany({ where: { guildId, removedAt: null }, select: { id: true, name: true } });
+/** A to Z, as the picker and the site list them. */
+const sortedIds = (teams: PickerTeam[]) =>
+  [...teams].sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase(), "en") || (a.id < b.id ? -1 : 1)).map((t) => t.id);
+const pickerBase = (ref: { memberId: string; requestedAt: number; list?: { page: number } | undefined }, summary: Summary, teams: PickerTeam[]) => ({
+  memberId: ref.memberId,
+  requestedAt: ref.requestedAt,
+  name: summary.name,
+  commitment: summary.commitment,
+  teams,
+  list: ref.list,
+});
+/** An update keeps the message's own flags; only a new message sets them. */
+const stripFlags = <T extends { flags?: unknown }>(payload: T) => {
+  const { flags: _flags, ...rest } = payload;
+  return rest;
+};
+
+/**
+ * A tap on the picker: every check a press of Approve runs, again (the
+ * request, its server, join.decide, still waiting and unchanged); then a
+ * place or team redraws this message, Cancel closes it, and Approve decides.
+ */
+async function onPick(interaction: ButtonInteraction, parsed: NonNullable<ReturnType<typeof parsePickerId>>) {
+  const ref: ReqRef = { action: "approve", memberId: parsed.memberId, requestedAt: parsed.requestedAt, ...(parsed.list ? { list: parsed.list } : {}) };
   const summary = await requestSummary(ref.memberId);
-  if (!summary) return void (await interaction.update(privately(REQ_TEXT.gone)));
-  let text: string;
-  try {
-    const row = await approveRequest(directoryOf(interaction), await actorFor(interaction), { memberId: ref.memberId, requestedAt: ref.requestedAt, type: "FREE_LANCER" });
-    text = await resultLine(summary, row, "approve");
-  } catch (err) {
-    text = err instanceof StaleRequest ? REQ_TEXT.refusal("replaced") : ((await refused(interaction, ref, err, summary.guildName)) ?? REQ_TEXT.wentWrong);
+  if (!summary) return void (await interaction.update(stripFlags(privately(REQ_TEXT.gone))));
+  if (summary.serverId !== interaction.guildId) {
+    return void (await interaction.update(stripFlags(privately(ref.list ? REQ_LIST_TEXT.guildGone : REQ_TEXT.notOfficer(escapeName(summary.guildName))))));
   }
-  await interaction.update(privately(text));
+  const directory = directoryOf(interaction);
+  const actor = await actorFor(interaction);
+  const end = async (text: string) => {
+    if (ref.list) return redrawListThen(interaction, { ...ref, list: ref.list }, summary, text);
+    await interaction.update(stripFlags(privately(text)));
+  };
+  if (!(await checkAccess(directory, actor, "join.decide", { memberId: ref.memberId }))) {
+    const ready = interaction.guildId ? directory.ready(interaction.guildId) : true;
+    return void (await interaction.update(stripFlags(privately(ready ? notOfficer(ref, summary.guildName) : REQ_TEXT.starting))));
+  }
+  if (summary.status !== "PENDING" || summary.requestedAt.getTime() !== ref.requestedAt) {
+    if (summary.status === "PENDING") return end(REQ_TEXT.refusal("replaced"));
+    const row = await prisma.guildMember.findUnique({ where: { id: ref.memberId }, select: { decidedById: true, status: true } });
+    return end((await refused(interaction, ref, new AlreadyDecided(row?.decidedById ?? null, row?.status ?? summary.status), summary.guildName)) ?? REQ_TEXT.wentWrong);
+  }
+  if (parsed.tap.kind === "cancel") {
+    if (ref.list) return void (await interaction.update(stripList(await drawList(interaction, summary.guildId, ref.list.page))));
+    return void (await interaction.update(stripFlags(privately(PICKER_TEXT.cancelled))));
+  }
+  const teams = await liveTeams(summary.guildId);
+  const base = pickerBase(ref, summary, teams);
+  const pick: Pick | undefined = parsed.fp === fingerprint(teams) ? decodeState(parsed.state, teams) : undefined;
+  // The teams changed since this was drawn (or the id isn't one we draw): start again, deciding nothing.
+  if (!pick) {
+    return void (await interaction.update(stripFlags(pickerMessage({ ...base, pick: startPick(summary.commitment, sortedIds(teams)), notice: PICKER_TEXT.teamsChanged }))));
+  }
+  if (parsed.tap.kind !== "ok") return void (await interaction.update(stripFlags(pickerMessage({ ...base, pick: applyTap(pick, parsed.tap, teams) }))));
+  let line: string;
+  try {
+    const row = await approveRequest(directory, actor, { memberId: ref.memberId, requestedAt: ref.requestedAt, type: pick.place, ...decision(pick, teams) });
+    line = await resultLine(summary, row, "approve");
+  } catch (err) {
+    const refusal = await decisionRefusal(err);
+    const text = err instanceof StaleRequest ? REQ_TEXT.refusal("replaced") : await refused(interaction, ref, err, summary.guildName);
+    if (!text) throw err;
+    const teamGone = err instanceof AccessDenied && (err.rule === "team-missing" || err.rule === "team-not-in-guild");
+    if ((err instanceof AccessDenied && !teamGone) || (refusal && FINAL.has(refusal.code)) || err instanceof StaleRequest) return end(text);
+    // Something they can fix here: the picker again, with why; a removed team starts again with the teams as they are.
+    const fresh = await liveTeams(summary.guildId);
+    const again = teamGone || refusal?.code === "team_removed" ? startPick(summary.commitment, sortedIds(fresh)) : pick;
+    return void (await interaction.update(stripFlags(pickerMessage({ ...pickerBase(ref, summary, fresh), pick: again, notice: text }))));
+  }
+  // The officer channel post redraws itself from core's announcement.
+  if (ref.list) return void (await interaction.update(stripList(await drawList(interaction, summary.guildId, ref.list.page, line))));
+  await interaction.update(stripFlags(privately(line)));
 }
 
 /** Every rc-req: button and form. */
 export async function handleRequest(interaction: MessageComponentInteraction | ModalSubmitInteraction): Promise<void> {
+  const picked = parsePickerId(interaction.customId);
+  if (picked && interaction.isButton()) return onPick(interaction, picked);
   const ref = parse(interaction.customId);
   if (!ref) return void (await interaction.reply(privately(REQ_TEXT.wentWrong)));
   if (interaction.isModalSubmit()) {
@@ -368,7 +397,8 @@ export async function handleRequest(interaction: MessageComponentInteraction | M
   } else if (interaction.isButton() && (ref.action === "approve" || ref.action === "decline")) {
     return onPress(interaction, ref);
   } else if (interaction.isButton() && ref.action === "approve-free" && !ref.list) {
-    return onApproveFree(interaction, ref);
+    // Feature 3's button under the old refusal: replaced by the picker.
+    return void (await interaction.reply(privately(PICKER_TEXT.replacedButton)));
   }
   await interaction.reply(privately(REQ_TEXT.wentWrong));
 }

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@ready-check/core/db.js";
 import { approveRequest, declineRequest, decisionRefusal, listJoinRequests, type WaitingRequest } from "@ready-check/core/joins.js";
 import { AccessDenied, type Target } from "@ready-check/core/accessControl.js";
+import { freelancerLimitOf } from "@ready-check/core/freelancers.js";
 import { actorFor, guardedRoute, signedIn, siteContext, siteReason } from "./access.js";
 
 // E6.3: the requests page. The queue, and Approve and Decline, behind
@@ -31,6 +32,8 @@ export type ApproveResponse = {
   team: { id: string; name: string } | null;
   /** A Trial's review date on the team, else null. */
   reviewBy: string | null;
+  /** A Freelancer's chosen teams, A to Z; null for any team (and for Raiders and Trials). */
+  limit: string[] | null;
   ghost: boolean;
 };
 export type DeclineResponse = { status: "DECLINED"; askAgain: "week" | "now"; ghost: boolean };
@@ -106,6 +109,8 @@ export function requestRoutes(app: Hono): void {
           requestedAt: body.requestedAt,
           type: body.type,
           ...(teamId ? { teamId } : {}),
+          // A Freelancer's teams: "all" or the ids selected (the team limit); core checks the rest.
+          ...(body.teams !== undefined ? { teams: body.teams as never } : {}),
         });
         const place = teamId
           ? await prisma.teamMember.findFirst({
@@ -120,6 +125,7 @@ export function requestRoutes(app: Hono): void {
           type: row.decidedType,
           team: place?.team ?? null,
           reviewBy: place?.reviewBy?.toISOString() ?? null,
+          limit: row.decidedType === "FREE_LANCER" ? await freelancerLimitOf(row.guildId, row.personId) : null,
           ghost: await isGhost(memberId),
         };
         return c.json(answer);

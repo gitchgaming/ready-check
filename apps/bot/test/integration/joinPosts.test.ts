@@ -13,6 +13,8 @@ import { drawPost, drawnCount, forgetDrawn, joinPostsIdle, noteDrawn, resetJoinP
 import { makeForeverTeam, makeGuild, makeGuildMember, makeGuildRole, makePerson, resetForever } from "../../../../test/forever.js";
 import {
   dmsOf,
+  buttonId,
+  buttonLabels,
   fakeButton,
   fakeChannel,
   fakeChatInput,
@@ -105,6 +107,20 @@ async function press(action: "approve" | "decline", userId = OFFICER) {
   const button = fakeButton(id, base(userId));
   await handleRequest(button);
   return button;
+}
+
+/** Option B: Approve on the post, then each tap by its label, then Approve; returns the picker as it ends. */
+async function approveVia(taps: string[], userId = OFFICER) {
+  const button = await press("approve", userId);
+  let view = button.replies[0] as never;
+  expect(view, "Approve answered with the picker").toBeTruthy();
+  for (const label of [...taps, "Approve"]) {
+    const tap = fakeButton(buttonId(view, label), base(userId));
+    await handleRequest(tap);
+    view = tap.updates[0] as never;
+  }
+  await settle();
+  return { button, view };
 }
 
 async function submit(action: "approve" | "decline", values: Record<string, string | null>, userId = OFFICER) {
@@ -269,7 +285,7 @@ describe("the post", () => {
   it("removing an approved member leaves their decided post as it was", async () => {
     await setup();
     await ask();
-    await submit("approve", { type: "TRIAL", team: "none" });
+    await approveVia([]);
     const before = payloadText(latest());
     const edits = post().payloads.length;
     await removeFromGuild(directory, as(leader), { guildId: guild.id, personId: asker.id });
@@ -363,6 +379,7 @@ describe("the post", () => {
           removedBy: null,
           decidedType: null,
           decidedTeam: null,
+          decidedLimit: null,
           auto: false,
           mayAskAgainAt: null,
           reason: null,
@@ -381,14 +398,13 @@ describe("the post", () => {
 });
 
 describe("Approve and Decline", () => {
-  it("approves onto a team from the form, edits the post and DMs them", async () => {
+  it("approves onto a team from the picker; the post redraws and they get a DM", async () => {
     await setup();
     await ask();
-    const { form, done } = await submit("approve", { type: "RAIDER", team: team.id });
-    const json = JSON.stringify(form);
-    expect(json).toContain("No team yet");
-    expect(json).toContain("Main Raid");
-    expect(payloadText(done.updates[0] as never)).toContain(`**Approved** by <@${OFFICER}> · Raider on Main Raid`);
+    const { button, view } = await approveVia(["Raider", "Main Raid"]);
+    expect(JSON.stringify(button.replies[0])).toContain("Team to be decided");
+    expect(payloadText(view)).toContain("Zul Ky approved as Raider on Main Raid");
+    expect(payloadText(latest())).toContain(`**Approved** by <@${OFFICER}> · Raider on Main Raid`);
     expect(payloadText(latest())).not.toContain("couldn't be reached");
     const dms = dmsOf(client).get(ASKER)!;
     expect(payloadText(dms[0] as never)).toContain("You're in **Ascend**. An officer placed you as a Raider on Main Raid.");
@@ -396,65 +412,71 @@ describe("Approve and Decline", () => {
     expect(row).toMatchObject({ status: "APPROVED", outcomeUnseen: false });
   });
 
-  it("picks Trial for a Raider request and Freelancer for a Freelancer one", async () => {
+  it("starts on Trial for a Raider request and Freelancer for a Freelancer one, with every team selected", async () => {
     await setup();
     await ask(undefined, "WHEN_FREE");
     const button = await press("approve");
-    const radio = button.modals[0].components.map((c: { component?: { custom_id?: string } }) => c.component).find((c: { custom_id?: string } | undefined) => c?.custom_id === "type");
-    expect(radio.options.find((o: { default?: boolean }) => o.default).value).toBe("FREE_LANCER");
+    const labels = buttonLabels(button.replies[0] as never).map((b) => b.label);
+    expect(labels).toEqual(["Raider", "Trial", "✓ Freelancer", "✓ Main Raid", "Approve", "Cancel"]);
+    expect(payloadText(button.replies[0] as never)).toContain("Wants to join as Freelancer");
+    expect(payloadText(button.replies[0] as never)).toContain("At least one team stays selected.");
+    expect(buttonLabels(button.replies[0] as never).find((b) => b.label === "✓ Main Raid")!.disabled).toBe(true);
+    expect((button.replies[0] as { flags?: number }).flags! & 64).toBe(64);
   });
 
-  // Feature 3: a Freelancer belongs to the guild.
-  it("opens with No team yet, under 'Team (Raiders and Trials only)', when Freelancer is picked", async () => {
+  it("a tap updates only the private picker; the post is untouched until Approve", async () => {
     await setup();
-    await ask(undefined, "WHEN_FREE");
+    await ask();
+    const before = post().payloads.length;
     const button = await press("approve");
-    const labels = button.modals[0].components as { label?: string; component?: { custom_id?: string; options?: { value: string; default?: boolean }[] } }[];
-    const team = labels.find((c) => c.component?.custom_id === "team")!;
-    expect(team.label).toBe("Team (Raiders and Trials only)");
-    expect(team.component!.options!.find((o) => o.default)!.value).toBe("none");
-  });
-
-  it("approves a Freelancer onto the guild: no team place, and the post and DM say so", async () => {
-    await setup();
-    await ask(undefined, "WHEN_FREE");
-    const { done } = await submit("approve", { type: "FREE_LANCER", team: "none" });
-    expect(await prisma.guildFreelancer.count({ where: { guildId: guild.id, personId: asker.id, endedAt: null } })).toBe(1);
-    expect(await prisma.teamMember.count({ where: { personId: asker.id } })).toBe(0);
-    expect(payloadText(done.updates[0] as never)).toContain(`**Approved** by <@${OFFICER}> · Freelancer`);
-    expect(payloadText(done.updates[0] as never)).not.toContain("no team yet");
-    expect(payloadText(dmsOf(client).get(ASKER)!.at(-1) as never)).toContain("Freelancers can join any of the guild's teams.");
-  });
-
-  it("Freelancer with a team: refused privately with an Approve as Freelancer button, which approves in that same message", async () => {
-    await setup();
-    await ask(undefined, "WHEN_FREE");
-    const { done } = await submit("approve", { type: "FREE_LANCER", team: team.id });
-    expect((await prisma.guildMember.findFirstOrThrow({ where: { personId: asker.id } })).status).toBe("PENDING");
-    const refusal = done.replies[0];
-    expect(payloadText(refusal)).toContain("Freelancers aren't placed on a team. Pick No team yet.");
-    const free = ids(refusal).find((i) => i.startsWith("rc-req:approve-free:"))!;
-    expect(free).toMatch(/^rc-req:approve-free:[0-9a-f-]{36}:\d+$/);
-    const tap = fakeButton(free, base(OFFICER));
+    const tap = fakeButton(buttonId(button.replies[0] as never, "Main Raid"), base(OFFICER));
     await handleRequest(tap);
+    expect(buttonLabels(tap.updates[0] as never).map((b) => b.label)).toContain("✓ Main Raid");
+    expect(payloadText(tap.updates[0] as never)).toContain("Joins Main Raid as a Trial.");
     await settle();
-    expect(payloadText(tap.updates[0])).toContain("Zul Ky approved as Freelancer. We'll let them know.");
-    expect(await prisma.guildFreelancer.count({ where: { personId: asker.id, endedAt: null } })).toBe(1);
-    // A second tap is an ordinary refusal, writing nothing.
-    const again = fakeButton(free, base(OFFICER));
-    await handleRequest(again);
-    expect(payloadText(again.updates[0])).toContain("already approved them.");
-    expect(await prisma.guildFreelancer.count({ where: { personId: asker.id } })).toBe(1);
+    expect(post().payloads.length).toBe(before);
+    expect((await prisma.guildMember.findFirstOrThrow({ where: { personId: asker.id } })).status).toBe("PENDING");
   });
 
-  it("Approve as Freelancer runs every check: a raider's tap is refused", async () => {
+  it("approves a Freelancer for any team: the post and DM say so", async () => {
+    await setup();
+    await ask(undefined, "WHEN_FREE");
+    const { view } = await approveVia([]);
+    expect(payloadText(view)).toContain("Zul Ky approved as Freelancer for any team. We'll let them know.");
+    expect(await prisma.guildFreelancer.count({ where: { guildId: guild.id, personId: asker.id, endedAt: null, limited: false } })).toBe(1);
+    expect(await prisma.teamMember.count({ where: { personId: asker.id } })).toBe(0);
+    expect(payloadText(latest())).toContain(`**Approved** by <@${OFFICER}> · Freelancer for any team`);
+    expect(payloadText(dmsOf(client).get(ASKER)!.at(-1) as never)).toContain("You can sign up for any of the guild's teams.");
+  });
+
+  it("Cancel from the post says nothing was changed", async () => {
+    await setup();
+    await ask();
+    const button = await press("approve");
+    const tap = fakeButton(buttonId(button.replies[0] as never, "Cancel"), base(OFFICER));
+    await handleRequest(tap);
+    expect(payloadText(tap.updates[0] as never)).toBe("Nothing was changed.");
+    expect((await prisma.guildMember.findFirstOrThrow({ where: { personId: asker.id } })).status).toBe("PENDING");
+  });
+
+  it("the old Approve as Freelancer button says it was replaced and changes nothing", async () => {
     await setup();
     await ask(undefined, "WHEN_FREE");
     const row = await prisma.guildMember.findFirstOrThrow({ where: { personId: asker.id } });
-    const tap = fakeButton(`rc-req:approve-free:${row.id}:${row.requestedAt.getTime()}`, base(OTHER));
+    const tap = fakeButton(`rc-req:approve-free:${row.id}:${row.requestedAt.getTime()}`, base(OFFICER));
     await handleRequest(tap);
-    expect(payloadText(tap.updates[0])).toContain("Only officers and guild leaders of Ascend can decide join requests.");
+    expect(payloadText(tap.replies[0])).toContain("That button has been replaced. Press Approve on the post again.");
     expect((await prisma.guildMember.findUniqueOrThrow({ where: { id: row.id } })).status).toBe("PENDING");
+  });
+
+  it("every tap runs the checks: a raider's tap on an officer's picker is refused and decides nothing", async () => {
+    await setup();
+    await ask();
+    const button = await press("approve");
+    const tap = fakeButton(buttonId(button.replies[0] as never, "Approve"), base(OTHER));
+    await handleRequest(tap);
+    expect(payloadText(tap.updates[0] as never)).toContain("Only officers and guild leaders of Ascend can decide join requests.");
+    expect((await prisma.guildMember.findFirstOrThrow({ where: { personId: asker.id } })).status).toBe("PENDING");
   });
 
   it("declines with a reason and the wait; the DM says when they can ask again", async () => {
@@ -473,7 +495,7 @@ describe("Approve and Decline", () => {
     await setup();
     await ask();
     const stale = ids(latest()).find((i) => i.startsWith("rc-req:decline:"))!;
-    await submit("approve", { type: "TRIAL", team: "none" });
+    await approveVia([]);
     const again = fakeButton(stale, base(LEADER));
     await handleRequest(again);
     // personFor keeps names current from Discord: the fake user's name is its id.
@@ -546,7 +568,7 @@ describe("QA PR 87", () => {
   it("an approved member removed later: a redraw keeps the decision", async () => {
     await setup();
     await ask();
-    await submit("approve", { type: "TRIAL", team: "none" });
+    await approveVia([]);
     await settle();
     const approved = payloadText(latest());
     await removeFromGuild(directory, as(leader), { guildId: guild.id, personId: asker.id });

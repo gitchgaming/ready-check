@@ -311,7 +311,7 @@ describe("every refusal by code", () => {
     expect((await row(pending[0])).status).toBe("PENDING");
   });
 
-  it("no_characters onto a team; No team yet still works", async () => {
+  it("no_characters onto a team; Team to be decided still works", async () => {
     await prisma.character.updateMany({ where: { personId: pending[0].personId }, data: { removedAt: new Date() } });
     await expectRefusal(await approve(pending[0], { teamId: mainRaid }), 409, { error: "no_characters" });
     expect((await approve(pending[0], { teamId: null })).status).toBe(200);
@@ -352,5 +352,42 @@ describe("every refusal by code", () => {
     expect([PEOPLE.officer.name, PEOPLE.leader.name]).toContain(loser.by);
     const rows = await prisma.auditLog.count({ where: { action: { in: ["join.approve", "join.decline"] }, targetIds: { has: pending[0].id } } });
     expect(rows).toBe(1);
+  });
+});
+
+// Option B: a Freelancer's teams through the site's door.
+describe("approve as Freelancer with teams", () => {
+  const expectRefusal = async (res: Response, status: number, body: Record<string, unknown>) => {
+    expect(res.status).toBe(status);
+    expect(await json(res)).toMatchObject(body);
+  };
+  it('"all" is any team, and the answer says so', async () => {
+    const res = await approve(pending[0], { type: "FREE_LANCER", teamId: null, teams: "all" });
+    expect(res.status).toBe(200);
+    expect(await json(res)).toMatchObject({ type: "FREE_LANCER", team: null, limit: null });
+  });
+
+  it("some teams are a limit, named in the answer A to Z", async () => {
+    const res = await approve(pending[0], { type: "FREE_LANCER", teamId: null, teams: [mainRaid] });
+    expect(res.status).toBe(200);
+    expect((await json(res)).limit).toEqual(["Main Raid"]);
+    const f = await prisma.guildFreelancer.findFirstOrThrow({ where: { personId: pending[0].personId, endedAt: null } });
+    expect(f.limited).toBe(true);
+  });
+
+  it("teams with a Trial is bad_request; a gone team is team_removed; nothing is approved", async () => {
+    await expectRefusal(await approve(pending[0], { type: "TRIAL", teams: "all" }), 400, { error: "bad_request" });
+    await expectRefusal(await approve(pending[0], { type: "FREE_LANCER", teamId: null, teams: ["00000000-0000-4000-8000-000000000999"] }), 409, { error: "team_removed" });
+    await expectRefusal(await approve(pending[0], { type: "FREE_LANCER", teamId: null, teams: [] }), 409, { error: "team_removed" });
+    expect((await row(pending[0])).status).toBe("PENDING");
+  });
+
+  it("the officer home counts limited Freelancers whose teams were all removed", async () => {
+    await approve(pending[0], { type: "FREE_LANCER", teamId: null, teams: [mainRaid] });
+    const { removeTeam } = await import("@ready-check/core/teams.js");
+    await removeTeam(world.directory(), await asLeader(), mainRaid);
+    const home = await json(await get("/api/home", "officer"));
+    const card = home.guilds.find((g: { id: string }) => g.id === seeded.guildIds.main);
+    expect(card.freelancersWithNoTeam).toBe(1);
   });
 });

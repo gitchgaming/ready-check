@@ -24,7 +24,7 @@ export type RequestsData = { guild: { id: string; name: string; timezone: string
 export const getRequests = (guildId: string): Promise<ApiResult<RequestsData>> =>
   fetchApi<RequestsData>(`/api/guilds/${encodeURIComponent(guildId)}/requests`);
 
-export type Approved = { status: "APPROVED"; type: PlaceType; team: { id: string; name: string } | null; reviewBy: string | null; ghost: boolean };
+export type Approved = { status: "APPROVED"; type: PlaceType; team: { id: string; name: string } | null; reviewBy: string | null; limit?: string[] | null; ghost: boolean };
 export type Declined = { status: "DECLINED"; askAgain: "week" | "now"; ghost: boolean };
 
 /** A decision's answer: done, refused with one of core's codes, or the site's own refusals. */
@@ -64,7 +64,8 @@ async function decide<T>(guildId: string, memberId: string, action: "approve" | 
   return { status: "ok", data: json as T };
 }
 
-export const approve = (guildId: string, r: RequestCard, type: PlaceType, teamId: string | null) =>
-  decide<Approved>(guildId, r.memberId, "approve", { requestedAt: r.requestedAtMs, type, teamId });
+/** A Raider or Trial's team (null: Team to be decided), or a Freelancer's teams ("all" or the ids selected). */
+export const approve = (guildId: string, r: RequestCard, type: PlaceType, where: { teamId: string | null } | { teams: "all" | string[] }) =>
+  decide<Approved>(guildId, r.memberId, "approve", { requestedAt: r.requestedAtMs, type, ...where });
 export const decline = (guildId: string, r: RequestCard, reason: string, askAgain: "week" | "now") =>
   decide<Declined>(guildId, r.memberId, "decline", { requestedAt: r.requestedAtMs, reason, askAgain });

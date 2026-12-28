@@ -39,9 +39,9 @@ test("the guild's Freelancers are last on every team, folded, and open to show w
   const fold = page.locator("details").filter({ has: page.locator("summary", { hasText: "Freelancers (6)" }) });
   await expect(fold).toBeVisible();
   await expect(fold).not.toHaveAttribute("open", "");
-  await expect(fold.getByText("Freelancers can join any of the guild's teams.")).toBeHidden();
+  await expect(fold.getByText("Guild Freelancers who can sign up for this team.")).toBeHidden();
   await fold.locator("summary").click();
-  await expect(fold.getByText("Freelancers can join any of the guild's teams.")).toBeVisible();
+  await expect(fold.getByText("Guild Freelancers who can sign up for this team.")).toBeVisible();
   await expect(fold.getByText(/^Also Raider on Alt Raid \(/).first()).toBeVisible();
   await expect(fold.locator("li")).toHaveCount(6);
   await page.getByLabel("Team").selectOption({ label: "Alt Raid (9)" });

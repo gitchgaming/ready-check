@@ -30,6 +30,9 @@ export const text = {
   unknownRoleNote: "Deleted, or the bot can't see it. Map a new role in guild setup.",
   editSetup: "Edit setup",
   viewRoster: "View roster",
+  /** The team limit: limited Freelancers whose chosen teams were all removed, so they show on no roster. */
+  freelancersWithNoTeam: (n: number) =>
+    `Warning: ${n === 1 ? "1 Freelancer can't" : `${n} Freelancers can't`} sign up for any team, because their chosen teams were removed.`,
   // The page for everyone the allowlist doesn't let in yet (D4).
   closedTitle: "Ready Check isn't open yet",
   // Phase 2 brings commands back: change this line then, or it goes stale.
@@ -75,8 +78,15 @@ export const text = {
     close: "Close",
     placeLabel: "Place",
     place: { RAIDER: "Raider", TRIAL: "Trial", FREE_LANCER: "Freelancer" } as const,
-    teamLabel: "Team",
-    noTeam: "No team yet",
+    teamLabel: "Teams",
+    /** Option B: a Raider or Trial with no team picked yet. */
+    tbd: "Team to be decided",
+    tbdLine: "Welcome in the guild now. The officers pick a team soon.",
+    anyTeamLine: "Can sign up for any team, including teams added later.",
+    someTeamsLine: (teams: string[] | string) => `Can sign up for ${listNames(teams)} only.`,
+    joinsLine: (team: string, place: string) => `Joins ${team} as a ${place}.`,
+    noTeamsLine: "This guild has no teams yet. They can sign up for any team you add.",
+    lastTeam: "At least one team stays selected.",
     reasonLabel: "Reason",
     reasonHint: "They'll see it.",
     reasonCount: (n: number, max: number) => `${n} of ${max}`,
@@ -84,9 +94,15 @@ export const text = {
     askAgain: { week: "In 7 days", now: "Straight away" } as const,
     deciding: "Saving…",
     ownRequest: "Another officer has to decide your request.",
-    /** "Maelis Hopeful approved as Trial on Main Raid, review Jan 25. We'll let them know." */
-    approved: (name: string, place: string, team: string | null, review: string | null, ghost: boolean) =>
-      `${name} approved as ${place}${team ? ` on ${team}` : place === "Freelancer" ? "" : ", no team yet"}${review ? `, review ${review}` : ""}.${ghost ? "" : " We'll let them know."}`,
+    /**
+     * "Maelis Hopeful approved as Trial on Main Raid, review Jan 25. We'll let them know.";
+     * a Freelancer "for any team." or "for Main Raid only."; no team, ". Team to be decided."
+     * limit is a Freelancer's chosen teams (null for any); the bot's REQ_LIST_TEXT.approved says the same.
+     */
+    approved: (name: string, place: string, team: string | null, review: string | null, ghost: boolean, limit: string[] | null = null) =>
+      `${name} approved as ${place}${
+        place === "Freelancer" ? ` for ${limit ? `${listNames(limit)} only` : "any team"}.` : team ? ` on ${team}${review ? `, review ${review}` : ""}.` : ". Team to be decided."
+      }${ghost ? "" : " We'll let them know."}`,
     declined: (name: string, now: boolean, ghost: boolean) =>
       `${name} declined.${now ? " They can ask again straight away." : ""}${ghost ? "" : " We'll let them know."}`,
     /** Every code in core's DECISION_REFUSALS; the bot's REQ_TEXT.refusal says the same. */
@@ -112,13 +128,13 @@ export const text = {
         case "team_removed":
           return "That team was removed. Pick another.";
         case "already_on_team":
-          return "They're already on that team. Pick another, or No team yet.";
+          return "They're already on that team. Pick another, or Team to be decided.";
         case "no_characters":
-          return "They have no characters to place. Approve with No team yet.";
+          return "They have no characters to place. Approve with Team to be decided.";
         case "freelancer_no_team":
-          return "Freelancers aren't placed on a team. Pick No team yet.";
+          return "Freelancers aren't placed on a team. Pick their teams instead.";
         case "main_elsewhere":
-          return `${main ?? "Their main"} is already the main on ${team ?? "another team"}. Approve with No team yet, then place them with another character.`;
+          return `${main ?? "Their main"} is already the main on ${team ?? "another team"}. Approve with Team to be decided, then place them with another character.`;
         case "bad_reason":
           return "Reason: at most 200 characters, with no hidden characters.";
         default:
@@ -155,7 +171,7 @@ export const text = {
     freelancer: "Freelancer",
     /** Feature 3: the guild's Freelancers, last on every team, folded on the site. */
     freelancersHeading: (n: number) => `Freelancers (${n})`,
-    freelancersLine: "Freelancers can join any of the guild's teams.",
+    freelancersLine: "Guild Freelancers who can sign up for this team.",
     /** "Also Raider on Alt Raid (Healbot Stormborn)" */
     alsoOn: (place: string, team: string, main: string | null) => `Also ${place} on ${team}${main ? ` (${main})` : ""}`,
     /** A limited Freelancer's teams: "Freelancer · Main Raid only", "… · Main Raid and Alt Raid only", "… · A, B and C only". */

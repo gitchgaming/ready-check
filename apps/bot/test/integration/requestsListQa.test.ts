@@ -16,6 +16,8 @@ import { makeForeverTeam, makeGuild, makeGuildMember, makeGuildRole, makePerson,
 import {
   dmsOf,
   fakeAutocomplete,
+  buttonId,
+  buttonLabels,
   fakeButton,
   fakeChannel,
   fakeChatInput,
@@ -376,10 +378,16 @@ describe("deciding from the list", () => {
     const [m, other] = await asks(2);
     const postBefore = postPayloads(0).length;
     const p = latest(await list());
-    const form = (await press(approveId(p, m))).modals[0];
-    expect(form.custom_id).toMatch(/^rc-req:approve-form:.*:list:\d+$/);
-    expect(form.custom_id.length).toBeLessThanOrEqual(100);
-    const done = await submit(form.custom_id, { type: "TRIAL", team: team.id });
+    // Option B: Approve turns the list message into the picker, its ids marked with the list's page.
+    const opened = await press(approveId(p, m));
+    const picker = latest(opened);
+    expect(opened.updates).toHaveLength(1);
+    for (const b of buttonLabels(picker)) {
+      expect(b.id).toMatch(/^rc-req:b[a-z0-9]+:.*:list:\d+$/);
+      expect(b.id.length).toBeLessThanOrEqual(100);
+    }
+    const onTeam = latest(await press(buttonId(picker, "Main Raid")));
+    const done = await press(buttonId(onTeam, "Approve"));
     await settle();
     const drawn = latest(done);
     expect(done.updates).toHaveLength(1);
@@ -421,12 +429,13 @@ describe("deciding from the list", () => {
     const team = await makeForeverTeam(guild, { name: "Main Raid" });
     const [m] = await asks(1);
     const p = latest(await list());
-    const form = (await press(approveId(p, m))).modals[0];
+    const picker = latest(await press(approveId(p, m)));
     // The leader declines it from the post meanwhile.
     const { declineRequest } = await import("@ready-check/core/joins.js");
     await declineRequest(directory, { kind: "person", person: leader }, { memberId: m.id, requestedAt: m.requestedAt.getTime(), askAgain: "now" });
     await settle();
-    const done = await submit(form.custom_id, { type: "TRIAL", team: team.id });
+    void team;
+    const done = await press(buttonId(picker, "Approve"));
     await settle();
     expect(all(done)).toContain("Kael already declined them.");
     expect(btn(latest(done), `rc-req:approve:${m.id}:`)).toBeUndefined();
@@ -451,9 +460,9 @@ describe("deciding from the list", () => {
     const [m] = await asks(1);
     const pa = latest(await list(OFFICER));
     const pb = latest(await list(LEADER));
-    const fa = (await press(approveId(pa, m), OFFICER)).modals[0];
+    const fa = latest(await press(approveId(pa, m), OFFICER));
     const fb = (await press(declineId(pb, m), LEADER)).modals[0];
-    const [a, b] = await Promise.all([submit(fa.custom_id, { type: "TRIAL", team: "none" }, OFFICER), submit(fb.custom_id, { reason: "x", askAgain: "now" }, LEADER)]);
+    const [a, b] = await Promise.all([press(buttonId(fa, "Approve"), OFFICER), submit(fb.custom_id, { reason: "x", askAgain: "now" }, LEADER)]);
     await settle();
     expect(await audits(m)).toBe(1);
     expect(dmsOf(client).get(`95${"0".repeat(16)}`) ?? []).toHaveLength(1);

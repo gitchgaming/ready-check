@@ -13,7 +13,7 @@ import * as join from "../../src/commands/join.js";
 import { handleRequest } from "../../src/interactions/joinRequests.js";
 import { joinPostsIdle, resetJoinPosts, startJoinPosts } from "../../src/lib/joinPosts.js";
 import { makeGuild, makeGuildMember, makeGuildRole, makePerson, resetForever } from "../../../../test/forever.js";
-import { dmsOf, fakeButton, fakeChannel, fakeClient, fakeGuild, fakeModalSubmit, flattenComponents, payloadText, type FakeChannel } from "../../../../test/discord.js";
+import { buttonId, dmsOf, fakeButton, fakeChannel, fakeClient, fakeGuild, fakeModalSubmit, flattenComponents, payloadText, type FakeChannel } from "../../../../test/discord.js";
 import { FakeSiteDirectory } from "../../../web/test/siteDirectory.js";
 
 const SERVER = "111111111111111111";
@@ -79,6 +79,19 @@ const reqId = (action: "approve" | "decline") =>
   flattenComponents(postPayloads().at(-1) as never).map((c) => c.custom_id).find((i?: string) => i?.startsWith(`rc-req:${action}:`)) as string;
 
 /** Opens Discord's form for `action` as `userId`, and returns a function that submits it. */
+/** Option B: Approve opens a private picker; the returned step taps its Approve. */
+async function discordPicker(userId: string) {
+  const press = fakeButton(reqId("approve"), base(userId));
+  await handleRequest(press);
+  const view = press.replies[0] as never;
+  expect(view, "the picker opens").toBeTruthy();
+  return async () => {
+    const done = fakeButton(buttonId(view, "Approve"), base(userId));
+    await handleRequest(done);
+    return done;
+  };
+}
+
 async function discordForm(action: "approve" | "decline", userId: string, values: Record<string, string | null>) {
   const press = fakeButton(reqId(action), base(userId));
   await handleRequest(press);
@@ -177,7 +190,7 @@ describe("at the same moment", () => {
       resetJoinPosts();
       channel.sent.length = 0;
       const m = await ask();
-      const submit = await discordForm("approve", LEADER, { type: "RAIDER", team: "none" });
+      const submit = await discordPicker(LEADER);
       await Promise.all([siteDecide("decline", m), submit()]);
       await settle();
       expect(await decisions(m), `round ${round}`).toBe(1);

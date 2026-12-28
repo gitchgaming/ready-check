@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Gate, SignedInBar, buttonClass, secondaryClass, type GateControl } from "../App.js";
@@ -8,6 +8,7 @@ import { fetchHome, type ApiResult, type Person } from "../session.js";
 import { text } from "../text.js";
 import { getTeams, type PlaceType } from "../roster/api.js";
 import { approve, decline, getRequests, type DecisionResult, type RequestCard, type RequestsData } from "./api.js";
+import { pickTeam, setPlace, startPick, teamsToSend, type Pick } from "./approveTeams.js";
 
 // E6.3: a guild's join requests, oldest first, for officers and guild
 // leaders (join.decide). Approve and Decline open a panel inside the card;
@@ -390,6 +391,28 @@ function SubmitRow({ busy, refusal, final, submitLabel, onCancel }: { busy: bool
   );
 }
 
+/** A box in option B's rows: a native radio or checkbox, drawn as a 44 px chip; blue with a check mark when selected. */
+const chipClass =
+  "relative flex min-h-11 cursor-pointer items-center gap-2 rounded-full border border-zinc-600 bg-zinc-900 px-4 text-zinc-200 has-checked:border-indigo-400 has-checked:bg-indigo-950 has-checked:text-indigo-50 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-indigo-300";
+
+function Chip({ type, name, checked, onChange, label, describedBy, inputRef }: {
+  type: "radio" | "checkbox";
+  name: string;
+  checked: boolean;
+  onChange: () => void;
+  label: string;
+  describedBy?: string | undefined;
+  inputRef?: Ref<HTMLInputElement> | undefined;
+}) {
+  return (
+    <label className={chipClass}>
+      <input ref={inputRef} className="absolute inset-0 m-0 size-full cursor-pointer appearance-none rounded-full opacity-0" type={type} name={name} checked={checked} onChange={onChange} aria-describedby={describedBy} />
+      <span aria-hidden="true">{checked ? "✓" : ""}</span>
+      {label}
+    </label>
+  );
+}
+
 function ApprovePanel({
   guildId,
   timezone,
@@ -411,34 +434,54 @@ function ApprovePanel({
 }) {
   const queries = useQueryClient();
   const teams = useQuery({ queryKey: ["guild", guildId, "teams"], queryFn: () => getTeams(guildId) });
-  const list = teams.data?.status === "ok" ? teams.data.data.teams : [];
-  const [type, setType] = useState<PlaceType>(card.commitment === "EVERY_RAID" ? "TRIAL" : "FREE_LANCER");
-  const [team, setTeam] = useState<string | null>(null);
-  const [picked, setPicked] = useState(false);
+  const answer = teams.data;
+  const loaded = answer?.status === "ok";
+  // Option B: the guild's live teams, A to Z.
+  const list = answer?.status === "ok" ? [...answer.data.teams].sort((x, y) => x.name.localeCompare(y.name, "en", { sensitivity: "base" })) : [];
+  const ids = list.map((t) => t.id);
+  const nameOf = (id: string) => list.find((t) => t.id === id)?.name ?? "";
+  const [pick, setPick] = useState<Pick | null>(null);
+  // The starting point once the teams are known; what's picked is kept while they refetch.
+  const current: Pick = pick ?? startPick(card.commitment, ids);
+  const shownTeams = current.teams.filter((id) => ids.includes(id));
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<{ text: string; final: boolean }>();
-  const name = useId();
-  const teamId = useId();
-  // One team: picked for them, until they choose.
-  const chosen = picked ? team : list.length === 1 ? list[0]!.id : team;
-  const firstRadio = useRef<HTMLInputElement>(null);
-  useEffect(() => firstRadio.current?.focus(), []);
+  const placeName = useId();
+  const teamName = useId();
+  const lineId = useId();
+  const hintId = useId();
+  const firstChip = useRef<HTMLInputElement>(null);
+  useEffect(() => firstChip.current?.focus(), []);
+  const free = current.place === "FREE_LANCER";
+  // A Freelancer in a guild with no teams has nothing to pick; a Raider or Trial still has Team to be decided.
+  const showTeams = loaded && (!free || ids.length > 0);
+  const all = ids.every((id) => shownTeams.includes(id));
+  const line = free
+    ? ids.length === 0
+      ? T.noTeamsLine
+      : all
+        ? T.anyTeamLine
+        : T.someTeamsLine(shownTeams.map(nameOf))
+    : shownTeams[0]
+      ? T.joinsLine(nameOf(shownTeams[0]), T.place[current.place])
+      : T.tbdLine;
 
   const submit = async () => {
+    // An empty or failed team list never sends "all": wait for it.
+    if (!loaded) return;
     setBusy(true);
-    // Feature 3: a Freelancer belongs to the guild, so no team is sent.
-    const result = await approve(guildId, card, type, type !== "FREE_LANCER" && chosen && list.some((t) => t.id === chosen) ? chosen : null);
+    const result = await approve(guildId, card, current.place, free ? { teams: teamsToSend({ shown: ids, checked: shownTeams }) } : { teamId: shownTeams[0] ?? null });
     setBusy(false);
     if (result.status === "signedOut") return control.signedOut();
     if (result.status === "ok") {
       const a = result.data;
       const review = a.reviewBy ? new Date(a.reviewBy).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: timezone }) : null;
       decided(queries, guildId);
-      return done(T.approved(named, T.place[a.type], a.team?.name ?? null, review, a.ghost));
+      return done(T.approved(named, T.place[a.type], a.team?.name ?? null, review, a.ghost, a.limit ?? null));
     }
     if (result.status === "refused" && result.code === "team_removed") {
-      setPicked(true);
-      setTeam(null);
+      // Back to the starting point with the teams as they are now.
+      setPick(null);
       void queries.invalidateQueries({ queryKey: ["guild", guildId, "teams"] });
     }
     const words = refusalText(result) ?? T.refusal("bad_request");
@@ -448,43 +491,58 @@ function ApprovePanel({
   return (
     <PanelFrame label={T.approve(first)} onClose={close}>
       <form
-        className="flex flex-col gap-3"
+        className="flex flex-col gap-4"
         onSubmit={(e) => {
           e.preventDefault();
           void submit();
         }}
       >
-        <fieldset className="flex flex-col gap-1">
-          <legend className="text-sm text-zinc-300">{T.placeLabel}</legend>
-          {(["RAIDER", "TRIAL", "FREE_LANCER"] as const).map((t, i) => (
-            <label key={t} className={radioRowClass}>
-              <input ref={i === 0 ? firstRadio : undefined} className={radioClass} type="radio" name={name} value={t} checked={type === t} onChange={() => setType(t)} />
-              {T.place[t]}
-            </label>
-          ))}
-        </fieldset>
-        {type !== "FREE_LANCER" && (
-        <div className="flex flex-col gap-1">
-          <label htmlFor={teamId} className="text-sm text-zinc-300">
-            {T.teamLabel}
-          </label>
-          <select
-            id={teamId}
-            className={selectClass}
-            value={chosen ?? ""}
-            onChange={(e) => {
-              setPicked(true);
-              setTeam(e.target.value || null);
-            }}
-          >
-            <option value="">{T.noTeam}</option>
-            {list.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}
-              </option>
+        <fieldset className="flex flex-col gap-2">
+          <legend className="mb-2 text-sm text-zinc-300">{T.placeLabel}</legend>
+          <div className="flex flex-wrap gap-2">
+            {(["RAIDER", "TRIAL", "FREE_LANCER"] as const).map((t, i) => (
+              <Chip
+                key={t}
+                type="radio"
+                name={placeName}
+                inputRef={i === 0 ? firstChip : undefined}
+                checked={current.place === t}
+                onChange={() => setPick(setPlace(current, t, ids))}
+                label={T.place[t]}
+              />
             ))}
-          </select>
-        </div>
+          </div>
+        </fieldset>
+        {showTeams && (
+          <fieldset className="flex flex-col gap-2">
+            <legend className="mb-2 text-sm text-zinc-300">{T.teamLabel}</legend>
+            <div className="flex flex-wrap gap-2">
+              {!free && <Chip type="radio" name={teamName} checked={!shownTeams[0]} onChange={() => setPick(pickTeam(current, null, ids))} label={T.tbd} />}
+              {list.map((t) => (
+                <Chip
+                  key={t.id}
+                  type={free ? "checkbox" : "radio"}
+                  name={teamName}
+                  checked={shownTeams.includes(t.id)}
+                  onChange={() => setPick(pickTeam(current, t.id, ids))}
+                  label={t.name}
+                  describedBy={free && shownTeams.length === 1 && shownTeams[0] === t.id ? hintId : undefined}
+                />
+              ))}
+            </div>
+            {free && shownTeams.length === 1 && (
+              <p id={hintId} className="text-sm text-zinc-400">
+                {T.lastTeam}
+              </p>
+            )}
+          </fieldset>
+        )}
+        {loaded ? (
+          <p id={lineId} className="text-indigo-200" aria-live="polite">
+            {line}
+          </p>
+        ) : (
+          <Loading />
         )}
         <SubmitRow busy={busy} refusal={refusal?.text} final={refusal?.final ?? false} submitLabel={T.approve(first)} onCancel={close} />
       </form>
