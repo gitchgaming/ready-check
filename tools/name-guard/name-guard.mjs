@@ -28,6 +28,9 @@ export const SETTING = "BLOCKED_OWNER_NAMES";
 // Text that may appear even if an entry is part of it: the owner's GitHub
 // login, which the PR attribution line credits.
 const ALLOWED = ["gitchgaming"];
+const ALLOWED_WORDS = ALLOWED.map(
+  (word) => new RegExp(`(?<![\\p{L}\\p{N}])${fold(word)}(?![\\p{L}\\p{N}])`, "gu"),
+);
 const ZERO_SHA = /^0+$/;
 const MASK = "‹name›";
 
@@ -51,7 +54,8 @@ export function readNames(env = process.env) {
 /** Whether a line holds one of `names`, once the allowed login is set aside. */
 function holds(line, names) {
   let folded = fold(line);
-  for (const ok of ALLOWED) folded = folded.split(ok).join(" ");
+  // Only as a whole word, so a name written around it is still caught.
+  for (const ok of ALLOWED_WORDS) folded = folded.replace(ok, " ");
   return names.some((name) => folded.includes(name));
 }
 

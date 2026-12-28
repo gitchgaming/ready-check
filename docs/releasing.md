@@ -418,7 +418,8 @@ prints the fix for that kind of place.
 `BLOCKED_OWNER_NAMES` is a list separated by commas: the first name, the
 surname, and any other spelling or nickname to block, each at least 3
 letters. Matching ignores case, accents and invisible characters and looks
-inside words (so an email address is caught too), which is why entries
+inside words (so an email address is caught too; the allowed login only counts as a
+whole word), which is why entries
 should be full names: a short one, such as the first three letters, would
 also match ordinary words.
 

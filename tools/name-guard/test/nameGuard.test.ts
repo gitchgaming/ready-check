@@ -125,6 +125,15 @@ describe("the commit hooks", () => {
     expect(commit("Credit @gitchgaming", "gitchgaming, Zephyrine").status).toBe(0);
   });
 
+  it("allow the login only as a whole word, so a name written around it is caught", () => {
+    write("src/a.ts", "Zgitchgamingine\n");
+    const result = commit("Add a", "zgitchgamingine");
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain("src/a.ts line 1");
+    write("src/a.ts", "(@gitchgaming), gitchgaming/ready-check\n");
+    expect(commit("Add a", "zgitchgamingine, gitchgaming").status).toBe(0);
+  });
+
   it("refuse every commit, clearly, while the setting is missing", () => {
     write("src/a.ts", "a\n");
     const result = commit("Add a", "");
