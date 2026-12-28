@@ -89,7 +89,7 @@ describe("GET /api/session", () => {
 
   it.each(["officer", "leader", "owner"] as const)("is open for the %s", async (who) => {
     const { body } = await get(site(), "/api/session", await cookieFor(people[who]));
-    expect(body).toEqual({ signedIn: true, person: { id: people[who].id, displayName: people[who].displayName }, access: "open" });
+    expect(body).toEqual({ signedIn: true, person: { id: people[who].id, displayName: people[who].displayName }, access: "open", pages: expect.any(Array) });
   });
 
   it.each(["member", "stranger"] as const)("is closed, not open yet, for a %s", async (who) => {
@@ -157,7 +157,7 @@ describe("GET /api/home refusals", () => {
 });
 
 describe("GET /api/home", () => {
-  const guildOneCard = () => ({
+  const guildOneCard = (canViewRoster = false) => ({
     id: guildOne.id,
     name: "Guild One",
     serverName: "Main Server",
@@ -166,7 +166,7 @@ describe("GET /api/home", () => {
       { id: ROLE.officer, name: "Officer" },
       { id: ROLE.unnamed, name: null },
     ]),
-    canViewRoster: false,
+    canViewRoster,
   });
   const normalise = (body: Record<string, unknown>) => {
     const guilds = byId(body.guilds as { id: string; officerRoles: { id: string }[]; leaderRoles: { id: string }[] }[]).map(
@@ -178,7 +178,7 @@ describe("GET /api/home", () => {
   it.each(["officer", "leader"] as const)("shows the %s their guild, with role names", async (who) => {
     const { res, body } = await get(site(), "/api/home", await cookieFor(people[who]));
     expect(res.status).toBe(200);
-    expect(normalise(body)).toEqual({ guilds: [guildOneCard()], ownedServersWithoutGuild: [] });
+    expect(normalise(body)).toEqual({ guilds: [guildOneCard(true)], ownedServersWithoutGuild: [] });
   });
 
   it("shows the server owner every guild on their listed server, and their listed server with no guild", async () => {
@@ -192,17 +192,22 @@ describe("GET /api/home", () => {
     });
   });
 
-  // Owner feedback, 2026-12-28: the home page links to the roster page, only where it opens.
-  it("offers the roster page only where it's on and the person may view the guild's roster", async () => {
-    const staging = createSite({ directory, allowedServerIds: [S1, S3], logError: () => {}, stagingViews: true });
-    const roster = async (who: keyof typeof people, app = staging) =>
-      Object.fromEntries(((await get(app, "/api/home", await cookieFor(people[who]))).body.guilds as { id: string; canViewRoster: boolean }[]).map((g) => [g.id, g.canViewRoster]));
+  // Owner feedback, 2026-12-28: the home page links to the roster page, only where it opens (roster.view, officers from E6.1).
+  it("offers the roster page only where the person may view the guild's roster", async () => {
+    const roster = async (who: keyof typeof people) =>
+      Object.fromEntries(((await get(site(), "/api/home", await cookieFor(people[who]))).body.guilds as { id: string; canViewRoster: boolean }[]).map((g) => [g.id, g.canViewRoster]));
     expect(await roster("officer")).toEqual({ [guildOne.id]: true });
     expect(await roster("leader")).toEqual({ [guildOne.id]: true });
-    expect(await roster("officer", site())).toEqual({ [guildOne.id]: false });
     const owner = await roster("owner");
     expect(Object.keys(owner).sort()).toEqual([guildOne.id, guildThree.id].sort());
-    for (const id of Object.keys(owner)) expect(owner[id], "the owner is no member, so roster.view refuses them").toBe(false);
+    for (const id of Object.keys(owner)) expect(owner[id], "the owner is no officer, so roster.view refuses them").toBe(false);
+  });
+
+  it("names the menu's pages in the session: Roster only where roster.view passes (E6.1)", async () => {
+    const pages = async (who: keyof typeof people) => (await get(site(), "/api/session", await cookieFor(people[who]))).body.pages;
+    expect(await pages("officer")).toEqual(["home", "roster", "setup"]);
+    expect(await pages("leader")).toEqual(["home", "roster", "setup"]);
+    expect(await pages("owner")).toEqual(["home", "setup"]);
   });
 
   it("lets the owner of only a new server in, to see it", async () => {

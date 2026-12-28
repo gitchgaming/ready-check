@@ -1,3 +1,4 @@
+import { DateTime } from "luxon";
 import { prisma } from "./db.js";
 import { authorize, checkAccess, guildStanding, STANDINGS, type Actor, type MemberDirectory } from "./accessControl.js";
 import { withAudit, type AuditEntry, type Tx } from "./audit.js";
@@ -345,9 +346,23 @@ export interface RosterEntry {
   personId: string;
   displayName: string;
   type: TeamMemberType;
+  /** When this place started (E6.1: a Trial's week). */
+  addedAt: Date;
   /** Officers only; null for everyone else. */
   reviewBy: Date | null;
-  characters: { id: string; firstName: string; lastName: string; class: Character["class"]; main: string | null; off: string | null; isMain: boolean }[];
+  /** A Trial whose review date is the end of today or earlier, in the guild's timezone; false wherever reviewBy is hidden. */
+  reviewDue: boolean;
+  characters: {
+    id: string;
+    firstName: string;
+    lastName: string;
+    class: Character["class"];
+    main: string | null;
+    off: string | null;
+    /** The main spec's role (E6.1's role counts). */
+    mainRole: CharacterSpec["role"] | null;
+    isMain: boolean;
+  }[];
 }
 
 /** A team's active places, roster main first. Never Discord ids, join notes or officer notes. */
@@ -373,12 +388,16 @@ export async function getRoster(directory: MemberDirectory, actor: Actor, teamId
     return main ? `${main.firstName} ${main.lastName}` : p.person.displayName;
   };
   places.sort((a, b) => typeOrder[a.type] - typeOrder[b.type] || mainName(a).localeCompare(mainName(b), "en") || a.id.localeCompare(b.id));
+  const guild = await prisma.guild.findUniqueOrThrow({ where: { id: team.guildId }, select: { timezone: true } });
+  const endOfToday = DateTime.now().setZone(guild.timezone).endOf("day").toJSDate();
   return places.map((p) => ({
     teamMemberId: p.id,
     personId: p.personId,
     displayName: p.person.displayName,
     type: p.type,
+    addedAt: p.addedAt,
     reviewBy: officer ? p.reviewBy : null,
+    reviewDue: officer && p.type === "TRIAL" && p.reviewBy !== null && p.reviewBy <= endOfToday,
     characters: p.characters
       .sort((a, b) => Number(b.isMain) - Number(a.isMain) || a.addedAt.getTime() - b.addedAt.getTime())
       .map((rc) => ({
@@ -388,6 +407,7 @@ export async function getRoster(directory: MemberDirectory, actor: Actor, teamId
         class: rc.character.class,
         main: spec(rc.character.specs, "MAIN"),
         off: spec(rc.character.specs, "OFF"),
+        mainRole: rc.character.specs.find((s) => s.slot === "MAIN")?.role ?? null,
         isMain: rc.isMain,
       })),
   }));

@@ -24,7 +24,8 @@ export const ALLOWED: Record<(typeof ACTIONS)[number], readonly Persona[]> = {
   // E3: posting the Join button.
   "join.post": officers,
   "guild.view": members,
-  "roster.view": members,
+  // E6: officers only until E10.
+  "roster.view": officers,
   "signup.own": ["teamMember"],
   "audit.viewGuild": officers,
   "join.decide": officers,

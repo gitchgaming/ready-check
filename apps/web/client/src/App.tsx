@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { Link } from "@tanstack/react-router";
+import { Link, useRouterState } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { LiveUpdates, UpdatedJustNow } from "./LiveUpdates.js";
 import { PAGES } from "./pages.js";
@@ -12,6 +12,7 @@ import {
   type HomeData,
   type HomeGuild,
   type HomeRole,
+  type MenuPage,
   type Person,
   type SessionState,
 } from "./session.js";
@@ -22,9 +23,10 @@ import { text, type SignInFailureReason } from "./text.js";
 // gate that shows a page only to someone the site lets in (router.tsx
 // puts them on their paths).
 
-export function Layout({ children, top = false }: { children: ReactNode; top?: boolean }) {
+export function Layout({ children, top = false, wide = false }: { children: ReactNode; top?: boolean; wide?: boolean }) {
+  // wide (E6.1's roster): the phone column, widening from about 1024 px.
   return (
-    <main className={`mx-auto flex min-h-dvh max-w-md flex-col gap-6 px-6 py-12 ${top ? "" : "justify-center"}`}>
+    <main className={`mx-auto flex min-h-dvh ${wide ? "max-w-md lg:max-w-5xl" : "max-w-md"} flex-col gap-6 px-6 py-12 ${top ? "" : "justify-center"}`}>
       <header className="flex items-center gap-3">
         <img src="/icon.svg" alt="" width={48} height={48} className="rounded-lg" />
         <h1 className="text-3xl font-semibold">{text.appName}</h1>
@@ -52,7 +54,7 @@ export type GateControl = { busy: BusyControl; signedOut: () => void; reload: ()
  * Shows `open` only to someone the site lets in; everyone else gets the
  * signed-out page, "isn't open yet", or a busy or unreachable note.
  */
-export function Gate({ open, top = false }: { open: (person: Person, control: GateControl) => ReactNode; top?: boolean }) {
+export function Gate({ open, top = false, wide = false }: { open: (person: Person, control: GateControl) => ReactNode; top?: boolean; wide?: boolean }) {
   const [session, setSession] = useState<SessionState>({ status: "loading" });
   // Each load remounts the view, so the officer home fetches again.
   const [generation, setGeneration] = useState(0);
@@ -81,7 +83,7 @@ export function Gate({ open, top = false }: { open: (person: Person, control: Ga
   const starting = session.status === "closed" && session.reason === "starting";
   const live = session.status === "open" || starting;
   return (
-    <Layout top={top && session.status === "open"}>
+    <Layout top={top && session.status === "open"} wide={wide && session.status === "open"}>
       {live ? (
         <LiveUpdates
           onChange={starting ? () => load() : undefined}
@@ -149,7 +151,12 @@ function SessionView({
     case "closed":
       return <Closed session={session} accessChanged={accessChanged} retry={() => busy.retry()} />;
     case "open":
-      return open(session.person);
+      return (
+        <>
+          <Menu pages={session.pages} />
+          {open(session.person)}
+        </>
+      );
   }
 }
 
@@ -375,5 +382,41 @@ export function SignInFailed() {
         </a>
       </div>
     </Layout>
+  );
+}
+
+const MENU: Record<MenuPage, { to: string; label: string }> = {
+  home: { to: PAGES.home, label: text.menu.home },
+  roster: { to: PAGES.roster, label: text.menu.roster },
+  setup: { to: PAGES.setup, label: text.menu.setup },
+};
+
+/**
+ * E6.1: the pages this person can open, on every signed-in page. One row
+ * that wraps on a phone; the current page is underlined and aria-current,
+ * never marked by colour alone.
+ */
+export function Menu({ pages }: { pages: MenuPage[] }) {
+  const path = useRouterState({ select: (s) => s.location.pathname });
+  return (
+    <nav aria-label={text.menu.label}>
+      <ul className="flex flex-wrap gap-2">
+        {pages.map((page) => {
+          const { to, label } = MENU[page];
+          const current = path === to;
+          return (
+            <li key={page}>
+              <Link
+                to={to}
+                aria-current={current ? "page" : undefined}
+                className={`inline-flex min-h-11 items-center rounded-md px-3 font-medium hover:bg-zinc-800 ${current ? "text-white underline decoration-2 underline-offset-4" : "text-zinc-300"}`}
+              >
+                {label}
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
   );
 }

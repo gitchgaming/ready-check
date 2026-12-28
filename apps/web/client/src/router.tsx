@@ -22,6 +22,8 @@ function NotFound() {
 const root = createRootRoute({ component: Outlet, notFoundComponent: NotFound });
 
 export type SetupSearch = { guild?: string };
+export type RosterSearch = { guild?: string; team?: string };
+const isId = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v);
 
 const routeTree = root.addChildren([
   createRoute({ getParentRoute: () => root, path: PAGES.home, component: Home }),
@@ -37,9 +39,11 @@ const routeTree = root.addChildren([
     getParentRoute: () => root,
     path: PAGES.roster,
     component: RosterPage,
-    // The guild whose card was clicked on the home page; anything else shows every guild.
-    validateSearch: (search: Record<string, unknown>): SetupSearch =>
-      typeof search.guild === "string" && /^[0-9a-f-]{36}$/i.test(search.guild) ? { guild: search.guild } : {},
+    // E6.1: the picked guild and team, so a link or a reload opens the same team; anything else is dropped.
+    validateSearch: (search: Record<string, unknown>): RosterSearch => ({
+      ...(isId(search.guild) ? { guild: search.guild } : {}),
+      ...(isId(search.team) ? { team: search.team } : {}),
+    }),
   }),
   createRoute({ getParentRoute: () => root, path: PAGES.signInFailed, component: SignInFailed }),
 ]);

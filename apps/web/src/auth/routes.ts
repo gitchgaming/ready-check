@@ -11,7 +11,9 @@ import {
   SessionRefused,
 } from "@ready-check/core/sessions.js";
 import type { AuthConfig } from "../config.js";
-import { currentSession, guardedRoute, siteContext, siteRefusal } from "../access.js";
+import { checkAccess } from "@ready-check/core/accessControl.js";
+import { prisma } from "@ready-check/core/db.js";
+import { actorFor, currentSession, guardedRoute, siteContext, siteRefusal, type SignedIn } from "../access.js";
 import { addressKey, clientAddress, createRateLimiter, type Limit } from "../rateLimit.js";
 import { clearSessionCookie, COOKIE_BASE, SESSION_COOKIE, sessionToken } from "./cookies.js";
 import { authorizeUrl, createPkce, type DiscordOAuth, randomState, safeReturnPath } from "./oauth.js";
@@ -171,9 +173,26 @@ export function authRoutes(
     if (!found) return c.json({ signedIn: false });
     const { directory, allowedServerIds } = siteContext(c);
     const refusal = await siteRefusal(c, found);
-    if (refusal === undefined) return c.json({ signedIn: true, person: found.person, access: "open" });
+    if (refusal === undefined) return c.json({ signedIn: true, person: found.person, access: "open", pages: await menuPages(c, found) });
     // Whether mapping a role could help them: they're in a listed server.
     const inAllowedServer = allowedServerIds.some((id) => directory.ready(id) && directory.isMember(id, found.discordId));
     return c.json({ signedIn: true, person: found.person, access: "closed", reason: refusal, inAllowedServer });
   });
 }
+
+/**
+ * E6.1: the menu's pages for someone let in. Home and Setup for everyone
+ * (site.enter means an officer, guild leader or server owner of a listed
+ * server, and Setup shows each what they may see); Roster where roster.view
+ * passes for a guild in a listed server.
+ */
+async function menuPages(c: Context, found: SignedIn): Promise<MenuPage[]> {
+  const { directory, allowedServerIds } = siteContext(c);
+  const actor = actorFor(found);
+  const guilds = await prisma.guild.findMany({ where: { serverId: { in: [...allowedServerIds] } }, select: { id: true } });
+  let roster = false;
+  for (const g of guilds) if ((roster = await checkAccess(directory, actor, "roster.view", { guildId: g.id }))) break;
+  return roster ? ["home", "roster", "setup"] : ["home", "setup"];
+}
+
+export type MenuPage = "home" | "roster" | "setup";

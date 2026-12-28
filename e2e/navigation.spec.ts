@@ -9,8 +9,8 @@ test("an officer reaches the roster from the home page and comes back", async ({
   const card = page.getByRole("region", { name: GUILD.main.name });
   await card.getByRole("link", { name: "View roster" }).click();
   await expect(page).toHaveURL(/\/roster\?guild=/);
-  await expect(page.getByRole("heading", { name: "Rosters" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: GUILD.main.name, level: 2 })).toBeVisible();
-  await page.getByRole("link", { name: "Back to the front page" }).click();
+  await expect(page.getByRole("heading", { name: "Roster", level: 2 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Main Raid", level: 3 })).toBeVisible();
+  await page.getByRole("navigation", { name: "Pages" }).getByRole("link", { name: "Home" }).click();
   await expect(card).toBeVisible();
 });
