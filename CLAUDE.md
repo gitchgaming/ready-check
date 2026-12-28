@@ -6,7 +6,8 @@ and guild leader roles, teams of Raiders, Trials and Free Lancers, and each
 player's characters. The plan is the "Forever raiding: attendance and
 roster rework" doc (linked from `docs/future-features.md`). Phase 0 removed
 today's raid commands and views (C4), so `main`'s bot has only `/site` (a
-link to the website), `/join` and `/raidlead join-post` (E3) until phase 2
+link to the website), `/join`, `/raidlead join-post` (E3) and `/roster`
+(E6.2) until phase 2
 rebuilds the rest; production keeps its last release until a new one.
 
 ## Stack and commands
@@ -104,15 +105,19 @@ Vite 8 with Tailwind 4, in the bot's own process.
   list: `/site` (`site.ts`, D5: a private link to the site's front page),
   `/join` (`join.ts`, E3: asking to join a guild in two private steps; its
   draft lives in its custom ids, `rc-join:<action>:<guildId>:<state>`, so
-  a restart never loses it) and `/raidlead` (`raidlead.ts`: the officers'
+  a restart never loses it), `/raidlead` (`raidlead.ts`: the officers'
   commands, for now `join-post`, which posts an Ask to join button that
   says what the post is for, with an optional `message` from the officer)
-  everywhere, and on staging `/ghosts` (`ghosts.ts`).
+  and `/roster` (`roster.ts`, E6.2: a team's roster privately for
+  officers, drawn by `lib/rosterView.ts` in the site's words and order,
+  paged by text length; Previous, Next, Refresh and a team dropdown,
+  `rc-roster:<prev|next|refresh|team>:<teamId>:<page>`, rerun core on every
+  press) everywhere, and on staging `/ghosts` (`ghosts.ts`).
 - `apps/bot/src/interactions/router.ts` — routes slash commands and
   autocomplete by command name (`index.ts` only sets up the client). Every
   button, select or form gets `RETIRED_VIEW_REPLY` privately (the old
-  views' posts are still in channels), except `/join`'s (`rc-join:` ids)
-  and the officers' Approve and Decline (`rc-req:` ids,
+  views' posts are still in channels), except `/join`'s (`rc-join:` ids),
+  `/roster`'s (`rc-roster:`) and the officers' Approve and Decline (`rc-req:` ids,
   `interactions/joinRequests.ts`, E4). It also puts a person's waiting
   join outcomes on their next private `reply` (`carryOutcomes`).
 - `packages/core/` — `prisma/` (schema and migrations) and, in `src/`, `db.ts`,
