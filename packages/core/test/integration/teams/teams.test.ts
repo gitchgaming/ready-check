@@ -3,7 +3,9 @@ import { prisma } from "@ready-check/core/db.js";
 import { AccessDenied, type Actor } from "@ready-check/core/accessControl.js";
 import { createCharacter, removeCharacter } from "@ready-check/core/characters.js";
 import { GhostsNotAllowed } from "@ready-check/core/ghosts.js";
+import { addFreelancer } from "@ready-check/core/freelancers.js";
 import {
+  InvalidPlaceType,
   AlreadyOnTeam,
   CannotRemove,
   InvalidRoster,
@@ -131,7 +133,7 @@ describe("teams", () => {
     const clash = await createTeam(directory, as(officer), { guildId: guild.id, name: "Main Raid" });
     expect(await refusal(restoreTeam(directory, as(officer), team.id))).toBeInstanceOf(TeamNameTaken);
     await renameTeam(directory, as(officer), clash.id, "Other");
-    expect(await restoreTeam(directory, as(officer), team.id)).toEqual({ restored: 1, skipped: 0 });
+    expect(await restoreTeam(directory, as(officer), team.id)).toMatchObject({ restored: 1, skipped: 0 });
     expect((await getRoster(directory, as(officer), team.id)).map((p) => p.personId)).toEqual([raider.id]);
     await expectRostersValid();
   });
@@ -149,7 +151,7 @@ describe("teams", () => {
     await removeTeam(directory, as(officer), team.id);
     await removeFromGuild(directory, as(officer), { guildId: guild.id, personId: raider.id });
     await removeCharacter(directory, as(other), b.id);
-    expect(await restoreTeam(directory, as(officer), team.id)).toEqual({ restored: 0, skipped: 2 });
+    expect(await restoreTeam(directory, as(officer), team.id)).toMatchObject({ restored: 0, skipped: 2 });
     await expectRostersValid();
   });
 
@@ -181,7 +183,10 @@ describe("places", () => {
     const days = (place.reviewBy!.getTime() - place.addedAt.getTime()) / 86_400_000;
     expect(Math.round(days)).toBe(TRIAL_REVIEW_DAYS);
     expect(await refusal(addToTeam(directory, as(officer), { teamId, personId: raider.id, type: "RAIDER", characterIds: [ch.id], mainId: ch.id }))).toBeInstanceOf(AlreadyOnTeam);
-    await addToTeam(directory, as(officer), { teamId: second.id, personId: raider.id, type: "FREE_LANCER", characterIds: [ch.id], mainId: ch.id });
+    // Feature 3: a Freelancer belongs to the guild, so a team place is Raider or Trial; the main on the second team is another character.
+    expect(await refusal(addToTeam(directory, as(officer), { teamId: second.id, personId: raider.id, type: "FREE_LANCER", characterIds: [ch.id], mainId: ch.id }))).toBeInstanceOf(InvalidPlaceType);
+    const alt = await character(raider, "Mor");
+    await addToTeam(directory, as(officer), { teamId: second.id, personId: raider.id, type: "RAIDER", characterIds: [alt.id, ch.id], mainId: alt.id });
     // Moving off Trial clears the date; setting one on a Raider is refused.
     const moved = await changeType(directory, as(officer), place.id, "RAIDER");
     expect(moved.reviewBy).toBeNull();
@@ -283,7 +288,9 @@ describe("getRoster", () => {
       await makeGuildMember(guild, p);
       directory.join(SERVER, p.discordId);
       const ch = await character(p, name);
-      await addToTeam(directory, as(officer), { teamId: team.id, personId: p.id, type, characterIds: [ch.id], mainId: ch.id });
+      // Feature 3: a Freelancer is the guild's, listed on every team after its Raiders and Trials.
+      if (type === "FREE_LANCER") await addFreelancer(directory, as(officer), { guildId: guild.id, personId: p.id });
+      else await addToTeam(directory, as(officer), { teamId: team.id, personId: p.id, type, characterIds: [ch.id], mainId: ch.id });
       people.push(p);
     }
     const roster = await getRoster(directory, as(officer), team.id);

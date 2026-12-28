@@ -55,7 +55,7 @@ export type SeedMode = { kind: "ghosts" } | { kind: "testWorld"; discordIdFor: (
 
 export type SeedResult =
   | { already: true; guildName: string }
-  | { already: false; guildName: string; added: number; mainRaid: number; altRaid: number; noTeam: number; pending: number };
+  | { already: false; guildName: string; added: number; mainRaid: number; altRaid: number; freelancers: number; noTeam: number; pending: number };
 
 /** A ghost's id for a key in a guild: a UUIDv5 of the two, so a second run finds them. */
 export function seedGhostId(guildId: string, key: string): string {
@@ -156,6 +156,7 @@ export async function seedMemberInTx(
       requestedAt,
       decidedAt,
       decidedById: plan.status === "WITHDRAWN" ? null : by,
+      ...(plan.status === "APPROVED" ? { decidedType: plan.freelancerDaysAgo !== undefined ? ("FREE_LANCER" as const) : (plan.places[0]?.type ?? null) } : {}),
       ...(plan.status === "DECLINED" ? { mayAskAgainAt: new Date(decidedAt.getTime() + COOLDOWN_DAYS * DAY) } : {}),
     },
   });
@@ -189,19 +190,27 @@ export async function seedMemberInTx(
     placed.push({ teamId, placeId: place.id, type: p.type, placedDaysAgo: p.placedDaysAgo, ...(p.ended ? { endedDaysAgo: p.ended.daysAgo } : {}) });
   }
 
+  let freelancerId: string | undefined;
+  if (plan.freelancerDaysAgo !== undefined) {
+    // Feature 3: the guild Freelancer place, under the person's lock taken above.
+    const row = await tx.guildFreelancer.create({ data: { guildId, personId: person.id, addedById: by, addedAt: ago(plan.freelancerDaysAgo) } });
+    freelancerId = row.id;
+  }
+
   return {
     personId: person.id,
     entry: {
       action: "seed.member",
       guildId,
       subjectIds: [person.id],
-      targetIds: [person.id, ...placed.map((p) => p.placeId)],
+      targetIds: [person.id, ...placed.map((p) => p.placeId), ...(freelancerId ? [freelancerId] : [])],
       change: {
         key: plan.key,
         status: plan.status,
         askedDaysAgo: plan.askedDaysAgo,
         decidedDaysAgo: plan.decidedDaysAgo ?? plan.askedDaysAgo - 1,
         places: placed.map(({ teamId, type, placedDaysAgo, endedDaysAgo }) => ({ teamId, type, placedDaysAgo, ...(endedDaysAgo !== undefined ? { endedDaysAgo } : {}) })),
+        ...(plan.freelancerDaysAgo !== undefined ? { freelancerDaysAgo: plan.freelancerDaysAgo } : {}),
       },
       ...(texts.length ? { texts } : {}),
     },
@@ -320,8 +329,14 @@ async function seedCounts(guildId: string, teams: Record<SeedTeam, string>, disc
   return {
     mainRaid: await onTeam(teams["Main Raid"]),
     altRaid: await onTeam(teams["Alt Raid"]),
+    // Feature 3: guild Freelancers, and approved people with neither a team place nor a guild one.
+    freelancers: await prisma.guildFreelancer.count({ where: { guildId, endedAt: null, person: people } }),
     noTeam: await prisma.guildMember.count({
-      where: { guildId, status: "APPROVED", person: { ...people, teamMembers: { none: { endedAt: null, team: { guildId } } } } },
+      where: {
+        guildId,
+        status: "APPROVED",
+        person: { ...people, teamMembers: { none: { endedAt: null, team: { guildId } } }, freelancerIn: { none: { guildId, endedAt: null } } },
+      },
     }),
     pending: await prisma.guildMember.count({ where: { guildId, status: "PENDING", person: people } }),
   };

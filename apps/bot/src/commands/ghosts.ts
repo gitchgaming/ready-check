@@ -125,7 +125,7 @@ export function seedReply(result: SeedResult, officerChannelId: string | null): 
         ? ` ${result.pending} join request${result.pending === 1 ? " was" : "s were"} posted in <#${officerChannelId}>.`
         : ` ${result.pending} join request${result.pending === 1 ? " is" : "s are"} waiting; set an officer channel on the site to get them posted.`;
   return (
-    `👻 Added ${result.added} test people to ${guild}: ${result.mainRaid} on Main Raid, ${result.altRaid} on Alt Raid, ${result.noTeam} with no team.` +
+    `👻 Added ${result.added} test people to ${guild}: ${result.mainRaid} on Main Raid, ${result.altRaid} on Alt Raid, ${result.freelancers} Freelancers for the whole guild, ${result.noTeam} with no team.` +
     `${requests} \`/ghosts remove\` takes it all away.`
   );
 }
@@ -277,8 +277,8 @@ export async function execute(interaction: ChatInputCommandInteraction, client: 
         const main = g.characters.find((ch) => ch.isMain)?.character;
         const alts = g.characters.length - 1;
         const name = main ? `${main.firstName} ${main.lastName}` : g.person.displayName;
-        const kind = g.type === "RAIDER" ? "" : g.type === "TRIAL" ? " · Trial" : " · Free Lancer";
-        return `👻 ${name} · ${main?.class.toLowerCase() ?? "?"}${kind}${alts > 0 ? ` · ${alts} alt${alts > 1 ? "s" : ""}` : ""} (${g.team.name})`;
+        const kind = g.type === "RAIDER" ? "" : g.type === "TRIAL" ? " · Trial" : " · Freelancer";
+        return `👻 ${name} · ${main?.class.toLowerCase() ?? "?"}${kind}${alts > 0 ? ` · ${alts} alt${alts > 1 ? "s" : ""}` : ""} (${g.team?.name ?? "the whole guild"})`;
       });
       let text = `**${ghosts.length} ghost raiders**\n`;
       for (const [i, line] of lines.entries()) {

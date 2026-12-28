@@ -1,7 +1,8 @@
 import { prisma } from "./db.js";
 import { AccessDenied, authorize, guildStanding, type Actor, type MemberDirectory, type Standing } from "./accessControl.js";
 import { withAudit, type Tx } from "./audit.js";
-import { AlreadyOnTeam, cleanReason, InvalidPlaceType, InvalidReason, InvalidRoster, NotApprovedMember, placeInTx, TeamRemoved } from "./teams.js";
+import { AlreadyOnTeam, cleanReason, InvalidPlaceType, InvalidReason, InvalidRoster, MainElsewhere, NotApprovedMember, placeInTx, TeamRemoved } from "./teams.js";
+import { startFreelancerInTx } from "./freelancers.js";
 import { cleanParagraph } from "./guilds.js";
 import {
   claimNamesInGuild,
@@ -126,6 +127,14 @@ export class InvalidDecision extends Error {
   }
 }
 
+/** Approving as Freelancer with a team: a Freelancer belongs to the guild (feature 3). */
+export class FreelancerNoTeam extends Error {
+  constructor() {
+    super("A Freelancer joins the guild, not a team: approve with no team.");
+    this.name = "FreelancerNoTeam";
+  }
+}
+
 /**
  * E6.3: every refusal approveRequest and declineRequest can give, as a code
  * both doors word the same (the site's text.ts, the bot's REQ_TEXT).
@@ -141,6 +150,8 @@ export const DECISION_REFUSALS = [
   "team_removed",
   "already_on_team",
   "no_characters",
+  // Feature 3: a Freelancer belongs to the guild, so approving as one names no team.
+  "freelancer_no_team",
   "bad_reason",
   "bad_request",
 ] as const;
@@ -172,7 +183,8 @@ export async function decisionRefusal(err: unknown): Promise<DecisionRefusal | u
   if (err instanceof NotApprovedMember) return { code: "no_longer_waiting" };
   if (err instanceof InvalidRoster) return { code: "no_characters" };
   if (err instanceof InvalidReason) return { code: "bad_reason" };
-  if (err instanceof InvalidPlaceType || err instanceof InvalidDecision) return { code: "bad_request" };
+  if (err instanceof FreelancerNoTeam) return { code: "freelancer_no_team" };
+  if (err instanceof InvalidPlaceType || err instanceof InvalidDecision || err instanceof MainElsewhere) return { code: "bad_request" };
   return undefined;
 }
 
@@ -377,6 +389,8 @@ export async function requestToJoin(directory: MemberDirectory, actor: Actor, in
         : await tx.guildMember.create({ data: { guildId: guild.id, personId, ...fresh } });
       if (character) await createCharacterInTx(tx, actor, personId, character);
       else await claimNamesInGuild(tx, personId, guild.id);
+      // Feature 3: auto-approved as Freelancer is a guild place, added by Ready Check.
+      if (autoApprove && autoType(commitment) === "FREE_LANCER") await startFreelancerInTx(tx, guild.id, personId, null, now);
       return { ...row, newCharacter: character !== undefined };
     },
   ).then(({ newCharacter: _, ...row }) => row);
@@ -569,6 +583,7 @@ export async function approveRequest(directory: MemberDirectory, actor: Actor, i
     }),
     async (tx) => {
       const row = await lockRequest(tx, directory, actor, memberId, requestedAt, teamId);
+      if (type === "FREE_LANCER" && teamId) throw new FreelancerNoTeam();
       const [guild, person] = await Promise.all([
         tx.guild.findUniqueOrThrow({ where: { id: row.guildId }, select: { serverId: true } }),
         tx.person.findUniqueOrThrow({ where: { id: row.personId }, select: { discordId: true } }),
@@ -588,6 +603,8 @@ export async function approveRequest(directory: MemberDirectory, actor: Actor, i
         const ids = characters.map((c) => c.id);
         await placeInTx(tx, by, { teamId, personId: row.personId, type, characterIds: ids, mainId: ids[0] }, now);
       }
+      // Feature 3: a Freelancer's place is the guild's, written after the person's lock (lockRequest).
+      if (type === "FREE_LANCER") await startFreelancerInTx(tx, row.guildId, row.personId, by, now);
       return updated;
     },
   );

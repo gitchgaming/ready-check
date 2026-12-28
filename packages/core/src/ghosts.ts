@@ -11,7 +11,8 @@ const TEST_GUILD = "Test Guild";
 const TEST_TEAM = "Test Team";
 import type { Person, TeamMemberType, WowClass } from "./generated/prisma/client.js";
 import { SPECS } from "./specs.js";
-import { characterNameKey, claimNamesInGuild, cleanCharacterName } from "./characters.js";
+import { characterNameKey, claimNamesInGuild, cleanCharacterName, lockPersonCharacters } from "./characters.js";
+import { startFreelancerInTx } from "./freelancers.js";
 import { PENDING_PER_GUILD, TooManyRequests, requestToJoin } from "./joins.js";
 
 // Ghost test raiders (C6): pretend players, only ever on staging, so views can
@@ -333,7 +334,7 @@ export async function addGhosts(
           data: { discordId: `${GHOST_PREFIX}${randomUUID()}`, displayName: mainName.firstName, isTest: true },
         });
         await tx.guildMember.create({
-          data: { guildId: input.guildId, personId: person.id, status: "APPROVED", decidedById: by, decidedAt: now },
+          data: { guildId: input.guildId, personId: person.id, status: "APPROVED", decidedById: by, decidedAt: now, decidedType: plan.type },
         });
         const characterIds: string[] = [];
         for (const [i, ch] of [plan.main, ...plan.alts].entries()) {
@@ -353,14 +354,20 @@ export async function addGhosts(
         }
         // An approved member's names are claimed in the guild, as anyone's are.
         await claimNamesInGuild(tx, person.id, input.guildId);
-        // Placed through E2's own checks (approved member, live characters, one main).
-        await placeGhostInTx(
-          tx,
-          by,
-          { teamId: input.teamId, personId: person.id, type: plan.type, characterIds, mainId: characterIds[0] },
-          env,
-          lockPath,
-        );
+        if (plan.type === "FREE_LANCER") {
+          // Feature 3: a Freelancer belongs to the guild, not the team.
+          await lockPersonCharacters(tx, person.id);
+          await startFreelancerInTx(tx, input.guildId, person.id, by, now);
+        } else {
+          // Placed through E2's own checks (approved member, live characters, one main).
+          await placeGhostInTx(
+            tx,
+            by,
+            { teamId: input.teamId, personId: person.id, type: plan.type, characterIds, mainId: characterIds[0] },
+            env,
+            lockPath,
+          );
+        }
         people.push(person);
       }
       return people;
@@ -433,6 +440,7 @@ async function forgetGhosts(actor: Actor, input: { guildId: string; teamId?: str
         data: { endedAt: now },
       });
       await tx.teamMember.updateMany({ where: { ...mine, endedAt: null }, data: { endedAt: now, endedById: actingPerson(actor), endReason: "REMOVED_FROM_GUILD" } });
+      await tx.guildFreelancer.updateMany({ where: { ...mine, endedAt: null }, data: { endedAt: now, endedById: actingPerson(actor), endReason: "FORGOTTEN" } });
       await tx.guildMember.updateMany({ where: { ...mine, leftAt: null }, data: { status: "LEFT", leftAt: now } });
       // Gone from every guild, so their names are free everywhere.
       await tx.characterNameClaim.deleteMany({ where: { character: { personId: { in: ids }, person: { isTest: true } } } });
@@ -459,7 +467,7 @@ async function forgetGuildlessGhost(actor: Actor, guildId: string, id: string): 
 
 /** A guild's current ghosts, for listing. */
 export async function listGhosts(guildId: string) {
-  return prisma.teamMember.findMany({
+  const placed = await prisma.teamMember.findMany({
     where: { endedAt: null, team: { guildId }, person: { isTest: true, forgottenAt: null } },
     select: {
       type: true,
@@ -472,6 +480,29 @@ export async function listGhosts(guildId: string) {
     },
     orderBy: [{ team: { name: "asc" } }, { addedAt: "asc" }],
   });
+  // Feature 3: guild Freelancers, listed after, with their characters oldest first.
+  const freelancers = await prisma.guildFreelancer.findMany({
+    where: { guildId, endedAt: null, person: { isTest: true, forgottenAt: null } },
+    orderBy: { addedAt: "asc" },
+    select: {
+      person: {
+        select: {
+          id: true,
+          displayName: true,
+          characters: { where: { removedAt: null }, orderBy: { createdAt: "asc" }, select: { firstName: true, lastName: true, class: true } },
+        },
+      },
+    },
+  });
+  return [
+    ...placed,
+    ...freelancers.map((f) => ({
+      type: "FREE_LANCER" as const,
+      team: null,
+      person: { id: f.person.id, displayName: f.person.displayName },
+      characters: f.person.characters.map((character, i) => ({ isMain: i === 0, character })),
+    })),
+  ];
 }
 
 /** The guild the ghost commands use in a server: its oldest. */
