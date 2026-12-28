@@ -33,7 +33,14 @@ const routeTree = root.addChildren([
     validateSearch: (search: Record<string, unknown>): SetupSearch =>
       typeof search.guild === "string" && /^[0-9a-f-]{36}$/i.test(search.guild) ? { guild: search.guild } : {},
   }),
-  createRoute({ getParentRoute: () => root, path: PAGES.roster, component: RosterPage }),
+  createRoute({
+    getParentRoute: () => root,
+    path: PAGES.roster,
+    component: RosterPage,
+    // The guild whose card was clicked on the home page; anything else shows every guild.
+    validateSearch: (search: Record<string, unknown>): SetupSearch =>
+      typeof search.guild === "string" && /^[0-9a-f-]{36}$/i.test(search.guild) ? { guild: search.guild } : {},
+  }),
   createRoute({ getParentRoute: () => root, path: PAGES.signInFailed, component: SignInFailed }),
 ]);
 

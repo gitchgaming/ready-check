@@ -10,6 +10,8 @@ export type HomeGuild = {
   serverName: string | null;
   leaderRoles: HomeRole[];
   officerRoles: HomeRole[];
+  /** Whether this person can open the roster page for this guild (staging only until E6). */
+  canViewRoster: boolean;
 };
 
 /**
@@ -21,7 +23,7 @@ export type HomeGuild = {
 export function homeRoutes(app: Hono): void {
   guardedRoute(app, "GET", "/api/home", async (c) => {
     const found = signedIn(c);
-    const { directory, allowedServerIds } = siteContext(c);
+    const { directory, allowedServerIds, stagingViews } = siteContext(c);
     const actor = actorFor(found);
     const servers = [...new Set(allowedServerIds)].filter((id) => directory.ready(id));
     const owns = (serverId: string) => directory.ownerId(serverId) === found.discordId;
@@ -50,6 +52,8 @@ export function homeRoutes(app: Hono): void {
           serverName: directory.serverName(serverId) ?? null,
           leaderRoles: roles("GUILD_LEADER"),
           officerRoles: roles("OFFICER"),
+          // The same check as /api/staging/roster, so the link shows only where the page has something.
+          canViewRoster: stagingViews && (await checkAccess(directory, actor, "roster.view", { guildId: guild.id })),
         });
       }
     }

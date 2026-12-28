@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from "react";
-import { Link } from "@tanstack/react-router";
+import { Link, useSearch } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Gate, SignedInBar, secondaryClass, type GateControl } from "../App.js";
 import { UpdatedJustNow } from "../LiveUpdates.js";
@@ -19,6 +19,7 @@ export function RosterPage() {
 
 function Roster({ person, control }: { person: Person; control: GateControl }) {
   const query = useQuery({ queryKey: ["stagingRoster"], queryFn: getStagingRoster });
+  const search = useSearch({ from: "/roster" });
   const result: RosterResult = query.data ?? { status: "loading" };
   useEffect(() => {
     if (result.status === "signedOut") control.signedOut();
@@ -45,7 +46,9 @@ function Roster({ person, control }: { person: Person; control: GateControl }) {
   } else if (result.data.guilds.length === 0) {
     body = <p className="text-zinc-300">{T.noGuilds}</p>;
   } else {
-    body = result.data.guilds.map((guild) => (
+    // From a guild's card on the home page: that guild only, if this person can see it.
+    const picked = result.data.guilds.filter((g) => g.id === search.guild);
+    body = (picked.length ? picked : result.data.guilds).map((guild) => (
       <section key={guild.id} className="flex flex-col gap-4" aria-labelledby={`guild-${guild.id}`}>
         <h2 id={`guild-${guild.id}`} className="text-xl font-semibold">
           {guild.name}

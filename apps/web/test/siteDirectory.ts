@@ -23,6 +23,18 @@ export class FakeSiteDirectory extends FakeDirectory {
     return this.channels.get(serverId) ?? [];
   }
 
+  private hiddenFrom = new Set<string>();
+
+  /** A role whose holders can't view a channel. By default every role can view every channel. */
+  hideChannelFrom(serverId: string, channelId: string, roleId: string): this {
+    this.hiddenFrom.add(`${serverId}/${channelId}/${roleId}`);
+    return this;
+  }
+
+  roleCanView(serverId: string, channelId: string, roleId: string): boolean {
+    return this.listChannels(serverId).some((c) => c.id === channelId) && !this.hiddenFrom.has(`${serverId}/${channelId}/${roleId}`);
+  }
+
   nameServer(serverId: string, name: string): this {
     this.server(serverId);
     this.serverNames.set(serverId, name);

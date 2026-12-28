@@ -22,6 +22,7 @@ export const text = {
   unknownRole: "Unknown role",
   unknownRoleNote: "Deleted, or the bot can't see it. Map a new role in guild setup.",
   editSetup: "Edit setup",
+  viewRoster: "View roster",
   // The page for everyone the allowlist doesn't let in yet (D4).
   closedTitle: "Ready Check isn't open yet",
   // Phase 2 brings commands back: change this line then, or it goes stale.
@@ -95,6 +96,10 @@ export const text = {
     channelGone: "The officer channel no longer exists, or Ready Check can't see it. Pick another.",
     cantPostIn: (needs: string) => `Ready Check can't post in the officer channel. Give it these permissions there: ${needs}.`,
     permission: { view: "View Channel", send: "Send Messages", history: "Read Message History" },
+    hiddenFromRole: (role: string) =>
+      `Warning: the ${role} role can't see this channel, so the people who hold it won't see join requests. Let it view the channel in Discord, or pick another.`,
+    hiddenFromRoles: (roles: string) =>
+      `Warning: these mapped roles can't see this channel, so the people who hold them won't see join requests: ${roles}. Let them view the channel in Discord, or pick another.`,
     everyoneSees: "Warning: everyone in the server can see this channel. Join requests include notes meant for officers.",
     channelSaved: (name: string) => `Join requests now go to #${name}.`,
     channelCleared: "Join requests won't be posted anywhere.",

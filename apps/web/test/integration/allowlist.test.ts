@@ -166,6 +166,7 @@ describe("GET /api/home", () => {
       { id: ROLE.officer, name: "Officer" },
       { id: ROLE.unnamed, name: null },
     ]),
+    canViewRoster: false,
   });
   const normalise = (body: Record<string, unknown>) => {
     const guilds = byId(body.guilds as { id: string; officerRoles: { id: string }[]; leaderRoles: { id: string }[] }[]).map(
@@ -185,10 +186,23 @@ describe("GET /api/home", () => {
     expect(normalise(body)).toEqual({
       guilds: byId([
         guildOneCard(),
-        { id: guildThree.id, name: "Guild Three", serverName: "Main Server", leaderRoles: [], officerRoles: [] },
+        { id: guildThree.id, name: "Guild Three", serverName: "Main Server", leaderRoles: [], officerRoles: [], canViewRoster: false },
       ]),
       ownedServersWithoutGuild: [{ id: S3, name: "New Server" }],
     });
+  });
+
+  // Owner feedback, 2026-12-28: the home page links to the roster page, only where it opens.
+  it("offers the roster page only where it's on and the person may view the guild's roster", async () => {
+    const staging = createSite({ directory, allowedServerIds: [S1, S3], logError: () => {}, stagingViews: true });
+    const roster = async (who: keyof typeof people, app = staging) =>
+      Object.fromEntries(((await get(app, "/api/home", await cookieFor(people[who]))).body.guilds as { id: string; canViewRoster: boolean }[]).map((g) => [g.id, g.canViewRoster]));
+    expect(await roster("officer")).toEqual({ [guildOne.id]: true });
+    expect(await roster("leader")).toEqual({ [guildOne.id]: true });
+    expect(await roster("officer", site())).toEqual({ [guildOne.id]: false });
+    const owner = await roster("owner");
+    expect(Object.keys(owner).sort()).toEqual([guildOne.id, guildThree.id].sort());
+    for (const id of Object.keys(owner)) expect(owner[id], "the owner is no member, so roster.view refuses them").toBe(false);
   });
 
   it("lets the owner of only a new server in, to see it", async () => {
