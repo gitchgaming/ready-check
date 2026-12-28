@@ -113,9 +113,11 @@ export function requestRoutes(app: Hono): void {
               select: { reviewBy: true, team: { select: { id: true, name: true } } },
             })
           : null;
+        // The place core stored, never the request's own words.
+        if (!row.decidedType) throw new Error("An approved request has no place type.");
         const answer: ApproveResponse = {
           status: "APPROVED",
-          type: row.decidedType ?? String(body.type),
+          type: row.decidedType,
           team: place?.team ?? null,
           reviewBy: place?.reviewBy?.toISOString() ?? null,
           ghost: await isGhost(memberId),

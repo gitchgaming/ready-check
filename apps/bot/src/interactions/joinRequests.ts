@@ -19,7 +19,7 @@ import { AlreadyDecided, StaleRequest, approveRequest, declineRequest, decisionR
 import { REASON_MAX } from "@ready-check/core/teams.js";
 import { directoryOf } from "../commands/join.js";
 import { personFor } from "../lib/people.js";
-import { REQ_PREFIX, TYPE_LABELS, currentPost, redrawPost, replacedPost, requestSummary } from "../lib/joinPosts.js";
+import { REQ_PREFIX, TYPE_LABELS, currentPost, forgetDrawn, noteDrawn, redrawPost, replacedPost, requestSummary } from "../lib/joinPosts.js";
 
 // E4: an officer's Approve and Decline on a join request's post, and their
 // forms. Every press and submit is checked again with join.decide from the
@@ -157,6 +157,15 @@ function declineForm(ref: ReqRef, name: string) {
     );
 }
 
+/** The post a button or form was on, when Discord says. */
+const postIdOf = (interaction: object): string | undefined => (interaction as { message?: { id?: string } | null }).message?.id ?? undefined;
+
+/** Forgets what was drawn on a post that now says it was replaced. */
+function forgetPostOf(interaction: object): void {
+  const id = postIdOf(interaction);
+  if (id) forgetDrawn(id);
+}
+
 /** A press of Approve or Decline: checks, then opens the form. */
 async function onPress(interaction: ButtonInteraction, ref: ReqRef) {
   const summary = await requestSummary(ref.memberId);
@@ -177,6 +186,7 @@ async function onPress(interaction: ButtonInteraction, ref: ReqRef) {
             .then((row) => new AlreadyDecided(row?.decidedById ?? null, row?.status ?? summary.status));
     if (err instanceof StaleRequest) {
       await interaction.update(replacedPost());
+      forgetPostOf(interaction);
       return void (await interaction.followUp(privately(REQ_TEXT.refusal("replaced"))));
     }
     const text = await refused(interaction, ref, err, summary.guildName);
@@ -212,6 +222,7 @@ async function onSubmit(interaction: ModalSubmitInteraction, ref: ReqRef) {
     if (err instanceof StaleRequest) {
       if (!interaction.isFromMessage()) return void (await interaction.reply(privately(REQ_TEXT.refusal("replaced"))));
       await interaction.update(replacedPost());
+      forgetPostOf(interaction);
       return void (await interaction.followUp(privately(REQ_TEXT.refusal("replaced"))));
     }
     const text = await refused(interaction, ref, err, summary.guildName);
@@ -220,8 +231,11 @@ async function onSubmit(interaction: ModalSubmitInteraction, ref: ReqRef) {
   }
   // The post shows the decision in the same step.
   const post = await currentPost(interaction.client, ref.memberId);
-  if (post && interaction.isFromMessage()) await interaction.update(post);
-  else await interaction.reply(privately("Done."));
+  if (post && interaction.isFromMessage()) {
+    await interaction.update(post);
+    const id = postIdOf(interaction);
+    if (id) noteDrawn(id, post);
+  } else await interaction.reply(privately("Done."));
 }
 
 /** Every rc-req: button and form. */

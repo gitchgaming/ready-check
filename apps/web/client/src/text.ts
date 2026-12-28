@@ -77,10 +77,11 @@ export const text = {
     askAgain: { week: "In 7 days", now: "Straight away" } as const,
     deciding: "Saving…",
     ownRequest: "Another officer has to decide your request.",
-    /** "Approved as Trial on Main Raid, review Jan 25. We'll let them know." */
-    approved: (place: string, team: string | null, review: string | null, ghost: boolean) =>
-      `Approved as ${place}${team ? ` on ${team}` : ", no team yet"}${review ? `, review ${review}` : ""}.${ghost ? "" : " We'll let them know."}`,
-    declined: (now: boolean, ghost: boolean) => `Declined.${now ? " They can ask again straight away." : ""}${ghost ? "" : " We'll let them know."}`,
+    /** "Maelis Hopeful approved as Trial on Main Raid, review Jan 25. We'll let them know." */
+    approved: (name: string, place: string, team: string | null, review: string | null, ghost: boolean) =>
+      `${name} approved as ${place}${team ? ` on ${team}` : ", no team yet"}${review ? `, review ${review}` : ""}.${ghost ? "" : " We'll let them know."}`,
+    declined: (name: string, now: boolean, ghost: boolean) =>
+      `${name} declined.${now ? " They can ask again straight away." : ""}${ghost ? "" : " We'll let them know."}`,
     /** Every code in core's DECISION_REFUSALS; the bot's REQ_TEXT.refusal says the same. */
     refusal: (code: string, { by, status }: { by?: string | undefined; status?: string | undefined } = {}): string => {
       switch (code) {

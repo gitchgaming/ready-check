@@ -30,7 +30,8 @@ test("approve onto Main Raid as a Trial: the line takes focus, and the roster ga
   await card.getByRole("radio", { name: "Trial" }).check();
   await card.getByLabel("Team").selectOption({ label: "Main Raid" });
   await card.getByRole("group", { name: /^Approve / }).getByRole("button", { name: /^Approve / }).click();
-  const line = page.getByText(/^Approved as Trial on Main Raid, review .+\. We'll let them know\.$/);
+  const name = (await card.getByRole("heading", { level: 4 }).textContent())!.split(" · ")[0]!;
+  const line = page.getByText(new RegExp(`^${name} approved as Trial on Main Raid, review .+\\. We'll let them know\\.$`));
   await expect(line).toBeVisible();
   await expect(line).toBeFocused();
   await expect(page.getByRole("heading", { name: "5 waiting to join", level: 3 })).toBeVisible();
@@ -43,12 +44,14 @@ test("decline with a reason and Straight away; the count drops", async ({ page, 
   await reset(request, baseURL!);
   await signInAs(page, "officer", "/requests");
   const card = cards(page).nth(1);
+  const name = (await card.getByRole("heading", { level: 4 }).textContent())!.split(" · ")[0]!;
   await card.getByRole("button", { name: /^Decline / }).click();
   await card.getByLabel("Reason").fill("Our raid nights don't suit you, sorry");
   await expect(card.getByText(/37 of 200/)).toBeVisible();
   await card.getByRole("radio", { name: "Straight away" }).check();
   await card.getByRole("group", { name: /^Decline / }).getByRole("button", { name: /^Decline / }).click();
-  await expect(page.getByText("Declined. They can ask again straight away. We'll let them know.")).toBeVisible();
+  await expect(page.getByText(`${name} declined. They can ask again straight away. We'll let them know.`)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "5 waiting to join", level: 3 })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Pages" }).getByRole("link", { name: "Requests (5)" })).toBeVisible({ timeout: 4000 });
 });
 
@@ -84,6 +87,29 @@ test("decided elsewhere: an open panel keeps what's typed and says who; a closed
   // With no panel open, the next one decided elsewhere just goes.
   await discord(request, baseURL!, { op: "declineOldest" });
   await expect(cards(page)).toHaveCount(4, { timeout: 4000 });
+});
+
+test("asked again while a panel is open: submitting says it was replaced, and decides nothing", async ({ page, request, baseURL }) => {
+  await reset(request, baseURL!);
+  await signInAs(page, "officer", "/requests");
+  const first = cards(page).first();
+  await first.getByRole("button", { name: /^Approve / }).click();
+  await discord(request, baseURL!, { op: "reaskOldest" });
+  // The new request goes to the end of the queue; the held card stays first, as it was.
+  await expect(cards(page)).toHaveCount(6);
+  await first.getByRole("group", { name: /^Approve / }).getByRole("button", { name: /^Approve / }).click();
+  await expect(first.getByText("That request was replaced by a newer one.")).toBeVisible();
+  await first.getByRole("button", { name: "Close" }).click();
+  // Still waiting, now as their new request.
+  await expect(page.getByRole("heading", { name: "6 waiting to join", level: 3 })).toBeVisible();
+  await expect(cards(page)).toHaveCount(6);
+});
+
+test("request times name the time zone", async ({ page, request, baseURL }) => {
+  await reset(request, baseURL!);
+  await signInAs(page, "officer", "/requests");
+  // The world's guild is in America/Chicago.
+  await expect(cards(page).first().locator("time")).toHaveText(/\bC[SD]T$/);
 });
 
 test("one team picks it by default; two pick No team yet", async ({ page, request, baseURL }) => {

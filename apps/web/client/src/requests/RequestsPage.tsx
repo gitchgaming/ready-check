@@ -121,7 +121,14 @@ function GuildRequests({ guildId, control }: { guildId: string; control: GateCon
   const data: RequestsData = result.data;
 
   // The queue as the server has it, plus any card this page still holds (a panel open, or decided here).
-  const live = new Map(data.waiting.map((w) => [w.memberId, w]));
+  // A held card stays as it was when they asked again meanwhile, so its
+  // submit names the old request and core answers `replaced`: never decide
+  // the new request with a form filled in for the old one.
+  const fresh = new Map(data.waiting.map((w) => [w.memberId, w]));
+  const live = new Map([...fresh].filter(([id, w]) => {
+    const held = kept.get(id);
+    return !held || held.card.requestedAtMs === w.requestedAtMs;
+  }));
   const cards = [...new Map([...[...kept.values()].map((k) => [k.card.memberId, k.card] as const), ...live]).values()].sort(
     (a, b) => a.requestedAtMs - b.requestedAtMs || a.memberId.localeCompare(b.memberId),
   );
@@ -206,9 +213,9 @@ function ago(ms: number, now: number): string {
   return rtf.format(value, "week");
 }
 
-/** "28 Dec, 18:05" in the guild's timezone. */
+/** "28 Dec, 18:05 CET" in the guild's timezone, which it names. */
 const when = (ms: number, timeZone: string) =>
-  new Date(ms).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone });
+  new Date(ms).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZoneName: "short", timeZone });
 
 type Panel = "approve" | "decline" | null;
 
@@ -235,8 +242,9 @@ function Card({
   const approveButton = useRef<HTMLButtonElement>(null);
   const declineButton = useRef<HTMLButtonElement>(null);
   const headingId = useId();
-  const [main, ...rest] = card.characters;
+  const main = card.characters[0];
   const first = main?.firstName ?? card.displayName;
+  const named = main ? fullName(main) : card.displayName;
   const many = card.characters.length > 1;
 
   const open = (p: Panel) => {
@@ -260,13 +268,18 @@ function Card({
         <time dateTime={card.requestedAt}>{T.asked(ago(card.requestedAtMs, Date.now()), when(card.requestedAtMs, timezone))}</time>
       </p>
       <p className="text-zinc-300">{T.wants[card.commitment]}</p>
-      <ul className="flex flex-col gap-1">
-        {[main, ...rest].filter((c) => c !== undefined).map((c, i) => (
-          <li key={c.id} className="text-sm text-zinc-300">
-            {`${fullName(c)}${many && i === 0 ? T.mainMark : ""} · ${R.specs(R.className[c.class], c.main, c.off)}`}
-          </li>
-        ))}
-      </ul>
+      {many ? (
+        <ul className="flex flex-col gap-1">
+          {card.characters.map((c, i) => (
+            <li key={c.id} className="text-sm text-zinc-300">
+              {`${fullName(c)}${i === 0 ? T.mainMark : ""} · ${R.specs(R.className[c.class], c.main, c.off)}`}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        // One character: the heading already names it and its class, so only its specs.
+        main && (main.main || main.off) && <p className="text-sm text-zinc-300">{R.specs("", main.main, main.off)}</p>
+      )}
       {card.note && (
         <div className="flex flex-col gap-1">
           <p className="text-sm font-medium text-zinc-300">{T.noteLabel}</p>
@@ -309,8 +322,10 @@ function Card({
               {T.decline(first)}
             </button>
           </div>
-          {panel === "approve" && <ApprovePanel guildId={guildId} timezone={timezone} card={card} first={first} close={close} done={done} control={control} />}
-          {panel === "decline" && <DeclinePanel guildId={guildId} card={card} first={first} close={close} done={done} control={control} />}
+          {panel === "approve" && (
+            <ApprovePanel guildId={guildId} timezone={timezone} card={card} first={first} named={named} close={close} done={done} control={control} />
+          )}
+          {panel === "decline" && <DeclinePanel guildId={guildId} card={card} first={first} named={named} close={close} done={done} control={control} />}
         </>
       )}
     </article>
@@ -323,6 +338,15 @@ function refusalText(result: DecisionResult<unknown>): string | undefined {
   if (result.status === "closed") return result.reason === "starting" ? T.starting : T.notAllowed;
   if (result.status === "unreachable" || result.status === "busy") return T.unreachable;
   return undefined;
+}
+
+/**
+ * After this page's own decision: the queue's count and the menu's go down
+ * now. Live updates skip this page's own echo, so nothing else refetches them.
+ */
+function decided(queries: ReturnType<typeof useQueryClient>, guildId: string) {
+  void queries.invalidateQueries({ queryKey: ["guild", guildId, "requests"] });
+  void queries.invalidateQueries({ queryKey: ["menu"] });
 }
 
 /** Esc closes the panel; the card's own button gets focus back. */
@@ -369,6 +393,7 @@ function ApprovePanel({
   timezone,
   card,
   first,
+  named,
   close,
   done,
   control,
@@ -377,6 +402,7 @@ function ApprovePanel({
   timezone: string;
   card: RequestCard;
   first: string;
+  named: string;
   close: () => void;
   done: (line: string) => void;
   control: GateControl;
@@ -404,7 +430,8 @@ function ApprovePanel({
     if (result.status === "ok") {
       const a = result.data;
       const review = a.reviewBy ? new Date(a.reviewBy).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: timezone }) : null;
-      return done(T.approved(T.place[a.type], a.team?.name ?? null, review, a.ghost));
+      decided(queries, guildId);
+      return done(T.approved(named, T.place[a.type], a.team?.name ?? null, review, a.ghost));
     }
     if (result.status === "refused" && result.code === "team_removed") {
       setPicked(true);
@@ -464,6 +491,7 @@ function DeclinePanel({
   guildId,
   card,
   first,
+  named,
   close,
   done,
   control,
@@ -471,10 +499,12 @@ function DeclinePanel({
   guildId: string;
   card: RequestCard;
   first: string;
+  named: string;
   close: () => void;
   done: (line: string) => void;
   control: GateControl;
 }) {
+  const queries = useQueryClient();
   const [reason, setReason] = useState("");
   const [askAgain, setAskAgain] = useState<"week" | "now">("week");
   const [busy, setBusy] = useState(false);
@@ -491,7 +521,10 @@ function DeclinePanel({
     const result = await decline(guildId, card, reason, askAgain);
     setBusy(false);
     if (result.status === "signedOut") return control.signedOut();
-    if (result.status === "ok") return done(T.declined(result.data.askAgain === "now", result.data.ghost));
+    if (result.status === "ok") {
+      decided(queries, guildId);
+      return done(T.declined(named, result.data.askAgain === "now", result.data.ghost));
+    }
     const words = refusalText(result) ?? T.refusal("bad_request");
     setRefusal({ text: words, final: result.status === "refused" && FINAL.has(result.code) });
   };

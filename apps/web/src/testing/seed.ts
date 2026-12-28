@@ -10,7 +10,7 @@ import { personForDiscordUser } from "@ready-check/core/sessions.js";
 import { seedGuild } from "@ready-check/core/seed.js";
 import { SEED_PLAN } from "@ready-check/core/seedPool.js";
 import { addToTeam } from "@ready-check/core/teams.js";
-import { declineRequest } from "@ready-check/core/joins.js";
+import { declineRequest, requestToJoin, withdrawRequest } from "@ready-check/core/joins.js";
 import { ALLOWED_SERVER_IDS, GUILD, PEOPLE, ROLE, SERVER, seedDiscordId, type Who } from "./world.js";
 
 export type Seeded = { guildIds: { main: string; second: string }; personIds: Record<Who, string> };
@@ -74,4 +74,18 @@ export async function declineOldest(directory: MemberDirectory): Promise<void> {
     orderBy: [{ requestedAt: "asc" }, { id: "asc" }],
   });
   await declineRequest(directory, { kind: "person", person: { id: leader.id, discordId: leader.discordId } }, { memberId: oldest.id, requestedAt: oldest.requestedAt, askAgain: "week" });
+}
+
+/** E6.3: the oldest waiting person withdraws and asks again at once, as if from Discord (a replaced request). */
+export async function reaskOldest(directory: MemberDirectory): Promise<void> {
+  const oldest = await prisma.guildMember.findFirstOrThrow({
+    where: { status: "PENDING", guild: { serverId: SERVER.main } },
+    orderBy: [{ requestedAt: "asc" }, { id: "asc" }],
+    include: { person: true },
+  });
+  const actor = { kind: "person" as const, person: { id: oldest.person.id, discordId: oldest.person.discordId } };
+  await withdrawRequest(directory, actor, oldest.guildId);
+  // A later millisecond, so the new request can't share the old one's time.
+  await new Promise((r) => setTimeout(r, 5));
+  await requestToJoin(directory, actor, { guildId: oldest.guildId, fromServerId: SERVER.main, commitment: oldest.commitment });
 }
