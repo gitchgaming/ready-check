@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@ready-check/core/db.js";
-import { declineRequest, requestToJoin, resetJoinAttempts, withdrawRequest } from "@ready-check/core/joins.js";
+import { declineRequest, requestForPost, requestToJoin, resetJoinAttempts, withdrawRequest } from "@ready-check/core/joins.js";
 import { updateGuildSettings } from "@ready-check/core/guilds.js";
 import { announce } from "@ready-check/core/changes.js";
 import { removeFromGuild } from "@ready-check/core/teams.js";
@@ -218,14 +218,38 @@ describe("the post", () => {
 
   // Requests that end with no decision (staging's /ghosts remove, an officer
   // removing someone pending): the post stops looking open.
-  it("removing a pending person from the guild edits the post: no longer waiting, no buttons", async () => {
+  it("removing a pending person from the guild edits the post: removed by the officer, no buttons, no pings", async () => {
     await setup();
     await ask();
     await removeFromGuild(directory, as(leader), { guildId: guild.id, personId: asker.id });
     await settle();
     expect(channel.sent).toHaveLength(1);
-    expect(payloadText(latest())).toContain("**No longer waiting**");
+    expect(payloadText(latest())).toContain(`**Removed from the guild** by <@${LEADER}>`);
+    expect((latest() as { allowedMentions: unknown }).allowedMentions).toEqual({ parse: [] });
     expect(ids(latest()).filter((i) => i.startsWith("rc-req:"))).toHaveLength(0);
+  });
+
+  it("a removed post names no officer once the remover is forgotten", async () => {
+    await setup();
+    await ask();
+    await removeFromGuild(directory, as(leader), { guildId: guild.id, personId: asker.id });
+    await settle();
+    await prisma.person.update({ where: { id: leader.id }, data: { forgottenAt: new Date() } });
+    const r = await requestForPost((await prisma.guildMember.findFirstOrThrow({ where: { personId: asker.id } })).id);
+    expect(r?.removedBy).toBeNull();
+    expect(payloadText(drawPost(r!) as never)).toContain("**No longer waiting**");
+    expect(payloadText(drawPost(r!) as never)).not.toContain(LEADER);
+  });
+
+  it("a forgotten person's request carries no Discord id, so their post can't mention them", async () => {
+    await setup();
+    await ask();
+    await prisma.person.update({ where: { id: asker.id }, data: { forgottenAt: new Date() } });
+    const r = await requestForPost((await prisma.guildMember.findFirstOrThrow({ where: { personId: asker.id } })).id);
+    expect(r).toMatchObject({ forgotten: true, discordId: "", displayName: "", note: null, characters: [] });
+    const text = payloadText(drawPost(r!) as never);
+    expect(text).not.toContain(ASKER);
+    expect(text).not.toContain("<@");
   });
 
   it("a forgotten person's post (a removed ghost) shows no name, note or character, and no buttons", async () => {
@@ -336,6 +360,7 @@ describe("the post", () => {
           requestedAt: new Date(),
           decidedAt: null,
           decidedBy: null,
+          removedBy: null,
           decidedType: null,
           decidedTeam: null,
           auto: false,
@@ -513,5 +538,22 @@ describe("what each post was last drawn as", () => {
     expect(drawnCount()).toBe(2000);
     forgetDrawn("m2099");
     expect(drawnCount()).toBe(1999);
+  });
+});
+
+// QA, PR 87: a decided post stays as it was when the person is removed later.
+describe("QA PR 87", () => {
+  it("an approved member removed later: a redraw keeps the decision", async () => {
+    await setup();
+    await ask();
+    await submit("approve", { type: "TRIAL", team: "none" });
+    await settle();
+    const approved = payloadText(latest());
+    await removeFromGuild(directory, as(leader), { guildId: guild.id, personId: asker.id });
+    await settle();
+    stop();
+    await sweepJoinPosts(client, SERVER);
+    await settle();
+    expect(payloadText(latest())).toBe(approved);
   });
 });

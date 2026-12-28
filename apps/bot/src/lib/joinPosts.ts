@@ -80,13 +80,16 @@ const placeText = (r: RequestForPost) =>
 function decisionLine(r: RequestForPost, dmFailed: boolean): string | undefined {
   let line: string;
   if (r.status === "PENDING") return undefined;
+  // Someone approved who has since left or was removed: the post keeps its decision.
+  const status = r.status === "LEFT" && r.decidedType ? "APPROVED" : r.status;
   // Feature 3: a Freelancer belongs to the guild, so "no team yet" is only for Raiders and Trials.
   const where = r.decidedTeam || r.decidedType === "FREE_LANCER" ? placeText(r) : `${placeText(r)} · no team yet`;
-  if (r.status === "APPROVED" && r.auto) line = `**Approved automatically** · ${where}`;
-  else if (r.status === "APPROVED") {
+  if (status === "APPROVED" && r.auto) line = `**Approved automatically** · ${where}`;
+  else if (status === "APPROVED") {
     line = `**Approved** by ${r.decidedBy ? named(r.decidedBy) : "an officer"} · ${where}`;
   } else if (r.status === "DECLINED") line = `**Declined** by ${r.decidedBy ? named(r.decidedBy) : "an officer"}`;
   else if (r.status === "WITHDRAWN") line = "**They withdrew their request.**";
+  else if (r.status === "LEFT" && r.removedBy) line = `**Removed from the guild** by ${named(r.removedBy)}`;
   else line = "**No longer waiting**";
   if (dmFailed) line += "\n-# They couldn't be reached by DM.";
   return line;
@@ -251,13 +254,13 @@ async function sendableChannel(client: Client, channelId: string): Promise<Senda
 }
 
 const joinedAt = (client: Client, r: RequestForPost): Date | null =>
-  r.isTest ? null : (client.guilds.cache.get(r.serverId)?.members.cache.get(r.discordId)?.joinedAt ?? null);
+  r.isTest || r.forgotten ? null : (client.guilds.cache.get(r.serverId)?.members.cache.get(r.discordId)?.joinedAt ?? null);
 
 const discordCode = (err: unknown): unknown => (err && typeof err === "object" && "code" in err ? err.code : undefined);
 
 /** Tells the person the outcome by DM, once; a ghost never gets one. */
 async function sendOutcome(client: Client, r: RequestForPost): Promise<void> {
-  if (r.isTest || !r.outcomeUnseen || !r.decidedAt || r.auto) return;
+  if (r.isTest || r.forgotten || !r.outcomeUnseen || !r.decidedAt || r.auto) return;
   const text = outcomeText(r);
   if (!text) return;
   try {
