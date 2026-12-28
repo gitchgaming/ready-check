@@ -20,8 +20,10 @@ const T = text.requests;
 const R = text.roster;
 const selectClass = "min-h-11 rounded-md border border-zinc-600 bg-zinc-900 px-3 text-zinc-100";
 const REASON_MAX = 200;
-/** Radios are tap targets too: 44 px, in the page's accent. */
-const radioClass = "m-0 size-11 shrink-0 accent-indigo-400";
+/** A radio at its usual size, in the page's accent; its whole row is the 44 px tap target. */
+const radioClass = "m-0 size-5 shrink-0 accent-indigo-400";
+/** The row: label and radio together, at least 44 px tall and the panel's full width. */
+const radioRowClass = "flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-md px-2 hover:bg-zinc-800";
 /** Refusals that mean the request can't be decided here any more. */
 const FINAL = new Set(["already_decided", "auto_approved", "withdrew", "no_longer_waiting", "replaced", "own_request"]);
 
@@ -455,7 +457,7 @@ function ApprovePanel({
         <fieldset className="flex flex-col gap-1">
           <legend className="text-sm text-zinc-300">{T.placeLabel}</legend>
           {(["RAIDER", "TRIAL", "FREE_LANCER"] as const).map((t, i) => (
-            <label key={t} className="flex min-h-11 items-center gap-2">
+            <label key={t} className={radioRowClass}>
               <input ref={i === 0 ? firstRadio : undefined} className={radioClass} type="radio" name={name} value={t} checked={type === t} onChange={() => setType(t)} />
               {T.place[t]}
             </label>
@@ -560,7 +562,7 @@ function DeclinePanel({
         <fieldset className="flex flex-col gap-1">
           <legend className="text-sm text-zinc-300">{T.askAgainLabel}</legend>
           {(["week", "now"] as const).map((v) => (
-            <label key={v} className="flex min-h-11 items-center gap-2">
+            <label key={v} className={radioRowClass}>
               <input className={radioClass} type="radio" name={name} value={v} checked={askAgain === v} onChange={() => setAskAgain(v)} />
               {T.askAgain[v]}
             </label>

@@ -55,6 +55,21 @@ test("decline with a reason and Straight away; the count drops", async ({ page, 
   await expect(page.getByRole("navigation", { name: "Pages" }).getByRole("link", { name: "Requests (5)" })).toBeVisible({ timeout: 4000 });
 });
 
+test("radios are drawn at their usual size, and tapping the row's words picks one", async ({ page, request, baseURL }) => {
+  await reset(request, baseURL!);
+  await signInAs(page, "officer", "/requests");
+  const card = cards(page).first();
+  await card.getByRole("button", { name: /^Decline / }).click();
+  const radio = card.getByRole("radio", { name: "Straight away" });
+  const box = (await radio.boundingBox())!;
+  expect(box.width).toBeLessThanOrEqual(24);
+  expect(box.height).toBeLessThanOrEqual(24);
+  const row = (await card.locator("label", { has: page.getByRole("radio", { name: "Straight away" }) }).boundingBox())!;
+  expect(row.height).toBeGreaterThanOrEqual(44);
+  await card.getByText("Straight away", { exact: true }).click();
+  await expect(radio).toBeChecked();
+});
+
 test("one panel at a time, Esc closes it and gives focus back", async ({ page, request, baseURL }) => {
   await reset(request, baseURL!);
   await signInAs(page, "officer", "/requests");
