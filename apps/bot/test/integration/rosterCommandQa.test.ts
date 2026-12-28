@@ -26,7 +26,7 @@ const OFFICER2 = "310000000000000012";
 const OFFICER_ROLE = fakeRole("Officers", "320000000000000001");
 const OFFICER2_ROLE = fakeRole("Second officers", "320000000000000002");
 const GONE = "That team isn't here any more.";
-const NOT_OFFICER = "Rosters open to raiders soon. Ask an officer for now.";
+const NOT_OFFICER = "Rosters are for officers for now. Ask an officer.";
 
 let server: FakeGuild;
 let server2: FakeGuild;

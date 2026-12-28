@@ -75,3 +75,11 @@ describe("pages", () => {
     expect(rosterMessage(team, entries, 99, new Date()).page).toBe(pages.length - 1);
   });
 });
+
+describe("an empty team", () => {
+  it("escapes the team's name in the empty line, as in the heading", () => {
+    const [page] = rosterPages({ ...team, name: "*Alt_Raid*", counts: { raiders: 0, trials: 0, freelancers: 0 } }, [], new Date());
+    expect(page).toContain("No one on \\*Alt\\_Raid\\* yet.");
+    expect(page).not.toContain("No one on *Alt_Raid* yet.");
+  });
+});

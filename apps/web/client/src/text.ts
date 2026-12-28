@@ -51,7 +51,7 @@ export const text = {
     officersOnly: "Rosters are for officers for now.",
     guildLabel: "Guild",
     teamLabel: "Team",
-    noTeams: "This guild has no teams yet.",
+    noTeams: "No teams here yet.",
     teamGone: "That team isn't here any more.",
     firstTeam: "Open the guild's first team",
     empty: (team: string) => `No one on ${team} yet.`,

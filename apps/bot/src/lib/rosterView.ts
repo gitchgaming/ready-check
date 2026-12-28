@@ -13,10 +13,9 @@ const DAY = 86_400_000;
 const NO_PINGS = { parse: [] as const };
 
 export const ROSTER_TEXT = {
-  officersOnly: "Rosters open to raiders soon. Ask an officer for now.",
+  officersOnly: "Rosters are for officers for now. Ask an officer.",
   starting: "Ready Check is starting up. Try again in a minute.",
   teamGone: "That team isn't here any more.",
-  pickTeam: "Pick a team with the team option.",
   noTeams: "No teams here yet.",
   pickTeamPlaceholder: "Pick a team",
   noGuild: "This server has no guild on Ready Check yet.",
@@ -104,7 +103,7 @@ export type RosterTeam = { id: string; name: string; guildName: string; counts: 
  */
 /** The lines at the top of every page: the team, the summary and the roles. */
 export function rosterHeader(team: RosterTeam, entries: RosterEntry[]): string {
-  const header = [`**${escapeMarkdown(team.name)}** · ${escapeMarkdown(team.guildName)}`, summaryLine(team.counts, team.name)];
+  const header = [`**${escapeMarkdown(team.name)}** · ${escapeMarkdown(team.guildName)}`, summaryLine(team.counts, escapeMarkdown(team.name))];
   if (entries.length) header.push(rolesLine(entries.map((e) => mainOf(e)?.mainRole ?? null)));
   return header.join("\n");
 }
@@ -166,7 +165,7 @@ export function rosterMessage(team: RosterTeam, entries: RosterEntry[], requeste
       new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder().setCustomId(rosterId("prev", team.id, page)).setLabel(ROSTER_TEXT.previous).setStyle(ButtonStyle.Secondary).setDisabled(page === 0),
         new ButtonBuilder().setCustomId(rosterId("next", team.id, page)).setLabel(ROSTER_TEXT.next).setStyle(ButtonStyle.Secondary).setDisabled(page >= pages.length - 1),
-        new ButtonBuilder().setCustomId(rosterId("refresh", team.id, page)).setLabel(ROSTER_TEXT.refresh).setStyle(ButtonStyle.Primary),
+        new ButtonBuilder().setCustomId(rosterId("refresh", team.id, page)).setLabel(ROSTER_TEXT.refresh).setStyle(ButtonStyle.Secondary),
       ),
     );
   // With several teams the person may see, a dropdown at the top switches team (each pick checks access again).

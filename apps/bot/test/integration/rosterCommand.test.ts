@@ -106,7 +106,7 @@ describe("/roster", () => {
 
   it("refuses a raider, the owner who's no officer, and offers them nothing to pick", async () => {
     for (const who of [RAIDER, OWNER]) {
-      expect(payloadText(last(await roster(who)))).toBe("Rosters open to raiders soon. Ask an officer for now.");
+      expect(payloadText(last(await roster(who)))).toBe("Rosters are for officers for now. Ask an officer.");
       const ac = await run(fakeAutocomplete({ commandName: "roster", focused: "team", ...as(who), options: { team: "" } }));
       expect(ac.responses.at(-1)).toEqual([]);
     }
@@ -129,7 +129,7 @@ describe("/roster", () => {
     const far = last(await run(fakeButton(rosterId("next", team.id, 99), as(OFFICER))));
     expect(payloadText(far)).toContain("34 Raiders");
     server.members.cache.get(OFFICER)!.roles.cache.delete(OFFICER_ROLE.id);
-    expect(payloadText(last(await run(fakeButton(rosterId("refresh", team.id, 0), as(OFFICER)))))).toBe("Rosters open to raiders soon. Ask an officer for now.");
+    expect(payloadText(last(await run(fakeButton(rosterId("refresh", team.id, 0), as(OFFICER)))))).toBe("Rosters are for officers for now. Ask an officer.");
     server.members.cache.get(OFFICER)!.roles.cache.set(OFFICER_ROLE.id, OFFICER_ROLE as never);
     await prisma.team.update({ where: { id: team.id }, data: { removedAt: new Date() } });
     const gone = last(await run(fakeButton(rosterId("refresh", team.id, 0), as(OFFICER))));

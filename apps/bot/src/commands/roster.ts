@@ -1,4 +1,4 @@
-import { MessageFlags, SlashCommandBuilder, type AutocompleteInteraction, type BaseInteraction, type ChatInputCommandInteraction, type MessageComponentInteraction } from "discord.js";
+import { InteractionContextType, MessageFlags, SlashCommandBuilder, type AutocompleteInteraction, type BaseInteraction, type ChatInputCommandInteraction, type MessageComponentInteraction } from "discord.js";
 import { prisma } from "@ready-check/core/db.js";
 import { AccessDenied, type Actor, type MemberDirectory } from "@ready-check/core/accessControl.js";
 import { getRoster, listTeams, TeamRemoved } from "@ready-check/core/teams.js";
@@ -14,7 +14,7 @@ import { directoryOf, serverGuilds } from "./join.js";
 export const data = new SlashCommandBuilder()
   .setName("roster")
   .setDescription("See a team's roster (officers)")
-  .setDMPermission(false)
+  .setContexts(InteractionContextType.Guild)
   .addStringOption((o) => o.setName("team").setDescription("Which team").setAutocomplete(true));
 
 type Visible = { id: string; label: string; guildName: string; counts: RosterTeam["counts"] };
