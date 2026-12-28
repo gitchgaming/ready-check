@@ -223,9 +223,8 @@ describe("the pull request check", () => {
     expect(range(newBase, head).status).toBe(0);
   });
 
-  // QA: ways a made-up name still got through (2026-12-28).
-  // BUG: the commit's author and committer (name and email) are public on GitHub but never checked.
-  it.fails("finds a name in a commit's author or committer", () => {
+  // QA: ways a made-up name got through (2026-12-28), now caught.
+  it("finds a name in a commit's author or committer", () => {
     write("src/a.ts", "a\n");
     ok(["add", "-A"]);
     ok(["-c", "user.name=Zephyrine Q", "commit", "-q", "--no-verify", "-m", "Add a"]);
@@ -237,8 +236,7 @@ describe("the pull request check", () => {
     expect(range(head, ok(["rev-parse", "HEAD"])).status).toBe(1);
   });
 
-  // BUG: a merge's own changes (a conflict resolution, or anything added while it was open) aren't checked.
-  it.fails("finds a name a merge commit adds itself", () => {
+  it("finds a name a merge commit adds itself", () => {
     ok(["checkout", "-q", "main"]);
     write("main.txt", "main\n");
     expect(commit("On main").status).toBe(0);
@@ -252,8 +250,7 @@ describe("the pull request check", () => {
     expect(range(newBase, ok(["rev-parse", "HEAD"])).status).toBe(1);
   });
 
-  // BUG: git treats a file with a NUL byte as binary, and the -U0 diff shows no lines for it.
-  it.fails("finds a name in a file git treats as binary", () => {
+  it("finds a name in a file git treats as binary", () => {
     const head = sneak("fixtures/blob.dat", "hello Zephyrine\u0000tail", "Add fixture");
     expect(range(base, head).status).toBe(1);
   });
@@ -279,5 +276,98 @@ describe("the pull request check", () => {
     const result = range(base, head, {}, null);
     expect(result.status).toBe(2);
     expect(result.output).toContain("BLOCKED_OWNER_NAMES repository secret");
+  });
+});
+
+describe("what the check prints", () => {
+  const forbidden = /zephyrine|zéphyrine|quillbottom/i;
+
+  it("never holds a configured name, in any mode", () => {
+    // A name in a folder, a file name, a branch, the author, a merge and the PR text.
+    const base = ok(["rev-parse", "HEAD"]);
+    ok(["checkout", "-q", "-b", "claude/quillbottom-fix"]);
+    write("Zephyrine/QUILLBOTTOM.md", "zéphyrine\n");
+    ok(["add", "-A"]);
+    const staged = spawnSync("node", [guard, "staged"], { cwd: repo, env: env(), encoding: "utf8" });
+    expect(staged.status).toBe(1);
+    expect(staged.stderr).toContain("‹name›/‹name›.md (file name)");
+    ok(["-c", "user.name=Zephyrine", "commit", "-q", "--no-verify", "-m", "For Zephyrine"]);
+    const head = ok(["rev-parse", "HEAD"]);
+    const message = join(repo, "..", "MSG");
+    writeFileSync(message, "Thanks Quillbottom\n");
+    const outputs = [
+      staged.stdout + staged.stderr,
+      spawnSync("node", [guard, "message", message], { cwd: repo, env: env(), encoding: "utf8" }).stderr,
+      spawnSync("node", [guard, "text"], { cwd: repo, env: env(), input: "hi Zephyrine", encoding: "utf8" }).stderr,
+      git(["push", "origin", "HEAD"]).stderr,
+      range(base, head, { PR_TITLE: "Zephyrine", PR_BODY: "Quillbottom", PR_BRANCH: "claude/quillbottom-fix" }).output,
+      range("no-such-commit", head).output,
+    ];
+    for (const output of outputs) {
+      expect(output).toContain("Owner's name check");
+      expect(output).not.toMatch(forbidden);
+    }
+  });
+
+  it("refuses a commit by an author whose name or email holds a name", () => {
+    write("src/a.ts", "a\n");
+    ok(["add", "-A"]);
+    const result = spawnSync("git", ["-c", "user.email=quillbottom@example.com", "commit", "-q", "-m", "Add a"], {
+      cwd: repo,
+      env: env(),
+      encoding: "utf8",
+    });
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain("commit author (name or email)");
+    expect(result.stderr).toContain("git config user.name and user.email");
+  });
+
+  it("escapes a GitHub annotation so a path can't end it or start another command", () => {
+    const base = ok(["rev-parse", "HEAD"]);
+    write("src/100%\n::warning::x.ts", "Zephyrine\n");
+    ok(["add", "-A"]);
+    ok(["commit", "-q", "--no-verify", "-m", "Odd file"]);
+    const result = range(base, ok(["rev-parse", "HEAD"]));
+    expect(result.status).toBe(1);
+    const annotations = result.output.split("\n").filter((line) => line.startsWith("::"));
+    expect(annotations).toHaveLength(1);
+    expect(annotations[0]).toContain("100%25%0A::warning::x.ts line 1");
+  });
+
+  it("says plainly when the remote branch has moved on", () => {
+    ok(["checkout", "-q", "-b", "feature"]);
+    write("src/a.ts", "a\n");
+    expect(commit("Add a").status).toBe(0);
+    ok(["push", "-q", "origin", "feature"]);
+    // Someone else pushes to the branch from another clone.
+    const other = join(repo, "..", "other");
+    execFileSync("git", ["clone", "-q", "-b", "feature", remote, other]);
+    writeFileSync(join(other, "b.txt"), "b\n");
+    execFileSync("git", ["-C", other, "add", "-A"]);
+    execFileSync("git", ["-C", other, "-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "Theirs"]);
+    execFileSync("git", ["-C", other, "-c", "core.hooksPath=/dev/null", "push", "-q", "origin", "feature"]);
+    write("src/c.ts", "c\n");
+    expect(commit("Add c").status).toBe(0);
+    const result = spawnSync("node", [guard, "push"], {
+      cwd: repo,
+      env: env(),
+      input: `refs/heads/feature ${ok(["rev-parse", "HEAD"])} refs/heads/feature ${execFileSync("git", ["-C", other, "rev-parse", "HEAD"], { encoding: "utf8" }).trim()}\n`,
+      encoding: "utf8",
+    });
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain("has commits this clone doesn't have");
+    expect(result.stderr).toContain("git fetch origin feature && git merge FETCH_HEAD");
+    expect(result.stderr).not.toMatch(/at .*\.mjs:\d+/);
+  });
+
+  it("checks text for Claude's GitHub tool hook", () => {
+    const hook = resolve(import.meta.dirname, "../../../.claude/hooks/pr-attribution-guard.sh");
+    const send = (text: string) =>
+      spawnSync("bash", [hook], { env: env(), input: JSON.stringify({ tool_input: { body: text } }), encoding: "utf8" });
+    expect(send("_Requested by @gitchgaming_").status).toBe(0);
+    const refused = send("Thanks, Zephyrine");
+    expect(refused.status).toBe(2);
+    expect(refused.stderr).toContain("text line 1");
+    expect(refused.stderr).not.toMatch(forbidden);
   });
 });

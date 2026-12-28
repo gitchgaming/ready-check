@@ -405,33 +405,56 @@ server that joined in the last week.
 ## The owner's name
 
 The owner's name never goes in anything that reaches GitHub: code, comments,
-tests, docs, file names, branch names, commit messages, PR titles and
-descriptions. Write "the owner" instead; the PR attribution line credits the
-login (`@gitchgaming`), which the checks allow. Two checks enforce it, both
-from `tools/name-guard/name-guard.mjs`, and neither stores the name: they read
-it from a private setting, `BLOCKED_OWNER_NAMES` (names or spellings,
-separated by commas, each at least 3 letters; matched in any case, ignoring
-accents, anywhere in a word). A match reports only its place ("src/a.ts line
-12", "commit message line 3", "branch name", "PR title"), never the name or
-the line.
+tests, docs, file names, branch names, commit messages, commit authors and
+committers, PR titles and descriptions. Write "the owner" instead; the PR
+attribution line credits the login (`@gitchgaming`), which the checks allow.
+The checks all run `tools/name-guard/name-guard.mjs`, and none stores the
+name: they read it from a private setting, `BLOCKED_OWNER_NAMES`. A match
+reports only its place ("src/a.ts line 12", "commit message line 3", "branch
+name", "PR title"), and everything the checker prints is masked first, so a
+name inside a path or a git error shows as `‹name›`. With each refusal it
+prints the fix for that kind of place.
+
+`BLOCKED_OWNER_NAMES` is a list separated by commas: the first name, the
+surname, and any other spelling or nickname to block, each at least 3
+letters. Matching ignores case, accents and invisible characters and looks
+inside words (so an email address is caught too), which is why entries
+should be full names: a short one, such as the first three letters, would
+also match ordinary words.
 
 - **Before it leaves a session**: the git hooks in `.githooks/` refuse a
-  commit whose staged changes, file names, message or branch name hold it
-  (`pre-commit`, `commit-msg`), and a push whose commits or branch do
-  (`pre-push`, which also catches a commit made with `--no-verify`). Cloud
-  sessions install them: the environment's setup script runs
-  `.claude/hooks/session-start.sh`, which sets `core.hooksPath`. The names
-  come from the Claude environment's `BLOCKED_OWNER_NAMES` variable.
-- **On GitHub**: the **Owner's name** workflow (`name-guard.yml`) checks every
-  commit in a PR (even one a later commit undid, since GitHub keeps them), its
-  branch, title and description, and runs again when the title or
-  description is edited. The names come from the `BLOCKED_OWNER_NAMES`
-  repository secret, which Actions hides in logs.
+  commit whose staged changes, file names, message, branch name or author
+  and committer hold it (`pre-commit`, `commit-msg`), and a push whose
+  commits or branch do (`pre-push`, which also catches a commit made with
+  `--no-verify`, and a merge's own changes). Cloud sessions install them: the
+  environment's setup script runs `.claude/hooks/session-start.sh`, which
+  sets `core.hooksPath`. Where repo hooks load, Claude's GitHub tools are
+  checked too (`pr-attribution-guard.sh`), but only what the call itself
+  carries.
+- **On GitHub**: the **Owner's name** workflow (`name-guard.yml`, job
+  `owner-name`) checks every commit in a PR (even one a later commit undid,
+  since GitHub keeps them), its branch, title and description, and runs
+  again when the title or description is edited. It runs on
+  `pull_request_target`, so the workflow and the checker are always main's
+  copy and a PR can't change what sees the secret; the PR's commits are only
+  read with git. So a PR that adds or changes the check is checked by main's
+  copy, or, for the PR that added it, not at all on GitHub. The names come
+  from the `BLOCKED_OWNER_NAMES` repository secret, which Actions hides in
+  logs.
 
-Without the setting, both refuse everything with a message saying so, rather
-than passing quietly. A session started before the variable was added
-doesn't see it: start a new one. To set them up (the owner enters the values;
-never paste them into a chat, an issue or a commit):
+Fixes, by place: a file line, edit it; a file name, `git mv`; the branch,
+`git branch -m`; the author or committer, fix `git config user.name` and
+`user.email`, then `git commit --amend --reset-author --no-edit`; a commit
+already made, `git commit --amend` (the last one) or `git reset --soft <the
+last clean commit>` and commit again; a PR title or description, edit it on
+GitHub. Once a commit is in a PR, GitHub keeps it even after a fix: push
+clean commits to a new branch, open a new PR and close the old one. Never
+use `--no-verify`.
+
+Without the setting, every check refuses everything with a message saying
+so, rather than passing quietly. A session started before the variable was
+added doesn't see it: start a new one. To set them up (the owner enters the
+values; never paste them into a chat, an issue or a commit):
 
 1. Claude environment: Claude Code → the project's settings → Cloud
    environment → the gear beside **Ready Check Dev** → Environment
