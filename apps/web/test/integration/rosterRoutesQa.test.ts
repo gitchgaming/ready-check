@@ -154,13 +154,13 @@ describe("/api/session pages", () => {
   it("the owner, who isn't an officer, gets home and setup", async () => {
     expect(await pages("owner")).toEqual(["home", "setup"]);
   });
-  it("an officer gets home, roster and setup", async () => {
-    expect(await pages("officer")).toEqual(["home", "roster", "setup"]);
+  it("an officer gets home, roster, requests (E6.3) and setup", async () => {
+    expect(await pages("officer")).toEqual(["home", "roster", "requests", "setup"]);
   });
-  it("the second guild's leader gets home, roster and setup", async () => {
-    expect(await pages("secondLeader")).toEqual(["home", "roster", "setup"]);
+  it("the second guild's leader gets home, roster, requests and setup", async () => {
+    expect(await pages("secondLeader")).toEqual(["home", "roster", "requests", "setup"]);
   });
-  it("menu order is always home, roster, setup", async () => {
-    expect(await pages("leader")).toEqual(["home", "roster", "setup"]);
+  it("menu order is always home, roster, requests, setup", async () => {
+    expect(await pages("leader")).toEqual(["home", "roster", "requests", "setup"]);
   });
 });

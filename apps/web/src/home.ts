@@ -12,6 +12,8 @@ export type HomeGuild = {
   officerRoles: HomeRole[];
   /** Whether this person can open the roster page for this guild (roster.view). */
   canViewRoster: boolean;
+  /** E6.3: whether they can decide this guild's join requests (join.decide). */
+  canDecide: boolean;
 };
 
 /**
@@ -54,6 +56,7 @@ export function homeRoutes(app: Hono): void {
           officerRoles: roles("OFFICER"),
           // The roster routes' own check (E6.1).
           canViewRoster: await checkAccess(directory, actor, "roster.view", { guildId: guild.id }),
+          canDecide: await checkAccess(directory, actor, "join.decide", { guildId: guild.id }),
         });
       }
     }

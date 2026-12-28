@@ -17,6 +17,8 @@ export interface SiteDirectory extends MemberDirectory {
   listChannels(serverId: string): SiteChannel[];
   /** Whether holders of a role can view a channel, from the role's own permissions and the channel's overwrites. */
   roleCanView(serverId: string, channelId: string, roleId: string): boolean;
+  /** E6.3: a member's server display name and @username, from the cache (never stored); undefined for a ghost or someone not there. */
+  memberName(serverId: string, discordId: string): { displayName: string; username: string } | undefined;
 }
 
 export type SiteRole = { id: string; name: string; managed: boolean; everyone: boolean; position: number };
@@ -45,4 +47,5 @@ export const EMPTY_DIRECTORY: SiteDirectory = {
   holders: () => [],
   listChannels: () => [],
   roleCanView: () => false,
+  memberName: () => undefined,
 };

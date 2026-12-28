@@ -80,10 +80,18 @@ Vite 8 with Tailwind 4, in the bot's own process.
   `roster.ts` is E6.1's roster page API (`client/src/roster/`, its lines
   in `wording.ts`): a guild's teams and a team's roster behind
   `roster.view` (officers until E10; a removed team is 404 `team_removed`,
-  any other team the person can't see 403), and E3's waiting requests
-  (`join.decide`) until E6.3's requests page. `/api/session` names the
-  menu's pages (`pages`: home, roster where `roster.view` passes, setup),
-  which every signed-in page shows (`Menu` in `App.tsx`). `events.ts`
+  any other team the person can't see 403). `requests.ts` is E6.3's
+  requests page API (`client/src/requests/`): a guild's waiting requests
+  with their notes, posts and names from the member cache
+  (`SiteDirectory.memberName`, never stored), and Approve and Decline
+  (`POST /api/requests/:memberId/approve|decline`, `join.decide`), which
+  call E4's core functions, so the post redraw and the DM follow as from
+  Discord; refusals are core's `DECISION_REFUSALS` codes, worded the same
+  on both doors (`text.requests.refusal`, the bot's `REQ_TEXT.refusal`).
+  `/api/session` names the menu's pages (`pages`: home, roster where
+  `roster.view` passes, requests where `join.decide` does, setup) and the
+  number `waiting` in those guilds, which every signed-in page shows
+  (`Menu` in `App.tsx`, refetched live under the `["menu"]` key). `events.ts`
   is live updates (D6): `GET /api/events`, a server-sent event stream, and
   its hub (`eventHub`, which `startSite`'s `close` ends first). The pages use
   TanStack Router (`client/src/router.tsx`) and Query; `/setup` is
@@ -131,7 +139,7 @@ Vite 8 with Tailwind 4, in the bot's own process.
   teams, places as Raider, Trial or Freelancer, roster characters, a
   Trial's review date, `removeFromGuild`, and the roster page's reads
   `listTeams`/`getRoster`), `joins.ts` (E3: `requestToJoin`,
-  `withdrawRequest`, `joinState` and the staging page's
+  `withdrawRequest`, `joinState` and the requests page's
   `listJoinRequests`, oldest first; E4's `approveRequest`, `declineRequest`,
   `markOutcomeSeen`, and the bot post's system-job helpers
   `requestForPost` and friends), `siteAccess.ts`

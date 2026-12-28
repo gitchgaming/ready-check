@@ -7,7 +7,7 @@ import type { Guild, GuildMember, Person, Team } from "@ready-check/core/generat
 import * as join from "../../src/commands/join.js";
 import { handleRequest } from "../../src/interactions/joinRequests.js";
 import { routeInteraction } from "../../src/interactions/router.js";
-import { drawPost, joinPostsIdle, resetJoinPosts, startJoinPosts, sweepJoinPosts } from "../../src/lib/joinPosts.js";
+import { drawPost, drawnCount, forgetDrawn, joinPostsIdle, noteDrawn, resetJoinPosts, startJoinPosts, sweepJoinPosts } from "../../src/lib/joinPosts.js";
 import { makeForeverTeam, makeGuild, makeGuildMember, makeGuildRole, makePerson, resetForever } from "../../../../test/forever.js";
 import {
   dmsOf,
@@ -323,5 +323,17 @@ describe("Approve and Decline", () => {
     await ask();
     expect(payloadText(latest())).toContain("**Approved automatically** · Trial");
     expect(dmsOf(client).get(ASKER)).toBeUndefined();
+  });
+});
+
+describe("what each post was last drawn as", () => {
+  afterEach(() => resetJoinPosts());
+
+  it("keeps at most 2000 posts, and forgets one that's deleted or replaced", () => {
+    resetJoinPosts();
+    for (let i = 0; i < 2100; i++) noteDrawn(`m${i}`, { i });
+    expect(drawnCount()).toBe(2000);
+    forgetDrawn("m2099");
+    expect(drawnCount()).toBe(1999);
   });
 });

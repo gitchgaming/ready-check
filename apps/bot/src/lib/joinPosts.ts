@@ -171,6 +171,39 @@ export async function joinPostsIdle(): Promise<void> {
 /** Forgets failed DMs (tests). */
 export function resetJoinPosts(): void {
   failedDms.clear();
+  lastDrawn.clear();
+}
+
+/**
+ * What each post was last drawn as, by message id, so a redraw that would
+ * change nothing (a losing press redrawing after the winner's decision, E6.3)
+ * edits nothing. Forgotten on restart, when the next redraw edits once; a
+ * post that's deleted or replaced is forgotten at once, and the map keeps at
+ * most DRAWN_MAX posts, oldest drawn forgotten first, so it never grows
+ * without end. A decided post stays until then: the losing press redraws it.
+ */
+const lastDrawn = new Map<string, string>();
+const DRAWN_MAX = 2000;
+
+function rememberDrawn(messageId: string, drawn: string): void {
+  lastDrawn.delete(messageId);
+  lastDrawn.set(messageId, drawn);
+  while (lastDrawn.size > DRAWN_MAX) lastDrawn.delete(lastDrawn.keys().next().value!);
+}
+
+/** Records what a button's own `update` drew on a post, so the announcement's redraw doesn't edit it again. */
+export function noteDrawn(messageId: string, payload: unknown): void {
+  rememberDrawn(messageId, JSON.stringify(payload));
+}
+
+/** Forgets a post that was deleted or replaced. */
+export function forgetDrawn(messageId: string): void {
+  lastDrawn.delete(messageId);
+}
+
+/** How many posts are remembered (tests). */
+export function drawnCount(): number {
+  return lastDrawn.size;
 }
 
 type Sendable = {
@@ -220,14 +253,19 @@ async function sync(client: Client, memberId: string, notify: boolean): Promise<
     const channel = await sendableChannel(client, r.requestChannelId);
     if (channel) {
       try {
+        // Fetched even when unchanged, so a deleted post is found and posted again.
         const message = await channel.messages.fetch(r.requestMessageId);
+        const drawn = JSON.stringify(payload);
+        if (lastDrawn.get(r.requestMessageId) === drawn) return;
         await message.edit(payload);
+        rememberDrawn(r.requestMessageId, drawn);
         return;
       } catch (err) {
         if (discordCode(err) !== UNKNOWN_MESSAGE) throw err;
       }
     }
     // The post is gone (deleted, or its channel): forget it, and post again while it waits.
+    forgetDrawn(r.requestMessageId);
     await forgetRequestPost(r.memberId, r.requestMessageId);
     if (r.status !== "PENDING") return;
   }
@@ -241,8 +279,10 @@ async function sync(client: Client, memberId: string, notify: boolean): Promise<
     return;
   }
   const message = await channel.send(payload);
+  rememberDrawn(message.id, JSON.stringify(payload));
   if (!(await recordRequestPost(r.memberId, r.requestedAt, channel.id, message.id))) {
     // Another post won, or the request was replaced meanwhile: one post only.
+    forgetDrawn(message.id);
     await message.delete().catch(() => undefined);
   }
 }

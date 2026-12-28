@@ -360,11 +360,14 @@ describe("QA: refusals", () => {
     expect((await row()).status).toBe("PENDING");
   });
 
+  // E6.3: a tampered value is core's bad_request refusal, worded like the site's, rather than an error.
   it("a tampered type or ask-again value decides nothing", async () => {
     setup();
     await ask();
-    await expect(submit("approve", { type: "OFFICER", team: "none" })).rejects.toThrow();
-    await expect(submit("decline", { reason: null, askAgain: "never" })).rejects.toThrow();
+    const approved = await submit("approve", { type: "OFFICER", team: "none" });
+    expect(payloadText(approved.done.replies[0])).toContain("Something went wrong handling that.");
+    const declined = await submit("decline", { reason: null, askAgain: "never" });
+    expect(payloadText(declined.done.replies[0])).toContain("Something went wrong handling that.");
     expect((await row()).status).toBe("PENDING");
   });
 

@@ -56,9 +56,10 @@ test("a team that isn't the guild's says so, with a link to the first team", asy
   await expect(page.getByRole("heading", { name: "Main Raid", level: 3 })).toBeVisible();
 });
 
-test("the waiting list stays until the requests page", async ({ page, request, baseURL }) => {
+test("the roster leads to the requests page when anyone is waiting", async ({ page, request, baseURL }) => {
   await reset(request, baseURL!);
   await signInAs(page, "officer", "/roster");
-  const waiting = page.getByRole("region", { name: "Waiting to join" });
-  await expect(waiting.getByRole("listitem")).toHaveCount(6);
+  await expect(page.getByText("6 waiting to join")).toBeVisible();
+  await page.getByRole("link", { name: "Review requests" }).click();
+  await expect(page.getByRole("heading", { name: "6 waiting to join", level: 3 })).toBeVisible();
 });

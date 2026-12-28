@@ -6,7 +6,8 @@ import { UpdatedJustNow } from "../LiveUpdates.js";
 import { PAGES } from "../pages.js";
 import { fetchHome, type ApiResult, type Person } from "../session.js";
 import { text } from "../text.js";
-import { getRequests, getRoster, getTeams, type PlaceType, type RosterData, type RosterPlace, type TeamsData, type Waiting } from "./api.js";
+import { getRoster, getTeams, type PlaceType, type RosterData, type RosterPlace, type TeamsData } from "./api.js";
+import { getRequests } from "../requests/api.js";
 import { altLine, rolesLine, summaryLine, trialWeek } from "./wording.js";
 
 // E6.1: a team's roster, for officers (roster.view) until E10. The guild and
@@ -217,43 +218,18 @@ function Place({ place, now, sharedFirstNames }: { place: RosterPlace; now: Date
   );
 }
 
-// E3's "Waiting to join" list from the staging page, as it was, until E6.3's
-// requests page replaces it (the owner tests join requests on staging).
+// E6.3: one line leading to the requests page when anyone is waiting.
 function WaitingList({ guildId }: { guildId: string }) {
   const query = useQuery({ queryKey: ["guild", guildId, "requests"], queryFn: () => getRequests(guildId) });
   if (query.data?.status !== "ok") return null;
-  const waiting: Waiting[] = query.data.data.waiting;
+  const n = query.data.data.waiting.length;
+  if (n === 0) return null;
   return (
-    <section className="flex flex-col gap-3 rounded-lg border border-zinc-700 p-4" aria-labelledby={`waiting-${guildId}`}>
-      <h3 id={`waiting-${guildId}`} className="text-lg font-semibold">
-        {T.waitingTitle}
-      </h3>
-      {waiting.length === 0 ? (
-        <p className="text-zinc-400">{T.waitingNone}</p>
-      ) : (
-        <ul className="flex flex-col gap-3">
-          {waiting.map((w) => {
-            const [main, ...alts] = w.characters;
-            return (
-              <li key={w.memberId} className="flex flex-col gap-1 border-t border-zinc-800 pt-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-medium">{main ? T.characterName(main.firstName, main.lastName) : w.displayName}</span>
-                  <span className="rounded-full border border-sky-400 px-2 py-0.5 text-sm text-sky-200">{T.commitment[w.commitment]}</span>
-                  <span className="text-sm text-zinc-400">
-                    {T.askedAt(new Date(w.requestedAt).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }))}
-                  </span>
-                </div>
-                {main && <p className="text-sm text-zinc-300">{T.specs(T.className[main.class], main.main, main.off)}</p>}
-                {alts.map((alt) => (
-                  <p key={alt.id} className="text-sm text-zinc-400">
-                    {T.alt(T.characterName(alt.firstName, alt.lastName), T.className[alt.class], alt.main)}
-                  </p>
-                ))}
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </section>
+    <p className="text-zinc-300">
+      {T.waitingLine(n)} ·{" "}
+      <Link to={PAGES.requests} search={{ guild: guildId }} className="inline-flex min-h-11 items-center text-indigo-300 underline">
+        {T.reviewRequests}
+      </Link>
+    </p>
   );
 }

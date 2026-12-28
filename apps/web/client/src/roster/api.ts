@@ -35,15 +35,3 @@ export type Missing = { status: "notFound" };
 export const getTeams = (guildId: string): Promise<ApiResult<TeamsData>> => fetchApi<TeamsData>(`/api/guilds/${encodeURIComponent(guildId)}/teams`);
 export const getRoster = (teamId: string): Promise<ApiResult<RosterData> | Missing> =>
   fetchApiOrMissing<RosterData>(`/api/teams/${encodeURIComponent(teamId)}/roster`);
-
-
-/** E3's waiting requests, kept on the roster page until E6.3's requests page replaces them. */
-export type Waiting = {
-  memberId: string;
-  displayName: string;
-  commitment: "EVERY_RAID" | "WHEN_FREE";
-  requestedAt: string;
-  characters: { id: string; firstName: string; lastName: string; class: WowClass; main: string | null; off: string | null }[];
-};
-export const getRequests = (guildId: string): Promise<ApiResult<{ waiting: Waiting[] }>> =>
-  fetchApi<{ waiting: Waiting[] }>(`/api/guilds/${encodeURIComponent(guildId)}/requests`);

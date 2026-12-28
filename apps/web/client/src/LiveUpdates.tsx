@@ -30,6 +30,7 @@ export function invalidateFor(queries: QueryClient, change: LiveChange): void {
   }
   void queries.invalidateQueries({ queryKey: ["setup"] });
   void queries.invalidateQueries({ queryKey: ["home"] });
+  void queries.invalidateQueries({ queryKey: ["menu"] });
   for (const id of change.guildIds) {
     void queries.invalidateQueries({ queryKey: ["guild", id] });
     void queries.invalidateQueries({ queryKey: ["holders", id] });

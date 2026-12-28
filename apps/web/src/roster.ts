@@ -2,7 +2,6 @@ import type { Context, Hono } from "hono";
 import { z } from "zod";
 import { prisma } from "@ready-check/core/db.js";
 import { getRoster, listTeams, TeamRemoved, type RosterEntry, type TeamSummary } from "@ready-check/core/teams.js";
-import { listJoinRequests } from "@ready-check/core/joins.js";
 import type { Target } from "@ready-check/core/accessControl.js";
 import { actorFor, guardedRoute, signedIn, siteContext } from "./access.js";
 
@@ -37,18 +36,6 @@ export function rosterRoutes(app: Hono): void {
       const guild = await prisma.guild.findUniqueOrThrow({ where: { id: idParam(c, "guildId") }, select: { id: true, name: true } });
       const body: TeamsResponse = { guild, teams: await listTeams(directory, actorFor(signedIn(c)), guild.id) };
       return c.json(body);
-    },
-    { target: (c) => ({ guildId: idParam(c, "guildId") }) },
-  );
-
-  // E3's pending requests, oldest first, until E6.3's requests page (join.decide: officers).
-  guardedRoute(
-    app,
-    "GET",
-    "/api/guilds/:guildId/requests",
-    async (c) => {
-      const { directory } = siteContext(c);
-      return c.json({ waiting: await listJoinRequests(directory, actorFor(signedIn(c)), idParam(c, "guildId")) });
     },
     { target: (c) => ({ guildId: idParam(c, "guildId") }) },
   );

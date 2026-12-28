@@ -1,0 +1,570 @@
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Gate, SignedInBar, buttonClass, secondaryClass, type GateControl } from "../App.js";
+import { UpdatedJustNow } from "../LiveUpdates.js";
+import { PAGES } from "../pages.js";
+import { fetchHome, type ApiResult, type Person } from "../session.js";
+import { text } from "../text.js";
+import { getTeams, type PlaceType } from "../roster/api.js";
+import { approve, decline, getRequests, type DecisionResult, type RequestCard, type RequestsData } from "./api.js";
+
+// E6.3: a guild's join requests, oldest first, for officers and guild
+// leaders (join.decide). Approve and Decline open a panel inside the card;
+// every rule is core's (E4). Live updates refetch the queue through the
+// guild's query keys, and never close a panel or take away what's typed:
+// a card whose panel is open, or that this page decided, stays until the
+// officer closes it or leaves the page.
+
+const T = text.requests;
+const R = text.roster;
+const selectClass = "min-h-11 rounded-md border border-zinc-600 bg-zinc-900 px-3 text-zinc-100";
+const REASON_MAX = 200;
+/** Radios are tap targets too: 44 px, in the page's accent. */
+const radioClass = "m-0 size-11 shrink-0 accent-indigo-400";
+/** Refusals that mean the request can't be decided here any more. */
+const FINAL = new Set(["already_decided", "auto_approved", "withdrew", "no_longer_waiting", "replaced", "own_request"]);
+
+export function RequestsPage() {
+  return <Gate top wide open={(person, control) => <Requests person={person} control={control} />} />;
+}
+
+function Loading() {
+  return (
+    <p className="text-sm text-zinc-400" role="status">
+      {text.loading}
+    </p>
+  );
+}
+
+function Unreachable() {
+  return (
+    <p className="text-zinc-300" role="alert">
+      {text.unreachable}
+    </p>
+  );
+}
+
+/** Signed out or the site closed underneath: the gate's own pages say why. */
+function useGateOn(result: ApiResult<unknown> | undefined, control: GateControl, refusedIsAnswer: boolean) {
+  useEffect(() => {
+    if (!result) return;
+    if (result.status === "signedOut") control.signedOut();
+    if (result.status === "closed" && !(refusedIsAnswer && result.reason === "not_allowed")) control.reload();
+    // Only when the answer changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [result]);
+}
+
+function Requests({ person, control }: { person: Person; control: GateControl }) {
+  const search = useSearch({ from: "/requests" });
+  const navigate = useNavigate({ from: "/requests" });
+  const home = useQuery({ queryKey: ["home"], queryFn: fetchHome });
+  useGateOn(home.data, control, false);
+  const guilds = home.data?.status === "ok" ? home.data.data.guilds.filter((g) => g.canDecide) : [];
+  const guildId = guilds.find((g) => g.id === search.guild)?.id ?? guilds[0]?.id;
+  const pickerId = useId();
+
+  let body: ReactNode;
+  if (!home.data) body = <Loading />;
+  else if (home.data.status !== "ok") body = home.data.status === "closed" || home.data.status === "signedOut" ? <Loading /> : <Unreachable />;
+  else if (!guildId) body = <p className="text-zinc-300">{T.officersOnly}</p>;
+  else
+    body = (
+      <>
+        {guilds.length > 1 && (
+          <div className="flex flex-col gap-1">
+            <label htmlFor={pickerId} className="text-sm text-zinc-300">
+              {T.guildLabel}
+            </label>
+            <select id={pickerId} className={selectClass} value={guildId} onChange={(e) => void navigate({ search: { guild: e.target.value } })}>
+              {guilds.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+        <GuildRequests key={guildId} guildId={guildId} control={control} />
+      </>
+    );
+
+  return (
+    <>
+      <h2 className="text-2xl font-semibold">{T.title}</h2>
+      {body}
+      <SignedInBar name={person.displayName} />
+    </>
+  );
+}
+
+/** What this page keeps of a card across refetches: its last state, and the line once it's decided here. */
+type Kept = { card: RequestCard; done?: string };
+
+function GuildRequests({ guildId, control }: { guildId: string; control: GateControl }) {
+  const query = useQuery({ queryKey: ["guild", guildId, "requests"], queryFn: () => getRequests(guildId) });
+  useGateOn(query.data, control, true);
+  const [kept, setKept] = useState<Map<string, Kept>>(new Map());
+  const keep = (card: RequestCard, done?: string) => setKept((m) => new Map(m).set(card.memberId, { card, ...(done ? { done } : {}) }));
+  const release = (memberId: string) =>
+    setKept((m) => {
+      const next = new Map(m);
+      next.delete(memberId);
+      return next;
+    });
+
+  const result = query.data;
+  if (!result) return <Loading />;
+  if (result.status === "closed" && result.reason === "not_allowed") return <p className="text-zinc-300">{T.officersOnly}</p>;
+  if (result.status !== "ok") return result.status === "unreachable" || result.status === "busy" ? <Unreachable /> : <Loading />;
+  const data: RequestsData = result.data;
+
+  // The queue as the server has it, plus any card this page still holds (a panel open, or decided here).
+  // A held card stays as it was when they asked again meanwhile, so its
+  // submit names the old request and core answers `replaced`: never decide
+  // the new request with a form filled in for the old one.
+  const fresh = new Map(data.waiting.map((w) => [w.memberId, w]));
+  const live = new Map([...fresh].filter(([id, w]) => {
+    const held = kept.get(id);
+    return !held || held.card.requestedAtMs === w.requestedAtMs;
+  }));
+  const cards = [...new Map([...[...kept.values()].map((k) => [k.card.memberId, k.card] as const), ...live]).values()].sort(
+    (a, b) => a.requestedAtMs - b.requestedAtMs || a.memberId.localeCompare(b.memberId),
+  );
+
+  return (
+    <section className="flex flex-col gap-4" aria-labelledby={`requests-${guildId}`}>
+      <h3 id={`requests-${guildId}`} className="text-xl font-semibold">
+        {T.count(data.waiting.length)}
+      </h3>
+      <UpdatedJustNow guildId={guildId} />
+      {!data.officerChannelSet && (
+        <p className="text-zinc-300">
+          {T.noOfficerChannel}{" "}
+          <Link to={PAGES.setup} search={{ guild: guildId }} className="text-indigo-300 underline">
+            {T.setupLink}
+          </Link>
+          .
+        </p>
+      )}
+      {cards.length > 0 && (
+        <ul className="flex flex-col gap-4">
+          {cards.map((card) => {
+            const k = kept.get(card.memberId);
+            return (
+              <li key={card.memberId}>
+                {k?.done ? (
+                  <DoneLine text={k.done} onClose={() => release(card.memberId)} />
+                ) : (
+                  <Card
+                    guildId={guildId}
+                    timezone={data.guild.timezone}
+                    card={card}
+                    gone={!live.has(card.memberId)}
+                    hold={() => keep(card)}
+                    release={() => release(card.memberId)}
+                    done={(line) => keep(card, line)}
+                    control={control}
+                  />
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function DoneLine({ text: line, onClose }: { text: string; onClose: () => void }) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  useEffect(() => ref.current?.focus(), []);
+  return (
+    <div className="flex flex-wrap items-center gap-3 rounded-lg border border-emerald-700 p-4">
+      <p ref={ref} tabIndex={-1} role="status" className="text-emerald-200">
+        {line}
+      </p>
+      <button type="button" className={secondaryClass} onClick={onClose}>
+        {T.close}
+      </button>
+    </div>
+  );
+}
+
+const fullName = (c: { firstName: string; lastName: string }) => R.characterName(c.firstName, c.lastName);
+
+/** "2 hours ago", in the viewer's language. */
+function ago(ms: number, now: number): string {
+  const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+  const s = Math.round((ms - now) / 1000);
+  const steps: [number, Intl.RelativeTimeFormatUnit][] = [
+    [60, "second"],
+    [60, "minute"],
+    [24, "hour"],
+    [7, "day"],
+    [Infinity, "week"],
+  ];
+  let value = s;
+  for (const [size, unit] of steps) {
+    if (Math.abs(value) < size) return rtf.format(value, unit);
+    value = Math.round(value / size);
+  }
+  return rtf.format(value, "week");
+}
+
+/** "28 Dec, 18:05 CET" in the guild's timezone, which it names. */
+const when = (ms: number, timeZone: string) =>
+  new Date(ms).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZoneName: "short", timeZone });
+
+type Panel = "approve" | "decline" | null;
+
+function Card({
+  guildId,
+  timezone,
+  card,
+  gone,
+  hold,
+  release,
+  done,
+  control,
+}: {
+  guildId: string;
+  timezone: string;
+  card: RequestCard;
+  gone: boolean;
+  hold: () => void;
+  release: () => void;
+  done: (line: string) => void;
+  control: GateControl;
+}) {
+  const [panel, setPanel] = useState<Panel>(null);
+  const approveButton = useRef<HTMLButtonElement>(null);
+  const declineButton = useRef<HTMLButtonElement>(null);
+  const headingId = useId();
+  const main = card.characters[0];
+  const first = main?.firstName ?? card.displayName;
+  const named = main ? fullName(main) : card.displayName;
+  const many = card.characters.length > 1;
+
+  const open = (p: Panel) => {
+    setPanel(p);
+    hold();
+  };
+  const close = () => {
+    const back = panel === "decline" ? declineButton : approveButton;
+    setPanel(null);
+    release();
+    back.current?.focus();
+  };
+
+  return (
+    <article className="flex flex-col gap-2 rounded-lg border border-zinc-700 p-4" aria-labelledby={headingId}>
+      <h4 id={headingId} className="text-lg font-semibold">
+        {main ? `${fullName(main)} · ${R.className[main.class]}` : card.displayName}
+      </h4>
+      <p className="text-sm text-zinc-400">{card.isTest ? T.testRaider : T.who(card.member?.displayName ?? card.displayName, card.member?.username ?? null)}</p>
+      <p className="text-sm text-zinc-300">
+        <time dateTime={card.requestedAt}>{T.asked(ago(card.requestedAtMs, Date.now()), when(card.requestedAtMs, timezone))}</time>
+      </p>
+      <p className="text-zinc-300">{T.wants[card.commitment]}</p>
+      {many ? (
+        <ul className="flex flex-col gap-1">
+          {card.characters.map((c, i) => (
+            <li key={c.id} className="text-sm text-zinc-300">
+              {`${fullName(c)}${i === 0 ? T.mainMark : ""} · ${R.specs(R.className[c.class], c.main, c.off)}`}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        // One character: the heading already names it and its class, so only its specs.
+        main && (main.main || main.off) && <p className="text-sm text-zinc-300">{R.specs("", main.main, main.off)}</p>
+      )}
+      {card.note && (
+        <div className="flex flex-col gap-1">
+          <p className="text-sm font-medium text-zinc-300">{T.noteLabel}</p>
+          <p className="whitespace-pre-wrap break-words text-zinc-200">{card.note}</p>
+        </div>
+      )}
+      {card.post && (
+        <a
+          className="inline-flex min-h-11 items-center text-indigo-300 underline"
+          href={`https://discord.com/channels/${card.post.serverId}/${card.post.channelId}/${card.post.messageId}`}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          {T.openPost}
+        </a>
+      )}
+      {!card.mayDecide ? (
+        <p className="text-zinc-300">{T.ownRequest}</p>
+      ) : (
+        <>
+          <div className="flex flex-wrap gap-2">
+            <button
+              ref={approveButton}
+              type="button"
+              className={buttonClass}
+              aria-expanded={panel === "approve"}
+              disabled={gone && panel === null}
+              onClick={() => open("approve")}
+            >
+              {T.approve(first)}
+            </button>
+            <button
+              ref={declineButton}
+              type="button"
+              className={secondaryClass}
+              aria-expanded={panel === "decline"}
+              disabled={gone && panel === null}
+              onClick={() => open("decline")}
+            >
+              {T.decline(first)}
+            </button>
+          </div>
+          {panel === "approve" && (
+            <ApprovePanel guildId={guildId} timezone={timezone} card={card} first={first} named={named} close={close} done={done} control={control} />
+          )}
+          {panel === "decline" && <DeclinePanel guildId={guildId} card={card} first={first} named={named} close={close} done={done} control={control} />}
+        </>
+      )}
+    </article>
+  );
+}
+
+/** A refusal's words, or a closed site's. */
+function refusalText(result: DecisionResult<unknown>): string | undefined {
+  if (result.status === "refused") return T.refusal(result.code, { by: result.by, status: result.decided });
+  if (result.status === "closed") return result.reason === "starting" ? T.starting : T.notAllowed;
+  if (result.status === "unreachable" || result.status === "busy") return T.unreachable;
+  return undefined;
+}
+
+/**
+ * After this page's own decision: the queue's count and the menu's go down
+ * now. Live updates skip this page's own echo, so nothing else refetches them.
+ */
+function decided(queries: ReturnType<typeof useQueryClient>, guildId: string) {
+  void queries.invalidateQueries({ queryKey: ["guild", guildId, "requests"] });
+  void queries.invalidateQueries({ queryKey: ["menu"] });
+}
+
+/** Esc closes the panel; the card's own button gets focus back. */
+const onEscape = (close: () => void) => (e: KeyboardEvent) => {
+  if (e.key === "Escape") {
+    e.stopPropagation();
+    close();
+  }
+};
+
+function PanelFrame({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
+  return (
+    <div role="group" aria-label={label} className="flex flex-col gap-3 rounded-md border border-zinc-600 p-3" onKeyDown={onEscape(onClose)}>
+      {children}
+    </div>
+  );
+}
+
+/** The submit row, or once the request can't be decided here any more, why and Close. */
+function SubmitRow({ busy, refusal, final, submitLabel, onCancel }: { busy: boolean; refusal?: string; final: boolean; submitLabel: string; onCancel: () => void }) {
+  return (
+    <>
+      {refusal && (
+        <p role="alert" className="text-amber-200">
+          {refusal}
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        {!final && (
+          <button type="submit" className={buttonClass} disabled={busy}>
+            {busy ? T.deciding : submitLabel}
+          </button>
+        )}
+        <button type="button" className={secondaryClass} onClick={onCancel}>
+          {final ? T.close : T.cancel}
+        </button>
+      </div>
+    </>
+  );
+}
+
+function ApprovePanel({
+  guildId,
+  timezone,
+  card,
+  first,
+  named,
+  close,
+  done,
+  control,
+}: {
+  guildId: string;
+  timezone: string;
+  card: RequestCard;
+  first: string;
+  named: string;
+  close: () => void;
+  done: (line: string) => void;
+  control: GateControl;
+}) {
+  const queries = useQueryClient();
+  const teams = useQuery({ queryKey: ["guild", guildId, "teams"], queryFn: () => getTeams(guildId) });
+  const list = teams.data?.status === "ok" ? teams.data.data.teams : [];
+  const [type, setType] = useState<PlaceType>(card.commitment === "EVERY_RAID" ? "TRIAL" : "FREE_LANCER");
+  const [team, setTeam] = useState<string | null>(null);
+  const [picked, setPicked] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [refusal, setRefusal] = useState<{ text: string; final: boolean }>();
+  const name = useId();
+  const teamId = useId();
+  // One team: picked for them, until they choose.
+  const chosen = picked ? team : list.length === 1 ? list[0]!.id : team;
+  const firstRadio = useRef<HTMLInputElement>(null);
+  useEffect(() => firstRadio.current?.focus(), []);
+
+  const submit = async () => {
+    setBusy(true);
+    const result = await approve(guildId, card, type, chosen && list.some((t) => t.id === chosen) ? chosen : null);
+    setBusy(false);
+    if (result.status === "signedOut") return control.signedOut();
+    if (result.status === "ok") {
+      const a = result.data;
+      const review = a.reviewBy ? new Date(a.reviewBy).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: timezone }) : null;
+      decided(queries, guildId);
+      return done(T.approved(named, T.place[a.type], a.team?.name ?? null, review, a.ghost));
+    }
+    if (result.status === "refused" && result.code === "team_removed") {
+      setPicked(true);
+      setTeam(null);
+      void queries.invalidateQueries({ queryKey: ["guild", guildId, "teams"] });
+    }
+    const words = refusalText(result) ?? T.refusal("bad_request");
+    setRefusal({ text: words, final: result.status === "refused" && FINAL.has(result.code) });
+  };
+
+  return (
+    <PanelFrame label={T.approve(first)} onClose={close}>
+      <form
+        className="flex flex-col gap-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void submit();
+        }}
+      >
+        <fieldset className="flex flex-col gap-1">
+          <legend className="text-sm text-zinc-300">{T.placeLabel}</legend>
+          {(["RAIDER", "TRIAL", "FREE_LANCER"] as const).map((t, i) => (
+            <label key={t} className="flex min-h-11 items-center gap-2">
+              <input ref={i === 0 ? firstRadio : undefined} className={radioClass} type="radio" name={name} value={t} checked={type === t} onChange={() => setType(t)} />
+              {T.place[t]}
+            </label>
+          ))}
+        </fieldset>
+        <div className="flex flex-col gap-1">
+          <label htmlFor={teamId} className="text-sm text-zinc-300">
+            {T.teamLabel}
+          </label>
+          <select
+            id={teamId}
+            className={selectClass}
+            value={chosen ?? ""}
+            onChange={(e) => {
+              setPicked(true);
+              setTeam(e.target.value || null);
+            }}
+          >
+            <option value="">{T.noTeam}</option>
+            {list.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <SubmitRow busy={busy} refusal={refusal?.text} final={refusal?.final ?? false} submitLabel={T.approve(first)} onCancel={close} />
+      </form>
+    </PanelFrame>
+  );
+}
+
+function DeclinePanel({
+  guildId,
+  card,
+  first,
+  named,
+  close,
+  done,
+  control,
+}: {
+  guildId: string;
+  card: RequestCard;
+  first: string;
+  named: string;
+  close: () => void;
+  done: (line: string) => void;
+  control: GateControl;
+}) {
+  const queries = useQueryClient();
+  const [reason, setReason] = useState("");
+  const [askAgain, setAskAgain] = useState<"week" | "now">("week");
+  const [busy, setBusy] = useState(false);
+  const [refusal, setRefusal] = useState<{ text: string; final: boolean }>();
+  const reasonId = useId();
+  const hintId = useId();
+  const name = useId();
+  const box = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => box.current?.focus(), []);
+  const length = [...reason].length;
+
+  const submit = async () => {
+    setBusy(true);
+    const result = await decline(guildId, card, reason, askAgain);
+    setBusy(false);
+    if (result.status === "signedOut") return control.signedOut();
+    if (result.status === "ok") {
+      decided(queries, guildId);
+      return done(T.declined(named, result.data.askAgain === "now", result.data.ghost));
+    }
+    const words = refusalText(result) ?? T.refusal("bad_request");
+    setRefusal({ text: words, final: result.status === "refused" && FINAL.has(result.code) });
+  };
+
+  return (
+    <PanelFrame label={T.decline(first)} onClose={close}>
+      <form
+        className="flex flex-col gap-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void submit();
+        }}
+      >
+        <div className="flex flex-col gap-1">
+          <label htmlFor={reasonId} className="text-sm text-zinc-300">
+            {T.reasonLabel}
+          </label>
+          <textarea
+            ref={box}
+            id={reasonId}
+            aria-describedby={hintId}
+            className="min-h-24 rounded-md border border-zinc-600 bg-zinc-900 p-3 text-zinc-100"
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+          />
+          <p id={hintId} className="text-sm text-zinc-400">
+            {`${T.reasonHint} ${T.reasonCount(length, REASON_MAX)}`}
+          </p>
+        </div>
+        <fieldset className="flex flex-col gap-1">
+          <legend className="text-sm text-zinc-300">{T.askAgainLabel}</legend>
+          {(["week", "now"] as const).map((v) => (
+            <label key={v} className="flex min-h-11 items-center gap-2">
+              <input className={radioClass} type="radio" name={name} value={v} checked={askAgain === v} onChange={() => setAskAgain(v)} />
+              {T.askAgain[v]}
+            </label>
+          ))}
+        </fieldset>
+        <SubmitRow busy={busy} refusal={refusal?.text} final={refusal?.final ?? false} submitLabel={T.decline(first)} onCancel={close} />
+      </form>
+    </PanelFrame>
+  );
+}

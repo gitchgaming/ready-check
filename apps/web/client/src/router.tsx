@@ -1,6 +1,7 @@
 import { Link, Outlet, createRootRoute, createRoute, createRouter } from "@tanstack/react-router";
 import { Home, Layout, SignInFailed, secondaryClass } from "./App.js";
 import { PAGES } from "./pages.js";
+import { RequestsPage } from "./requests/RequestsPage.js";
 import { RosterPage } from "./roster/RosterPage.js";
 import { SetupPage } from "./setup/SetupPage.js";
 import { text } from "./text.js";
@@ -23,6 +24,7 @@ const root = createRootRoute({ component: Outlet, notFoundComponent: NotFound })
 
 export type SetupSearch = { guild?: string };
 export type RosterSearch = { guild?: string; team?: string };
+export type RequestsSearch = { guild?: string };
 const isId = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v);
 
 const routeTree = root.addChildren([
@@ -44,6 +46,13 @@ const routeTree = root.addChildren([
       ...(isId(search.guild) ? { guild: search.guild } : {}),
       ...(isId(search.team) ? { team: search.team } : {}),
     }),
+  }),
+  createRoute({
+    getParentRoute: () => root,
+    path: PAGES.requests,
+    component: RequestsPage,
+    // E6.3: the picked guild; anything else is dropped.
+    validateSearch: (search: Record<string, unknown>): RequestsSearch => (isId(search.guild) ? { guild: search.guild } : {}),
   }),
   createRoute({ getParentRoute: () => root, path: PAGES.signInFailed, component: SignInFailed }),
 ]);
