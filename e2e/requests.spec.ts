@@ -40,6 +40,23 @@ test("approve onto Main Raid as a Trial: the line takes focus, and the roster ga
   await expect(page.getByRole("heading", { name: "Trials (6)" })).toBeVisible();
 });
 
+// Feature 3: a Freelancer joins the guild, so picking Freelancer hides the team.
+test("approve as Freelancer: no team to pick, and the roster's folded Freelancers gain one", async ({ page, request, baseURL }) => {
+  await reset(request, baseURL!);
+  await signInAs(page, "officer", "/requests");
+  const card = cards(page).first();
+  await card.getByRole("button", { name: /^Approve / }).click();
+  await card.getByRole("radio", { name: "Trial" }).check();
+  await expect(card.getByLabel("Team")).toBeVisible();
+  await card.getByRole("radio", { name: "Freelancer" }).check();
+  await expect(card.getByLabel("Team")).toHaveCount(0);
+  await card.getByRole("group", { name: /^Approve / }).getByRole("button", { name: /^Approve / }).click();
+  const name = (await card.getByRole("heading", { level: 4 }).textContent())!.split(" · ")[0]!;
+  await expect(page.getByText(new RegExp(`^${name} approved as Freelancer\\. We'll let them know\\.$`))).toBeVisible();
+  await page.getByRole("navigation", { name: "Pages" }).getByRole("link", { name: "Roster" }).click();
+  await expect(page.locator("summary", { hasText: "Freelancers (7)" })).toBeVisible();
+});
+
 test("decline with a reason and Straight away; the count drops", async ({ page, request, baseURL }) => {
   await reset(request, baseURL!);
   await signInAs(page, "officer", "/requests");

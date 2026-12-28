@@ -70,7 +70,7 @@ describe("/ghosts seed", () => {
     await prisma.guild.update({ where: { id: guild.id }, data: { alertsChannelId: OFFICERS_CHANNEL } });
     const i = await seedCommand();
     expect(replyText(i)).toBe(
-      `👻 Added 62 test people to **Ascend**: 42 on Main Raid, 13 on Alt Raid, 4 with no team. 6 join requests were posted in <#${OFFICERS_CHANNEL}>. \`/ghosts remove\` takes it all away.`,
+      `👻 Added 62 test people to **Ascend**: 39 on Main Raid, 9 on Alt Raid, 7 Freelancers for the whole guild, 4 with no team. 6 join requests were posted in <#${OFFICERS_CHANNEL}>. \`/ghosts remove\` takes it all away.`,
     );
     expect(officers.sent).toHaveLength(6);
     expect(dmsOf(client as never).size).toBe(0);
