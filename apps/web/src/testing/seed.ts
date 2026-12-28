@@ -8,6 +8,8 @@ import { createGuild } from "@ready-check/core/guilds.js";
 import { mapGuildRole } from "@ready-check/core/guildRoles.js";
 import { personForDiscordUser } from "@ready-check/core/sessions.js";
 import { seedGuild } from "@ready-check/core/seed.js";
+import { SEED_PLAN } from "@ready-check/core/seedPool.js";
+import { addToTeam } from "@ready-check/core/teams.js";
 import { ALLOWED_SERVER_IDS, GUILD, PEOPLE, ROLE, SERVER, seedDiscordId, type Who } from "./world.js";
 
 export type Seeded = { guildIds: { main: string; second: string }; personIds: Record<Who, string> };
@@ -51,4 +53,14 @@ export async function seed(directory: MemberDirectory): Promise<Seeded> {
   await mapGuildRole(directory, as("owner"), { guildId: second.id, roleId: ROLE.secondLeader, level: "GUILD_LEADER" });
 
   return { guildIds: { main: main.id, second: second.id }, personIds };
+}
+
+/** E6.1: the leader places the first seeded member with no live place on Alt Raid, as Raider, with every live character. */
+export async function placeOnAltRaid(directory: MemberDirectory): Promise<void> {
+  const leader = await prisma.person.findUniqueOrThrow({ where: { discordId: PEOPLE.leader.discordId } });
+  const team = await prisma.team.findFirstOrThrow({ where: { name: "Alt Raid", removedAt: null, guild: { serverId: SERVER.main } } });
+  const keys = SEED_PLAN.filter((p) => p.status === "APPROVED" && p.places.every((pl) => pl.ended) && !p.leftDiscord).map((p) => seedDiscordId(p.key));
+  const person = await prisma.person.findFirstOrThrow({ where: { discordId: { in: keys }, teamMembers: { none: { endedAt: null } } }, include: { characters: { where: { removedAt: null }, orderBy: { createdAt: "asc" } } } });
+  const ids = person.characters.map((c) => c.id);
+  await addToTeam(directory, { kind: "person", person: { id: leader.id, discordId: leader.discordId } }, { teamId: team.id, personId: person.id, type: "RAIDER", characterIds: ids, mainId: ids[0] });
 }

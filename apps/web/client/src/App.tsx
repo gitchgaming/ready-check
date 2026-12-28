@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { Link } from "@tanstack/react-router";
+import { Link, useRouterState } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { LiveUpdates, UpdatedJustNow } from "./LiveUpdates.js";
 import { PAGES } from "./pages.js";
@@ -12,6 +12,7 @@ import {
   type HomeData,
   type HomeGuild,
   type HomeRole,
+  type MenuPage,
   type Person,
   type SessionState,
 } from "./session.js";
@@ -149,7 +150,12 @@ function SessionView({
     case "closed":
       return <Closed session={session} accessChanged={accessChanged} retry={() => busy.retry()} />;
     case "open":
-      return open(session.person);
+      return (
+        <>
+          <Menu pages={session.pages} />
+          {open(session.person)}
+        </>
+      );
   }
 }
 
@@ -375,5 +381,41 @@ export function SignInFailed() {
         </a>
       </div>
     </Layout>
+  );
+}
+
+const MENU: Record<MenuPage, { to: string; label: string }> = {
+  home: { to: PAGES.home, label: text.menu.home },
+  roster: { to: PAGES.roster, label: text.menu.roster },
+  setup: { to: PAGES.setup, label: text.menu.setup },
+};
+
+/**
+ * E6.1: the pages this person can open, on every signed-in page. One row
+ * that wraps on a phone; the current page is underlined and aria-current,
+ * never marked by colour alone.
+ */
+export function Menu({ pages }: { pages: MenuPage[] }) {
+  const path = useRouterState({ select: (s) => s.location.pathname });
+  return (
+    <nav aria-label={text.menu.label}>
+      <ul className="flex flex-wrap gap-2">
+        {pages.map((page) => {
+          const { to, label } = MENU[page];
+          const current = path === to;
+          return (
+            <li key={page}>
+              <Link
+                to={to}
+                aria-current={current ? "page" : undefined}
+                className={`inline-flex min-h-11 items-center rounded-md px-3 font-medium hover:bg-zinc-800 ${current ? "text-white underline decoration-2 underline-offset-4" : "text-zinc-300"}`}
+              >
+                {label}
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
   );
 }

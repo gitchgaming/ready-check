@@ -76,10 +76,13 @@ Vite 8 with Tailwind 4, in the bot's own process.
   fixing its name and timezone, mapping and unmapping roles; E4's join
   settings, `PUT /api/guilds/:guildId/settings`, which checks the officer
   channel against the directory's `listChannels`).
-  `stagingRoster.ts` is E2's read-only `/api/staging/roster` for the
-  `/roster` page (`client/src/roster/`), 404 unless `stagingViews` is on
-  (startSite: `RAILWAY_ENVIRONMENT_NAME=staging`; the testing entry); E6's
-  real pages replace it. `events.ts`
+  `roster.ts` is E6.1's roster page API (`client/src/roster/`, its lines
+  in `wording.ts`): a guild's teams and a team's roster behind
+  `roster.view` (officers until E10; a removed team is 404 `team_removed`,
+  any other team the person can't see 403), and E3's waiting requests
+  (`join.decide`) until E6.3's requests page. `/api/session` names the
+  menu's pages (`pages`: home, roster where `roster.view` passes, setup),
+  which every signed-in page shows (`Menu` in `App.tsx`). `events.ts`
   is live updates (D6): `GET /api/events`, a server-sent event stream, and
   its hub (`eventHub`, which `startSite`'s `close` ends first). The pages use
   TanStack Router (`client/src/router.tsx`) and Query; `/setup` is
@@ -121,7 +124,7 @@ Vite 8 with Tailwind 4, in the bot's own process.
   the name rules, `NAME_LETTERS`, and the per-guild name claims with
   `claimNamesInGuild`/`releaseNamesInGuild` under a per-person lock), `teams.ts` (E2:
   teams, places as Raider, Trial or Freelancer, roster characters, a
-  Trial's review date, `removeFromGuild`, and the staging roster's reads
+  Trial's review date, `removeFromGuild`, and the roster page's reads
   `listTeams`/`getRoster`), `joins.ts` (E3: `requestToJoin`,
   `withdrawRequest`, `joinState` and the staging page's
   `listJoinRequests`, oldest first; E4's `approveRequest`, `declineRequest`,

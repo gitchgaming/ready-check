@@ -43,29 +43,45 @@ export const text = {
     accessChanged: "Your access changed while this page was open.",
   },
   // D5: the guild setup page.
-  // E2's staging-only roster (E6's real pages replace it).
+  // E6.1: the menu on every signed-in page.
+  menu: { label: "Pages", home: "Home", roster: "Roster", setup: "Setup" },
+  // E6.1: the roster page (officers until E10).
   roster: {
-    title: "Rosters",
-    note: "A read-only preview on staging. The real Pool and Roster pages come later.",
-    stagingOnly: "This page is only on staging.",
-    noGuilds: "No guild with teams you can see.",
-    noTeams: "No teams yet.",
-    empty: "Nobody on this team yet.",
+    title: "Roster",
+    officersOnly: "Rosters are for officers for now.",
+    guildLabel: "Guild",
+    teamLabel: "Team",
+    noTeams: "This guild has no teams yet.",
+    teamGone: "That team isn't here any more.",
+    firstTeam: "Open the guild's first team",
+    empty: (team: string) => `No one on ${team} yet.`,
     noCharacter: "No character yet",
+    /** "34 Raiders · 5 Trials · 3 Freelancers", leaving out a group of 0. */
+    summary: (raiders: number, trials: number, freelancers: number) =>
+      [
+        raiders ? `${raiders} ${raiders === 1 ? "Raider" : "Raiders"}` : null,
+        trials ? `${trials} ${trials === 1 ? "Trial" : "Trials"}` : null,
+        freelancers ? `${freelancers} ${freelancers === 1 ? "Freelancer" : "Freelancers"}` : null,
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    teamOption: (name: string, people: number) => `${name} (${people})`,
+    group: { RAIDER: "Raiders", TRIAL: "Trials", FREE_LANCER: "Freelancers" } as const,
+    trialWeek: (week: number) => `Trial, week ${week}`,
+    freelancer: "Freelancer",
+    reviewDue: "Review due",
+    characterName: (first: string, last: string) => `${first} ${last}`,
+    /** "Paladin · Holy · off Protection" */
+    specs: (className: string, main: string | null, off: string | null) => [className, main, off ? `off ${off}` : null].filter(Boolean).join(" · "),
+    /** "Shieldy Shieldheart, alt of Thalorindale" */
+    altOf: (alt: string, mainFirstName: string) => `${alt}, alt of ${mainFirstName}`,
+    // E3's waiting list, kept until E6.3's requests page.
     waitingTitle: "Waiting to join",
     waitingNone: "Nobody is waiting to join.",
     // What they asked for, not a place they already have.
     commitment: { EVERY_RAID: "Wants Raider", WHEN_FREE: "Wants Freelancer" } as const,
     // The date and time as the viewer's browser writes them (RosterPage formats them).
     askedAt: (when: string) => `Asked ${when}`,
-    counts: (raiders: number, trials: number, freelancers: number) =>
-      `${raiders} ${raiders === 1 ? "Raider" : "Raiders"} · ${trials} ${trials === 1 ? "Trial" : "Trials"} · ${freelancers} ${freelancers === 1 ? "Freelancer" : "Freelancers"}`,
-    type: { RAIDER: "Raider", TRIAL: "Trial", FREE_LANCER: "Freelancer" } as const,
-    // The date as the viewer's browser writes it (RosterPage formats it).
-    reviewBy: (date: string) => `Review by ${date}`,
-    characterName: (first: string, last: string) => `${first} ${last}`,
-    specs: (className: string, main: string | null, off: string | null) =>
-      [className, main, off ? `off-spec ${off}` : null].filter(Boolean).join(" · "),
     alt: (name: string, className: string, main: string | null) => `Alt: ${[name, className, main].filter(Boolean).join(" · ")}`,
     className: {
       DRUID: "Druid",

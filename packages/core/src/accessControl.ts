@@ -87,7 +87,8 @@ export const ACTION_RULES = {
   // E3: posting a Join button in a channel (/raidlead join-post); writes nothing.
   "join.post": { atLeast: "OFFICER" },
   "guild.view": { atLeast: "MEMBER" },
-  "roster.view": { atLeast: "MEMBER" },
+  // E6: officers only until E10 opens rosters to members on the site and in Discord at once.
+  "roster.view": { atLeast: "OFFICER" },
   "signup.own": "teamMember",
   "audit.viewGuild": "auditGuild",
   "join.decide": { atLeast: "OFFICER" },
