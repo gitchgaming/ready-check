@@ -736,7 +736,8 @@ export async function requestForPost(memberIdRaw: unknown): Promise<RequestForPo
   };
   const [decider, remover, team, decision] = await Promise.all([
     officer(row.decidedById),
-    row.status === "LEFT" ? officer(row.removedById) : null,
+    // Only for a request that ended undecided: a decided post keeps its decision.
+    row.status === "LEFT" && row.decidedType === null ? officer(row.removedById) : null,
     row.decidedTeamId ? prisma.team.findUnique({ where: { id: row.decidedTeamId }, select: { id: true, name: true } }) : null,
     row.status === "DECLINED" && row.decidedAt
       ? prisma.auditLog.findFirst({
@@ -767,7 +768,7 @@ export async function requestForPost(memberIdRaw: unknown): Promise<RequestForPo
     removedBy: remover,
     decidedType: row.decidedType,
     decidedTeam: team,
-    auto: row.status === "APPROVED" && row.decidedById === null && row.decidedAt !== null,
+    auto: (row.status === "APPROVED" || row.status === "LEFT") && row.decidedType !== null && row.decidedById === null && row.decidedAt !== null,
     mayAskAgainAt: row.mayAskAgainAt,
     reason: forgotten ? null : (decision?.texts[0]?.text ?? null),
     requestChannelId: row.requestChannelId,

@@ -80,10 +80,12 @@ const placeText = (r: RequestForPost) =>
 function decisionLine(r: RequestForPost, dmFailed: boolean): string | undefined {
   let line: string;
   if (r.status === "PENDING") return undefined;
+  // Someone approved who has since left or was removed: the post keeps its decision.
+  const status = r.status === "LEFT" && r.decidedType ? "APPROVED" : r.status;
   // Feature 3: a Freelancer belongs to the guild, so "no team yet" is only for Raiders and Trials.
   const where = r.decidedTeam || r.decidedType === "FREE_LANCER" ? placeText(r) : `${placeText(r)} · no team yet`;
-  if (r.status === "APPROVED" && r.auto) line = `**Approved automatically** · ${where}`;
-  else if (r.status === "APPROVED") {
+  if (status === "APPROVED" && r.auto) line = `**Approved automatically** · ${where}`;
+  else if (status === "APPROVED") {
     line = `**Approved** by ${r.decidedBy ? named(r.decidedBy) : "an officer"} · ${where}`;
   } else if (r.status === "DECLINED") line = `**Declined** by ${r.decidedBy ? named(r.decidedBy) : "an officer"}`;
   else if (r.status === "WITHDRAWN") line = "**They withdrew their request.**";

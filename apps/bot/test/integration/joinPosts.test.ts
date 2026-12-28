@@ -540,3 +540,20 @@ describe("what each post was last drawn as", () => {
     expect(drawnCount()).toBe(1999);
   });
 });
+
+// QA, PR 87: a decided post stays as it was when the person is removed later.
+describe("QA PR 87", () => {
+  it("an approved member removed later: a redraw keeps the decision", async () => {
+    await setup();
+    await ask();
+    await submit("approve", { type: "TRIAL", team: "none" });
+    await settle();
+    const approved = payloadText(latest());
+    await removeFromGuild(directory, as(leader), { guildId: guild.id, personId: asker.id });
+    await settle();
+    stop();
+    await sweepJoinPosts(client, SERVER);
+    await settle();
+    expect(payloadText(latest())).toBe(approved);
+  });
+});
