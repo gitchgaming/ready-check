@@ -685,6 +685,8 @@ export interface RequestForPost {
   discordId: string;
   displayName: string;
   isTest: boolean;
+  /** The person asked to be forgotten (or was a removed ghost): every name, the note and the characters are left out. */
+  forgotten: boolean;
   status: MembershipStatus;
   commitment: Commitment;
   note: string | null;
@@ -716,12 +718,14 @@ export async function requestForPost(memberIdRaw: unknown): Promise<RequestForPo
           discordId: true,
           displayName: true,
           isTest: true,
+          forgottenAt: true,
           characters: { where: { removedAt: null }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], include: { specs: true } },
         },
       },
     },
   });
   if (!row) return undefined;
+  const forgotten = row.person.forgottenAt !== null;
   const [decider, team, decision] = await Promise.all([
     row.decidedById ? prisma.person.findUnique({ where: { id: row.decidedById }, select: { id: true, displayName: true, discordId: true } }) : null,
     row.decidedTeamId ? prisma.team.findUnique({ where: { id: row.decidedTeamId }, select: { id: true, name: true } }) : null,
@@ -741,11 +745,12 @@ export async function requestForPost(memberIdRaw: unknown): Promise<RequestForPo
     alertsChannelId: row.guild.alertsChannelId,
     personId: row.personId,
     discordId: row.person.discordId,
-    displayName: row.person.displayName,
+    displayName: forgotten ? "" : row.person.displayName,
     isTest: row.person.isTest,
+    forgotten,
     status: row.status,
     commitment: row.commitment,
-    note: row.joinNote,
+    note: forgotten ? null : row.joinNote,
     requestedAt: row.requestedAt,
     decidedAt: row.decidedAt,
     decidedBy: decider,
@@ -753,11 +758,11 @@ export async function requestForPost(memberIdRaw: unknown): Promise<RequestForPo
     decidedTeam: team,
     auto: row.status === "APPROVED" && row.decidedById === null && row.decidedAt !== null,
     mayAskAgainAt: row.mayAskAgainAt,
-    reason: decision?.texts[0]?.text ?? null,
+    reason: forgotten ? null : (decision?.texts[0]?.text ?? null),
     requestChannelId: row.requestChannelId,
     requestMessageId: row.requestMessageId,
     outcomeUnseen: row.outcomeUnseen,
-    characters: row.person.characters.map((c) => ({
+    characters: (forgotten ? [] : row.person.characters).map((c) => ({
       id: c.id,
       firstName: c.firstName,
       lastName: c.lastName,
@@ -812,6 +817,8 @@ export async function requestsToRedraw(serverId: string, now = new Date()): Prom
       OR: [
         { status: "PENDING", guild: { alertsChannelId: { not: null } } },
         { requestMessageId: { not: null }, decidedAt: { gte: new Date(now.getTime() - DAY) } },
+        // A request that ended with no decision: removed from the guild, or a removed ghost.
+        { requestMessageId: { not: null }, decidedAt: null, leftAt: { gte: new Date(now.getTime() - DAY) } },
         // A decision whose DM a restart may have cut off.
         { outcomeUnseen: true, decidedAt: { gte: new Date(now.getTime() - DAY) } },
       ],
@@ -822,5 +829,23 @@ export async function requestsToRedraw(serverId: string, now = new Date()): Prom
   return rows.map((r) => r.id);
 }
 
-/** The change actions the post follows. */
+/** The change actions the post follows; their first target is the request (GuildMember) row. */
 export const POST_ACTIONS = ["join.request", "join.withdraw", ...DECISIONS] as const;
+
+/**
+ * Changes that can end a request with no decision, naming people, not
+ * requests: removing someone from the guild, and /ghosts remove (which
+ * forgets them). Their posts are redrawn too.
+ */
+export const PEOPLE_ACTIONS = ["member.remove", "ghosts.remove"] as const;
+
+/** For joinPosts.ts: the guild's undecided requests by these people that have a post, oldest first (a decided post keeps its decision). */
+export async function postedRequestsOf(guildId: string, personIds: readonly string[]): Promise<string[]> {
+  if (personIds.length === 0) return [];
+  const rows = await prisma.guildMember.findMany({
+    where: { guildId: asUuid(guildId), personId: { in: personIds.map(asUuid) }, requestMessageId: { not: null }, decidedAt: null },
+    orderBy: { requestedAt: "asc" },
+    select: { id: true },
+  });
+  return rows.map((r) => r.id);
+}

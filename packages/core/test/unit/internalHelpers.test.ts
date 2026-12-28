@@ -46,7 +46,7 @@ it("uses seedMemberInTx only in seed.ts", () => {
 
 // E4: the post's reads and bookkeeping skip the action table (system job
 // join.notify), so only the bot's post module may call them, never a site route.
-it.each(["requestForPost", "recordRequestPost", "forgetRequestPost", "outcomeDelivered", "waitingOutcomes", "requestsToRedraw"])(
+it.each(["requestForPost", "recordRequestPost", "forgetRequestPost", "outcomeDelivered", "waitingOutcomes", "requestsToRedraw", "postedRequestsOf"])(
   "uses %s only in joins.ts and the bot's joinPosts.ts",
   (name) => {
     expect(users(name)).toEqual(["apps/bot/src/lib/joinPosts.ts", "packages/core/src/joins.ts"]);
