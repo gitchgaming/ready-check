@@ -5,20 +5,17 @@
 # secret and are never printed; a match names only the place, masked. See
 # docs/releasing.md → The owner's name.
 #
-# pull_request_target, so this file and the checker always come from the
-# base branch (main), never from the PR: a PR that changed either can't get
-# the secret. The PR's commits are fetched as data and only read with git;
-# nothing from them runs. (A PR that adds or changes this workflow is
-# checked by the copy on main, or not at all while main has none.)
-#
-# Only PRs from this repository get the secret. A fork could otherwise send
-# guessed names and learn the real ones from which lines fail, so a fork's PR
-# gets a step without the secret that always fails, never a skipped job
-# (a skipped required check counts as passing).
+# The checker always comes from the base branch (main), never from the PR:
+# the PR is checked out only as data, and main's copy of name-guard.mjs is
+# read out of git and run. It runs on pull_request, since pull_request_target
+# runs failed to start in this repository (2026-12-28). On pull_request a
+# fork's PR never gets the secret anyway; it gets a step without the secret
+# that always fails, never a skipped job (a skipped required check counts
+# as passing), so guessed names in a fork can't learn the real ones.
 name: Owner's name
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, synchronize, reopened]
 
 permissions:
@@ -32,27 +29,28 @@ jobs:
   owner-name:
     runs-on: ubuntu-latest
     steps:
-      # The base branch: the checker that runs.
-      - uses: actions/checkout@v5
-        with:
-          ref: ${{ github.event.pull_request.base.sha }}
-          fetch-depth: 0
-          persist-credentials: false
-      # Pinned, not read from the PR's .nvmrc.
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 26
       - name: Refuse a PR from a fork
         if: github.event.pull_request.head.repo.full_name != github.repository
         run: |
           echo "::error title=Owner's name::This check runs only for branches in this repository. Push the branch here and open the PR from it."
           exit 1
-      - name: Fetch the PR's commits (as data, never checked out)
+      # The PR's commits, as data: nothing from them runs.
+      - uses: actions/checkout@v5
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      # Pinned, not read from the PR's .nvmrc.
+      - uses: actions/setup-node@v5
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        with:
+          node-version: 26
+      - name: Take the checker from the base branch
         if: github.event.pull_request.head.repo.full_name == github.repository
         env:
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
-        run: git fetch --no-tags "$REPO_URL" "+refs/pull/$PR_NUMBER/head:refs/remotes/pr/head"
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: git show "$BASE_SHA:tools/name-guard/name-guard.mjs" > "$RUNNER_TEMP/name-guard.mjs"
       - name: Look for the owner's name
         if: github.event.pull_request.head.repo.full_name == github.repository
         env:
@@ -62,4 +60,4 @@ jobs:
           PR_BRANCH: ${{ github.event.pull_request.head.ref }}
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
-        run: node tools/name-guard/name-guard.mjs range "$BASE_SHA" "$HEAD_SHA"
+        run: node "$RUNNER_TEMP/name-guard.mjs" range "$BASE_SHA" "$HEAD_SHA"

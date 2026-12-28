@@ -292,6 +292,10 @@ describe("the pull request check", () => {
     expect(fork).toContain("exit 1");
     expect(fork).not.toContain("secrets.");
     expect(workflow).not.toMatch(/^    if:/m); // no job-level condition that could skip it
+    // The checker that sees the secret is the base branch's, never the PR's.
+    const run = secretSteps[0].split("\n").find((line) => line.includes("run:")) ?? "";
+    expect(run).toContain('node "$RUNNER_TEMP/name-guard.mjs"');
+    expect(workflow).toContain('git show "$BASE_SHA:tools/name-guard/name-guard.mjs" > "$RUNNER_TEMP/name-guard.mjs"');
   });
 
   it("fails clearly when the secret is missing", () => {
