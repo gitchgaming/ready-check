@@ -44,7 +44,7 @@ export const dangerClass =
   "inline-flex min-h-11 items-center justify-center rounded-md bg-red-700 px-4 font-medium text-white hover:bg-red-600 disabled:opacity-50";
 
 export function Home() {
-  return <Gate open={(person, control) => <OfficerHome person={person} busy={control.busy} onSignedOut={control.signedOut} />} />;
+  return <Gate open={(person, control) => <OfficerHome person={person} busy={control.busy} onSignedOut={control.signedOut} onClosed={control.reload} />} />;
 }
 
 /** What a page behind the gate can ask of it: reload the session, or show the signed-out page. */
@@ -60,10 +60,17 @@ export function Gate({ open, top = false, wide = false }: { open: (person: Perso
   const [generation, setGeneration] = useState(0);
   // A busy site is retried on its own once; after that, only by Try again.
   const [autoRetried, setAutoRetried] = useState(false);
-  const load = useCallback((auto = false) => {
+  // `afterOpen`: the page was open, and its stream closed or a read was refused. If that finds them
+  // signed out, their session ended underneath (the stream may have seen
+  // `not_allowed` a moment before the watcher deleted the session), so they
+  // get the same notice as `signed_out`.
+  const load = useCallback((auto = false, afterOpen = false) => {
     if (auto) setAutoRetried(true);
     setGeneration((g) => g + 1);
-    fetchSession().then(setSession, () => setSession({ status: "unreachable" }));
+    fetchSession().then(
+      (s) => setSession(afterOpen && s.status === "signedOut" ? { status: "signedOut", ended: true } : s),
+      () => setSession({ status: "unreachable" }),
+    );
   }, []);
   useEffect(() => load(), [load]);
   // Live updates closed the page because access changed while it was open (D6).
@@ -76,7 +83,7 @@ export function Gate({ open, top = false, wide = false }: { open: (person: Perso
       session={session}
       busy={busy}
       accessChanged={accessChanged}
-      open={(person) => open(person, { busy, signedOut, reload: () => load() })}
+      open={(person) => open(person, { busy, signedOut, reload: () => load(false, true) })}
     />
   );
   // Open pages, and pages waiting for Ready Check to start, hear about changes.
@@ -93,7 +100,7 @@ export function Gate({ open, top = false, wide = false }: { open: (person: Perso
               return;
             }
             setAccessChanged(true);
-            load();
+            load(false, true);
           }}
         >
           {view}
@@ -248,7 +255,7 @@ function Closed({
 }
 
 /** The officer home page (D4): what's next, and each guild's setup, read only. */
-function OfficerHome({ person, busy, onSignedOut }: { person: Person; busy: BusyControl; onSignedOut: () => void }) {
+function OfficerHome({ person, busy, onSignedOut, onClosed }: { person: Person; busy: BusyControl; onSignedOut: () => void; onClosed: () => void }) {
   // A query, so live updates (D6) refetch it in place.
   const query = useQuery({
     queryKey: ["home"],
@@ -258,7 +265,7 @@ function OfficerHome({ person, busy, onSignedOut }: { person: Person; busy: Busy
   useEffect(() => {
     // Signed out or refused since the session was read: show that page instead.
     if (home.status === "signedOut") onSignedOut();
-    if (home.status === "closed") busy.retry();
+    if (home.status === "closed") onClosed();
     // Only when the answer changes: the callbacks are new on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [home]);
