@@ -445,12 +445,13 @@ also match ordinary words.
   `owner-name`) checks every commit in a PR (even one a later commit undid,
   since GitHub keeps them), its branch, title and description, and runs
   again when the title or description is edited. It runs on
-  `pull_request_target`, so the workflow and the checker are always main's
-  copy and a PR can't change what sees the secret; the PR's commits are only
-  read with git. Only PRs from branches in this repository get the secret; a
-fork's PR always fails the check, since guessed names and the failing lines
-would otherwise give the real ones away. So a PR that adds or changes the check is checked by main's
-  copy, or, for the PR that added it, not at all on GitHub. The names come
+  `pull_request` (`pull_request_target` runs failed to start here) and
+  always runs main's copy of the checker, read out of git at the PR's base;
+  the PR's commits are only read with git. The workflow file itself is the
+  PR's, so someone with push access could change it, but they could reach
+  the secret through any workflow anyway. A fork's PR never gets the secret
+  and always fails the check with a fixed message (never skipped, since a
+  skipped required check counts as passing). The names come
   from the `BLOCKED_OWNER_NAMES` repository secret, which Actions hides in
   logs.
 
