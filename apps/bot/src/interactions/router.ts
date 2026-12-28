@@ -3,6 +3,7 @@ import { commands, type Command } from "../commands/index.js";
 import * as join from "../commands/join.js";
 import * as roster from "../commands/roster.js";
 import { handleRequest } from "./joinRequests.js";
+import { REQ_LIST_PREFIX, handleRequestsList } from "./requestsList.js";
 import { REQ_PREFIX, outcomeNotices } from "../lib/joinPosts.js";
 import { actingFooter } from "../lib/people.js";
 import { actingAs } from "../lib/actingAs.js";
@@ -57,6 +58,12 @@ export async function routeInteraction(
     // The officers' Approve and Decline, and their forms (E4).
     if ((interaction.isMessageComponent() || interaction.isModalSubmit()) && interaction.customId.startsWith(REQ_PREFIX)) {
       await handleRequest(interaction);
+      return;
+    }
+
+    // /raidlead requests' Previous, Next, Refresh and guild dropdown (E6.4).
+    if (interaction.isMessageComponent() && interaction.customId.startsWith(REQ_LIST_PREFIX)) {
+      await handleRequestsList(interaction);
       return;
     }
 

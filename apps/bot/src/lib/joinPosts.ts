@@ -44,17 +44,35 @@ const ts = (d: Date, style = "R") => `<t:${Math.floor(d.getTime() / 1000)}:${sty
 export const reqId = (action: string, r: { memberId: string; requestedAt: Date }) =>
   `${REQ_PREFIX}${action}:${r.memberId}:${r.requestedAt.getTime()}`;
 
+/**
+ * One line someone typed (a note, a reason, a name), escaped so nothing in it
+ * formats: besides escapeMarkdown's defaults, headings and lists; every `[`
+ * and `]`, so no masked link forms (a `[Verify](https://…)` under the bot's
+ * name is a phishing link; escapeMarkdown's maskedLink option escapes only
+ * the first on a line); and a leading `-#`, which no option covers.
+ */
+export function escapeNote(line: string): string {
+  const escaped = escapeMarkdown(line, { heading: true, bulletedList: true, numberedList: true });
+  return escaped.replace(/[[\]]/g, "\\$&").replace(/^(\s*)-#/, "$1\\-#");
+}
+
+/** A name (guild, team, character, display name, username), escaped as a note line is. */
+export const escapeName = (name: string): string => escapeNote(name.replace(/\n/g, " "));
+
 /** The note, escaped, at most 5 lines, as a quote. */
 function noteLines(note: string): string {
   const lines = note.split("\n");
-  const shown = lines.slice(0, NOTE_LINES).map((l) => `> ${escapeMarkdown(l)}`);
+  const shown = lines.slice(0, NOTE_LINES).map((l) => `> ${escapeNote(l)}`);
   if (lines.length > NOTE_LINES) shown.push("> …");
   return `Note:\n${shown.join("\n")}`;
 }
 
+/** A person on the post: a mention, or a ghost's escaped name. */
+const named = (p: { discordId: string; displayName: string }) => mentionFor({ discordId: p.discordId, displayName: escapeName(p.displayName) });
+
 /** Where they'll be, for the decision line and the DM: "Trial on Main Raid" or "Trial". */
 const placeText = (r: RequestForPost) =>
-  r.decidedType ? `${TYPE_LABELS[r.decidedType]}${r.decidedTeam ? ` on ${escapeMarkdown(r.decidedTeam.name)}` : ""}` : "";
+  r.decidedType ? `${TYPE_LABELS[r.decidedType]}${r.decidedTeam ? ` on ${escapeName(r.decidedTeam.name)}` : ""}` : "";
 
 /** The decision line under the request, or undefined while it's waiting. */
 function decisionLine(r: RequestForPost, dmFailed: boolean): string | undefined {
@@ -62,8 +80,8 @@ function decisionLine(r: RequestForPost, dmFailed: boolean): string | undefined 
   if (r.status === "PENDING") return undefined;
   if (r.status === "APPROVED" && r.auto) line = `**Approved automatically** · ${placeText(r)} · no team yet`;
   else if (r.status === "APPROVED") {
-    line = `**Approved** by ${r.decidedBy ? mentionFor(r.decidedBy) : "an officer"} · ${r.decidedTeam ? placeText(r) : `${placeText(r)} · no team yet`}`;
-  } else if (r.status === "DECLINED") line = `**Declined** by ${r.decidedBy ? mentionFor(r.decidedBy) : "an officer"}`;
+    line = `**Approved** by ${r.decidedBy ? named(r.decidedBy) : "an officer"} · ${r.decidedTeam ? placeText(r) : `${placeText(r)} · no team yet`}`;
+  } else if (r.status === "DECLINED") line = `**Declined** by ${r.decidedBy ? named(r.decidedBy) : "an officer"}`;
   else if (r.status === "WITHDRAWN") line = "**They withdrew their request.**";
   else line = "**No longer waiting**";
   if (dmFailed) line += "\n-# They couldn't be reached by DM.";
@@ -79,11 +97,11 @@ export interface DrawOptions {
 
 /** The officers' post for one request, drawn from its current state. */
 export function drawPost(r: RequestForPost, options: DrawOptions = {}) {
-  const lines = [`## Join request · ${escapeMarkdown(r.guildName)}`];
+  const lines = [`## Join request · ${escapeName(r.guildName)}`];
   const many = r.characters.length > 1;
   r.characters.forEach((c, i) => {
     const cls = CLASS_LABELS[c.class as keyof typeof CLASS_LABELS] ?? c.class;
-    const name = `**${escapeMarkdown(`${c.firstName} ${c.lastName}`)}**, ${cls}`;
+    const name = `**${escapeName(`${c.firstName} ${c.lastName}`)}**, ${cls}`;
     if (many) {
       lines.push(`${name}${i === 0 ? " (main)" : ""}${c.main ? ` · ${c.main}` : ""}`);
     } else {
@@ -95,7 +113,7 @@ export function drawPost(r: RequestForPost, options: DrawOptions = {}) {
   lines.push(`Wants to join as: ${r.commitment === "EVERY_RAID" ? "Raider" : "Freelancer"}`);
   if (r.note) lines.push(noteLines(r.note));
   const since = !r.isTest && options.joinedAt ? ` · in the server since ${ts(options.joinedAt)}` : "";
-  lines.push(`Discord: ${mentionFor(r)}${since}`);
+  lines.push(`Discord: ${named(r)}${since}`);
 
   const box = new ContainerBuilder().addTextDisplayComponents((t) => t.setContent(lines.join("\n")));
   const decided = decisionLine(r, options.dmFailed ?? false);
@@ -121,7 +139,7 @@ export function replacedPost() {
 
 /** The outcome, as the person reads it (a DM, or the notice on their next reply). */
 export function outcomeText(r: RequestForPost): string | undefined {
-  const guild = `**${escapeMarkdown(r.guildName)}**`;
+  const guild = `**${escapeName(r.guildName)}**`;
   if (r.status === "APPROVED") {
     const where = r.decidedTeam
       ? `You're in ${guild}. An officer placed you as a ${placeText(r)}.`
@@ -130,7 +148,7 @@ export function outcomeText(r: RequestForPost): string | undefined {
   }
   if (r.status === "DECLINED") {
     const lines = [`Your request to join ${guild} was declined.`];
-    if (r.reason) lines.push(`Reason: ${escapeMarkdown(r.reason)}`);
+    if (r.reason) lines.push(`Reason: ${r.reason.split("\n").map(escapeNote).join("\n")}`);
     const again = r.mayAskAgainAt && r.mayAskAgainAt.getTime() > Date.now() ? ts(r.mayAskAgainAt) : undefined;
     lines.push(again ? `You can ask again ${again}.` : "You can ask again any time.");
     return lines.join("\n");
@@ -306,6 +324,8 @@ export async function requestSummary(memberId: string) {
   return {
     guildId: r.guildId,
     guildName: r.guildName,
+    serverId: r.serverId,
+    isTest: r.isTest,
     status: r.status,
     commitment: r.commitment,
     requestedAt: r.requestedAt,

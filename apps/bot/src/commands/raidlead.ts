@@ -4,12 +4,14 @@ import { authorize, AccessDenied, type Actor } from "@ready-check/core/accessCon
 import { personFor } from "../lib/people.js";
 import { cleanParagraph } from "@ready-check/core/guilds.js";
 import { JOIN_POST_MESSAGE_MAX, directoryOf, joinPost, serverGuilds, autocomplete as guildAutocomplete } from "./join.js";
+import { executeRequests } from "../interactions/requestsList.js";
 
 // /raidlead (E3): the officers' commands, together so a server can hide them
 // from raiders in its Integrations settings. For now one: join-post, which
 // posts a Join button in this channel, with what it's for and an optional
 // message from the officer (new action join.post, officers; it writes
-// nothing, so it isn't audited). Phase 2 adds more here.
+// nothing, so it isn't audited), and requests (E6.4, interactions/requestsList.ts):
+// the guild's join requests privately, to approve and decline. Phase 2 adds more here.
 
 export const TEXT = {
   noGuild: "This server has no guild on Ready Check yet.",
@@ -38,6 +40,12 @@ export const data = new SlashCommandBuilder()
           .setMaxLength(JOIN_POST_MESSAGE_MAX),
       )
       .addStringOption((o) => o.setName("guild").setDescription("Which guild (only needed when this server has several)").setAutocomplete(true)),
+  )
+  .addSubcommand((sub) =>
+    sub
+      .setName("requests")
+      .setDescription("See and decide this guild's join requests")
+      .addStringOption((o) => o.setName("guild").setDescription("Which guild (only needed when this server has several)").setAutocomplete(true)),
   );
 
 export const autocomplete = (interaction: AutocompleteInteraction) => guildAutocomplete(interaction);
@@ -46,6 +54,7 @@ const reply = (interaction: ChatInputCommandInteraction, content: string) =>
   interaction.reply({ content, flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
 
 export async function execute(interaction: ChatInputCommandInteraction, _client?: Client): Promise<void> {
+  if (interaction.options.getSubcommand(false) === "requests") return executeRequests(interaction);
   const serverId = interaction.guildId;
   const guilds = serverId ? await serverGuilds(serverId) : [];
   if (guilds.length === 0) return void (await reply(interaction, TEXT.noGuild));
