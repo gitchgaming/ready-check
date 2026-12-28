@@ -86,3 +86,19 @@ test.describe("the hook itself", () => {
     expect(res.status()).toBe(403);
   });
 });
+
+// E5: reset seeds the realistic pool into the main guild every time, as
+// ordinary members, and the roster page shows it.
+test("reset gives the main guild the seeded pool every time", async ({ page, request, baseURL }) => {
+  for (let run = 0; run < 2; run++) {
+    const { guildIds } = await reset(request, baseURL!);
+    await signInAs(page, "officer");
+    const roster = await apiGet(page, "/api/staging/roster");
+    const guild = (roster.body as { guilds: { id: string; teams: { name: string; roster: unknown[] }[]; waiting?: unknown[] }[] }).guilds.find((g) => g.id === guildIds.main)!;
+    expect(Object.fromEntries(guild.teams.map((t) => [t.name, t.roster.length]))).toEqual({ "Alt Raid": 13, "Main Raid": 42 });
+    expect(guild.waiting).toHaveLength(6);
+  }
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer", `/roster?guild=${guildIds.main}`);
+  await expect(page.getByRole("heading", { name: "Main Raid" })).toBeVisible();
+});

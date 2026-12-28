@@ -34,8 +34,14 @@ it("uses writeAudit only in audit.ts and characters.ts", () => {
   expect(users("writeAudit")).toEqual(["packages/core/src/audit.ts", "packages/core/src/characters.ts"]);
 });
 
-it("uses placeInTx only in teams.ts and joins.ts (E4's approve)", () => {
-  expect(users("placeInTx")).toEqual(["packages/core/src/joins.ts", "packages/core/src/teams.ts"]);
+it("uses placeInTx only in teams.ts, joins.ts (E4's approve) and seed.ts (E5)", () => {
+  expect(users("placeInTx")).toEqual(["packages/core/src/joins.ts", "packages/core/src/seed.ts", "packages/core/src/teams.ts"]);
+});
+
+// E5: the seed step writes past dates. It checks for itself at runtime, and
+// only seed.ts may call it at all.
+it("uses seedMemberInTx only in seed.ts", () => {
+  expect(users("seedMemberInTx")).toEqual(["packages/core/src/seed.ts"]);
 });
 
 // E4: the post's reads and bookkeeping skip the action table (system job

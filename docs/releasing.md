@@ -196,7 +196,16 @@ command uses) when it has no team, or makes a "Test Guild" with that team
 when the server has none. The role, one you hold, is mapped as guild leader
 on a new guild, or on an existing one only if you can't manage its teams
 yet. Then `/ghosts add preset:` (up to 50 at a time, the same `seed:` gives
-the same names), `/ghosts list` and `/ghosts remove`. Ghosts are never
+the same names), `/ghosts list` and `/ghosts remove`.
+
+`/ghosts seed guild:` (E5, officers) fills a guild with the realistic pool
+from `packages/core/src/seedPool.ts`: 62 ghosts with past dates, 42 places
+on a "Main Raid" and 13 on an "Alt Raid" (made if missing), 4 approved with
+no team, one withdrawn, one declined, and 6 who ask to join through the
+normal path, so only those 6 post in the officer channel and nobody is
+DMed. Running it again adds nothing. `/ghosts remove` with no team also
+removes the teams the seed made, unless a real person was ever placed on
+one. The browser tests' world gets the same people as ordinary members. Ghosts are never
 mentioned, pinged or messaged, and a removed ghost is forgotten like a real
 "forget me".
 

@@ -353,7 +353,13 @@ Vite 8 with Tailwind 4, in the bot's own process.
   "👻 Acting as …" (`withFooter`). What a ghost does is audited with the
   ghost as actor; the link to the real person is the `ghosts.actAs` entry
   (by them, naming the ghost). `/ghosts remove` with no team also forgets
-  the guild's ghost visitors that never asked. `docs/releasing.md` → Ghost test raiders.
+  the guild's ghost visitors that never asked, and removes the teams
+  `/ghosts seed` made that never held a real person. `/ghosts seed` (E5,
+  core's `seed.ts` and `seedPool.ts`) writes a realistic pool of 62 with
+  past dates through `seedMemberInTx` (only in `seed.ts`; refuses real
+  people outside a local test database), and only its 6 pending people ask
+  through `requestToJoin`, so only they post; the browser tests' world
+  seeds the same pool as ordinary members. `docs/releasing.md` → Ghost test raiders.
 - **The site shares the bot's process** (phase 0c), so nothing on it may
   stop the bot: a site that can't start, a request that throws, or a
   promise rejected with nobody waiting only logs (`startSite`, `createSite`'s
@@ -528,9 +534,11 @@ import the bot.
 - Commit messages never carry claude.ai links (no `Claude-Session:` trailer,
   session, project or artifact URLs), even when an attribution template asks
   for one; `Co-Authored-By` is fine. PR descriptions may link them.
-- Never put the owner's name in anything on GitHub (PR titles, bodies,
-  comments, reviews, commits), even when an attribution template supplies
-  it. The PR attribution line credits the login only:
+- Never put the owner's name in anything on GitHub or in the repository
+  (PR titles, bodies, comments, reviews, commits, branch names, and code
+  comments, tests, test data and docs), even when an attribution template
+  supplies it; write "the owner". Search the staged changes, the commit
+  message and the branch name for it before every commit and push. The PR attribution line credits the login only:
   `_Requested by @gitchgaming · [project thread](...)_`, under the marker
   comment line. `.claude/hooks/pr-attribution-guard.sh` blocks GitHub tool
   calls whose text has a bolded "Requested by" name.

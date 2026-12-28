@@ -7,6 +7,7 @@ import {
   type Client,
 } from "discord.js";
 import { AccessDenied, type Actor } from "@ready-check/core/accessControl.js";
+import { prisma } from "@ready-check/core/db.js";
 import {
   GHOST_BATCH_LIMIT,
   GHOST_PRESETS,
@@ -24,6 +25,7 @@ import {
   type GhostPreset,
 } from "@ready-check/core/ghosts.js";
 import { RoleNotMappable } from "@ready-check/core/guildRoles.js";
+import { SeedRunning, seedGuild, type SeedResult } from "@ready-check/core/seed.js";
 import { memberDirectory } from "../lib/memberDirectory.js";
 import { realPersonFor } from "../lib/people.js";
 import { startActing, stopActing } from "../lib/actingAs.js";
@@ -84,6 +86,12 @@ export const data = new SlashCommandBuilder()
       .addIntegerOption((o) => o.setName("count").setDescription("How many (3 if left out)").setMinValue(1).setMaxValue(GHOST_BATCH_LIMIT))
       .addStringOption((o) => o.setName("guild").setDescription("Which guild (only needed when this server has several)").setAutocomplete(true)),
   )
+  .addSubcommand((sub) =>
+    sub
+      .setName("seed")
+      .setDescription("Fill this guild with about 60 test people: Main Raid, Alt Raid and 6 requests waiting")
+      .addStringOption((o) => o.setName("guild").setDescription("Which guild (only needed when this server has several)").setAutocomplete(true)),
+  )
   .addSubcommand((sub) => sub.setName("list").setDescription("List this server's ghost raiders"))
   .addSubcommand((sub) =>
     sub
@@ -104,6 +112,22 @@ export function setupReply(done: { guildName: string; teamName: string; madeGuil
   if (done.madeGuild) return `Made the guild ${guild} with the team ${team}. \`/ghosts add\` puts ghosts there.`;
   if (done.madeTeam) return `Added the team ${team} to ${guild}. \`/ghosts add\` puts ghosts there.`;
   return `${guild} already has a team, ${team}. \`/ghosts add\` can use it.`;
+}
+
+/** What /ghosts seed did (E5): the counts, where the requests went, and the way back. */
+export function seedReply(result: SeedResult, officerChannelId: string | null): string {
+  const guild = `**${escapeMarkdown(result.guildName)}**`;
+  if (result.already) return `${guild} already has the test people. Nothing new to add.`;
+  const requests =
+    result.pending === 0
+      ? ""
+      : officerChannelId
+        ? ` ${result.pending} join request${result.pending === 1 ? " was" : "s were"} posted in <#${officerChannelId}>.`
+        : ` ${result.pending} join request${result.pending === 1 ? " is" : "s are"} waiting; set an officer channel on the site to get them posted.`;
+  return (
+    `👻 Added ${result.added} test people to ${guild}: ${result.mainRaid} on Main Raid, ${result.altRaid} on Alt Raid, ${result.noTeam} with no team.` +
+    `${requests} \`/ghosts remove\` takes it all away.`
+  );
 }
 
 /** Why /ghosts add has no team to use. */
@@ -197,6 +221,25 @@ export async function execute(interaction: ChatInputCommandInteraction, client: 
       return void (await reply(interaction, `👻 ${asked.length} ghost${asked.length === 1 ? "" : "s"} asked to join ${guildName}${short}. Their requests are waiting for an officer.`));
     }
 
+    if (sub === "seed") {
+      const guilds = await serverGuilds(serverId);
+      const picked = interaction.options.getString("guild");
+      const target = picked ? guilds.find((g) => g.id === picked) : guilds.length === 1 ? guilds[0] : undefined;
+      if (guilds.length === 0) return void (await reply(interaction, "This server has no guild yet. Run `/ghosts setup` first."));
+      if (!target) return void (await reply(interaction, picked ? "That guild no longer exists." : "This server has more than one guild. Pick one with `guild:`."));
+      // About 60 people take a few seconds: answer privately once, at the end.
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      try {
+        const result = await seedGuild(directory, actor, { guildId: target.id, serverId });
+        const guild = await prisma.guild.findUnique({ where: { id: target.id }, select: { alertsChannelId: true } });
+        return void (await interaction.editReply({ content: seedReply(result, guild?.alertsChannelId ?? null), allowedMentions: { parse: [] } }));
+      } catch (err) {
+        const known = errorReply(err);
+        if (known) return void (await interaction.editReply({ content: known, allowedMentions: { parse: [] } }));
+        throw err;
+      }
+    }
+
     if (sub === "setup") {
       const role = interaction.options.getRole("leader-role", true);
       const done = await setUpTestGuild(directory, actor, { serverId, leaderRoleId: role.id });
@@ -254,12 +297,21 @@ export async function execute(interaction: ChatInputCommandInteraction, client: 
       return void (await reply(interaction, removed ? `Removed ${removed} ghost raiders.` : "No ghost raiders to remove."));
     }
   } catch (err) {
-    if (err instanceof GhostsNotAllowed) return void (await reply(interaction, "Ghost raiders are only allowed on staging."));
-    if (err instanceof AccessDenied) return void (await reply(interaction, "You can't do that here. Ghosts need an officer of this server's guild."));
-    if (err instanceof LeaderRoleNotHeld) return void (await reply(interaction, "Pick a role you hold for `leader-role:`."));
-    if (err instanceof RoleNotMappable) return void (await reply(interaction, "That role can't be mapped. Pick a normal role you hold."));
-    if (err instanceof NotAGhost) return void (await reply(interaction, "That ghost isn't here any more. Pick one from the list."));
-    if (err instanceof RangeError) return void (await reply(interaction, err.message));
+    const known = errorReply(err);
+    if (known) return void (await reply(interaction, known));
     throw err;
   }
+}
+
+/** The sentence for a refusal the ghost commands expect, or undefined. */
+function errorReply(err: unknown): string | undefined {
+  if (err instanceof GhostsNotAllowed) return "Ghost raiders are only allowed on staging.";
+  if (err instanceof AccessDenied) return "You can't do that here. Ghosts need an officer of this server's guild.";
+  if (err instanceof LeaderRoleNotHeld) return "Pick a role you hold for `leader-role:`.";
+  if (err instanceof RoleNotMappable) return "That role can't be mapped. Pick a normal role you hold.";
+  if (err instanceof NotAGhost) return "That ghost isn't here any more. Pick one from the list.";
+  // Its own sentence: "A seed is already running for … Try again when it finishes."
+  if (err instanceof SeedRunning) return err.message;
+  if (err instanceof RangeError) return err.message;
+  return undefined;
 }
