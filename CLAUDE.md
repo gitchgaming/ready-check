@@ -310,8 +310,10 @@ Vite 8 with Tailwind 4, in the bot's own process.
   never DMed. A request that ends with no decision (an officer removes the
   person, `member.remove`; `/ghosts remove`) has its post redrawn too, from
   `PEOPLE_ACTIONS` through `postedRequestsOf` (undecided requests only, so a
-  decided post keeps its decision), one post at a time; a forgotten
-  person's post shows no name, note or character (`FORGOTTEN_POST`), and
+  decided post keeps its decision), one post at a time; an officer's
+  removal reads "Removed from the guild by" them (`removedBy`, none once
+  they're forgotten); a forgotten person's post shows no name, note,
+  character or mention (`FORGOTTEN_POST`; `discordId` comes back blank), and
   the boot sweep redraws the last day's.
   From `/raidlead requests` (E6.4) the same buttons and forms carry
   `:list:<page>`: a stale press, a refused submit and a decision redraw

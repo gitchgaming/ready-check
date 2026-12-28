@@ -675,7 +675,10 @@ export interface RequestForPost {
   note: string | null;
   requestedAt: Date;
   decidedAt: Date | null;
+  /** The deciding officer, or null for none or one who was forgotten since. */
   decidedBy: { id: string; displayName: string; discordId: string } | null;
+  /** The officer who removed them from the guild (status LEFT), or null for none or one who was forgotten since. */
+  removedBy: { id: string; displayName: string; discordId: string } | null;
   decidedType: TeamMemberType | null;
   decidedTeam: { id: string; name: string } | null;
   /** True when approved with no officer (auto-approve). */
@@ -709,8 +712,14 @@ export async function requestForPost(memberIdRaw: unknown): Promise<RequestForPo
   });
   if (!row) return undefined;
   const forgotten = row.person.forgottenAt !== null;
-  const [decider, team, decision] = await Promise.all([
-    row.decidedById ? prisma.person.findUnique({ where: { id: row.decidedById }, select: { id: true, displayName: true, discordId: true } }) : null,
+  const officer = async (id: string | null) => {
+    if (!id) return null;
+    const p = await prisma.person.findUnique({ where: { id }, select: { id: true, displayName: true, discordId: true, forgottenAt: true } });
+    return p && !p.forgottenAt ? { id: p.id, displayName: p.displayName, discordId: p.discordId } : null;
+  };
+  const [decider, remover, team, decision] = await Promise.all([
+    officer(row.decidedById),
+    row.status === "LEFT" ? officer(row.removedById) : null,
     row.decidedTeamId ? prisma.team.findUnique({ where: { id: row.decidedTeamId }, select: { id: true, name: true } }) : null,
     row.status === "DECLINED" && row.decidedAt
       ? prisma.auditLog.findFirst({
@@ -727,7 +736,8 @@ export async function requestForPost(memberIdRaw: unknown): Promise<RequestForPo
     serverId: row.guild.serverId,
     alertsChannelId: row.guild.alertsChannelId,
     personId: row.personId,
-    discordId: row.person.discordId,
+    // Blank once forgotten, so no post or DM can mention or find them.
+    discordId: forgotten ? "" : row.person.discordId,
     displayName: forgotten ? "" : row.person.displayName,
     isTest: row.person.isTest,
     forgotten,
@@ -737,6 +747,7 @@ export async function requestForPost(memberIdRaw: unknown): Promise<RequestForPo
     requestedAt: row.requestedAt,
     decidedAt: row.decidedAt,
     decidedBy: decider,
+    removedBy: remover,
     decidedType: row.decidedType,
     decidedTeam: team,
     auto: row.status === "APPROVED" && row.decidedById === null && row.decidedAt !== null,

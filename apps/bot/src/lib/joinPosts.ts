@@ -85,6 +85,7 @@ function decisionLine(r: RequestForPost, dmFailed: boolean): string | undefined 
     line = `**Approved** by ${r.decidedBy ? named(r.decidedBy) : "an officer"} · ${r.decidedTeam ? placeText(r) : `${placeText(r)} · no team yet`}`;
   } else if (r.status === "DECLINED") line = `**Declined** by ${r.decidedBy ? named(r.decidedBy) : "an officer"}`;
   else if (r.status === "WITHDRAWN") line = "**They withdrew their request.**";
+  else if (r.status === "LEFT" && r.removedBy) line = `**Removed from the guild** by ${named(r.removedBy)}`;
   else line = "**No longer waiting**";
   if (dmFailed) line += "\n-# They couldn't be reached by DM.";
   return line;
@@ -247,13 +248,13 @@ async function sendableChannel(client: Client, channelId: string): Promise<Senda
 }
 
 const joinedAt = (client: Client, r: RequestForPost): Date | null =>
-  r.isTest ? null : (client.guilds.cache.get(r.serverId)?.members.cache.get(r.discordId)?.joinedAt ?? null);
+  r.isTest || r.forgotten ? null : (client.guilds.cache.get(r.serverId)?.members.cache.get(r.discordId)?.joinedAt ?? null);
 
 const discordCode = (err: unknown): unknown => (err && typeof err === "object" && "code" in err ? err.code : undefined);
 
 /** Tells the person the outcome by DM, once; a ghost never gets one. */
 async function sendOutcome(client: Client, r: RequestForPost): Promise<void> {
-  if (r.isTest || !r.outcomeUnseen || !r.decidedAt || r.auto) return;
+  if (r.isTest || r.forgotten || !r.outcomeUnseen || !r.decidedAt || r.auto) return;
   const text = outcomeText(r);
   if (!text) return;
   try {
