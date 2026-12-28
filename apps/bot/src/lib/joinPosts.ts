@@ -317,6 +317,8 @@ export async function requestSummary(memberId: string) {
   return {
     guildId: r.guildId,
     guildName: r.guildName,
+    serverId: r.serverId,
+    isTest: r.isTest,
     status: r.status,
     commitment: r.commitment,
     requestedAt: r.requestedAt,

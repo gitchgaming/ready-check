@@ -6,8 +6,8 @@ and guild leader roles, teams of Raiders, Trials and Free Lancers, and each
 player's characters. The plan is the "Forever raiding: attendance and
 roster rework" doc (linked from `docs/future-features.md`). Phase 0 removed
 today's raid commands and views (C4), so `main`'s bot has only `/site` (a
-link to the website), `/join`, `/raidlead join-post` (E3) and `/roster`
-(E6.2) until phase 2
+link to the website), `/join`, `/raidlead join-post` (E3), `/raidlead
+requests` (E6.4) and `/roster` (E6.2) until phase 2
 rebuilds the rest; production keeps its last release until a new one.
 
 ## Stack and commands
@@ -114,8 +114,14 @@ Vite 8 with Tailwind 4, in the bot's own process.
   `/join` (`join.ts`, E3: asking to join a guild in two private steps; its
   draft lives in its custom ids, `rc-join:<action>:<guildId>:<state>`, so
   a restart never loses it), `/raidlead` (`raidlead.ts`: the officers'
-  commands, for now `join-post`, which posts an Ask to join button that
-  says what the post is for, with an optional `message` from the officer)
+  commands: `join-post`, which posts an Ask to join button that
+  says what the post is for, with an optional `message` from the officer,
+  and `requests`, E6.4's queue of join requests privately for officers,
+  `interactions/requestsList.ts`, drawn by `lib/requestsView.ts` in the
+  site's words and order, 7 a page; its buttons are
+  `rc-reqlist:<prev|next|refresh|guild>:<guildId>:<page>`, and its Approve
+  and Decline are E4's ids marked `:list:<page>`, so their forms redraw
+  the list instead of the post)
   and `/roster` (`roster.ts`, E6.2: a team's roster privately for
   officers, drawn by `lib/rosterView.ts` in the site's words and order,
   paged by text length; Previous, Next, Refresh and a team dropdown,
@@ -125,8 +131,9 @@ Vite 8 with Tailwind 4, in the bot's own process.
   autocomplete by command name (`index.ts` only sets up the client). Every
   button, select or form gets `RETIRED_VIEW_REPLY` privately (the old
   views' posts are still in channels), except `/join`'s (`rc-join:` ids),
-  `/roster`'s (`rc-roster:`) and the officers' Approve and Decline (`rc-req:` ids,
-  `interactions/joinRequests.ts`, E4). It also puts a person's waiting
+  `/roster`'s (`rc-roster:`), `/raidlead requests`' (`rc-reqlist:`) and the
+  officers' Approve and Decline (`rc-req:` ids, `interactions/joinRequests.ts`,
+  E4; parsed strictly, the `:list:<page>` mark included). It also puts a person's waiting
   join outcomes on their next private `reply` (`carryOutcomes`).
 - `packages/core/` — `prisma/` (schema and migrations) and, in `src/`, `db.ts`,
   `accessControl.ts`, `audit.ts`, `guildRoles.ts`, `guilds.ts` (D5:
@@ -183,7 +190,9 @@ Vite 8 with Tailwind 4, in the bot's own process.
   `packages/core/test/integration/audit/`.
 - `apps/bot/src/lib/` — `memberDirectory.ts` (also `siteDirectory`),
   `joinPosts.ts` (E4: each join request's post in the officer channel,
-  redrawn from current state, the outcome DM and the reply notice),
+  redrawn from current state, the outcome DM and the reply notice;
+  `escapeNote`, which escapes what people type so masked links, headings,
+  lists and `-#` never format),
   `siteAccessWatch.ts` (ends site sessions on Discord events, D4),
   `serverChanges.ts` (announces Discord changes in listed, warm servers, D6),
   `intents.ts` (`BOT_INTENTS`: Guilds, GuildMembers, GuildModeration for
@@ -297,6 +306,13 @@ Vite 8 with Tailwind 4, in the bot's own process.
   The outcome is a DM; when that fails `outcomeUnseen` stays set and the
   router puts it on their next private reply, then clears it. A ghost is
   never DMed.
+  From `/raidlead requests` (E6.4) the same buttons and forms carry
+  `:list:<page>`: a stale press, a refused submit and a decision redraw
+  the list (`update`, then a private `followUp` for a refusal), and the
+  post redraws itself from the announcement. The mark never skips a
+  check; the guild comes from the request's row and must be the
+  interaction's server, and the list's result line comes only from
+  core's answer.
 - **Characters** (E1, `characters.ts`). Every Forever character has a first
   and a last name, 2 to 12 letters each from `NAME_LETTERS` (A–Z, Latin-1
   and Latin Extended-A letters, minus look-alikes), stored as the game

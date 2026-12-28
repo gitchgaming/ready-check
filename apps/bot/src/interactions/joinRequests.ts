@@ -20,10 +20,16 @@ import { REASON_MAX } from "@ready-check/core/teams.js";
 import { directoryOf } from "../commands/join.js";
 import { personFor } from "../lib/people.js";
 import { REQ_PREFIX, TYPE_LABELS, currentPost, forgetDrawn, noteDrawn, redrawPost, replacedPost, requestSummary } from "../lib/joinPosts.js";
+import { REQ_LIST_TEXT } from "../lib/requestsView.js";
+import { drawList, stripList } from "./requestsList.js";
 
 // E4: an officer's Approve and Decline on a join request's post, and their
 // forms. Every press and submit is checked again with join.decide from the
 // member cache; core takes the guild from the request and checks the rest.
+// E6.4: the same buttons on /raidlead requests carry `:list:<page>`, and so
+// do their forms: then each redraw (a stale press, a refused submit, a
+// decision) redraws that list's page instead of the post. The mark only
+// says what to redraw; every check runs the same with or without it.
 
 const NO_PINGS = { parse: [] as never[] };
 const V2_PRIVATE = MessageFlags.Ephemeral | MessageFlags.IsComponentsV2;
@@ -78,14 +84,22 @@ interface ReqRef {
   action: string;
   memberId: string;
   requestedAt: number;
+  /** From /raidlead requests: the list's page to redraw. */
+  list?: { page: number };
 }
 
+/** rc-req:<action>:<memberId>:<requestedAt ms>, then nothing or exactly `list:<page>` (1 to 3 digits). */
 function parse(customId: string): ReqRef | undefined {
-  const [action, memberId, ms] = customId.slice(REQ_PREFIX.length).split(":");
+  const [action, memberId, ms, ...rest] = customId.slice(REQ_PREFIX.length).split(":");
   const requestedAt = Number(ms);
-  if (!action || !memberId || !Number.isSafeInteger(requestedAt)) return undefined;
-  return { action, memberId, requestedAt };
+  if (!action || !memberId || !ms || !/^\d+$/.test(ms) || !Number.isSafeInteger(requestedAt)) return undefined;
+  if (rest.length === 0) return { action, memberId, requestedAt };
+  if (rest.length === 2 && rest[0] === "list" && /^\d{1,3}$/.test(rest[1]!)) return { action, memberId, requestedAt, list: { page: Number(rest[1]) } };
+  return undefined;
 }
+
+/** The mark a form carries on, so its submit knows what to redraw. */
+const mark = (ref: ReqRef) => (ref.list ? `:list:${ref.list.page}` : "");
 
 const actorFor = async (interaction: BaseInteraction): Promise<Actor> => ({ kind: "person", person: await personFor(interaction.user) });
 
@@ -104,7 +118,7 @@ async function refused(interaction: BaseInteraction, ref: ReqRef, err: unknown, 
   if (err instanceof AccessDenied) {
     if (err.rule === "cache-not-ready") return REQ_TEXT.starting;
     if (err.rule === "team-missing" || err.rule === "team-not-in-guild") return REQ_TEXT.refusal("team_removed");
-    return REQ_TEXT.notOfficer(escapeMarkdown(guildName));
+    return notOfficer(ref, guildName);
   }
   if (err instanceof AlreadyDecided) void redrawPost(interaction.client, ref.memberId);
   const refusal = await decisionRefusal(err);
@@ -122,7 +136,7 @@ async function approveForm(ref: ReqRef, summary: NonNullable<Awaited<ReturnType<
     .setRequired(true);
   if (teams.length <= TEAMS_SHOWN) select.addOptions(teams.map((t) => ({ label: t.name.slice(0, 100), value: t.id })));
   const modal = new ModalBuilder()
-    .setCustomId(`${REQ_PREFIX}approve-form:${ref.memberId}:${ref.requestedAt}`)
+    .setCustomId(`${REQ_PREFIX}approve-form:${ref.memberId}:${ref.requestedAt}${mark(ref)}`)
     .setTitle(`Approve ${summary.name}`.slice(0, 45))
     .addLabelComponents(
       new LabelBuilder().setLabel("Place").setRadioGroupComponent(
@@ -139,7 +153,7 @@ async function approveForm(ref: ReqRef, summary: NonNullable<Awaited<ReturnType<
 
 function declineForm(ref: ReqRef, name: string) {
   return new ModalBuilder()
-    .setCustomId(`${REQ_PREFIX}decline-form:${ref.memberId}:${ref.requestedAt}`)
+    .setCustomId(`${REQ_PREFIX}decline-form:${ref.memberId}:${ref.requestedAt}${mark(ref)}`)
     .setTitle(`Decline ${name}`.slice(0, 45))
     .addLabelComponents(
       new LabelBuilder().setLabel("Reason (they'll see it)").setTextInputComponent((t) =>
@@ -157,6 +171,36 @@ function declineForm(ref: ReqRef, name: string) {
     );
 }
 
+/** Not an officer of this request's guild: the list's sentence (as the site's), or the post's, which names the guild. */
+const notOfficer = (ref: ReqRef, guildName: string) => (ref.list ? REQ_LIST_TEXT.officersOnly : REQ_TEXT.notOfficer(escapeMarkdown(guildName)));
+
+type Summary = NonNullable<Awaited<ReturnType<typeof requestSummary>>>;
+
+/** From the list: redraws its page as the presser (the request's own guild), then says why privately. */
+async function redrawListThen(interaction: ButtonInteraction | ModalSubmitInteraction, ref: ReqRef & { list: { page: number } }, summary: Summary, text: string) {
+  const list = stripList(await drawList(interaction, summary.guildId, ref.list.page));
+  if (interaction.isButton() || interaction.isFromMessage()) {
+    await interaction.update(list);
+    return void (await interaction.followUp(privately(text)));
+  }
+  await interaction.reply(privately(text));
+}
+
+/** The list's line after a decision, from core's answer: "Maelis Hopeful approved as Trial on Main Raid, review <t:…:D>. We'll let them know." */
+async function resultLine(summary: Summary, decided: { personId: string; decidedType: string | null; decidedTeamId?: string | null }, outcome: "approve" | { askAgain: boolean }): Promise<string> {
+  const name = escapeMarkdown(summary.name);
+  if (outcome !== "approve") return REQ_LIST_TEXT.declined(name, outcome.askAgain, summary.isTest);
+  const place = decided.decidedTeamId
+    ? await prisma.teamMember.findFirst({
+        where: { personId: decided.personId, teamId: decided.decidedTeamId, endedAt: null },
+        select: { reviewBy: true, team: { select: { name: true } } },
+      })
+    : null;
+  const type = (decided.decidedType ?? "TRIAL") as keyof typeof REQ_LIST_TEXT.place;
+  const review = place?.reviewBy ? `<t:${Math.floor(place.reviewBy.getTime() / 1000)}:D>` : null;
+  return REQ_LIST_TEXT.approved(name, REQ_LIST_TEXT.place[type], place ? escapeMarkdown(place.team.name) : null, review, summary.isTest);
+}
+
 /** The post a button or form was on, when Discord says. */
 const postIdOf = (interaction: object): string | undefined => (interaction as { message?: { id?: string } | null }).message?.id ?? undefined;
 
@@ -170,11 +214,13 @@ function forgetPostOf(interaction: object): void {
 async function onPress(interaction: ButtonInteraction, ref: ReqRef) {
   const summary = await requestSummary(ref.memberId);
   if (!summary) return void (await interaction.reply(privately(REQ_TEXT.gone)));
+  // From the list, the request's guild must be this server's (it comes from the row, never the id).
+  if (ref.list && summary.serverId !== interaction.guildId) return void (await interaction.reply(privately(REQ_LIST_TEXT.guildGone)));
   const actor = await actorFor(interaction);
   const directory = directoryOf(interaction);
   if (!(await checkAccess(directory, actor, "join.decide", { memberId: ref.memberId }))) {
     const ready = interaction.guildId ? directory.ready(interaction.guildId) : true;
-    return void (await interaction.reply(privately(ready ? REQ_TEXT.notOfficer(escapeMarkdown(summary.guildName)) : REQ_TEXT.starting)));
+    return void (await interaction.reply(privately(ready ? notOfficer(ref, summary.guildName) : REQ_TEXT.starting)));
   }
   if (summary.status !== "PENDING" || summary.requestedAt.getTime() !== ref.requestedAt) {
     // Out of date: say why, and let core's refusal word it.
@@ -184,6 +230,10 @@ async function onPress(interaction: ButtonInteraction, ref: ReqRef) {
         : await prisma.guildMember
             .findUnique({ where: { id: ref.memberId }, select: { decidedById: true, status: true } })
             .then((row) => new AlreadyDecided(row?.decidedById ?? null, row?.status ?? summary.status));
+    if (ref.list) {
+      const text = err instanceof StaleRequest ? REQ_TEXT.refusal("replaced") : await refused(interaction, ref, err, summary.guildName);
+      return redrawListThen(interaction, { ...ref, list: ref.list }, summary, text ?? REQ_TEXT.wentWrong);
+    }
     if (err instanceof StaleRequest) {
       await interaction.update(replacedPost());
       forgetPostOf(interaction);
@@ -199,26 +249,38 @@ async function onPress(interaction: ButtonInteraction, ref: ReqRef) {
 async function onSubmit(interaction: ModalSubmitInteraction, ref: ReqRef) {
   const summary = await requestSummary(ref.memberId);
   if (!summary) return void (await interaction.reply(privately(REQ_TEXT.gone)));
+  if (ref.list && summary.serverId !== interaction.guildId) return void (await interaction.reply(privately(REQ_LIST_TEXT.guildGone)));
   const directory = directoryOf(interaction);
   const actor = await actorFor(interaction);
+  let line: string | undefined;
   try {
     if (ref.action === "approve-form") {
       const team = field(interaction, "team");
-      await approveRequest(directory, actor, {
+      const row = await approveRequest(directory, actor, {
         memberId: ref.memberId,
         requestedAt: ref.requestedAt,
         type: field(interaction, "type"),
         ...(team && team !== NO_TEAM ? { teamId: team } : {}),
       });
+      if (ref.list) line = await resultLine(summary, row, "approve");
     } else {
-      await declineRequest(directory, actor, {
+      const row = await declineRequest(directory, actor, {
         memberId: ref.memberId,
         requestedAt: ref.requestedAt,
         reason: field(interaction, "reason"),
         askAgain: field(interaction, "askAgain"),
       });
+      if (ref.list) line = await resultLine(summary, row, { askAgain: row.mayAskAgainAt === null });
     }
   } catch (err) {
+    if (ref.list) {
+      if (err instanceof AccessDenied && err.rule !== "team-missing" && err.rule !== "team-not-in-guild") {
+        return void (await interaction.reply(privately((await refused(interaction, ref, err, summary.guildName)) ?? REQ_TEXT.wentWrong)));
+      }
+      const text = err instanceof StaleRequest ? REQ_TEXT.refusal("replaced") : await refused(interaction, ref, err, summary.guildName);
+      if (!text) throw err;
+      return redrawListThen(interaction, { ...ref, list: ref.list }, summary, text);
+    }
     if (err instanceof StaleRequest) {
       if (!interaction.isFromMessage()) return void (await interaction.reply(privately(REQ_TEXT.refusal("replaced"))));
       await interaction.update(replacedPost());
@@ -228,6 +290,12 @@ async function onSubmit(interaction: ModalSubmitInteraction, ref: ReqRef) {
     const text = await refused(interaction, ref, err, summary.guildName);
     if (text) return void (await interaction.reply(privately(text)));
     throw err;
+  }
+  // From the list: the list shows the decision in the same step, and the post redraws itself from core's announcement.
+  if (ref.list) {
+    const list = stripList(await drawList(interaction, summary.guildId, ref.list.page, line));
+    if (interaction.isFromMessage()) return void (await interaction.update(list));
+    return void (await interaction.reply({ ...list, flags: V2_PRIVATE }));
   }
   // The post shows the decision in the same step.
   const post = await currentPost(interaction.client, ref.memberId);
