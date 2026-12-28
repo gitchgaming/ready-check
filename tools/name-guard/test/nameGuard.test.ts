@@ -223,6 +223,57 @@ describe("the pull request check", () => {
     expect(range(newBase, head).status).toBe(0);
   });
 
+  // QA: ways a made-up name still got through (2026-12-28).
+  // BUG: the commit's author and committer (name and email) are public on GitHub but never checked.
+  it.fails("finds a name in a commit's author or committer", () => {
+    write("src/a.ts", "a\n");
+    ok(["add", "-A"]);
+    ok(["-c", "user.name=Zephyrine Q", "commit", "-q", "--no-verify", "-m", "Add a"]);
+    const head = ok(["rev-parse", "HEAD"]);
+    expect(range(base, head).status).toBe(1);
+    write("src/b.ts", "b\n");
+    ok(["add", "-A"]);
+    ok(["-c", "user.email=quillbottom@example.com", "commit", "-q", "--no-verify", "-m", "Add b"]);
+    expect(range(head, ok(["rev-parse", "HEAD"])).status).toBe(1);
+  });
+
+  // BUG: a merge's own changes (a conflict resolution, or anything added while it was open) aren't checked.
+  it.fails("finds a name a merge commit adds itself", () => {
+    ok(["checkout", "-q", "main"]);
+    write("main.txt", "main\n");
+    expect(commit("On main").status).toBe(0);
+    const newBase = ok(["rev-parse", "HEAD"]);
+    ok(["checkout", "-q", "feature"]);
+    sneak("src/a.ts", "a\n", "Add a");
+    ok(["merge", "-q", "--no-verify", "--no-commit", "main"]);
+    write("src/evil.ts", "// Quillbottom\n");
+    ok(["add", "-A"]);
+    ok(["commit", "-q", "--no-verify", "-m", "Merge main"]);
+    expect(range(newBase, ok(["rev-parse", "HEAD"])).status).toBe(1);
+  });
+
+  // BUG: git treats a file with a NUL byte as binary, and the -U0 diff shows no lines for it.
+  it.fails("finds a name in a file git treats as binary", () => {
+    const head = sneak("fixtures/blob.dat", "hello Zephyrine\u0000tail", "Add fixture");
+    expect(range(base, head).status).toBe(1);
+  });
+
+  it("finds a name in a renamed file's new name, and in mixed case with accents in a multi-line message", () => {
+    const first = sneak("docs/notes.md", "n\n", "Add notes");
+    ok(["mv", "docs/notes.md", "docs/ZÉPHYRINE.md"]);
+    ok(["commit", "-q", "--no-verify", "-m", "Rename\n\nline two\nthanks qUiLlBoTtOm"]);
+    const result = range(first, ok(["rev-parse", "HEAD"]));
+    expect(result.status).toBe(1);
+    expect(result.output).toContain("(file name)");
+    expect(result.output).toMatch(/message line 4/);
+  });
+
+  it("re-checks on an edited PR title (the workflow runs on edited)", async () => {
+    const { readFileSync } = await import("node:fs");
+    const workflow = readFileSync(resolve(import.meta.dirname, "../../../.github/workflows/name-guard.yml"), "utf8");
+    expect(workflow).toMatch(/types: \[[^\]]*edited/);
+  });
+
   it("fails clearly when the secret is missing", () => {
     const head = sneak("src/a.ts", "a\n", "Add a");
     const result = range(base, head, {}, null);
