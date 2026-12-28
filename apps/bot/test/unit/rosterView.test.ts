@@ -131,3 +131,12 @@ describe("a limited Freelancer's teams (the team limit)", () => {
     expect(limitedLine(["A Team", "B Team", "C Team"])).toBe("Freelancer · A Team, B Team and C Team only");
   });
 });
+
+describe("the limit line on Discord escapes team names", () => {
+  it("never formats a team name as markdown or a masked link", () => {
+    const e: RosterEntry = { ...person(1), type: "FREE_LANCER", freelancer: true, teamMemberId: null, limitedTo: ["[Main](https://x.example)", "*Alt*"] };
+    const text = JSON.stringify(rosterPages(team, [e], new Date()));
+    expect(text).toContain("\\\\[Main\\\\]");
+    expect(text).toContain("\\\\*Alt\\\\*");
+  });
+});

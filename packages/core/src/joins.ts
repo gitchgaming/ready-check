@@ -2,7 +2,7 @@ import { prisma } from "./db.js";
 import { AccessDenied, authorize, guildStanding, type Actor, type MemberDirectory, type Standing } from "./accessControl.js";
 import { withAudit, type Tx } from "./audit.js";
 import { AlreadyOnTeam, cleanReason, InvalidPlaceType, InvalidReason, InvalidRoster, MainElsewhere, NotApprovedMember, placeInTx, TeamRemoved } from "./teams.js";
-import { lockFreelancerChoiceInTx, readFreelancerChoice, startFreelancerInTx, type FreelancerLimit, type FreelancerTeamsChoice } from "./freelancers.js";
+import { applyLimitInTx, lockFreelancerChoiceInTx, readFreelancerChoice, startFreelancerInTx, type FreelancerLimit, type FreelancerTeamsChoice } from "./freelancers.js";
 import { cleanParagraph } from "./guilds.js";
 import {
   claimNamesInGuild,
@@ -154,7 +154,6 @@ export const DECISION_REFUSALS = [
   "freelancer_no_team",
   // Their oldest character, which approving onto a team makes the main, is the main on another of the guild's teams.
   "main_elsewhere",
-  // A Freelancer approved for "any team" from a form that showed none, when the guild has teams now.
   "bad_reason",
   "bad_request",
 ] as const;
@@ -636,7 +635,11 @@ export async function approveRequest(directory: MemberDirectory, actor: Actor, i
         await placeInTx(tx, by, { teamId, personId: row.personId, type, characterIds: ids, mainId: ids[0] }, now);
       }
       // Feature 3: a Freelancer's place is the guild's, written after the person's lock (lockRequest).
-      if (type === "FREE_LANCER") await startFreelancerInTx(tx, row.guildId, row.personId, by, now, limit);
+      if (type === "FREE_LANCER") {
+        const start = await startFreelancerInTx(tx, row.guildId, row.personId, by, now, limit);
+        // A place already there takes this decision's limit, so the audit entry is what it holds.
+        if (!start.started) await applyLimitInTx(tx, start.row, limit, by, now);
+      }
       return updated;
     },
   );

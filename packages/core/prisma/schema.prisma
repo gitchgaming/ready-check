@@ -364,6 +364,7 @@ model GuildFreelancerTeam {
 
   @@unique([guildFreelancerId, teamId], map: "GuildFreelancerTeam_active_key", where: raw("\"endedAt\" IS NULL"))
   @@index([teamId])
+  @@index([guildFreelancerId])
 }
 
 // Why a Freelancer's chosen team stopped counting.

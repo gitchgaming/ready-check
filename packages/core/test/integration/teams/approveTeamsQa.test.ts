@@ -10,7 +10,7 @@
 // - freelancer_no_team stays while today's Approve forms do (they can still
 //   send a team with Freelancer); it goes with the new screens;
 // - listTeams' count is counts.freelancers.
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@ready-check/core/db.js";
 import { type Actor } from "@ready-check/core/accessControl.js";
 import { approveRequest, requestToJoin, resetJoinAttempts } from "@ready-check/core/joins.js";
@@ -97,6 +97,11 @@ const ruleHolds = async () => {
     if (!f.limited || f.endedAt) expect(await gft().count({ where: { guildFreelancerId: f.id, endedAt: null } })).toBe(0);
   }
 };
+
+// The rule holds after every test's core calls, whatever the test checks itself.
+afterEach(async () => {
+  await ruleHolds();
+});
 
 describe("approveRequest with teams", () => {
   it('"all" is unlimited, with no team rows, and shows on every team with no limit', async () => {
@@ -332,5 +337,47 @@ describe("the build's own checks", () => {
   it("a mixed-case team id is the same team", async () => {
     await approve({ type: "FREE_LANCER", teams: [mainRaid.id.toUpperCase(), mainRaid.id] });
     expect(await liveTeams()).toEqual([mainRaid.id]);
+  });
+});
+
+describe("an active Freelancer place already there when approving", () => {
+  const existing = async (limited: boolean, teamIds: string[] = []) => {
+    const row = await prisma.guildFreelancer.create({ data: { guildId: guild.id, personId: p.pending.id, limited } as never });
+    for (const teamId of teamIds) await gft().create({ data: { guildId: guild.id, guildFreelancerId: row.id, teamId } });
+    return row;
+  };
+
+  it("takes the decision's limit, so the audit entry is what the place holds", async () => {
+    await existing(false);
+    await approve({ type: "FREE_LANCER", teams: [mainRaid.id] });
+    expect((await placeOf()).limited).toBe(true);
+    expect(await liveTeams()).toEqual([mainRaid.id]);
+    const [entry] = await audit("join.approve");
+    expect(entry!.change).toMatchObject({ after: { limited: true, teamIds: [mainRaid.id] } });
+  });
+
+  it('"all" over a limited place makes it any team, ending its rows LIMIT_CHANGED', async () => {
+    const row = await existing(true, [mainRaid.id, altRaid.id]);
+    await approve({ type: "FREE_LANCER", teams: "all" });
+    expect((await placeOf()).limited).toBe(false);
+    const rows = (await gft().findMany({ where: { guildFreelancerId: row.id } })) as any[];
+    expect(rows.every((r) => r.endedAt && r.endReason === "LIMIT_CHANGED")).toBe(true);
+  });
+
+  it("a narrower list keeps the teams still chosen and ends the rest", async () => {
+    await existing(true, [mainRaid.id, altRaid.id]);
+    await approve({ type: "FREE_LANCER", teams: [altRaid.id] });
+    expect(await liveTeams()).toEqual([altRaid.id]);
+    expect(await gft().count({ where: { teamId: altRaid.id } })).toBe(1);
+  });
+});
+
+describe("team audit entries count the limit rows (QA's note)", () => {
+  it("team.remove and team.restore say how many Freelancer limits they ended and brought back", async () => {
+    await approve({ type: "FREE_LANCER", teams: [mainRaid.id] });
+    await removeTeam(directory, as(p.officer), mainRaid.id);
+    await restoreTeam(directory, as(p.officer), mainRaid.id);
+    expect((await audit("team.remove"))[0]!.change).toMatchObject({ freelancerLimits: 1 });
+    expect((await audit("team.restore"))[0]!.change).toMatchObject({ freelancerLimits: 1 });
   });
 });

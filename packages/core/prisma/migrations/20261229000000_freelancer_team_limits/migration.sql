@@ -23,6 +23,9 @@ CREATE TABLE "GuildFreelancerTeam" (
 CREATE INDEX "GuildFreelancerTeam_teamId_idx" ON "GuildFreelancerTeam"("teamId");
 
 -- CreateIndex
+CREATE INDEX "GuildFreelancerTeam_guildFreelancerId_idx" ON "GuildFreelancerTeam"("guildFreelancerId");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "GuildFreelancerTeam_active_key" ON "GuildFreelancerTeam"("guildFreelancerId", "teamId") WHERE ("endedAt" IS NULL);
 
 -- AddForeignKey

@@ -248,7 +248,7 @@ export async function removeTeam(directory: MemberDirectory, actor: Actor, teamI
     const now = new Date();
     await tx.rosterCharacter.updateMany({ where: { teamId: id, endedAt: null }, data: { endedAt: now } });
     // Limited Freelancers who chose it lose it; they stay limited, even with no team left.
-    await tx.guildFreelancerTeam.updateMany({ where: { teamId: id, endedAt: null }, data: { endedAt: now, endedById: by, endReason: "TEAM_REMOVED" } });
+    const limits = await tx.guildFreelancerTeam.updateMany({ where: { teamId: id, endedAt: null }, data: { endedAt: now, endedById: by, endReason: "TEAM_REMOVED" } });
     await tx.teamMember.updateMany({
       where: { teamId: id, endedAt: null },
       data: { endedAt: now, endedById: by, endReason: "TEAM_REMOVED" },
@@ -262,7 +262,7 @@ export async function removeTeam(directory: MemberDirectory, actor: Actor, teamI
         teamId: id,
         subjectIds: [...new Set(places.map((p) => p.personId))],
         targetIds: [id],
-        change: { places: places.length },
+        change: { places: places.length, freelancerLimits: limits.count },
       },
     };
   });
@@ -319,12 +319,14 @@ export async function restoreTeam(directory: MemberDirectory, actor: Actor, team
     });
     // Every person first, in sorted order, before anything about them is read.
     await lockPeople(tx, [...ended.map((p) => p.personId), ...chosen.map((c) => c.freelancer.personId)]);
+    let freelancerLimits = 0;
     for (const c of chosen) {
       const f = await tx.guildFreelancer.findUnique({ where: { id: c.guildFreelancerId }, select: { endedAt: true, limited: true } });
       // Only while that Freelancer place is still active and limited, and has no row for this team.
       if (!f || f.endedAt || !f.limited) continue;
       if (await tx.guildFreelancerTeam.findFirst({ where: { guildFreelancerId: c.guildFreelancerId, teamId: id, endedAt: null } })) continue;
       await tx.guildFreelancerTeam.update({ where: { id: c.id }, data: { endedAt: null, endedById: null, endReason: null } });
+      freelancerLimits += 1;
     }
     const restoredPeople: string[] = [];
     const switched: RestoreSwitched[] = [];
@@ -399,7 +401,7 @@ export async function restoreTeam(directory: MemberDirectory, actor: Actor, team
         teamId: id,
         subjectIds: restoredPeople,
         targetIds: [id],
-        change: { restored: result.restored, skipped: result.skipped, switched: switched.map((x) => x.personId), noFreeCharacter: noFreeCharacter.map((x) => x.personId) },
+        change: { restored: result.restored, skipped: result.skipped, switched: switched.map((x) => x.personId), noFreeCharacter: noFreeCharacter.map((x) => x.personId), freelancerLimits },
       },
     };
   }).catch(nameRace);

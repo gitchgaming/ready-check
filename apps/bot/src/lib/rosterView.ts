@@ -1,6 +1,7 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, ContainerBuilder, MessageFlags, StringSelectMenuBuilder, escapeMarkdown } from "discord.js";
 import type { RosterEntry } from "@ready-check/core/teams.js";
 import { appEmoji } from "@ready-check/core/emojis.js";
+import { escapeName } from "./joinPosts.js";
 
 // E6.2: /roster's reply, drawn from getRoster's entries (pure: entries in,
 // pages out). The words match the site's (client/src/roster/wording.ts and
@@ -110,7 +111,7 @@ function personLines(e: RosterEntry, now: Date, shared: Set<string>): string {
   if (e.reviewDue) parts.push("**⚠ Review due**");
   const alts = e.characters.filter((c) => c !== main).map((alt) => `↳ ${escapeMarkdown(altLine(alt, main, { className: CLASS_NAME[alt.class], fullMain: shared.has(main.firstName) }))}`);
   const also = (e.alsoOn ?? []).map((a) => `-# ${escapeMarkdown(alsoOnLine(a))}`);
-  const limit = e.limitedTo && e.limitedTo.length > 0 ? [`-# ${escapeMarkdown(limitedLine(e.limitedTo))}`] : [];
+  const limit = e.limitedTo && e.limitedTo.length > 0 ? [`-# ${limitedLine(e.limitedTo.map(escapeName))}`] : [];
   return [parts.join(" · "), ...alts, ...limit, ...also].join("\n");
 }
 

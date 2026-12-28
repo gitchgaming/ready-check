@@ -21,12 +21,6 @@ export class AlreadyFreelancer extends Error {
 }
 
 /**
- * The team limit: which of the guild's teams a Freelancer may sign up for.
- * A door sends the teams it showed when the form opened and those still
- * checked; core decides "any team" from them, one rule for both doors
- * (approve-team-checkboxes-contract.md).
- */
-/**
  * A door's Freelancer choice: "all" for any team, or the teams checked. A
  * list is a limit even when it names every team. Each door sends "all"
  * exactly when every team its form showed comes back checked, and when the
@@ -82,6 +76,25 @@ async function writeLimitInTx(tx: Tx, row: GuildFreelancer, limit: FreelancerLim
     data: limit.teamIds.map((teamId) => ({ guildId: row.guildId, guildFreelancerId: row.id, teamId, addedById: by, addedAt: now })),
   });
   return tx.guildFreelancer.update({ where: { id: row.id }, data: { limited: true } });
+}
+
+/**
+ * With the locks held: sets an active Freelancer row's limit to this one,
+ * ending chosen teams it drops (LIMIT_CHANGED) and adding new ones, so a
+ * decision's audit entry always says what the row now holds.
+ */
+export async function applyLimitInTx(tx: Tx, row: GuildFreelancer, limit: FreelancerLimit, by: string | null, now: Date): Promise<GuildFreelancer> {
+  const keep = limit.limited ? limit.teamIds : [];
+  await tx.guildFreelancerTeam.updateMany({
+    where: { guildFreelancerId: row.id, endedAt: null, teamId: { notIn: keep } },
+    data: { endedAt: now, endedById: by, endReason: "LIMIT_CHANGED" },
+  });
+  const live = new Set((await tx.guildFreelancerTeam.findMany({ where: { guildFreelancerId: row.id, endedAt: null }, select: { teamId: true } })).map((r) => r.teamId));
+  const add = keep.filter((teamId) => !live.has(teamId));
+  if (add.length > 0) {
+    await tx.guildFreelancerTeam.createMany({ data: add.map((teamId) => ({ guildId: row.guildId, guildFreelancerId: row.id, teamId, addedById: by, addedAt: now })) });
+  }
+  return row.limited === limit.limited ? row : tx.guildFreelancer.update({ where: { id: row.id }, data: { limited: limit.limited } });
 }
 
 /** With the person's lock held: ends a Freelancer row's chosen teams, as its place ends. */
