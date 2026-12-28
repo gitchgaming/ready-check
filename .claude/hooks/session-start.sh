@@ -11,6 +11,15 @@ if [ "${CLAUDE_CODE_REMOTE:-}" != "true" ]; then
 fi
 
 cd "$CLAUDE_PROJECT_DIR"
+
+# The owner's name never reaches GitHub: the hooks in .githooks refuse a
+# commit or push that holds it (tools/name-guard), with the names from the
+# environment's BLOCKED_OWNER_NAMES. First, so nothing below can skip it.
+git config core.hooksPath .githooks
+if [ -z "${BLOCKED_OWNER_NAMES:-}" ]; then
+  echo "Warning: BLOCKED_OWNER_NAMES isn't set, so commits will be refused until it is (docs/releasing.md → The owner's name)." >&2
+fi
+
 major=$(tr -dc '0-9' < .nvmrc)
 bin="$HOME/.local/bin"
 

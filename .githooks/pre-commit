@@ -1,0 +1,5 @@
+#!/bin/sh
+# Refuses a commit whose staged changes, file names or branch name hold the
+# owner's name (tools/name-guard). Installed by core.hooksPath, which the
+# cloud sessions' start-up hook sets.
+exec node "$(dirname "$0")/../tools/name-guard/name-guard.mjs" staged

@@ -1,0 +1,3 @@
+#!/bin/sh
+# Refuses a commit message that holds the owner's name (tools/name-guard).
+exec node "$(dirname "$0")/../tools/name-guard/name-guard.mjs" message "$1"

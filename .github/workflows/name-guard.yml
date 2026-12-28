@@ -1,0 +1,65 @@
+# The second net for the owner's name (the first is the git hooks in
+# .githooks): every commit in the PR (messages, changes, file names, authors
+# and committers), its branch name, title and description. It reruns when the
+# title or description is edited. The names come from the BLOCKED_OWNER_NAMES
+# secret and are never printed; a match names only the place, masked. See
+# docs/releasing.md → The owner's name.
+#
+# pull_request_target, so this file and the checker always come from the
+# base branch (main), never from the PR: a PR that changed either can't get
+# the secret. The PR's commits are fetched as data and only read with git;
+# nothing from them runs. (A PR that adds or changes this workflow is
+# checked by the copy on main, or not at all while main has none.)
+#
+# Only PRs from this repository get the secret. A fork could otherwise send
+# guessed names and learn the real ones from which lines fail, so a fork's PR
+# gets a step without the secret that always fails, never a skipped job
+# (a skipped required check counts as passing).
+name: Owner's name
+
+on:
+  pull_request_target:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: name-guard-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  owner-name:
+    runs-on: ubuntu-latest
+    steps:
+      # The base branch: the checker that runs.
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      # Pinned, not read from the PR's .nvmrc.
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+      - name: Refuse a PR from a fork
+        if: github.event.pull_request.head.repo.full_name != github.repository
+        run: |
+          echo "::error title=Owner's name::This check runs only for branches in this repository. Push the branch here and open the PR from it."
+          exit 1
+      - name: Fetch the PR's commits (as data, never checked out)
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: git fetch --no-tags "$REPO_URL" "+refs/pull/$PR_NUMBER/head:refs/remotes/pr/head"
+      - name: Look for the owner's name
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          BLOCKED_OWNER_NAMES: ${{ secrets.BLOCKED_OWNER_NAMES }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_BRANCH: ${{ github.event.pull_request.head.ref }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: node tools/name-guard/name-guard.mjs range "$BASE_SHA" "$HEAD_SHA"

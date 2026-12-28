@@ -12,6 +12,7 @@
     "../packages/*/test/**/*.ts",
     "../apps/*/src/**/*.ts",
     "../apps/*/test/**/*.ts",
+    "../tools/*/test/**/*.ts",
     "../vitest.config.ts",
     "../e2e/**/*.ts",
     "../playwright.config.ts"
