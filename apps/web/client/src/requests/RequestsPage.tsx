@@ -336,7 +336,7 @@ function Card({
 
 /** A refusal's words, or a closed site's. */
 function refusalText(result: DecisionResult<unknown>): string | undefined {
-  if (result.status === "refused") return T.refusal(result.code, { by: result.by, status: result.decided });
+  if (result.status === "refused") return T.refusal(result.code, { by: result.by, status: result.decided, main: result.main, team: result.team });
   if (result.status === "closed") return result.reason === "starting" ? T.starting : T.notAllowed;
   if (result.status === "unreachable" || result.status === "busy") return T.unreachable;
   return undefined;

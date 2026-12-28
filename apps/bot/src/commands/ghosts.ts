@@ -125,7 +125,7 @@ export function seedReply(result: SeedResult, officerChannelId: string | null): 
         ? ` ${result.pending} join request${result.pending === 1 ? " was" : "s were"} posted in <#${officerChannelId}>.`
         : ` ${result.pending} join request${result.pending === 1 ? " is" : "s are"} waiting; set an officer channel on the site to get them posted.`;
   return (
-    `👻 Added ${result.added} test people to ${guild}: ${result.mainRaid} on Main Raid, ${result.altRaid} on Alt Raid, ${result.freelancers} Freelancers for the whole guild, ${result.noTeam} with no team.` +
+    `👻 Added ${result.added} test people to ${guild}: ${result.mainRaid} on Main Raid, ${result.altRaid} on Alt Raid, ${result.freelancers} guild Freelancers, ${result.noTeam} with no team.` +
     `${requests} \`/ghosts remove\` takes it all away.`
   );
 }

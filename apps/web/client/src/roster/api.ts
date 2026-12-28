@@ -27,6 +27,8 @@ export type RosterPlace = {
   freelancer: boolean;
   /** Their places on the guild's other teams. */
   alsoOn: { type: PlaceType; teamName: string; mainName: string | null }[];
+  /** A limited Freelancer's chosen teams, A to Z; null for any team. */
+  limitedTo?: string[] | null;
   addedAt: string;
   reviewBy: string | null;
   reviewDue: boolean;

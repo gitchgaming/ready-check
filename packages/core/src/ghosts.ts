@@ -440,6 +440,10 @@ async function forgetGhosts(actor: Actor, input: { guildId: string; teamId?: str
         data: { endedAt: now },
       });
       await tx.teamMember.updateMany({ where: { ...mine, endedAt: null }, data: { endedAt: now, endedById: actingPerson(actor), endReason: "REMOVED_FROM_GUILD" } });
+      await tx.guildFreelancerTeam.updateMany({
+        where: { freelancer: { ...mine, endedAt: null }, endedAt: null },
+        data: { endedAt: now, endedById: actingPerson(actor), endReason: "FREELANCER_ENDED" },
+      });
       await tx.guildFreelancer.updateMany({ where: { ...mine, endedAt: null }, data: { endedAt: now, endedById: actingPerson(actor), endReason: "FORGOTTEN" } });
       await tx.guildMember.updateMany({ where: { ...mine, leftAt: null }, data: { status: "LEFT", leftAt: now } });
       // Gone from every guild, so their names are free everywhere.

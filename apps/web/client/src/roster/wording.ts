@@ -16,6 +16,11 @@ export function alsoOnLine(a: { type: "RAIDER" | "TRIAL" | "FREE_LANCER"; teamNa
   return T.alsoOn(text.requests.place[a.type], a.teamName, a.mainName);
 }
 
+/** "Freelancer · Main Raid only": a limited Freelancer's chosen teams (the team limit). */
+export function limitedLine(teams: string[]): string {
+  return T.limitedTo(teams);
+}
+
 /** "Trial, week N": whole weeks since the place started, plus one; a start in the future (clock skew) is week 1. */
 export function trialWeek(addedAt: Date | string, now: Date): string {
   const days = Math.floor((now.getTime() - new Date(addedAt).getTime()) / DAY);

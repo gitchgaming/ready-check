@@ -2,7 +2,7 @@ import { prisma } from "./db.js";
 import { AccessDenied, authorize, guildStanding, type Actor, type MemberDirectory, type Standing } from "./accessControl.js";
 import { withAudit, type Tx } from "./audit.js";
 import { AlreadyOnTeam, cleanReason, InvalidPlaceType, InvalidReason, InvalidRoster, MainElsewhere, NotApprovedMember, placeInTx, TeamRemoved } from "./teams.js";
-import { startFreelancerInTx } from "./freelancers.js";
+import { applyLimitInTx, lockFreelancerChoiceInTx, readFreelancerChoice, startFreelancerInTx, type FreelancerLimit, type FreelancerTeamsChoice } from "./freelancers.js";
 import { cleanParagraph } from "./guilds.js";
 import {
   claimNamesInGuild,
@@ -119,9 +119,9 @@ export class OwnRequest extends Error {
   }
 }
 
-/** E4: askAgain must be "week" or "now". */
+/** E4: askAgain must be "week" or "now"; teams is only for a Freelancer. */
 export class InvalidDecision extends Error {
-  constructor(readonly field: "askAgain") {
+  constructor(readonly field: "askAgain" | "teams") {
     super(`That decision isn't valid (${field}).`);
     this.name = "InvalidDecision";
   }
@@ -152,6 +152,8 @@ export const DECISION_REFUSALS = [
   "no_characters",
   // Feature 3: a Freelancer belongs to the guild, so approving as one names no team.
   "freelancer_no_team",
+  // Their oldest character, which approving onto a team makes the main, is the main on another of the guild's teams.
+  "main_elsewhere",
   "bad_reason",
   "bad_request",
 ] as const;
@@ -162,6 +164,9 @@ export interface DecisionRefusal {
   status?: "APPROVED" | "DECLINED";
   /** For already_decided: the deciding officer's name, unless they were forgotten. */
   by?: string;
+  /** For main_elsewhere: the character's full name, and the team where it's the main (both in this guild). */
+  main?: string;
+  team?: string;
 }
 
 /** A decision's refusal as a code, with who decided; undefined for anything else (access refusals included). */
@@ -184,7 +189,11 @@ export async function decisionRefusal(err: unknown): Promise<DecisionRefusal | u
   if (err instanceof InvalidRoster) return { code: "no_characters" };
   if (err instanceof InvalidReason) return { code: "bad_reason" };
   if (err instanceof FreelancerNoTeam) return { code: "freelancer_no_team" };
-  if (err instanceof InvalidPlaceType || err instanceof InvalidDecision || err instanceof MainElsewhere) return { code: "bad_request" };
+  if (err instanceof MainElsewhere) {
+    const c = await prisma.character.findUnique({ where: { id: err.characterId }, select: { firstName: true, lastName: true } });
+    return { code: "main_elsewhere", ...(c ? { main: `${c.firstName} ${c.lastName}` } : {}), team: err.teamName };
+  }
+  if (err instanceof InvalidPlaceType || err instanceof InvalidDecision) return { code: "bad_request" };
   return undefined;
 }
 
@@ -529,7 +538,9 @@ async function lockRequest(
   memberId: string,
   requestedAt: number,
   teamId?: string,
-): Promise<GuildMember> {
+  /** Freelancer team limit: the chosen teams are locked after the guild, before the person. */
+  freelancerChoice?: FreelancerLimit,
+): Promise<GuildMember & { limit?: FreelancerLimit }> {
   const peek = await tx.guildMember.findUnique({ where: { id: memberId }, select: { guildId: true, personId: true } });
   if (!peek) throw new AccessDenied("join.decide", "member-missing");
   await lockGuild(tx, peek.guildId);
@@ -537,6 +548,7 @@ async function lockRequest(
     const team = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "Team" WHERE "id" = ${teamId}::uuid FOR SHARE`;
     if (team.length === 0) throw new TeamRemoved();
   }
+  const limit = freelancerChoice ? await lockFreelancerChoiceInTx(tx, peek.guildId, freelancerChoice) : undefined;
   await lockPersonCharacters(tx, peek.personId);
   const rows = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "GuildMember" WHERE "id" = ${memberId}::uuid FOR UPDATE`;
   if (rows.length === 0) throw new AccessDenied("join.decide", "member-missing");
@@ -547,7 +559,7 @@ async function lockRequest(
     const { standing } = await guildStanding(directory, actor, row.guildId);
     if (standing !== "GUILD_LEADER") throw new OwnRequest();
   }
-  return row;
+  return limit ? { ...row, limit } : row;
 }
 
 export interface ApproveInput {
@@ -556,6 +568,11 @@ export interface ApproveInput {
   requestedAt: unknown;
   type: unknown;
   teamId?: unknown;
+  /**
+   * Freelancer only: the teams the form showed and those still checked.
+   * Left out (today's forms), the Freelancer may sign up for any team.
+   */
+  teams?: FreelancerTeamsChoice;
 }
 
 /**
@@ -570,7 +587,11 @@ export async function approveRequest(directory: MemberDirectory, actor: Actor, i
   if (typeof input.type !== "string" || !TYPES.includes(input.type as TeamMemberType)) throw new InvalidPlaceType();
   const type = input.type as TeamMemberType;
   const requestedAt = cleanRequestedAt(input.requestedAt);
+  // A team limit is a Freelancer's only; with Raider or Trial it's a request neither door sends.
+  if (input.teams !== undefined && type !== "FREE_LANCER") throw new InvalidDecision("teams");
+  const choice = input.teams !== undefined ? readFreelancerChoice(input.teams) : undefined;
   const by = actingPersonId(actor);
+  let limit: FreelancerLimit = { limited: false };
   return withAudit(
     actor,
     (row: GuildMember) => ({
@@ -579,10 +600,20 @@ export async function approveRequest(directory: MemberDirectory, actor: Actor, i
       ...(teamId ? { teamId } : {}),
       subjectIds: [row.personId],
       targetIds: [row.id],
-      change: { before: { status: "PENDING" }, after: { status: "APPROVED", type, teamId: teamId ?? null } },
+      change: {
+        before: { status: "PENDING" },
+        after: {
+          status: "APPROVED",
+          type,
+          teamId: teamId ?? null,
+          ...(type === "FREE_LANCER" ? { limited: limit.limited, teamIds: limit.limited ? limit.teamIds : [] } : {}),
+        },
+      },
     }),
     async (tx) => {
-      const row = await lockRequest(tx, directory, actor, memberId, requestedAt, teamId);
+      const locked = await lockRequest(tx, directory, actor, memberId, requestedAt, teamId, choice);
+      const { limit: chosen, ...row } = locked;
+      if (chosen) limit = chosen;
       if (type === "FREE_LANCER" && teamId) throw new FreelancerNoTeam();
       const [guild, person] = await Promise.all([
         tx.guild.findUniqueOrThrow({ where: { id: row.guildId }, select: { serverId: true } }),
@@ -604,7 +635,11 @@ export async function approveRequest(directory: MemberDirectory, actor: Actor, i
         await placeInTx(tx, by, { teamId, personId: row.personId, type, characterIds: ids, mainId: ids[0] }, now);
       }
       // Feature 3: a Freelancer's place is the guild's, written after the person's lock (lockRequest).
-      if (type === "FREE_LANCER") await startFreelancerInTx(tx, row.guildId, row.personId, by, now);
+      if (type === "FREE_LANCER") {
+        const start = await startFreelancerInTx(tx, row.guildId, row.personId, by, now, limit);
+        // A place already there takes this decision's limit, so the audit entry is what it holds.
+        if (!start.started) await applyLimitInTx(tx, start.row, limit, by, now);
+      }
       return updated;
     },
   );

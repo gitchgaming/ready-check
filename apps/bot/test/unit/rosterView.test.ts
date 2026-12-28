@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RosterEntry } from "@ready-check/core/teams.js";
-import { FREELANCERS_LINE, PAGE_TEXT_MAX, alsoOnLine, altLine, rolesLine, rosterMessage, rosterPages, summaryLine, trialWeek } from "../../src/lib/rosterView.js";
+import { FREELANCERS_LINE, PAGE_TEXT_MAX, alsoOnLine, altLine, limitedLine, rolesLine, rosterMessage, rosterPages, summaryLine, trialWeek } from "../../src/lib/rosterView.js";
 import { text } from "../../../web/client/src/text.js";
 import * as site from "../../../web/client/src/roster/wording.js";
 
@@ -16,6 +16,7 @@ const person = (i: number, alts = 1): RosterEntry => ({
   type: "RAIDER",
   freelancer: false,
   alsoOn: [],
+  limitedTo: null,
   addedAt: new Date("2026-12-01T00:00:00Z"),
   reviewBy: null,
   reviewDue: false,
@@ -117,5 +118,25 @@ describe("an empty team", () => {
     const [page] = rosterPages({ ...team, name: "*Alt_Raid*", counts: { raiders: 0, trials: 0, freelancers: 0 } }, [], new Date());
     expect(page).toContain("No one on \\*Alt\\_Raid\\* yet.");
     expect(page).not.toContain("No one on *Alt_Raid* yet.");
+  });
+});
+
+describe("a limited Freelancer's teams (the team limit)", () => {
+  it("reads the same on both doors for one, two and three teams", () => {
+    for (const teams of [["Main Raid"], ["Alt Raid", "Main Raid"], ["A Team", "B Team", "C Team"]]) {
+      expect(limitedLine(teams)).toBe(site.limitedLine(teams));
+    }
+    expect(limitedLine(["Main Raid"])).toBe("Freelancer · Main Raid only");
+    expect(limitedLine(["Alt Raid", "Main Raid"])).toBe("Freelancer · Alt Raid and Main Raid only");
+    expect(limitedLine(["A Team", "B Team", "C Team"])).toBe("Freelancer · A Team, B Team and C Team only");
+  });
+});
+
+describe("the limit line on Discord escapes team names", () => {
+  it("never formats a team name as markdown or a masked link", () => {
+    const e: RosterEntry = { ...person(1), type: "FREE_LANCER", freelancer: true, teamMemberId: null, limitedTo: ["[Main](https://x.example)", "*Alt*"] };
+    const text = JSON.stringify(rosterPages(team, [e], new Date()));
+    expect(text).toContain("\\\\[Main\\\\]");
+    expect(text).toContain("\\\\*Alt\\\\*");
   });
 });

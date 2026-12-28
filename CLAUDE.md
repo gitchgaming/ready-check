@@ -283,7 +283,21 @@ Vite 8 with Tailwind 4, in the bot's own process.
   and says who. Rosters list the guild's Freelancers not placed on the team
   last (folded on the site), with `alsoOn` for this guild's other teams;
   `listTeams`' `freelancers` counts them, and a team's own headcount is
-  Raiders and Trials. Lock order: guild row, then teams in sorted order,
+  Raiders and Trials. **Team limit** (`approve-team-checkboxes-contract.md`,
+  migration `20261229000000_freelancer_team_limits`): `approveRequest`'s
+  `teams` is `"all"` or team ids (Freelancer only, else `bad_request`;
+  duplicates count once, at most `TEAMS_MAX`). A list is a limit
+  (`GuildFreelancer.limited`, one active `GuildFreelancerTeam` per team)
+  even when it names every team; an empty list or a gone team is
+  `team_removed`. Each door sends `"all"` exactly when every team its form
+  showed comes back checked, or there were none; today's forms send nothing,
+  which is any team. A limited Freelancer shows only on their chosen teams'
+  rosters and counts, with `limitedTo` (live names, A to Z; "Freelancer ·
+  Main Raid and Alt Raid only" on both doors). Removing a team ends its rows
+  (`TEAM_REMOVED`) and `restoreTeam` reopens them for still-active limited
+  Freelancers; ending a Freelancer ends theirs (`FREELANCER_ENDED`), and
+  `restoreFreelancer` copies only teams still live, staying limited even
+  with none. `limited = false` means no active rows. Lock order: guild row, then teams in sorted order,
   then the person, then the rows; every Freelancer check and write comes
   after the person's lock. Migration `20261228010000_guild_freelancers`
   moved Freelancer team places to the guild and cleaned up duplicate mains

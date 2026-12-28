@@ -43,7 +43,10 @@ export const REQ_TEXT = {
   notOfficer: (guild: string) => `Only officers and guild leaders of ${guild} can decide join requests.`,
   starting: "Ready Check is starting up. Try again in a minute.",
   /** E6.3: every code in core's DECISION_REFUSALS, in the site's words (text.requests.refusal); a name is escaped. */
-  refusal: (code: DecisionRefusalCode | string, { by, status }: { by?: string | undefined; status?: string | undefined } = {}): string => {
+  refusal: (
+    code: DecisionRefusalCode | string,
+    { by, status, main, team }: { by?: string | undefined; status?: string | undefined; main?: string | undefined; team?: string | undefined } = {},
+  ): string => {
     switch (code) {
       case "already_decided":
         return `${by ? escapeName(by) : "An officer"} already ${status === "DECLINED" ? "declined" : "approved"} them.`;
@@ -67,6 +70,8 @@ export const REQ_TEXT = {
         return "They have no characters to place. Approve with No team yet.";
       case "freelancer_no_team":
         return "Freelancers aren't placed on a team. Pick No team yet.";
+      case "main_elsewhere":
+        return `${main ? escapeName(main) : "Their main"} is already the main on ${team ? escapeName(team) : "another team"}. Approve with No team yet, then place them with another character.`;
       case "bad_reason":
         return `Reason: at most ${REASON_MAX} characters, with no hidden characters.`;
       default:
