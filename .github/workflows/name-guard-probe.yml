@@ -15,7 +15,7 @@
 # guessed names and learn the real ones from which lines fail, so a fork's PR
 # gets a step without the secret that always fails, never a skipped job
 # (a skipped required check counts as passing).
-name: Name check probe
+name: Owner's name probe
 
 on:
   pull_request:
