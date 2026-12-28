@@ -254,7 +254,9 @@ Vite 8 with Tailwind 4, in the bot's own process.
   `interactions/joinRequests.ts`). Each request posts to the guild's
   officer channel (`Guild.alertsChannelId`, set on the setup page by a
   guild leader, `guild.settings`; it must be in the guild's own server
-  with View, Send and Read Message History for the bot), from core's
+  with View, Send and Read Message History for the bot; setup warns, without
+  refusing, when @everyone can view it or a mapped role can't, from Discord's
+  permissions at every load and on channel events), from core's
   announcement, never from `/join`; the boot sweep posts what a restart
   missed and redraws the last day's. Post work is serialised per request
   in-process and always drawn from `requestForPost` (system job

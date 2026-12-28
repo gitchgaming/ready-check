@@ -155,8 +155,8 @@ export function setupRoutes(app: Hono, endSessions: EndSessions = endSessionsIfR
           autoApprove: guild.autoApprove,
           channel: guild.alertsChannelId
             ? current
-              ? channelJson(current)
-              : { id: guild.alertsChannelId, name: null, missing: ["view", "send", "history"], everyoneCanView: false }
+              ? { ...channelJson(current), hiddenFrom: hiddenFrom(directory, serverId, current.id, guild.roles) }
+              : { id: guild.alertsChannelId, name: null, missing: ["view", "send", "history"], everyoneCanView: false, hiddenFrom: [] }
             : null,
         },
         ...(can.editSettings ? { channels: channels.map(channelJson) } : {}),
@@ -383,6 +383,21 @@ const channelJson = (channel: SiteChannel) => ({
   missing: missingPermissions(channel),
   everyoneCanView: channel.everyoneCanView,
 });
+
+/**
+ * The mapped roles, guild leaders' first and then officers', each highest
+ * first, whose holders can't view the officer channel (owner feedback, 2026-12-28),
+ * worked out from Discord's current permissions at every load. A mapped
+ * role the server no longer has is left out; step 3 already says so.
+ */
+function hiddenFrom(directory: SiteDirectory, serverId: string, channelId: string, mapped: readonly { roleId: string; level: GuildRoleLevel }[]) {
+  const roles = new Map(directory.listRoles(serverId).map((r) => [r.id, r]));
+  const rank = (level: GuildRoleLevel) => (level === "GUILD_LEADER" ? 0 : 1);
+  return mapped
+    .filter((m) => roles.has(m.roleId) && !directory.roleCanView(serverId, channelId, m.roleId))
+    .sort((a, b) => rank(a.level) - rank(b.level) || roles.get(b.roleId)!.position - roles.get(a.roleId)!.position)
+    .map((m) => ({ roleId: m.roleId, name: roles.get(m.roleId)!.name }));
+}
 
 /** A role's holders by name, never a ghost, even if the directory lists one. */
 function holdersOf(directory: SiteDirectory, serverId: string, roleId: string) {

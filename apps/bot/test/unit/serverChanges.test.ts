@@ -51,6 +51,7 @@ const member = (serverId: string, roles: string[], nick: string | null = null, i
   roles: { cache: new Map(roles.map((r) => [r, { id: r }])) },
 });
 const role = (serverId: string, id = "500000000000000501", name = "Officer") => ({ id, name, guild: { id: serverId } });
+const channel = (serverId: string, id = "700000000000000701") => ({ id, name: "officers", guild: { id: serverId } });
 const guild = (id: string, ownerId = "900000000000000009", name = "Main") => ({ id, ownerId, name });
 
 const EMITS: [string, (serverId: string) => unknown[]][] = [
@@ -64,6 +65,9 @@ const EMITS: [string, (serverId: string) => unknown[]][] = [
   ["guildUpdate (name)", (s) => [guild(s, "900000000000000009", "Main"), guild(s, "900000000000000009", "Main Server")]],
   ["guildUpdate (owner)", (s) => [guild(s, "900000000000000009"), guild(s, "900000000000000008")]],
   ["guildDelete", (s) => [guild(s)]],
+  ["channelCreate", (s) => [channel(s)]],
+  ["channelUpdate", (s) => [channel(s), channel(s)]],
+  ["channelDelete", (s) => [channel(s)]],
 ];
 const eventName = (label: string) => label.split(" ")[0]!;
 
@@ -104,6 +108,7 @@ describe("announceServerChanges", () => {
     const said = JSON.stringify(seen);
     expect(said).not.toContain("900000000000000001");
     expect(said).not.toContain("500000000000000501");
+    expect(said).not.toContain("700000000000000701");
     expect(said).not.toContain("Olivia");
     expect(said).not.toContain("Officer");
     for (const e of seen) expect(Object.keys(e).sort()).toEqual(["kind", "serverId"]);
@@ -127,6 +132,9 @@ describe("announceServerChanges", () => {
       roleDelete: GatewayIntentBits.Guilds,
       guildUpdate: GatewayIntentBits.Guilds,
       guildDelete: GatewayIntentBits.Guilds,
+      channelCreate: GatewayIntentBits.Guilds,
+      channelUpdate: GatewayIntentBits.Guilds,
+      channelDelete: GatewayIntentBits.Guilds,
     };
     for (const event of SERVER_EVENTS) {
       expect(intentFor[event], event).toBeDefined();

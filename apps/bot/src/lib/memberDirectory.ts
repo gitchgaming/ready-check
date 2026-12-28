@@ -125,5 +125,14 @@ export function siteDirectory(client: Client): SiteDirectory {
         })
         .sort((a, b) => a.position - b.position);
     },
+    // Owner feedback, 2026-12-28: setup warns when a mapped role can't see the officer channel.
+    // permissionsFor(role) takes in @everyone's and the role's overwrites, and Administrator.
+    roleCanView: (serverId, channelId, roleId) => {
+      const g = client.guilds.cache.get(serverId);
+      const channel = g?.channels.cache.get(channelId);
+      const role = g?.roles.cache.get(roleId);
+      if (!channel || !role || !("permissionsFor" in channel)) return false;
+      return channel.permissionsFor(role).has(PermissionFlagsBits.ViewChannel);
+    },
   };
 }

@@ -56,6 +56,8 @@ export type HomeGuild = {
   serverName: string | null;
   leaderRoles: HomeRole[];
   officerRoles: HomeRole[];
+  /** Whether this person can open the roster page for this guild (staging only until E6). */
+  canViewRoster: boolean;
 };
 export type HomeData = { guilds: HomeGuild[]; ownedServersWithoutGuild: { id: string; name: string | null }[] };
 
@@ -180,7 +182,14 @@ export type ServerRole = {
 };
 export type ChannelPermission = "view" | "send" | "history";
 /** E4: a text channel the officer channel may be, and what the bot lacks there. */
-export type SetupChannel = { id: string; name: string | null; missing: ChannelPermission[]; everyoneCanView: boolean };
+export type SetupChannel = {
+  id: string;
+  name: string | null;
+  missing: ChannelPermission[];
+  everyoneCanView: boolean;
+  /** The saved channel only: mapped roles that can't view it. */
+  hiddenFrom?: { roleId: string; name: string }[];
+};
 export type GuildSetup = {
   guild: { id: string; name: string; timezone: string; serverId: string; serverName: string | null };
   can: { mapLeaderRoles: boolean; mapOfficerRoles: boolean; editSettings: boolean };

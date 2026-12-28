@@ -15,6 +15,8 @@ export interface SiteDirectory extends MemberDirectory {
   holders(serverId: string, roleId: string): SiteMember[];
   /** E4: the server's text channels, from the bot's channel cache, with what the bot may do there. */
   listChannels(serverId: string): SiteChannel[];
+  /** Whether holders of a role can view a channel, from the role's own permissions and the channel's overwrites. */
+  roleCanView(serverId: string, channelId: string, roleId: string): boolean;
 }
 
 export type SiteRole = { id: string; name: string; managed: boolean; everyone: boolean; position: number };
@@ -42,4 +44,5 @@ export const EMPTY_DIRECTORY: SiteDirectory = {
   listRoles: () => [],
   holders: () => [],
   listChannels: () => [],
+  roleCanView: () => false,
 };

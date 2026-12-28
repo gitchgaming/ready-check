@@ -66,7 +66,7 @@ describe("PUT /api/guilds/:guildId/settings", () => {
     const { json } = await setup(leader);
     expect(json.settings).toEqual({
       autoApprove: true,
-      channel: { id: CH.officers, name: "officers", missing: [], everyoneCanView: false },
+      channel: { id: CH.officers, name: "officers", missing: [], everyoneCanView: false, hiddenFrom: [] },
     });
     expect(json.channels.map((c: { name: string }) => c.name)).toEqual(["officers", "general", "announcements"]);
     expect(await prisma.auditLog.count({ where: { action: "guild.settings" } })).toBe(2);
@@ -118,6 +118,92 @@ describe("PUT /api/guilds/:guildId/settings", () => {
     directory = new FakeSiteDirectory()
       .setOwner(S1, owner.discordId)
       .join(S1, leader.discordId, [LEADER_ROLE]);
-    expect((await setup(leader)).json.settings.channel).toEqual({ id: CH.officers, name: null, missing: ["view", "send", "history"], everyoneCanView: false });
+    expect((await setup(leader)).json.settings.channel).toEqual({
+      id: CH.officers,
+      name: null,
+      missing: ["view", "send", "history"],
+      everyoneCanView: false,
+      hiddenFrom: [],
+    });
+  });
+});
+
+// Owner feedback, 2026-12-28: warn when a mapped role can't see the officer channel,
+// worked out from Discord's permissions at every load, so a later change shows.
+describe("mapped roles that can't see the officer channel", () => {
+  const SECOND_OFFICER = "500000000000000503";
+
+  beforeEach(async () => {
+    await makeGuildRole(guild, leader, { roleId: SECOND_OFFICER, level: "OFFICER" });
+    directory
+      .defineRole(S1, LEADER_ROLE, { position: 9 })
+      .defineRole(S1, OFFICER_ROLE, { position: 5 })
+      .defineRole(S1, SECOND_OFFICER, { position: 7 })
+      .nameRole(S1, LEADER_ROLE, "Guild Master")
+      .nameRole(S1, OFFICER_ROLE, "Officer")
+      .nameRole(S1, SECOND_OFFICER, "Raid Lead");
+    await put(leader, { alertsChannelId: CH.officers });
+  });
+
+  const hiddenFrom = async (who = leader) => (await setup(who)).json.settings.channel.hiddenFrom;
+
+  it("names no role when every mapped role can see it", async () => {
+    expect(await hiddenFrom()).toEqual([]);
+  });
+
+  it("names each mapped role that can't, guild leaders' first, then highest first", async () => {
+    directory.hideChannelFrom(S1, CH.officers, OFFICER_ROLE).hideChannelFrom(S1, CH.officers, SECOND_OFFICER).hideChannelFrom(S1, CH.officers, LEADER_ROLE);
+    expect(await hiddenFrom()).toEqual([
+      { roleId: LEADER_ROLE, name: "Guild Master" },
+      { roleId: SECOND_OFFICER, name: "Raid Lead" },
+      { roleId: OFFICER_ROLE, name: "Officer" },
+    ]);
+  });
+
+  it("follows Discord's permissions at every load, so a later change shows", async () => {
+    directory.hideChannelFrom(S1, CH.officers, OFFICER_ROLE);
+    expect(await hiddenFrom()).toEqual([{ roleId: OFFICER_ROLE, name: "Officer" }]);
+  });
+
+  it("follows the mappings: an unmapped role isn't named, a newly mapped one is", async () => {
+    const OTHER = "500000000000000504";
+    directory.defineRole(S1, OTHER, { position: 2 }).nameRole(S1, OTHER, "Recruiter").hideChannelFrom(S1, CH.officers, OTHER);
+    expect(await hiddenFrom()).toEqual([]);
+    await makeGuildRole(guild, leader, { roleId: OTHER, level: "OFFICER" });
+    expect(await hiddenFrom()).toEqual([{ roleId: OTHER, name: "Recruiter" }]);
+  });
+
+  it("leaves out a mapped role the server no longer has", async () => {
+    directory.hideChannelFrom(S1, CH.officers, "500000000000000599");
+    await makeGuildRole(guild, leader, { roleId: "500000000000000599", level: "OFFICER" });
+    expect(await hiddenFrom()).toEqual([]);
+  });
+
+  it("is a warning only: the channel still saves", async () => {
+    directory.hideChannelFrom(S1, CH.general, OFFICER_ROLE);
+    expect((await put(leader, { alertsChannelId: CH.general })).status).toBe(200);
+    expect(await hiddenFrom()).toEqual([{ roleId: OFFICER_ROLE, name: "Officer" }]);
+  });
+
+  it("officers and the owner see the warning too", async () => {
+    directory.hideChannelFrom(S1, CH.officers, SECOND_OFFICER);
+    for (const who of [officer, owner]) expect(await hiddenFrom(who)).toEqual([{ roleId: SECOND_OFFICER, name: "Raid Lead" }]);
+  });
+});
+
+// QA: the warning's edges.
+describe("QA: the hidden-channel warning's edges", () => {
+  beforeEach(async () => {
+    directory.defineRole(S1, LEADER_ROLE, { position: 9 }).defineRole(S1, OFFICER_ROLE, { position: 5 }).nameRole(S1, OFFICER_ROLE, "Officer");
+    await put(leader, { alertsChannelId: CH.officers });
+  });
+  const hiddenFrom = async () => (await setup(leader)).json.settings.channel.hiddenFrom;
+
+  it("never names another guild's roles in the same server", async () => {
+    const other = await makeGuild({ serverId: S1, name: "Other" });
+    const THEIRS = "500000000000000505";
+    directory.defineRole(S1, THEIRS, { position: 3 }).nameRole(S1, THEIRS, "Their officers").hideChannelFrom(S1, CH.officers, THEIRS);
+    await makeGuildRole(other, leader, { roleId: THEIRS, level: "OFFICER" });
+    expect(await hiddenFrom()).toEqual([]);
   });
 });

@@ -315,9 +315,16 @@ function GuildCard({ guild }: { guild: HomeGuild }) {
       <p className="text-sm text-zinc-400">{guild.serverName ? text.serverLabel(guild.serverName) : text.unknownServer}</p>
       <RoleList title={text.leaderRoles} roles={guild.leaderRoles} />
       <RoleList title={text.officerRoles} roles={guild.officerRoles} />
-      <Link to={PAGES.setup} search={{ guild: guild.id }} className={secondaryClass}>
-        {text.editSetup}
-      </Link>
+      <div className="flex flex-wrap gap-2">
+        {guild.canViewRoster && (
+          <Link to={PAGES.roster} search={{ guild: guild.id }} className={secondaryClass}>
+            {text.viewRoster}
+          </Link>
+        )}
+        <Link to={PAGES.setup} search={{ guild: guild.id }} className={secondaryClass}>
+          {text.editSetup}
+        </Link>
+      </div>
     </section>
   );
 }

@@ -4,7 +4,7 @@ import { announce } from "@ready-check/core/changes.js";
 /**
  * The gateway events that change what the site shows about a server (D6):
  * who holds a role, a role's or a member's name, the server's own name or
- * owner. BOT_INTENTS must cover them all (a unit test checks).
+ * owner, or a channel and who may view it. BOT_INTENTS must cover them all (a unit test checks).
  */
 export const SERVER_CHANGE_EVENTS = [
   "guildMemberAdd",
@@ -15,6 +15,10 @@ export const SERVER_CHANGE_EVENTS = [
   "roleDelete",
   "guildUpdate",
   "guildDelete",
+  // A channel's permissions decide setup's warnings about the officer channel.
+  "channelCreate",
+  "channelUpdate",
+  "channelDelete",
 ] as const;
 
 type ServerOf = {

@@ -21,6 +21,11 @@ function ChannelNotes({ channel }: { channel: SetupChannel | null }) {
     <>
       {channel.name === null && <p className="text-amber-200">{T.channelGone}</p>}
       {channel.name !== null && channel.missing.length > 0 && <p className="text-amber-200">{T.cantPostIn(needs(channel))}</p>}
+      {channel.name !== null && !!channel.hiddenFrom?.length && (
+        <p className="text-amber-200">
+          {channel.hiddenFrom.length === 1 ? T.hiddenFromRole(channel.hiddenFrom[0]!.name) : T.hiddenFromRoles(channel.hiddenFrom.map((r) => r.name).join(", "))}
+        </p>
+      )}
       {channel.everyoneCanView && <p className="text-amber-200">{T.everyoneSees}</p>}
     </>
   );

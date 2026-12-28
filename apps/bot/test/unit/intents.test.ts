@@ -16,6 +16,9 @@ const INTENT_FOR: Record<(typeof WATCHED_EVENTS)[number] | (typeof SERVER_CHANGE
   roleDelete: GatewayIntentBits.Guilds,
   guildUpdate: GatewayIntentBits.Guilds,
   guildDelete: GatewayIntentBits.Guilds,
+  channelCreate: GatewayIntentBits.Guilds,
+  channelUpdate: GatewayIntentBits.Guilds,
+  channelDelete: GatewayIntentBits.Guilds,
 };
 
 it.each([...WATCHED_EVENTS, ...SERVER_CHANGE_EVENTS])("asks Discord for %s", (event) => {
