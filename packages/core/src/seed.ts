@@ -2,12 +2,12 @@ import { createHash } from "node:crypto";
 import { prisma } from "./db.js";
 import { authorize, AccessDenied, type Actor, type MemberDirectory } from "./accessControl.js";
 import { withAudit, type AuditEntry, type Tx } from "./audit.js";
-import { claimNamesInGuild, lockPersonCharacters, prepareCharacter } from "./characters.js";
+import { CharacterNameTaken, claimNamesInGuild, lockPersonCharacters, prepareCharacter } from "./characters.js";
 import { GHOST_LOCK_PATH, GHOST_PREFIX, GhostsNotAllowed, ghostsAllowed, isGhostId, withGhosts, type Env } from "./ghosts.js";
 import { guildNameKey } from "./guilds.js";
 import { COOLDOWN_DAYS, requestToJoin } from "./joins.js";
 import { placeInTx } from "./teams.js";
-import { testingRefusal } from "./testDatabase.js";
+import { isTestDatabaseName, testingRefusal } from "./testDatabase.js";
 import { SEED_PLAN, SEED_TEAMS, type SeedPerson, type SeedTeam } from "./seedPool.js";
 
 // E5: builds SEED_PLAN's guild. The 6 pending people ask through E3's own
@@ -39,6 +39,14 @@ export class SeedRunning extends Error {
 /** The person's key already has someone: a run leaves them as they are. */
 class AlreadySeeded extends Error {}
 
+/** A planned character's name is already someone's in this guild; the seed stops there. */
+export class SeedNameTaken extends Error {
+  constructor(readonly characterName: string) {
+    super(`That name is taken in this guild: ${characterName}. The seed stopped there. Rename or remove that character, then run it again.`);
+    this.name = "SeedNameTaken";
+  }
+}
+
 /**
  * Who the planned people are: ghosts (staging), or ordinary people with the
  * browser tests' own Discord ids.
@@ -58,11 +66,20 @@ export function seedGhostId(guildId: string, key: string): string {
   return `${GHOST_PREFIX}${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
 }
 
-/** Whether the seed step may write this person here. Ghosts on staging, or anyone on a local test database. */
-function seedAllowed(discordId: unknown, env: Env, lockPath: string): boolean {
+/**
+ * Whether the seed step may write this person here: ghosts where ghosts are
+ * allowed, or anyone else only on a local test database, checked both from
+ * the environment and from the database the connection is really on.
+ */
+async function seedAllowed(db: Pick<Tx, "$queryRaw">, discordId: unknown, env: Env, lockPath: string): Promise<boolean> {
   if (typeof discordId !== "string" || discordId.length === 0) return false;
   if (isGhostId(discordId)) return ghostsAllowed(env, lockPath);
-  return testingRefusal(env) === undefined;
+  return testingRefusal(env) === undefined && (await onTestDatabase(db));
+}
+
+async function onTestDatabase(db: Pick<Tx, "$queryRaw">): Promise<boolean> {
+  const [row] = await db.$queryRaw<{ name: string }[]>`SELECT current_database() AS "name"`;
+  return row !== undefined && isTestDatabaseName(row.name);
 }
 
 export interface SeedMemberInput {
@@ -81,6 +98,14 @@ export interface SeedMemberInput {
  * a past `now`. Returns the person and the audit entry, `seed.member` (or
  * `seed.person` for someone who will ask), with ids and offsets only.
  * Refuses (SeedNotAllowed) before writing anything unless seedAllowed.
+ *
+ * Characters are written directly rather than through E1's createCharacter,
+ * so there's no 10-character check and no `character.create` audit rows:
+ * the plan is fixed and checked by its tests, and its names still pass
+ * E1's name rules (prepareCharacter). The person's lock comes before the
+ * team row here (placeInTx), the reverse of E2's order; that's safe only
+ * because the person is created in this same transaction, so nobody else
+ * can hold their lock. Don't copy it for existing people.
  */
 export async function seedMemberInTx(
   tx: Tx,
@@ -89,7 +114,7 @@ export async function seedMemberInTx(
   env: Env = process.env,
   lockPath: string = GHOST_LOCK_PATH,
 ): Promise<{ personId: string; entry: AuditEntry }> {
-  if (!seedAllowed(input?.discordId, env, lockPath)) throw new SeedNotAllowed();
+  if (!(await seedAllowed(tx, input?.discordId, env, lockPath))) throw new SeedNotAllowed();
   if (actor.kind !== "person") throw new SeedNotAllowed();
   const by = actor.person.id;
   const { plan, guildId } = input;
@@ -134,7 +159,13 @@ export async function seedMemberInTx(
       ...(plan.status === "DECLINED" ? { mayAskAgainAt: new Date(decidedAt.getTime() + COOLDOWN_DAYS * DAY) } : {}),
     },
   });
-  if (plan.status === "APPROVED") await claimNamesInGuild(tx, person.id, guildId);
+  if (plan.status === "APPROVED") {
+    try {
+      await claimNamesInGuild(tx, person.id, guildId);
+    } catch (err) {
+      throw namedClash(err, (id) => plan.characters[characterIds.indexOf(id)]);
+    }
+  }
 
   const placed: { teamId: string; placeId: string; type: string; placedDaysAgo: number; endedDaysAgo?: number }[] = [];
   const texts: { kind: string; text: string }[] = [];
@@ -194,7 +225,7 @@ export async function seedGuild(
   lockPath: string = GHOST_LOCK_PATH,
 ): Promise<SeedResult> {
   const mode = input.mode ?? { kind: "ghosts" };
-  if (mode.kind === "ghosts" ? !ghostsAllowed(env, lockPath) : testingRefusal(env) !== undefined) {
+  if (mode.kind === "ghosts" ? !ghostsAllowed(env, lockPath) : testingRefusal(env) !== undefined || !(await onTestDatabase(prisma))) {
     throw mode.kind === "ghosts" ? new GhostsNotAllowed() : new SeedNotAllowed();
   }
   if (actor.kind !== "person") throw new AccessDenied("ghosts.manage", "agent-refused");
@@ -206,39 +237,59 @@ export async function seedGuild(
     const discordIdFor = (key: string) => (mode.kind === "ghosts" ? seedGhostId(guild.id, key) : mode.discordIdFor(key));
     const teams = await seedTeams(actor, guild.id);
     let added = 0;
-    const pendingPeople: { plan: SeedPerson; personId: string }[] = [];
     for (const plan of SEED_PLAN) {
+      const discordId = discordIdFor(plan.key);
       try {
-        const { personId } = await withAudit(
+        await withAudit(
           actor,
           (r: { entry: AuditEntry }) => r.entry,
-          (tx) => seedMemberInTx(tx, actor, { guildId: guild.id, discordId: discordIdFor(plan.key), plan, teams }, env, lockPath),
+          (tx) => seedMemberInTx(tx, actor, { guildId: guild.id, discordId, plan, teams }, env, lockPath),
         );
         added++;
-        if (plan.status === "PENDING") pendingPeople.push({ plan, personId });
       } catch (err) {
-        if (!(err instanceof AlreadySeeded) && !isUniqueClash(err)) throw err;
+        if (err instanceof AlreadySeeded) continue;
+        // Only a clash on this key's own person (a race with another run) counts
+        // as already seeded; any other clash stops the run.
+        if (isUniqueClash(err) && (await prisma.person.findUnique({ where: { discordId } }))) continue;
+        throw err;
       }
     }
-    // The pending ones ask for themselves, as anyone would, in plan order.
+    // The pending ones ask for themselves, as anyone would, in plan order:
+    // everyone planned to ask who has no request in this guild yet, so a run
+    // that stopped before they asked is finished by the next.
     const asking = mode.kind === "ghosts" ? withGhosts(directory, env) : directory;
-    for (const { plan, personId } of pendingPeople) {
-      const person = await prisma.person.findUniqueOrThrow({ where: { id: personId } });
-      await requestToJoin(asking, { kind: "person", person }, {
-        guildId: guild.id,
-        fromServerId: input.serverId,
-        commitment: plan.commitment,
-        ...(plan.note ? { note: plan.note } : {}),
-      });
+    let asked = 0;
+    for (const plan of SEED_PLAN.filter((p) => p.status === "PENDING")) {
+      const person = await prisma.person.findUnique({ where: { discordId: discordIdFor(plan.key) } });
+      if (!person || (await prisma.guildMember.findUnique({ where: { guildId_personId: { guildId: guild.id, personId: person.id } } }))) continue;
+      try {
+        await requestToJoin(asking, { kind: "person", person }, {
+          guildId: guild.id,
+          fromServerId: input.serverId,
+          commitment: plan.commitment,
+          ...(plan.note ? { note: plan.note } : {}),
+        });
+      } catch (err) {
+        const characters = await prisma.character.findMany({ where: { personId: person.id } });
+        throw namedClash(err, (id) => characters.find((c) => c.id === id));
+      }
+      asked++;
     }
-    if (added === 0) return { already: true, guildName: guild.name };
+    if (added === 0 && asked === 0) return { already: true, guildName: guild.name };
     return { already: false, guildName: guild.name, added, ...(await seedCounts(guild.id, teams, SEED_PLAN.map((p) => discordIdFor(p.key)))) };
   } finally {
     running.delete(guild.id);
   }
 }
 
-/** Two processes racing on the same key: the loser skips, like AlreadySeeded. */
+/** A character name clash, as SeedNameTaken naming the planned character, or the error as it was. */
+function namedClash(err: unknown, planned: (characterId: string) => { firstName: string; lastName: string } | undefined): unknown {
+  if (!(err instanceof CharacterNameTaken)) return err;
+  const c = planned(err.characterId);
+  return c ? new SeedNameTaken(`${c.firstName} ${c.lastName}`) : err;
+}
+
+/** A unique-index clash (P2002). */
 function isUniqueClash(err: unknown): boolean {
   return typeof err === "object" && err !== null && "code" in err && (err as { code: string }).code === "P2002";
 }

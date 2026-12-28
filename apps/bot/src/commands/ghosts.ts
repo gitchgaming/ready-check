@@ -25,7 +25,7 @@ import {
   type GhostPreset,
 } from "@ready-check/core/ghosts.js";
 import { RoleNotMappable } from "@ready-check/core/guildRoles.js";
-import { SeedRunning, seedGuild, type SeedResult } from "@ready-check/core/seed.js";
+import { SeedNameTaken, SeedRunning, seedGuild, type SeedResult } from "@ready-check/core/seed.js";
 import { memberDirectory } from "../lib/memberDirectory.js";
 import { realPersonFor } from "../lib/people.js";
 import { startActing, stopActing } from "../lib/actingAs.js";
@@ -312,6 +312,7 @@ function errorReply(err: unknown): string | undefined {
   if (err instanceof NotAGhost) return "That ghost isn't here any more. Pick one from the list.";
   // Its own sentence: "A seed is already running for … Try again when it finishes."
   if (err instanceof SeedRunning) return err.message;
+  if (err instanceof SeedNameTaken) return err.message;
   if (err instanceof RangeError) return err.message;
   return undefined;
 }

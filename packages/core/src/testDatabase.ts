@@ -21,3 +21,11 @@ export function testingRefusal(env: NodeJS.ProcessEnv): string | undefined {
   if (!(TEST_DATABASE_NAMES as readonly string[]).includes(name)) return "the database isn't a test database";
   return undefined;
 }
+
+/** The prefix of Vitest's per-file copies of ready_check_test (test/databasePerFile.ts). */
+const PER_FILE_PREFIX = "ready_check_test_f_";
+
+/** Whether the database a connection is really on is a test database, by its own name. */
+export function isTestDatabaseName(name: string): boolean {
+  return (TEST_DATABASE_NAMES as readonly string[]).includes(name) || name.startsWith(PER_FILE_PREFIX);
+}

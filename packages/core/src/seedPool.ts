@@ -288,7 +288,7 @@ function build(): SeedPerson[] {
       characters: [main],
       places:
         i === 3
-          ? [{ team: "Main Raid", type: "RAIDER", placedDaysAgo: 30, characters: [0], main: 0, ended: { daysAgo: 6, reason: "Moved to another guild's raid times." } }]
+          ? [{ team: "Main Raid", type: "RAIDER", placedDaysAgo: 30, characters: [0], main: 0, ended: { daysAgo: 6, reason: "Raid times no longer work for them." } }]
           : [],
       ...(i === 2 ? { leftDiscord: true } : {}),
     }),
