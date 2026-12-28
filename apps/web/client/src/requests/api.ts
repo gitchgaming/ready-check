@@ -30,7 +30,7 @@ export type Declined = { status: "DECLINED"; askAgain: "week" | "now"; ghost: bo
 /** A decision's answer: done, refused with one of core's codes, or the site's own refusals. */
 export type DecisionResult<T> =
   | { status: "ok"; data: T }
-  | { status: "refused"; code: string; by?: string; decided?: string }
+  | { status: "refused"; code: string; by?: string; decided?: string; main?: string; team?: string }
   | { status: "signedOut" }
   | { status: "closed"; reason: ClosedReason }
   | { status: "busy"; retryAfter: number }
@@ -48,13 +48,16 @@ async function decide<T>(guildId: string, memberId: string, action: "approve" | 
   } catch {
     return { status: "unreachable" };
   }
-  const json = (await res.json().catch(() => ({}))) as { error?: string; reason?: string; by?: string; status?: string };
+  const json = (await res.json().catch(() => ({}))) as { error?: string; reason?: string; by?: string; status?: string; main?: string; team?: string };
   if (res.status === 401) return { status: "signedOut" };
   if (res.status === 429) return { status: "busy", retryAfter: retryAfterSeconds(res) };
   if (res.status === 403 && json.error === "not_allowed") return { status: "closed", reason: (json.reason as ClosedReason | undefined) ?? "not_allowed" };
   if (!res.ok) {
     if (typeof json.error !== "string") return { status: "unreachable" };
-    return { status: "refused", code: json.error, ...(json.by ? { by: json.by } : {}), ...(json.status ? { decided: json.status } : {}) };
+    return { status: "refused", code: json.error, ...(json.by ? { by: json.by } : {}), ...(json.status ? { decided: json.status } : {}),
+      ...(typeof json.main === "string" ? { main: json.main } : {}),
+      ...(typeof json.team === "string" ? { team: json.team } : {}),
+    };
   }
   // The stream will echo this change; it's this page's own (D6).
   noteOwnChange(guildId);

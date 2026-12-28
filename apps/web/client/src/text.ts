@@ -83,7 +83,10 @@ export const text = {
     declined: (name: string, now: boolean, ghost: boolean) =>
       `${name} declined.${now ? " They can ask again straight away." : ""}${ghost ? "" : " We'll let them know."}`,
     /** Every code in core's DECISION_REFUSALS; the bot's REQ_TEXT.refusal says the same. */
-    refusal: (code: string, { by, status }: { by?: string | undefined; status?: string | undefined } = {}): string => {
+    refusal: (
+      code: string,
+      { by, status, main, team }: { by?: string | undefined; status?: string | undefined; main?: string | undefined; team?: string | undefined } = {},
+    ): string => {
       switch (code) {
         case "already_decided":
           return `${by ?? "An officer"} already ${status === "DECLINED" ? "declined" : "approved"} them.`;
@@ -107,6 +110,8 @@ export const text = {
           return "They have no characters to place. Approve with No team yet.";
         case "freelancer_no_team":
           return "Freelancers aren't placed on a team. Pick No team yet.";
+        case "main_elsewhere":
+          return `${main ?? "Their main"} is already the main on ${team ?? "another team"}. Approve with No team yet, then place them with another character.`;
         case "bad_reason":
           return "Reason: at most 200 characters, with no hidden characters.";
         default:

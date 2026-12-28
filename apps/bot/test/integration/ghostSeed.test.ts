@@ -70,7 +70,7 @@ describe("/ghosts seed", () => {
     await prisma.guild.update({ where: { id: guild.id }, data: { alertsChannelId: OFFICERS_CHANNEL } });
     const i = await seedCommand();
     expect(replyText(i)).toBe(
-      `👻 Added 62 test people to **Ascend**: 39 on Main Raid, 9 on Alt Raid, 7 Freelancers for the whole guild, 4 with no team. 6 join requests were posted in <#${OFFICERS_CHANNEL}>. \`/ghosts remove\` takes it all away.`,
+      `👻 Added 62 test people to **Ascend**: 39 on Main Raid, 9 on Alt Raid, 7 guild Freelancers, 4 with no team. 6 join requests were posted in <#${OFFICERS_CHANNEL}>. \`/ghosts remove\` takes it all away.`,
     );
     expect(officers.sent).toHaveLength(6);
     expect(dmsOf(client as never).size).toBe(0);
@@ -103,7 +103,7 @@ describe("/ghosts seed", () => {
 describe("seedReply", () => {
   it("says one request in the singular", () => {
     expect(seedReply({ already: false, guildName: "A_b", added: 1, mainRaid: 0, altRaid: 0, freelancers: 0, noTeam: 0, pending: 1 }, "1")).toBe(
-      "👻 Added 1 test people to **A\\_b**: 0 on Main Raid, 0 on Alt Raid, 0 Freelancers for the whole guild, 0 with no team. 1 join request was posted in <#1>. `/ghosts remove` takes it all away.",
+      "👻 Added 1 test people to **A\\_b**: 0 on Main Raid, 0 on Alt Raid, 0 guild Freelancers, 0 with no team. 1 join request was posted in <#1>. `/ghosts remove` takes it all away.",
     );
   });
 });

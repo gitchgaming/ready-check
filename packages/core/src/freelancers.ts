@@ -85,6 +85,8 @@ export async function endFreelancer(directory: MemberDirectory, actor: Actor, gu
   const by = actorPersonId(actor);
   await audited(actor, async (tx) => {
     const first = await tx.guildFreelancer.findUniqueOrThrow({ where: { id } });
+    // Guild row first, as add and restore take it, then the person.
+    await lockGuildShare(tx, first.guildId);
     await lockPersonCharacters(tx, first.personId);
     const row = await tx.guildFreelancer.findUniqueOrThrow({ where: { id } });
     if (row.endedAt) throw new NothingToChange(undefined);

@@ -152,6 +152,8 @@ export const DECISION_REFUSALS = [
   "no_characters",
   // Feature 3: a Freelancer belongs to the guild, so approving as one names no team.
   "freelancer_no_team",
+  // Their oldest character, which approving onto a team makes the main, is the main on another of the guild's teams.
+  "main_elsewhere",
   "bad_reason",
   "bad_request",
 ] as const;
@@ -162,6 +164,9 @@ export interface DecisionRefusal {
   status?: "APPROVED" | "DECLINED";
   /** For already_decided: the deciding officer's name, unless they were forgotten. */
   by?: string;
+  /** For main_elsewhere: the character's full name, and the team where it's the main (both in this guild). */
+  main?: string;
+  team?: string;
 }
 
 /** A decision's refusal as a code, with who decided; undefined for anything else (access refusals included). */
@@ -184,7 +189,11 @@ export async function decisionRefusal(err: unknown): Promise<DecisionRefusal | u
   if (err instanceof InvalidRoster) return { code: "no_characters" };
   if (err instanceof InvalidReason) return { code: "bad_reason" };
   if (err instanceof FreelancerNoTeam) return { code: "freelancer_no_team" };
-  if (err instanceof InvalidPlaceType || err instanceof InvalidDecision || err instanceof MainElsewhere) return { code: "bad_request" };
+  if (err instanceof MainElsewhere) {
+    const c = await prisma.character.findUnique({ where: { id: err.characterId }, select: { firstName: true, lastName: true } });
+    return { code: "main_elsewhere", ...(c ? { main: `${c.firstName} ${c.lastName}` } : {}), team: err.teamName };
+  }
+  if (err instanceof InvalidPlaceType || err instanceof InvalidDecision) return { code: "bad_request" };
   return undefined;
 }
 

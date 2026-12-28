@@ -20,6 +20,8 @@ const CONTRACT_CODES = [
   "no_characters",
   // Feature 3 (guild-freelancers-contract.md): approving as Freelancer names no team.
   "freelancer_no_team",
+  // Freelancer follow-ups (from the PR 86 reviews): a main used on another team, said plainly.
+  "main_elsewhere",
   "bad_reason",
   "bad_request",
 ] as const;
@@ -54,5 +56,12 @@ describe("decision refusals", () => {
 
   it("a name with Markdown isn't formatted in Discord", () => {
     expect(bot("already_decided", "**Bold**_x_", "APPROVED")).not.toMatch(/(^|[^\\])\*\*Bold/);
+  });
+
+  it("main_elsewhere names the character and the team, and says what to do, on both doors", () => {
+    const words = "Healbot Stormborn is already the main on Alt Raid. Approve with No team yet, then place them with another character.";
+    expect((text.requests.refusal as any)("main_elsewhere", { main: "Healbot Stormborn", team: "Alt Raid" })).toBe(words);
+    expect((REQ_TEXT.refusal as any)("main_elsewhere", { main: "Healbot Stormborn", team: "Alt Raid" })).toBe(words);
+    expect((REQ_TEXT.refusal as any)("main_elsewhere", { main: "A", team: "**Raid**" })).not.toMatch(/(^|[^\\])\*\*Raid/);
   });
 });
