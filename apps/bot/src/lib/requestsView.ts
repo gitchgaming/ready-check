@@ -35,7 +35,7 @@ export const REQ_LIST_TEXT = {
   place: { RAIDER: "Raider", TRIAL: "Trial", FREE_LANCER: "Freelancer" } as const,
   /** The site's text.requests.approved, with a Discord timestamp for the review date. */
   approved: (name: string, place: string, team: string | null, review: string | null, ghost: boolean) =>
-    `${name} approved as ${place}${team ? ` on ${team}` : ", no team yet"}${review ? `, review ${review}` : ""}.${ghost ? "" : " We'll let them know."}`,
+    `${name} approved as ${place}${team ? ` on ${team}` : place === "Freelancer" ? "" : ", no team yet"}${review ? `, review ${review}` : ""}.${ghost ? "" : " We'll let them know."}`,
   declined: (name: string, now: boolean, ghost: boolean) =>
     `${name} declined.${now ? " They can ask again straight away." : ""}${ghost ? "" : " We'll let them know."}`,
   pickGuild: "Pick a guild",

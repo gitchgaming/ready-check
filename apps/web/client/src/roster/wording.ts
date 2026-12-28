@@ -11,6 +11,11 @@ export function summaryLine(counts: TeamCounts, teamName: string): string {
   return counts.raiders + counts.trials + counts.freelancers === 0 ? T.empty(teamName) : T.summary(counts.raiders, counts.trials, counts.freelancers);
 }
 
+/** "Also Raider on Alt Raid (Healbot Stormborn)": a place on another of the guild's teams (feature 3). */
+export function alsoOnLine(a: { type: "RAIDER" | "TRIAL" | "FREE_LANCER"; teamName: string; mainName: string | null }): string {
+  return T.alsoOn(text.requests.place[a.type], a.teamName, a.mainName);
+}
+
 /** "Trial, week N": whole weeks since the place started, plus one; a start in the future (clock skew) is week 1. */
 export function trialWeek(addedAt: Date | string, now: Date): string {
   const days = Math.floor((now.getTime() - new Date(addedAt).getTime()) / DAY);

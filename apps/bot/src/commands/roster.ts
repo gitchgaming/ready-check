@@ -51,7 +51,8 @@ async function visibleTeams(directory: MemberDirectory, actor: Actor, serverId: 
   }
   const several = guilds.length > 1;
   for (const t of teams) {
-    const people = t.counts.raiders + t.counts.trials + t.counts.freelancers;
+    // The team's own people; the guild's Freelancers belong to every team (feature 3).
+    const people = t.counts.raiders + t.counts.trials;
     t.label = `${t.label} (${people})${several ? ` · ${t.guildName}` : ""}`;
   }
   return { teams, refusal: allowed ? undefined : (refusal ?? "officersOnly"), anyGuild: guilds.length > 0 };

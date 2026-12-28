@@ -17,10 +17,16 @@ export type RosterCharacter = {
   isMain: boolean;
 };
 export type RosterPlace = {
-  teamMemberId: string;
+  /** Null for a guild Freelancer with no place on this team (feature 3). */
+  teamMemberId: string | null;
+  guildFreelancerId: string | null;
   personId: string;
   displayName: string;
   type: PlaceType;
+  /** A guild Freelancer listed here without a place on this team. */
+  freelancer: boolean;
+  /** Their places on the guild's other teams. */
+  alsoOn: { type: PlaceType; teamName: string; mainName: string | null }[];
   addedAt: string;
   reviewBy: string | null;
   reviewDue: boolean;

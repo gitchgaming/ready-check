@@ -30,10 +30,10 @@ type Char = RosterEntry["characters"][number];
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-/** "34 Raiders · 5 Trials · 3 Freelancers", or "No one on <team> yet." */
+/** "34 Raiders · 5 Trials · 8 guild Freelancers", or "No one on <team> yet." */
 export function summaryLine(c: Counts, teamName: string): string {
   if (c.raiders + c.trials + c.freelancers === 0) return `No one on ${teamName} yet.`;
-  return [c.raiders && plural(c.raiders, "Raider", "Raiders"), c.trials && plural(c.trials, "Trial", "Trials"), c.freelancers && plural(c.freelancers, "Freelancer", "Freelancers")]
+  return [c.raiders && plural(c.raiders, "Raider", "Raiders"), c.trials && plural(c.trials, "Trial", "Trials"), c.freelancers && plural(c.freelancers, "guild Freelancer", "guild Freelancers")]
     .filter(Boolean)
     .join(" · ");
 }
@@ -44,6 +44,14 @@ export function rolesLine(roles: (Char["mainRole"] | null)[]): string {
   return [n("TANK") && plural(n("TANK"), "Tank", "Tanks"), n("HEALER") && plural(n("HEALER"), "Healer", "Healers"), n("DAMAGE") && `${n("DAMAGE")} Damage`]
     .filter(Boolean)
     .join(" · ");
+}
+
+export const FREELANCERS_LINE = "Freelancers can join any of the guild's teams.";
+const PLACE_NAME = { RAIDER: "Raider", TRIAL: "Trial", FREE_LANCER: "Freelancer" } as const;
+
+/** "Also Raider on Alt Raid (Healbot Stormborn)": a place on another of the guild's teams (feature 3). */
+export function alsoOnLine(a: { type: keyof typeof PLACE_NAME; teamName: string; mainName: string | null }): string {
+  return `Also ${PLACE_NAME[a.type]} on ${a.teamName}${a.mainName ? ` (${a.mainName})` : ""}`;
 }
 
 /** "Trial, week N": whole weeks since the place started, plus one; a start in the future is week 1. */
@@ -89,9 +97,9 @@ function personLines(e: RosterEntry, now: Date, shared: Set<string>): string {
   if (main.off) parts.push(`off-spec ${main.off}`);
   if (e.type === "TRIAL") parts.push(trialWeek(e.addedAt, now));
   if (e.reviewDue) parts.push("**⚠ Review due**");
-  if (e.type === "FREE_LANCER") parts.push("Freelancer");
   const alts = e.characters.filter((c) => c !== main).map((alt) => `↳ ${escapeMarkdown(altLine(alt, main, { className: CLASS_NAME[alt.class], fullMain: shared.has(main.firstName) }))}`);
-  return [parts.join(" · "), ...alts].join("\n");
+  const also = (e.alsoOn ?? []).map((a) => `-# ${escapeMarkdown(alsoOnLine(a))}`);
+  return [parts.join(" · "), ...alts, ...also].join("\n");
 }
 
 export type RosterTeam = { id: string; name: string; guildName: string; counts: Counts };
@@ -104,7 +112,9 @@ export type RosterTeam = { id: string; name: string; guildName: string; counts: 
 /** The lines at the top of every page: the team, the summary and the roles. */
 export function rosterHeader(team: RosterTeam, entries: RosterEntry[]): string {
   const header = [`**${escapeMarkdown(team.name)}** · ${escapeMarkdown(team.guildName)}`, summaryLine(team.counts, escapeMarkdown(team.name))];
-  if (entries.length) header.push(rolesLine(entries.map((e) => mainOf(e)?.mainRole ?? null)));
+  // Roles count the team's own places; the guild's Freelancers aren't on it.
+  const placed = entries.filter((e) => !e.freelancer);
+  if (placed.length) header.push(rolesLine(placed.map((e) => mainOf(e)?.mainRole ?? null)));
   return header.join("\n");
 }
 
@@ -131,7 +141,8 @@ export function rosterPages(team: RosterTeam, entries: RosterEntry[], now: Date)
     // Within Trials, review-due people first (getRoster's A to Z otherwise).
     const group = entries.filter((e) => e.type === type).sort((a, b) => Number(b.reviewDue) - Number(a.reviewDue));
     if (group.length === 0) continue;
-    const title = `**${heading} (${group.length})**`;
+    // Feature 3: the guild's Freelancers say what they are under their heading.
+    const title = type === "FREE_LANCER" ? `**${heading} (${group.length})**\n${FREELANCERS_LINE}` : `**${heading} (${group.length})**`;
     let headingOnPage = false;
     for (const e of group) {
       const lines = personLines(e, now, shared);

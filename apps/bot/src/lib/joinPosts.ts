@@ -78,9 +78,11 @@ const placeText = (r: RequestForPost) =>
 function decisionLine(r: RequestForPost, dmFailed: boolean): string | undefined {
   let line: string;
   if (r.status === "PENDING") return undefined;
-  if (r.status === "APPROVED" && r.auto) line = `**Approved automatically** · ${placeText(r)} · no team yet`;
+  // Feature 3: a Freelancer belongs to the guild, so "no team yet" is only for Raiders and Trials.
+  const where = r.decidedTeam || r.decidedType === "FREE_LANCER" ? placeText(r) : `${placeText(r)} · no team yet`;
+  if (r.status === "APPROVED" && r.auto) line = `**Approved automatically** · ${where}`;
   else if (r.status === "APPROVED") {
-    line = `**Approved** by ${r.decidedBy ? named(r.decidedBy) : "an officer"} · ${r.decidedTeam ? placeText(r) : `${placeText(r)} · no team yet`}`;
+    line = `**Approved** by ${r.decidedBy ? named(r.decidedBy) : "an officer"} · ${where}`;
   } else if (r.status === "DECLINED") line = `**Declined** by ${r.decidedBy ? named(r.decidedBy) : "an officer"}`;
   else if (r.status === "WITHDRAWN") line = "**They withdrew their request.**";
   else line = "**No longer waiting**";
@@ -143,7 +145,9 @@ export function outcomeText(r: RequestForPost): string | undefined {
   if (r.status === "APPROVED") {
     const where = r.decidedTeam
       ? `You're in ${guild}. An officer placed you as a ${placeText(r)}.`
-      : `You're in ${guild}${r.decidedType ? ` as a ${TYPE_LABELS[r.decidedType]}` : ""}. An officer will place you on a team soon.`;
+      : r.decidedType === "FREE_LANCER"
+        ? `You're in ${guild} as a Freelancer. Freelancers can join any of the guild's teams.`
+        : `You're in ${guild}${r.decidedType ? ` as a ${TYPE_LABELS[r.decidedType]}` : ""}. An officer will place you on a team soon.`;
     return `${where}\nSay hi in the server, and add your alts with /profile (coming soon).`;
   }
   if (r.status === "DECLINED") {
