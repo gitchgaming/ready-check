@@ -13,13 +13,13 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@ready-check/core/db.js";
 import { AccessDenied } from "@ready-check/core/accessControl.js";
-import { cleanCharacterName, characterNameKey } from "@ready-check/core/characters.js";
+import { claimNamesInGuild, cleanCharacterName, characterNameKey } from "@ready-check/core/characters.js";
 import { GhostsNotAllowed, removeGhosts } from "@ready-check/core/ghosts.js";
 import { endPlace, removeFromGuild } from "@ready-check/core/teams.js";
 import { SPECS } from "@ready-check/core/specs.js";
 import { SEED_PLAN } from "@ready-check/core/seedPool.js";
 import { SeedNotAllowed, SeedRunning, seedGuild, seedMemberInTx } from "@ready-check/core/seed.js";
-import { makeForeverTeam, makeTeamMember } from "../../../../../test/forever.js";
+import { makeCharacter, makeForeverTeam, makeTeamMember } from "../../../../../test/forever.js";
 import { NOT_ALLOWED, PRODUCTION, SERVER, STAGING, buildGhostWorld, ghostRowCount, realRows, type GhostWorld } from "../ghosts/setup.js";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -365,5 +365,16 @@ describe("/ghosts remove after a seed", () => {
     await seed();
     await remove();
     expect(await realRows()).toEqual(before);
+  });
+});
+
+// ---------------------------------------------------------------- a clash with a real person's name
+
+describe("a planned name a real member already has", () => {
+  it("stops with the reason, never silently drops that seeded person", async () => {
+    await makeCharacter(world.member, { firstName: "Eldra", lastName: "Sunfall", nameKey: characterNameKey("Eldra", "Sunfall") });
+    await prisma.$transaction((tx) => claimNamesInGuild(tx, world.member.id, world.guild.id));
+    // It stops with the reason rather than leaving a planned person out.
+    await expect(seed()).rejects.toThrow(/That name is taken in this guild/);
   });
 });
