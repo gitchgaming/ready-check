@@ -118,19 +118,26 @@ describe("a run", () => {
     const main = await active((await team("Main Raid")).id);
     const alt = await active((await team("Alt Raid")).id);
     const of = (rows: typeof main, t: string) => rows.filter((r) => r.type === t).length;
-    expect([of(main, "RAIDER"), of(main, "TRIAL"), of(main, "FREE_LANCER")]).toEqual([34, 5, 3]);
-    expect([of(alt, "RAIDER"), of(alt, "TRIAL"), of(alt, "FREE_LANCER")]).toEqual([8, 1, 4]);
-    // Overlaps: 3 Main Raid Freelancers are Alt Raid Raiders; 1 Main Raid Raider each among Alt's Raiders and Freelancers.
+    // Feature 3 (adjusted): Freelancers belong to the guild, so no team place is FREE_LANCER.
+    expect([of(main, "RAIDER"), of(main, "TRIAL"), of(main, "FREE_LANCER")]).toEqual([34, 5, 0]);
+    expect([of(alt, "RAIDER"), of(alt, "TRIAL"), of(alt, "FREE_LANCER")]).toEqual([8, 1, 0]);
+    // Overlaps: 1 Main Raid Raider is an Alt Raid Raider too.
     const mainIds = new Set(main.map((r) => r.personId));
-    expect(alt.filter((r) => mainIds.has(r.personId))).toHaveLength(5);
-    expect(new Set(alt.map((r) => r.personId)).size).toBe(13);
+    expect(alt.filter((r) => mainIds.has(r.personId))).toHaveLength(1);
+    expect(new Set(alt.map((r) => r.personId)).size).toBe(9);
+    // 7 guild Freelancers: 1 Main Raid Raider, 3 Alt Raid Raiders and 3 on no team.
+    const freelancers = await prisma.guildFreelancer.findMany({ where: { guildId: world.guild.id, endedAt: null } });
+    expect(freelancers).toHaveLength(7);
+    const ids = new Set(freelancers.map((f) => f.personId));
+    expect(main.filter((r) => ids.has(r.personId))).toHaveLength(1);
+    expect(alt.filter((r) => ids.has(r.personId))).toHaveLength(3);
   });
 
   it("reuses a team the guild already has, ignoring capitals", async () => {
     const mine = await makeForeverTeam(world.guild, { name: "main raid" });
     await seed();
     expect(await prisma.team.count({ where: { guildId: world.guild.id, nameKey: "main raid", removedAt: null } })).toBe(1);
-    expect((await active(mine.id)).length).toBe(42);
+    expect((await active(mine.id)).length).toBe(39);
   });
 
   it("dates the Trials: due 12 and 3 days ago and later today on Main Raid, 5 days ago on Alt Raid, one with none", async () => {
@@ -224,7 +231,7 @@ describe("a run", () => {
   });
 
   it("replies with the counts", async () => {
-    expect(await seed()).toMatchObject({ added: 62, mainRaid: 42, altRaid: 13, noTeam: 4, pending: 6 });
+    expect(await seed()).toMatchObject({ added: 62, mainRaid: 39, altRaid: 9, freelancers: 7, noTeam: 4, pending: 6 });
   });
 });
 
@@ -242,7 +249,8 @@ describe("audit", () => {
       expect(JSON.stringify(r.change)).toContain("askedDaysAgo");
     }
     const placed = rows.filter((r) => JSON.stringify(r.change).includes("placedDaysAgo"));
-    expect(placed.length).toBeGreaterThanOrEqual(50);
+    // Feature 3 (adjusted): the 3 guild Freelancers on no team have no place.
+    expect(placed.length).toBeGreaterThanOrEqual(47);
   });
 
   it("each pending request is by its own person", async () => {

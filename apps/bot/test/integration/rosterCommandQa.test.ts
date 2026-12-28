@@ -139,8 +139,9 @@ describe("picker", () => {
   it("lists this server's teams for an officer, in the order they were made, with counts, valued by id", async () => {
     const choices = await picker(OFFICER);
     expect(choices).toEqual([
-      { name: "Main Raid (42)", value: mainRaid.id },
-      { name: "Alt Raid (13)", value: altRaid.id },
+      // Feature 3 (adjusted): the team's own Raiders and Trials.
+      { name: "Main Raid (39)", value: mainRaid.id },
+      { name: "Alt Raid (9)", value: altRaid.id },
     ]);
   });
 
@@ -163,7 +164,7 @@ describe("picker", () => {
     for (let n = 0; n < 30; n++) await makeForeverTeam(guild, { name: `Team ${String(n).padStart(2, "0")}` });
     const choices = await picker(OFFICER);
     expect(choices).toHaveLength(25);
-    expect(choices.slice(0, 3).map((c) => c.name)).toEqual(["Main Raid (42)", "Alt Raid (13)", "Team 00 (0)"]);
+    expect(choices.slice(0, 3).map((c) => c.name)).toEqual(["Main Raid (39)", "Alt Raid (9)", "Team 00 (0)"]);
   });
 
   it("adds the guild's name when the server has more than one guild", async () => {
@@ -172,7 +173,7 @@ describe("picker", () => {
     await makeGuildMember(other, officerPerson);
     await makeForeverTeam(other, { name: "Bench" });
     const names = (await picker(OFFICER)).map((c) => c.name);
-    expect(names).toContain("Main Raid (42) · Ascend");
+    expect(names).toContain("Main Raid (39) · Ascend");
     expect(names).toContain("Bench (0) · Bravo");
   });
 
@@ -194,19 +195,20 @@ describe("the command", () => {
     const pages = await allPages(mainRaid.id);
     const first = text(pages[0]);
     expect(first).toMatch(/\*\*Main Raid\*\* · Ascend/);
-    expect(first).toContain("34 Raiders · 5 Trials · 3 Freelancers");
+    expect(first).toContain("34 Raiders · 5 Trials · 6 guild Freelancers");
     expect(first).toMatch(/\d+ Tanks? · \d+ Healers? · \d+ Damage/);
     const all = pages.map(text).join("\n");
     const at = (s: string) => all.indexOf(s);
     expect(at("Raiders (34)")).toBeGreaterThan(-1);
     expect(at("Raiders (34)")).toBeLessThan(at("Trials (5)"));
-    expect(at("Trials (5)")).toBeLessThan(at("Freelancers (3)"));
+    expect(at("Trials (5)")).toBeLessThan(at("Freelancers (6)"));
   });
 
   it("the roles line adds up to the team's headcount, counted from each main", async () => {
     const first = text((await run(OFFICER, mainRaid.id)).replies[0]);
     const [, t, h, d] = /(\d+) Tanks? · (\d+) Healers? · (\d+) Damage/.exec(first)!;
-    expect(Number(t) + Number(h) + Number(d)).toBe(42);
+    // Feature 3 (adjusted): the team's own places; the guild's Freelancers aren't counted.
+    expect(Number(t) + Number(h) + Number(d)).toBe(39);
   });
 
   it("puts review-due Trials first, and marks them", async () => {

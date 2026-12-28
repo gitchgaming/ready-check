@@ -10,13 +10,13 @@ test("the menu opens Roster on Main Raid, a team can be picked, and a reload kee
   await menu.getByRole("link", { name: "Roster" }).click();
   await expect(menu.getByRole("link", { name: "Roster" })).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("heading", { name: "Main Raid", level: 3 })).toBeVisible();
-  await expect(page.getByText("34 Raiders · 5 Trials · 3 Freelancers")).toBeVisible();
+  await expect(page.getByText("34 Raiders · 5 Trials · 6 guild Freelancers")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Trials (5)" })).toBeVisible();
   await expect(page.getByText("Review due").first()).toBeVisible();
 
-  await page.getByLabel("Team").selectOption({ label: "Alt Raid (13)" });
+  await page.getByLabel("Team").selectOption({ label: "Alt Raid (9)" });
   await expect(page).toHaveURL(/team=/);
-  await expect(page.getByText("8 Raiders · 1 Trial · 4 Freelancers")).toBeVisible();
+  await expect(page.getByText("8 Raiders · 1 Trial · 4 guild Freelancers")).toBeVisible();
   await page.reload();
   await expect(page.getByRole("heading", { name: "Alt Raid", level: 3 })).toBeVisible();
 });
@@ -24,12 +24,28 @@ test("the menu opens Roster on Main Raid, a team can be picked, and a reload kee
 test("a place added elsewhere shows by itself, without moving focus", async ({ page, request, baseURL }) => {
   await reset(request, baseURL!);
   await signInAs(page, "officer", "/roster");
-  await page.getByLabel("Team").selectOption({ label: "Alt Raid (13)" });
-  await expect(page.getByText("8 Raiders · 1 Trial · 4 Freelancers")).toBeVisible();
+  await page.getByLabel("Team").selectOption({ label: "Alt Raid (9)" });
+  await expect(page.getByText("8 Raiders · 1 Trial · 4 guild Freelancers")).toBeVisible();
   await page.getByLabel("Team").focus();
   await discord(request, baseURL!, { op: "placeOnAltRaid" });
-  await expect(page.getByText("9 Raiders · 1 Trial · 4 Freelancers")).toBeVisible({ timeout: 4000 });
+  await expect(page.getByText("9 Raiders · 1 Trial · 4 guild Freelancers")).toBeVisible({ timeout: 4000 });
   await expect(page.getByLabel("Team")).toBeFocused();
+});
+
+// Feature 3: the guild's Freelancers, last on every team, folded with their count.
+test("the guild's Freelancers are last on every team, folded, and open to show who and where else they raid", async ({ page, request, baseURL }) => {
+  await reset(request, baseURL!);
+  await signInAs(page, "officer", "/roster");
+  const fold = page.locator("details").filter({ has: page.locator("summary", { hasText: "Freelancers (6)" }) });
+  await expect(fold).toBeVisible();
+  await expect(fold).not.toHaveAttribute("open", "");
+  await expect(fold.getByText("Freelancers can join any of the guild's teams.")).toBeHidden();
+  await fold.locator("summary").click();
+  await expect(fold.getByText("Freelancers can join any of the guild's teams.")).toBeVisible();
+  await expect(fold.getByText(/^Also Raider on Alt Raid \(/).first()).toBeVisible();
+  await expect(fold.locator("li")).toHaveCount(6);
+  await page.getByLabel("Team").selectOption({ label: "Alt Raid (9)" });
+  await expect(page.locator("summary", { hasText: "Freelancers (4)" })).toBeVisible();
 });
 
 test("the owner who's no officer has no Roster in the menu, and the page says why", async ({ page, request, baseURL }) => {

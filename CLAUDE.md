@@ -145,7 +145,8 @@ Vite 8 with Tailwind 4, in the bot's own process.
   `claimNamesInGuild`/`releaseNamesInGuild` under a per-person lock), `teams.ts` (E2:
   teams, places as Raider, Trial or Freelancer, roster characters, a
   Trial's review date, `removeFromGuild`, and the roster page's reads
-  `listTeams`/`getRoster`), `joins.ts` (E3: `requestToJoin`,
+  `listTeams`/`getRoster`), `freelancers.ts` (feature 3: guild Freelancer places,
+  `addFreelancer`, `endFreelancer`, `restoreFreelancer`), `joins.ts` (E3: `requestToJoin`,
   `withdrawRequest`, `joinState` and the requests page's
   `listJoinRequests`, oldest first; E4's `approveRequest`, `declineRequest`,
   `markOutcomeSeen`, and the bot post's system-job helpers
@@ -263,6 +264,32 @@ Vite 8 with Tailwind 4, in the bot's own process.
   touches Discord roles. The agent may not remove people or teams
   (`member.remove`, `team.remove` in `AGENT_REFUSED`). Ghosts are placed
   through `placeGhostInTx`, which refuses real people.
+- **Guild Freelancers** (feature 3, `freelancers.ts`,
+  `/mnt/project-files/rework/guild-freelancers-contract.md`). A Freelancer
+  belongs to the guild, not a team: one active `GuildFreelancer` row per
+  person and guild (`addedById` null means Ready Check), ended rows kept,
+  behind `freelancer.manage` (officers; the agent is refused). A team
+  place is only Raider or Trial (`InvalidPlaceType`; rule
+  `team_member_not_freelancer`), and a character is the active roster main
+  on at most one team of a guild (`RosterCharacter.guildId`, rule
+  `roster_main_per_guild`; `MainElsewhere` with the team's name, from the
+  check after the person's lock or that index's P2002 only). Approving as
+  Freelancer makes the guild place, and with a team is refused
+  (`freelancer_no_team`; Discord offers "Approve as Freelancer",
+  `rc-req:approve-free:`); auto-approve makes one too. Placing a guild
+  Freelancer on a team keeps their guild place (feature 4 adds the
+  choice). `removeFromGuild` ends it, and `restoreTeam` switches a main
+  that's the main elsewhere to a free character or leaves the person out,
+  and says who. Rosters list the guild's Freelancers not placed on the team
+  last (folded on the site), with `alsoOn` for this guild's other teams;
+  `listTeams`' `freelancers` counts them, and a team's own headcount is
+  Raiders and Trials. Lock order: guild row, then teams in sorted order,
+  then the person, then the rows; every Freelancer check and write comes
+  after the person's lock. Migration `20261228010000_guild_freelancers`
+  moved Freelancer team places to the guild and cleaned up duplicate mains
+  through two owner-only SQL functions (`freelancers_move_to_guild`,
+  `freelancers_cleanup_duplicate_mains`), tested in
+  `test/integration/schema/freelancerMigration.test.ts`.
 - **Asking to join** (E3, `joins.ts`, `commands/join.ts`). Only a visitor
   (never joined, declined, left, withdrawn or removed; not forgotten) asks,
   with their live characters, or their first one made in the same

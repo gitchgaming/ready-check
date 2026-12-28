@@ -426,7 +426,8 @@ function ApprovePanel({
 
   const submit = async () => {
     setBusy(true);
-    const result = await approve(guildId, card, type, chosen && list.some((t) => t.id === chosen) ? chosen : null);
+    // Feature 3: a Freelancer belongs to the guild, so no team is sent.
+    const result = await approve(guildId, card, type, type !== "FREE_LANCER" && chosen && list.some((t) => t.id === chosen) ? chosen : null);
     setBusy(false);
     if (result.status === "signedOut") return control.signedOut();
     if (result.status === "ok") {
@@ -462,6 +463,7 @@ function ApprovePanel({
             </label>
           ))}
         </fieldset>
+        {type !== "FREE_LANCER" && (
         <div className="flex flex-col gap-1">
           <label htmlFor={teamId} className="text-sm text-zinc-300">
             {T.teamLabel}
@@ -483,6 +485,7 @@ function ApprovePanel({
             ))}
           </select>
         </div>
+        )}
         <SubmitRow busy={busy} refusal={refusal?.text} final={refusal?.final ?? false} submitLabel={T.approve(first)} onCancel={close} />
       </form>
     </PanelFrame>

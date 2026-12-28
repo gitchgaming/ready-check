@@ -92,15 +92,17 @@ export function makeTeamMember(teamId: string, personId: string, data: { endedAt
 }
 
 /** One of a team member's characters on the team's roster. */
-export function addToRoster(
+export async function addToRoster(
   member: { id: string; teamId: string; personId: string },
   characterId: string,
   data: { isMain?: boolean; endedAt?: Date } = {},
 ) {
+  const team = await prisma.team.findUniqueOrThrow({ where: { id: member.teamId }, select: { guildId: true } });
   return prisma.rosterCharacter.create({
     data: {
       teamMemberId: member.id,
       teamId: member.teamId,
+      guildId: team.guildId,
       personId: member.personId,
       characterId,
       isMain: data.isMain ?? false,

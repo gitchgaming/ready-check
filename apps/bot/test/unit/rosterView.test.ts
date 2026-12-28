@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { RosterEntry } from "@ready-check/core/teams.js";
-import { PAGE_TEXT_MAX, altLine, rolesLine, rosterMessage, rosterPages, summaryLine, trialWeek } from "../../src/lib/rosterView.js";
+import { FREELANCERS_LINE, PAGE_TEXT_MAX, alsoOnLine, altLine, rolesLine, rosterMessage, rosterPages, summaryLine, trialWeek } from "../../src/lib/rosterView.js";
+import { text } from "../../../web/client/src/text.js";
 import * as site from "../../../web/client/src/roster/wording.js";
 
 // E6.2: /roster's drawing. The words match the site's for the same inputs;
@@ -9,9 +10,12 @@ import * as site from "../../../web/client/src/roster/wording.js";
 const team = { id: "00000000-0000-4000-8000-000000000001", name: "Main Raid", guildName: "Ascend", counts: { raiders: 120, trials: 0, freelancers: 0 } };
 const person = (i: number, alts = 1): RosterEntry => ({
   teamMemberId: `tm-${i}`,
+  guildFreelancerId: null,
   personId: `p-${i}`,
   displayName: `Person ${i}`,
   type: "RAIDER",
+  freelancer: false,
+  alsoOn: [],
   addedAt: new Date("2026-12-01T00:00:00Z"),
   reviewBy: null,
   reviewDue: false,
@@ -19,6 +23,38 @@ const person = (i: number, alts = 1): RosterEntry => ({
     { id: `c-${i}`, firstName: `Name${String(i).padStart(3, "0")}`, lastName: "Longsurname", class: "PALADIN", main: "Protection", off: "Holy", mainRole: "TANK", isMain: true },
     ...Array.from({ length: alts }, (_, a) => ({ id: `c-${i}-${a}`, firstName: `Alt${a}`, lastName: "Longersurname", class: "MAGE" as const, main: "Frost", off: null, mainRole: "DAMAGE" as const, isMain: false })),
   ],
+});
+
+// Feature 3: the guild's Freelancers, last on every team, in the site's words.
+describe("guild Freelancers", () => {
+  const freelancer = (i: number): RosterEntry => ({
+    ...person(i, 1),
+    teamMemberId: null,
+    guildFreelancerId: `gf-${i}`,
+    type: "FREE_LANCER",
+    freelancer: true,
+    characters: person(i, 1).characters.map((c) => ({ ...c, isMain: false, mainRole: "HEALER" as const })),
+  });
+
+  it("come last, under 'Freelancers (n)' and the site's line, and aren't counted in the roles", () => {
+    const entries = [person(1, 0), { ...person(2, 0), alsoOn: [{ type: "RAIDER" as const, teamName: "Alt Raid", mainName: "Healbot Stormborn" }] }, freelancer(3), freelancer(4)];
+    const [page] = rosterPages({ ...team, counts: { raiders: 2, trials: 0, freelancers: 2 } }, entries, new Date());
+    expect(page).toContain(`**Freelancers (2)**\n${FREELANCERS_LINE}`);
+    expect(page!.indexOf("Name003")).toBeGreaterThan(page!.indexOf("Name002"));
+    expect(page).toContain("2 Tanks");
+    expect(page).not.toContain("Healer");
+    expect(page).toContain("-# Also Raider on Alt Raid (Healbot Stormborn)");
+    expect(page).toContain("2 Raiders · 2 guild Freelancers");
+  });
+
+  it("say what the site says", () => {
+    expect(FREELANCERS_LINE).toBe(text.roster.freelancersLine);
+    for (const a of [
+      { type: "RAIDER" as const, teamName: "Alt Raid", mainName: "Healbot Stormborn" },
+      { type: "TRIAL" as const, teamName: "Main Raid", mainName: null },
+    ]) expect(alsoOnLine(a)).toBe(site.alsoOnLine(a));
+    expect(text.roster.freelancersHeading(8)).toBe("Freelancers (8)");
+  });
 });
 
 describe("the same words as the site", () => {

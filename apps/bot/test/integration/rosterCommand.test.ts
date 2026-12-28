@@ -69,7 +69,7 @@ describe("/roster", () => {
     const reply = last(await roster());
     const text = payloadText(reply);
     expect(text).toContain("**Main Raid** · Ascend");
-    expect(text).toContain("34 Raiders · 5 Trials · 3 Freelancers");
+    expect(text).toContain("34 Raiders · 5 Trials · 6 guild Freelancers");
     expect(text).toMatch(/\d+ Tanks · \d+ Healers · \d+ Damage/);
     expect(text).toContain("**Raiders (34)**");
     expect(reply.allowedMentions).toEqual({ parse: [] });
@@ -88,7 +88,7 @@ describe("/roster", () => {
       pages.push(text);
       expect(text.length).toBeLessThanOrEqual(PAGE_TEXT_MAX);
       expect(flattenComponents(reply).length).toBeLessThanOrEqual(40);
-      expect(text).toContain("34 Raiders · 5 Trials · 3 Freelancers");
+      expect(text).toContain("34 Raiders · 5 Trials · 6 guild Freelancers");
       const next = flattenComponents(reply).find((c: { custom_id?: string }) => c.custom_id?.startsWith("rc-roster:next:"));
       if (next.disabled) break;
       reply = last(await run(fakeButton(next.custom_id, as(OFFICER))));
@@ -114,7 +114,7 @@ describe("/roster", () => {
 
   it("offers an officer this server's teams with counts, filtered by what's typed", async () => {
     const ac = await run(fakeAutocomplete({ commandName: "roster", focused: "team", ...as(OFFICER), options: { team: "alt" } }));
-    expect(ac.responses.at(-1)).toEqual([{ name: "Alt Raid (13)", value: (await prisma.team.findFirstOrThrow({ where: { name: "Alt Raid" } })).id }]);
+    expect(ac.responses.at(-1)).toEqual([{ name: "Alt Raid (9)", value: (await prisma.team.findFirstOrThrow({ where: { name: "Alt Raid" } })).id }]);
   });
 
   it("answers a team from another server, or not a team, as gone", async () => {

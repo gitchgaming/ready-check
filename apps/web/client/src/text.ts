@@ -79,7 +79,7 @@ export const text = {
     ownRequest: "Another officer has to decide your request.",
     /** "Maelis Hopeful approved as Trial on Main Raid, review Jan 25. We'll let them know." */
     approved: (name: string, place: string, team: string | null, review: string | null, ghost: boolean) =>
-      `${name} approved as ${place}${team ? ` on ${team}` : ", no team yet"}${review ? `, review ${review}` : ""}.${ghost ? "" : " We'll let them know."}`,
+      `${name} approved as ${place}${team ? ` on ${team}` : place === "Freelancer" ? "" : ", no team yet"}${review ? `, review ${review}` : ""}.${ghost ? "" : " We'll let them know."}`,
     declined: (name: string, now: boolean, ghost: boolean) =>
       `${name} declined.${now ? " They can ask again straight away." : ""}${ghost ? "" : " We'll let them know."}`,
     /** Every code in core's DECISION_REFUSALS; the bot's REQ_TEXT.refusal says the same. */
@@ -105,6 +105,8 @@ export const text = {
           return "They're already on that team. Pick another, or No team yet.";
         case "no_characters":
           return "They have no characters to place. Approve with No team yet.";
+        case "freelancer_no_team":
+          return "Freelancers aren't placed on a team. Pick No team yet.";
         case "bad_reason":
           return "Reason: at most 200 characters, with no hidden characters.";
         default:
@@ -126,12 +128,12 @@ export const text = {
     firstTeam: "Open the guild's first team",
     empty: (team: string) => `No one on ${team} yet.`,
     noCharacter: "No character yet",
-    /** "34 Raiders · 5 Trials · 3 Freelancers", leaving out a group of 0. */
+    /** "34 Raiders · 5 Trials · 8 guild Freelancers", leaving out a group of 0 (feature 3: Freelancers are the guild's). */
     summary: (raiders: number, trials: number, freelancers: number) =>
       [
         raiders ? `${raiders} ${raiders === 1 ? "Raider" : "Raiders"}` : null,
         trials ? `${trials} ${trials === 1 ? "Trial" : "Trials"}` : null,
-        freelancers ? `${freelancers} ${freelancers === 1 ? "Freelancer" : "Freelancers"}` : null,
+        freelancers ? `${freelancers} guild ${freelancers === 1 ? "Freelancer" : "Freelancers"}` : null,
       ]
         .filter(Boolean)
         .join(" · "),
@@ -139,6 +141,11 @@ export const text = {
     group: { RAIDER: "Raiders", TRIAL: "Trials", FREE_LANCER: "Freelancers" } as const,
     trialWeek: (week: number) => `Trial, week ${week}`,
     freelancer: "Freelancer",
+    /** Feature 3: the guild's Freelancers, last on every team, folded on the site. */
+    freelancersHeading: (n: number) => `Freelancers (${n})`,
+    freelancersLine: "Freelancers can join any of the guild's teams.",
+    /** "Also Raider on Alt Raid (Healbot Stormborn)" */
+    alsoOn: (place: string, team: string, main: string | null) => `Also ${place} on ${team}${main ? ` (${main})` : ""}`,
     reviewDue: "Review due",
     characterName: (first: string, last: string) => `${first} ${last}`,
     /** "Paladin · Holy · off Protection" */

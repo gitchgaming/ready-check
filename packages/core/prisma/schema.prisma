@@ -45,12 +45,15 @@ model Person {
 
   sessions         Session[]
   characters       Character[]
-  guildMembers     GuildMember[] @relation("member")
-  decidedMembers   GuildMember[] @relation("decidedBy")
-  teamMembers      TeamMember[]  @relation("member")
-  addedTeamMembers TeamMember[]  @relation("addedBy")
-  endedTeamMembers TeamMember[]  @relation("endedBy")
-  removedMembers   GuildMember[] @relation("removedBy")
+  guildMembers     GuildMember[]     @relation("member")
+  decidedMembers   GuildMember[]     @relation("decidedBy")
+  teamMembers      TeamMember[]      @relation("member")
+  addedTeamMembers TeamMember[]      @relation("addedBy")
+  endedTeamMembers TeamMember[]      @relation("endedBy")
+  removedMembers   GuildMember[]     @relation("removedBy")
+  freelancerIn     GuildFreelancer[] @relation("freelancer")
+  addedFreelancers GuildFreelancer[] @relation("freelancerAddedBy")
+  endedFreelancers GuildFreelancer[] @relation("freelancerEndedBy")
   mappedRoles      GuildRole[]
 }
 
@@ -103,6 +106,7 @@ model Guild {
   roles          GuildRole[]
   members        GuildMember[]
   teams          Team[]
+  freelancers    GuildFreelancer[]
   characterNotes GuildCharacterNote[]
   nameClaims     CharacterNameClaim[]
 
@@ -198,11 +202,14 @@ model Team {
   // restoreTeam can bring it back.
   removedAt DateTime?
 
-  guild   Guild        @relation(fields: [guildId], references: [id], onDelete: Cascade)
-  members TeamMember[]
+  guild            Guild             @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  members          TeamMember[]
+  rosterCharacters RosterCharacter[]
 
   // Live teams' names are unique per guild ignoring capitals, even in a race.
   @@unique([guildId, nameKey], map: "team_name_key", where: raw("\"removedAt\" IS NULL"))
+  // The target of RosterCharacter's same-guild link.
+  @@unique([id, guildId])
   @@index([guildId])
 }
 
@@ -212,8 +219,19 @@ enum PlaceEndReason {
   REMOVED_FROM_GUILD
   TEAM_REMOVED
   LEFT
+  // Guild Freelancers (feature 3): a Freelancer team place the migration
+  // moved to the guild, a place the duplicate-main clean-up ended, and the
+  // guild place's own endings.
+  NOW_GUILD_FREELANCER
+  MAIN_ON_OTHER_TEAM
+  FREELANCER_ENDED
+  NOW_ON_TEAM
+  FORGOTTEN
 }
 
+// FREE_LANCER is kept for history: a Freelancer belongs to the guild
+// (GuildFreelancer) since feature 3.
+// Rule team_member_not_freelancer: no active TeamMember is FREE_LANCER.
 enum TeamMemberType {
   RAIDER
   TRIAL
@@ -270,18 +288,51 @@ model RosterCharacter {
   teamMemberId String    @db.Uuid
   teamId       String    @db.Uuid
   personId     String    @db.Uuid
+  // A copy of the team's guild (feature 3), kept equal by the same-guild
+  // link, so one main per character per guild can be a unique index.
+  guildId      String    @db.Uuid
   characterId  String    @db.Uuid
   isMain       Boolean
   addedAt      DateTime  @default(now())
   endedAt      DateTime?
 
   teamMember TeamMember @relation(fields: [teamMemberId, teamId, personId], references: [id, teamId, personId], onDelete: Cascade)
+  team       Team       @relation(fields: [teamId, guildId], references: [id, guildId], onDelete: Cascade)
   character  Character  @relation(fields: [characterId, personId], references: [id, personId], onDelete: Cascade)
 
   @@unique([teamId, characterId], map: "RosterCharacter_active_key", where: raw("\"endedAt\" IS NULL"))
   @@unique([teamMemberId], map: "RosterCharacter_main_key", where: raw("\"isMain\" AND \"endedAt\" IS NULL"))
+  // Rule roster_main_per_guild: a character is the active roster main on at
+  // most one team of a guild (feature 3); an alt anywhere, and a main in
+  // another guild, are fine.
+  @@unique([guildId, characterId], map: "roster_main_per_guild", where: raw("\"isMain\" AND \"endedAt\" IS NULL"))
   @@index([teamMemberId])
   @@index([characterId])
+}
+
+// A person's Freelancer place in a guild (feature 3): they can join any of
+// the guild's teams. Ended rows stay as history; at most one active row per
+// person per guild (GuildFreelancer_active_key). addedById is null when
+// Ready Check added them (auto-approve, the migration).
+model GuildFreelancer {
+  id        String          @id @default(uuid()) @db.Uuid
+  guildId   String          @db.Uuid
+  personId  String          @db.Uuid
+  addedById String?         @db.Uuid
+  addedAt   DateTime        @default(now())
+  endedAt   DateTime?
+  endedById String?         @db.Uuid
+  endReason PlaceEndReason?
+
+  guild   Guild   @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  person  Person  @relation("freelancer", fields: [personId], references: [id])
+  addedBy Person? @relation("freelancerAddedBy", fields: [addedById], references: [id])
+  endedBy Person? @relation("freelancerEndedBy", fields: [endedById], references: [id])
+
+  @@unique([guildId, personId], map: "GuildFreelancer_active_key", where: raw("\"endedAt\" IS NULL"))
+  // The target of the team limit's same-guild link (next PR).
+  @@unique([id, guildId])
+  @@index([personId])
 }
 
 enum WowClass {

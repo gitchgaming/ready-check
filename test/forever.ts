@@ -181,12 +181,14 @@ export async function makeRosterCharacter(
   over: Over<RosterCharacter> = {},
 ): Promise<RosterCharacter> {
   const id = over.id ?? nextId("RosterCharacter");
+  const team = await prisma.team.findUniqueOrThrow({ where: { id: member.teamId }, select: { guildId: true } });
   return prisma.rosterCharacter.create({
     data: {
       id,
       teamMemberId: member.id,
       teamId: member.teamId,
       personId: member.personId,
+      guildId: team.guildId,
       characterId: character.id,
       isMain: true,
       ...over,

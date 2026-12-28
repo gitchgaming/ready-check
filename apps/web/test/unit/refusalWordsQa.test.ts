@@ -18,6 +18,8 @@ const CONTRACT_CODES = [
   "team_removed",
   "already_on_team",
   "no_characters",
+  // Feature 3 (guild-freelancers-contract.md): approving as Freelancer names no team.
+  "freelancer_no_team",
   "bad_reason",
   "bad_request",
 ] as const;

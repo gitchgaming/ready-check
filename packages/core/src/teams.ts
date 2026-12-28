@@ -89,8 +89,19 @@ export class CannotRemove extends Error {
 
 export class InvalidPlaceType extends Error {
   constructor() {
-    super("A place is Raider, Trial or Freelancer.");
+    super("A place on a team is Raider or Trial.");
     this.name = "InvalidPlaceType";
+  }
+}
+
+/** A character is already the roster main on another of the guild's teams (rule roster_main_per_guild). */
+export class MainElsewhere extends Error {
+  constructor(
+    readonly characterId: string,
+    readonly teamName: string,
+  ) {
+    super("That character is already the main on another of the guild's teams.");
+    this.name = "MainElsewhere";
   }
 }
 
@@ -104,17 +115,18 @@ export class InvalidReason extends Error {
 const NIL_UUID = "00000000-0000-0000-0000-000000000000";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const asUuid = (id: unknown): string => (typeof id === "string" && UUID.test(id) ? id : NIL_UUID);
-const TYPES: readonly TeamMemberType[] = ["RAIDER", "TRIAL", "FREE_LANCER"];
+// A team place is Raider or Trial: a Freelancer belongs to the guild (feature 3).
+const TYPES: readonly TeamMemberType[] = ["RAIDER", "TRIAL"];
 
 /** Thrown inside a transaction when nothing would change, so it rolls back: no audit row, no announcement. */
-class NothingToChange<T> extends Error {
+export class NothingToChange<T> extends Error {
   constructor(readonly value: T) {
     super("Nothing to change.");
   }
 }
 
 /** Runs an audited change that may turn out to be a no-op. */
-async function audited<T>(actor: Actor, change: (tx: Tx) => Promise<{ result: T; entry: AuditEntry }>): Promise<T> {
+export async function audited<T>(actor: Actor, change: (tx: Tx) => Promise<{ result: T; entry: AuditEntry }>): Promise<T> {
   try {
     const { result } = await withAudit(actor, (r: { result: T; entry: AuditEntry }) => r.entry, change);
     return result;
@@ -147,7 +159,7 @@ function checkReviewDate(date: Date, now: Date): Date {
 const defaultReview = (now: Date) => new Date(now.getTime() + TRIAL_REVIEW_DAYS * DAY);
 
 /** Locks the team's row for adding or changing a place (FOR SHARE), or for removing or restoring it (FOR UPDATE). */
-async function lockTeam(tx: Tx, teamId: string, mode: "share" | "update"): Promise<Team> {
+export async function lockTeam(tx: Tx, teamId: string, mode: "share" | "update"): Promise<Team> {
   const rows =
     mode === "share"
       ? await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "Team" WHERE "id" = ${teamId}::uuid FOR SHARE`
@@ -253,74 +265,141 @@ export async function removeTeam(directory: MemberDirectory, actor: Actor, teamI
   });
 }
 
+/** Someone restoreTeam brought back with another main, because theirs is the main on another team now. */
+export interface RestoreSwitched {
+  personId: string;
+  displayName: string;
+  /** The new main's first name, and the old one's. */
+  mainName: string;
+  oldMainName: string;
+  /** Where the old main is the main now. */
+  otherTeamName: string;
+}
+
+export interface RestoreResult {
+  restored: number;
+  skipped: number;
+  switched: RestoreSwitched[];
+  /** People not brought back because every live character of theirs is the main elsewhere. */
+  noFreeCharacter: { personId: string; displayName: string }[];
+}
+
 /**
  * Brings back a removed team and the places its removal ended, with their
  * roster rows. A place comes back only if the person is still approved and
  * has no other active place on the team; a roster row only if its
- * character is live. Refused if a live team now has its name.
+ * character is live. A Freelancer place never comes back (a Freelancer
+ * belongs to the guild since feature 3). A main that's the main on another
+ * of the guild's teams now comes back as an alt, and the person's oldest
+ * free roster character, or else their oldest free live character, becomes
+ * the main; with none, they aren't brought back. Refused if a live team now
+ * has its name.
  */
-export async function restoreTeam(
-  directory: MemberDirectory,
-  actor: Actor,
-  teamId: string,
-): Promise<{ restored: number; skipped: number }> {
+export async function restoreTeam(directory: MemberDirectory, actor: Actor, teamId: string): Promise<RestoreResult> {
   const id = asUuid(teamId);
   await authorize(directory, actor, "team.remove", { teamId: id });
+  const nothing: RestoreResult = { restored: 0, skipped: 0, switched: [], noFreeCharacter: [] };
   return audited(actor, async (tx) => {
     const team = await lockTeam(tx, id, "update");
-    if (!team.removedAt) throw new NothingToChange({ restored: 0, skipped: 0 });
+    if (!team.removedAt) throw new NothingToChange(nothing);
     if (!(await nameIsFree(tx, team.guildId, team.nameKey))) throw new TeamNameTaken();
     const removedAt = team.removedAt;
     const ended = await tx.teamMember.findMany({
       where: { teamId: id, endReason: "TEAM_REMOVED", endedAt: removedAt },
-      select: { id: true, personId: true },
+      orderBy: [{ addedAt: "asc" }, { id: "asc" }],
+      include: { person: { select: { displayName: true } } },
     });
     await lockPeople(tx, ended.map((p) => p.personId));
     const restoredPeople: string[] = [];
+    const switched: RestoreSwitched[] = [];
+    const noFreeCharacter: RestoreResult["noFreeCharacter"] = [];
     for (const place of ended) {
+      if (place.type === "FREE_LANCER") continue;
       const member = await tx.guildMember.findUnique({
         where: { guildId_personId: { guildId: team.guildId, personId: place.personId } },
         include: { person: { select: { forgottenAt: true } } },
       });
       const active = await tx.teamMember.findFirst({ where: { teamId: id, personId: place.personId, endedAt: null } });
       if (member?.status !== "APPROVED" || member.person.forgottenAt || active) continue;
-      await tx.teamMember.update({ where: { id: place.id }, data: { endedAt: null, endedById: null, endReason: null } });
-      await tx.rosterCharacter.updateMany({
+      const rows = await tx.rosterCharacter.findMany({
         where: { teamMemberId: place.id, endedAt: removedAt, character: { removedAt: null } },
-        data: { endedAt: null },
+        orderBy: [{ addedAt: "asc" }, { id: "asc" }],
+        include: { character: true },
       });
-      // A roster that came back without its main (the main was removed since) gets its oldest live alt as main.
-      await ensureMain(tx, place.id);
+      // A roster whose characters are all gone stays ended.
+      if (rows.length === 0) continue;
+      const elsewhere = new Map<string, string>();
+      for (const r of rows) {
+        const teamName = await mainElsewhere(tx, team.guildId, r.characterId);
+        if (teamName !== undefined) elsewhere.set(r.characterId, teamName);
+      }
+      const oldMain = rows.find((r) => r.isMain);
+      const blocked = oldMain !== undefined && elsewhere.has(oldMain.characterId);
+      // The main to use: the old one if it's live and free; else the oldest free roster character; else their oldest free live one.
+      let mainRow = oldMain && !blocked ? oldMain : rows.find((r) => r !== oldMain && !elsewhere.has(r.characterId));
+      let newCharacter: Character | undefined;
+      if (!mainRow) {
+        const live = await tx.character.findMany({ where: { personId: place.personId, removedAt: null }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
+        for (const c of live) {
+          if (rows.some((r) => r.characterId === c.id)) continue;
+          if ((await mainElsewhere(tx, team.guildId, c.id)) === undefined) {
+            newCharacter = c;
+            break;
+          }
+        }
+      }
+      if (!mainRow && !newCharacter) {
+        noFreeCharacter.push({ personId: place.personId, displayName: place.person.displayName });
+        continue;
+      }
+      await tx.teamMember.update({ where: { id: place.id }, data: { endedAt: null, endedById: null, endReason: null } });
+      for (const r of rows) {
+        await tx.rosterCharacter.update({ where: { id: r.id }, data: { endedAt: null, isMain: r === mainRow } });
+      }
+      if (newCharacter) {
+        await tx.rosterCharacter.create({
+          data: { teamMemberId: place.id, teamId: id, guildId: team.guildId, personId: place.personId, characterId: newCharacter.id, isMain: true },
+        });
+      }
+      if (blocked) {
+        const main = newCharacter ?? mainRow!.character;
+        switched.push({
+          personId: place.personId,
+          displayName: place.person.displayName,
+          mainName: main.firstName,
+          oldMainName: oldMain!.character.firstName,
+          otherTeamName: elsewhere.get(oldMain!.characterId)!,
+        });
+      }
       restoredPeople.push(place.personId);
     }
-    // Every active place keeps at least one roster character; one whose characters are all gone ends again.
-    for (const place of ended) {
-      const count = await tx.rosterCharacter.count({ where: { teamMemberId: place.id, endedAt: null } });
-      const row = await tx.teamMember.findUniqueOrThrow({ where: { id: place.id } });
-      if (row.endedAt === null && count === 0) {
-        await tx.teamMember.update({ where: { id: place.id }, data: { endedAt: removedAt, endReason: "TEAM_REMOVED" } });
-        restoredPeople.splice(restoredPeople.indexOf(place.personId), 1);
-      }
-    }
     await tx.team.update({ where: { id }, data: { removedAt: null } });
-    const result = { restored: restoredPeople.length, skipped: ended.length - restoredPeople.length };
+    const result: RestoreResult = { restored: restoredPeople.length, skipped: ended.length - restoredPeople.length, switched, noFreeCharacter };
     return {
       result,
-      entry: { action: "team.restore", guildId: team.guildId, teamId: id, subjectIds: restoredPeople, targetIds: [id], change: result },
+      entry: {
+        action: "team.restore",
+        guildId: team.guildId,
+        teamId: id,
+        subjectIds: restoredPeople,
+        targetIds: [id],
+        change: { restored: result.restored, skipped: result.skipped, switched: switched.map((x) => x.personId), noFreeCharacter: noFreeCharacter.map((x) => x.personId) },
+      },
     };
   }).catch(nameRace);
-}
-
-async function ensureMain(tx: Tx, teamMemberId: string): Promise<void> {
-  const rows = await tx.rosterCharacter.findMany({ where: { teamMemberId, endedAt: null }, orderBy: [{ addedAt: "asc" }, { id: "asc" }] });
-  if (rows.length === 0 || rows.some((r) => r.isMain)) return;
-  await tx.rosterCharacter.update({ where: { id: rows[0]!.id }, data: { isMain: true } });
 }
 
 export interface TeamSummary {
   id: string;
   name: string;
+  /** freelancers: the guild's Freelancers not placed on this team (feature 3). */
   counts: { raiders: number; trials: number; freelancers: number };
+}
+
+/** The guild's active Freelancers, as person ids. */
+async function guildFreelancerIds(guildId: string): Promise<Set<string>> {
+  const rows = await prisma.guildFreelancer.findMany({ where: { guildId, endedAt: null }, select: { personId: true } });
+  return new Set(rows.map((r) => r.personId));
 }
 
 /** The guild's live teams with their counts. */
@@ -328,44 +407,74 @@ export async function listTeams(directory: MemberDirectory, actor: Actor, guildI
   const id = asUuid(guildId);
   await authorize(directory, actor, "roster.view", { guildId: id });
   const teams = await prisma.team.findMany({ where: { guildId: id, removedAt: null }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
-  const counts = await prisma.teamMember.groupBy({
-    by: ["teamId", "type"],
+  const places = await prisma.teamMember.findMany({
     where: { teamId: { in: teams.map((t) => t.id) }, endedAt: null },
-    _count: { _all: true },
+    select: { teamId: true, type: true, personId: true },
   });
-  const count = (teamId: string, type: TeamMemberType) => counts.find((c) => c.teamId === teamId && c.type === type)?._count._all ?? 0;
-  return teams.map((t) => ({
-    id: t.id,
-    name: t.name,
-    counts: { raiders: count(t.id, "RAIDER"), trials: count(t.id, "TRIAL"), freelancers: count(t.id, "FREE_LANCER") },
-  }));
+  const freelancers = await guildFreelancerIds(id);
+  const count = (teamId: string, type: TeamMemberType) => places.filter((p) => p.teamId === teamId && p.type === type).length;
+  return teams.map((t) => {
+    const here = new Set(places.filter((p) => p.teamId === t.id).map((p) => p.personId));
+    return {
+      id: t.id,
+      name: t.name,
+      counts: { raiders: count(t.id, "RAIDER"), trials: count(t.id, "TRIAL"), freelancers: [...freelancers].filter((p) => !here.has(p)).length },
+    };
+  });
+}
+
+export interface RosterCharacterEntry {
+  id: string;
+  firstName: string;
+  lastName: string;
+  class: Character["class"];
+  main: string | null;
+  off: string | null;
+  /** The main spec's role (E6.1's role counts). */
+  mainRole: CharacterSpec["role"] | null;
+  isMain: boolean;
 }
 
 export interface RosterEntry {
-  teamMemberId: string;
+  /** The place on this team; null for a guild Freelancer who isn't placed here. */
+  teamMemberId: string | null;
+  /** Their guild Freelancer place, when they have one (feature 3). */
+  guildFreelancerId: string | null;
   personId: string;
   displayName: string;
   type: TeamMemberType;
-  /** When this place started (E6.1: a Trial's week). */
+  /** True for a guild Freelancer listed here without a place on this team. */
+  freelancer: boolean;
+  /** When this place (or the guild Freelancer place) started (E6.1: a Trial's week). */
   addedAt: Date;
   /** Officers only; null for everyone else. */
   reviewBy: Date | null;
   /** A Trial whose review date is the end of today or earlier, in the guild's timezone; false wherever reviewBy is hidden. */
   reviewDue: boolean;
-  characters: {
-    id: string;
-    firstName: string;
-    lastName: string;
-    class: Character["class"];
-    main: string | null;
-    off: string | null;
-    /** The main spec's role (E6.1's role counts). */
-    mainRole: CharacterSpec["role"] | null;
-    isMain: boolean;
-  }[];
+  /** Their places on the guild's other live teams, with the main there. Only this guild's. */
+  alsoOn: { type: TeamMemberType; teamName: string; mainName: string | null }[];
+  characters: RosterCharacterEntry[];
 }
 
-/** A team's active places, roster main first. Never Discord ids, join notes or officer notes. */
+type WithSpecs = Character & { specs: CharacterSpec[] };
+const spec = (specs: CharacterSpec[], slot: "MAIN" | "OFF") => specs.find((s) => s.slot === slot)?.spec ?? null;
+const characterEntry = (c: WithSpecs, isMain: boolean): RosterCharacterEntry => ({
+  id: c.id,
+  firstName: c.firstName,
+  lastName: c.lastName,
+  class: c.class,
+  main: spec(c.specs, "MAIN"),
+  off: spec(c.specs, "OFF"),
+  mainRole: c.specs.find((s) => s.slot === "MAIN")?.role ?? null,
+  isMain,
+});
+
+/**
+ * A team's active places, Raiders then Trials, each A to Z by roster main,
+ * then the guild's Freelancers who aren't placed here, A to Z by their
+ * oldest character, with their live characters claimed in this guild,
+ * oldest first. Never Discord ids, join notes or officer notes.
+ */
 export async function getRoster(directory: MemberDirectory, actor: Actor, teamId: string): Promise<RosterEntry[]> {
   const id = asUuid(teamId);
   await authorize(directory, actor, "roster.view", { teamId: id });
@@ -380,8 +489,38 @@ export async function getRoster(directory: MemberDirectory, actor: Actor, teamId
       characters: { where: { endedAt: null }, include: { character: { include: { specs: true } } } },
     },
   });
-  const spec = (specs: CharacterSpec[], slot: "MAIN" | "OFF") => specs.find((s) => s.slot === slot)?.spec ?? null;
-  // Raiders, then Trials, then Freelancers, each A to Z by roster main, so the bot and the site agree.
+  const here = new Set(places.map((p) => p.personId));
+  const freelancers = await prisma.guildFreelancer.findMany({
+    where: { guildId: team.guildId, endedAt: null },
+    include: {
+      person: {
+        select: {
+          displayName: true,
+          characters: {
+            where: { removedAt: null, claims: { some: { guildId: team.guildId } } },
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+            include: { specs: true },
+          },
+        },
+      },
+    },
+  });
+  const freelancerOf = new Map(freelancers.map((f) => [f.personId, f.id]));
+  const people = [...new Set([...here, ...freelancers.map((f) => f.personId)])];
+  const elsewhere = await prisma.teamMember.findMany({
+    where: { personId: { in: people }, endedAt: null, teamId: { not: id }, team: { guildId: team.guildId, removedAt: null } },
+    orderBy: [{ addedAt: "asc" }, { id: "asc" }],
+    include: { team: { select: { name: true } }, characters: { where: { endedAt: null, isMain: true }, include: { character: true } } },
+  });
+  const alsoOn = (personId: string) =>
+    elsewhere
+      .filter((p) => p.personId === personId)
+      .map((p) => {
+        const main = p.characters[0]?.character;
+        return { type: p.type, teamName: p.team.name, mainName: main ? `${main.firstName} ${main.lastName}` : null };
+      });
+
+  // Raiders, then Trials, each A to Z by roster main, so the bot and the site agree.
   const typeOrder: Record<TeamMemberType, number> = { RAIDER: 0, TRIAL: 1, FREE_LANCER: 2 };
   const mainName = (p: (typeof places)[number]) => {
     const main = p.characters.find((c) => c.isMain)?.character;
@@ -390,32 +529,47 @@ export async function getRoster(directory: MemberDirectory, actor: Actor, teamId
   places.sort((a, b) => typeOrder[a.type] - typeOrder[b.type] || mainName(a).localeCompare(mainName(b), "en") || a.id.localeCompare(b.id));
   const guild = await prisma.guild.findUniqueOrThrow({ where: { id: team.guildId }, select: { timezone: true } });
   const endOfToday = DateTime.now().setZone(guild.timezone).endOf("day").toJSDate();
-  return places.map((p) => ({
+  const placed: RosterEntry[] = places.map((p) => ({
     teamMemberId: p.id,
+    guildFreelancerId: freelancerOf.get(p.personId) ?? null,
     personId: p.personId,
     displayName: p.person.displayName,
     type: p.type,
+    freelancer: false,
     addedAt: p.addedAt,
     reviewBy: officer ? p.reviewBy : null,
     reviewDue: officer && p.type === "TRIAL" && p.reviewBy !== null && p.reviewBy <= endOfToday,
+    alsoOn: alsoOn(p.personId),
     characters: p.characters
       .sort((a, b) => Number(b.isMain) - Number(a.isMain) || a.addedAt.getTime() - b.addedAt.getTime())
-      .map((rc) => ({
-        id: rc.character.id,
-        firstName: rc.character.firstName,
-        lastName: rc.character.lastName,
-        class: rc.character.class,
-        main: spec(rc.character.specs, "MAIN"),
-        off: spec(rc.character.specs, "OFF"),
-        mainRole: rc.character.specs.find((s) => s.slot === "MAIN")?.role ?? null,
-        isMain: rc.isMain,
-      })),
+      .map((rc) => characterEntry(rc.character, rc.isMain)),
   }));
+  const firstName = (f: (typeof freelancers)[number]) => {
+    const c = f.person.characters[0];
+    return c ? `${c.firstName} ${c.lastName}` : f.person.displayName;
+  };
+  const guildWide: RosterEntry[] = freelancers
+    .filter((f) => !here.has(f.personId))
+    .sort((a, b) => firstName(a).localeCompare(firstName(b), "en") || a.id.localeCompare(b.id))
+    .map((f) => ({
+      teamMemberId: null,
+      guildFreelancerId: f.id,
+      personId: f.personId,
+      displayName: f.person.displayName,
+      type: "FREE_LANCER",
+      freelancer: true,
+      addedAt: f.addedAt,
+      reviewBy: null,
+      reviewDue: false,
+      alsoOn: alsoOn(f.personId),
+      characters: f.person.characters.map((c) => characterEntry(c, false)),
+    }));
+  return [...placed, ...guildWide];
 }
 
 // ---------------------------------------------------------------- places
 
-function actorPersonId(actor: Actor): string {
+export function actorPersonId(actor: Actor): string {
   if (actor.kind === "person") return actor.person.id;
   if (actor.kind === "agent") return actor.officer.id;
   throw new Error("The system doesn't manage rosters.");
@@ -432,6 +586,40 @@ async function checkRoster(tx: Tx, personId: string, characterIds: unknown, main
   if (found.length !== ids.length) throw new InvalidRoster("not-theirs");
   if (found.some((c) => c.removedAt)) throw new InvalidRoster("removed");
   return { ids, mainId: main };
+}
+
+/** The live team where the character is the active roster main in this guild, other than the place given. */
+async function mainElsewhere(tx: Tx, guildId: string, characterId: string, exceptPlace?: string): Promise<string | undefined> {
+  const row = await tx.rosterCharacter.findFirst({
+    where: { guildId, characterId, isMain: true, endedAt: null, ...(exceptPlace ? { teamMemberId: { not: exceptPlace } } : {}) },
+    include: { team: { select: { name: true } } },
+  });
+  return row?.team.name;
+}
+
+/** With the person's lock held: refuses a main that's the main on another of the guild's teams. */
+async function checkMainFree(tx: Tx, guildId: string, characterId: string, exceptPlace?: string): Promise<void> {
+  const teamName = await mainElsewhere(tx, guildId, characterId, exceptPlace);
+  if (teamName !== undefined) throw new MainElsewhere(characterId, teamName);
+}
+
+/** The one-main index lost a race: the same answer as the check, from that index's clash only. */
+async function mainRace<T>(guildId: string, characterId: string, run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (err) {
+    if (isMainClash(err)) {
+      const row = await prisma.rosterCharacter.findFirst({ where: { guildId, characterId, isMain: true, endedAt: null }, include: { team: true } });
+      throw new MainElsewhere(characterId, row?.team.name ?? "");
+    }
+    throw err;
+  }
+}
+
+/** A P2002 from roster_main_per_guild, by that index's name, and nothing else. */
+export function isMainClash(err: unknown): boolean {
+  if (typeof err !== "object" || !err || (err as { code?: string }).code !== "P2002") return false;
+  return JSON.stringify((err as { meta?: unknown }).meta ?? {}).includes("roster_main_per_guild") || String((err as Error).message).includes("roster_main_per_guild");
 }
 
 export interface PlaceInput {
@@ -462,6 +650,8 @@ export async function placeInTx(tx: Tx, by: string, input: PlaceInput, now: Date
   const roster = await checkRoster(tx, input.personId, input.characterIds, input.mainId);
   const reviewBy = input.type === "TRIAL" ? checkReviewDate(input.reviewBy ?? defaultReview(now), now) : null;
   if (input.type !== "TRIAL" && input.reviewBy) throw new NotATrial();
+  if (!TYPES.includes(input.type)) throw new InvalidPlaceType();
+  await checkMainFree(tx, team.guildId, roster.mainId);
   const place = await tx.teamMember.create({
     data: { teamId: team.id, personId: input.personId, type: input.type, addedById: by, reviewBy },
   });
@@ -469,6 +659,7 @@ export async function placeInTx(tx: Tx, by: string, input: PlaceInput, now: Date
     data: roster.ids.map((characterId) => ({
       teamMemberId: place.id,
       teamId: team.id,
+      guildId: team.guildId,
       personId: input.personId,
       characterId,
       isMain: characterId === roster.mainId,
@@ -517,11 +708,18 @@ export async function addToTeam(
     }),
     async (tx) => {
       const place = await placeInTx(tx, by, { teamId, personId, type, characterIds: input.characterIds, mainId: input.mainId, reviewBy: input.reviewBy }, new Date());
+      // A guild Freelancer stays one for the other teams (feature 4 adds the choice).
       const team = await tx.team.findUniqueOrThrow({ where: { id: teamId } });
       const rows = await tx.rosterCharacter.findMany({ where: { teamMemberId: place.id } });
       return { place, guildId: team.guildId, roster: rows.map((r) => r.characterId).sort(), mainId: rows.find((r) => r.isMain)!.characterId };
     },
-  ).then((r) => r.place);
+  )
+    .catch(async (err) => {
+      if (!isMainClash(err)) throw err;
+      const team = await prisma.team.findUniqueOrThrow({ where: { id: teamId } });
+      return mainRace(team.guildId, asUuid(input.mainId), () => Promise.reject(err));
+    })
+    .then((r) => r.place);
 }
 
 /** The place, its team (locked FOR SHARE) and the person's lock, in that order, refusing ended places and removed teams. */
@@ -535,7 +733,7 @@ async function lockPlace(tx: Tx, teamMemberId: string): Promise<{ place: TeamMem
   return { place, team };
 }
 
-/** Moves a place between Raider, Trial and Freelancer, in place, so sign-ups keep pointing at it. */
+/** Moves a place between Raider and Trial, in place, so sign-ups keep pointing at it. Freelancer belongs to the guild. */
 export async function changeType(
   directory: MemberDirectory,
   actor: Actor,
@@ -607,6 +805,7 @@ export async function setRosterCharacters(
     const before = { characterIds: current.map((r) => r.characterId).sort(), mainId: current.find((r) => r.isMain)?.characterId ?? null };
     const after = { characterIds: [...roster.ids].sort(), mainId: roster.mainId };
     if (JSON.stringify(before) === JSON.stringify(after)) throw new NothingToChange(place);
+    await checkMainFree(tx, team.guildId, roster.mainId, id);
     const now = new Date();
     // End what goes, and the old main row if the main moves; then add what's new.
     const keep = new Set(roster.ids);
@@ -622,13 +821,17 @@ export async function setRosterCharacters(
     const add = roster.ids.filter((c) => !still.has(c)).sort((a, b) => Number(b === roster.mainId) - Number(a === roster.mainId));
     for (const characterId of add) {
       await tx.rosterCharacter.create({
-        data: { teamMemberId: id, teamId: team.id, personId: place.personId, characterId, isMain: characterId === roster.mainId },
+        data: { teamMemberId: id, teamId: team.id, guildId: team.guildId, personId: place.personId, characterId, isMain: characterId === roster.mainId },
       });
     }
     return {
       result: place,
       entry: { action: "roster.characters", guildId: team.guildId, teamId: team.id, subjectIds: [place.personId], targetIds: [id], change: { before, after } },
     };
+  }).catch(async (err) => {
+    if (!isMainClash(err)) throw err;
+    const row = await prisma.teamMember.findUniqueOrThrow({ where: { id }, include: { team: true } });
+    return mainRace(row.team.guildId, asUuid(input.mainId), () => Promise.reject(err));
   });
 }
 
@@ -718,6 +921,8 @@ export async function removeFromGuild(
       const places = await tx.teamMember.findMany({ where, select: { id: true } });
       await tx.rosterCharacter.updateMany({ where: { teamMemberId: { in: places.map((p) => p.id) }, endedAt: null }, data: { endedAt: now } });
       await tx.teamMember.updateMany({ where: { id: { in: places.map((p) => p.id) } }, data: { endedAt: now, endedById: by, endReason: "REMOVED_FROM_GUILD" } });
+      // Their guild Freelancer place ends too (feature 3).
+      await tx.guildFreelancer.updateMany({ where: { guildId, personId, endedAt: null }, data: { endedAt: now, endedById: by, endReason: "REMOVED_FROM_GUILD" } });
       await tx.guildMember.update({ where: { id: member.id }, data: { status: "LEFT", leftAt: now, removedById: by } });
       await releaseNamesInGuild(tx, personId, guildId);
       return places.length;

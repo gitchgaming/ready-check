@@ -6,7 +6,7 @@ import { SPECS } from "@ready-check/core/specs.js";
 import { claimNamesInGuild } from "@ready-check/core/characters.js";
 import { makeCharacter, makeForeverTeam, makeGuildMember, makePerson } from "../../../../../test/forever.js";
 import { expectClaimsMatchMemberships } from "../../../../../test/characters.js";
-import { STAGING, buildGhostWorld, ghostRowCount, ghostsOn, realRows, type GhostWorld } from "./setup.js";
+import { STAGING, buildGhostWorld, ghostFreelancers, ghostRowCount, ghostsOn, realRows, type GhostWorld } from "./setup.js";
 
 // C6 task 4: the ghost maker. Seeded presets give the same pool every time,
 // with valid Forever names unique in the guild, and never clash with
@@ -46,11 +46,12 @@ it("offers the five presets", () => {
 });
 
 describe("every ghost", () => {
-  it.each(GHOST_PRESETS)("from %s is a test player, an approved member and on the team, with valid characters", async (preset) => {
+  it.each(GHOST_PRESETS)("from %s is a test player, an approved member and on the team (or a guild Freelancer), with valid characters", async (preset) => {
     const people = await add(preset, { count: 8 });
     expect(people).toHaveLength(8);
     const ghosts = await ghostsOn(world.teamA.id);
-    expect(ghosts.map((m) => m.personId).sort()).toEqual(people.map((p) => p.id).sort());
+    const freelancers = await ghostFreelancers(world.guild.id);
+    expect([...ghosts.map((m) => m.personId), ...freelancers].sort()).toEqual(people.map((p) => p.id).sort());
 
     for (const { person, characters } of ghosts) {
       expect(person.isTest).toBe(true);
@@ -143,11 +144,12 @@ describe("presets", () => {
     }
   });
 
-  it("trialsFreelancers places Trials and Free Lancers", async () => {
+  it("trialsFreelancers places Trials, and makes guild Freelancers", async () => {
     await add("trialsFreelancers", { count: 10 });
     const types = new Set((await ghostsOn(world.teamA.id)).map((m) => m.type));
     expect(types.has("TRIAL")).toBe(true);
-    expect(types.has("FREE_LANCER")).toBe(true);
+    expect(types.has("FREE_LANCER")).toBe(false);
+    expect(await ghostFreelancers(world.guild.id)).toHaveLength(5);
   });
 });
 

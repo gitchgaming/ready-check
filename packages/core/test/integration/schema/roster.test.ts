@@ -107,11 +107,11 @@ describe("RosterCharacter", () => {
     expect(await prisma.rosterCharacter.count({ where: { characterId: character.id, endedAt: null } })).toBe(1);
   });
 
-  it("puts one character on two teams' rosters", async () => {
+  it("puts one character on two teams' rosters, the main on one (roster_main_per_guild)", async () => {
     const { team, otherTeam, person } = await world();
     const character = await makeCharacter(person.id);
     await addToRoster(await makeTeamMember(team.id, person.id), character.id, { isMain: true });
-    await addToRoster(await makeTeamMember(otherTeam.id, person.id), character.id, { isMain: true });
+    await addToRoster(await makeTeamMember(otherTeam.id, person.id), character.id);
     expect(await prisma.rosterCharacter.count({ where: { characterId: character.id } })).toBe(2);
   });
 

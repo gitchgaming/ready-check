@@ -94,6 +94,8 @@ export const ACTION_RULES = {
   "join.decide": { atLeast: "OFFICER" },
   "roster.manage": { atLeast: "OFFICER" },
   "member.remove": { atLeast: "OFFICER" },
+  // Feature 3: adding, ending and restoring a guild Freelancer place.
+  "freelancer.manage": { atLeast: "OFFICER" },
   "team.manage": { atLeast: "OFFICER" },
   // Removing a team ends every place on it at once (E2): removing, its preview and restoring.
   "team.remove": { atLeast: "OFFICER" },
@@ -130,6 +132,8 @@ export interface Target {
   memberId?: string;
   teamMemberId?: string;
   rosterCharacterId?: string;
+  /** A GuildFreelancer row (feature 3). */
+  guildFreelancerId?: string;
   /**
    * A character counts for a guild only while it's on one of the guild's
    * rosters or its owner's request to join the guild is pending.
@@ -151,6 +155,8 @@ export const AGENT_REFUSED: readonly Action[] = [
   // Social decisions with a person on the other end, and hard to undo (E2).
   "member.remove",
   "team.remove",
+  // Who freelances for the whole guild (feature 3).
+  "freelancer.manage",
   // Asking to join, or taking it back, is a person's own choice (E3).
   "join.request",
   "join.withdraw",
@@ -403,6 +409,10 @@ async function resolveGuild(target: Target): Promise<string | undefined | { refu
     const row = await prisma.teamMember.findUnique({ where: { id: target.teamMemberId }, include: { team: true } });
     found.push({ guildId: row?.team.guildId, refusal: "team-member-not-in-guild" });
     if (row && target.teamId !== undefined && row.teamId !== target.teamId) return { refusal: "team-member-not-in-team" };
+  }
+  if (target.guildFreelancerId !== undefined) {
+    const row = await prisma.guildFreelancer.findUnique({ where: { id: target.guildFreelancerId } });
+    found.push({ guildId: row?.guildId, refusal: "guild-freelancer-not-in-guild" });
   }
   if (target.rosterCharacterId !== undefined) {
     const row = await prisma.rosterCharacter.findUnique({

@@ -95,11 +95,14 @@ describe("addedAt and reviewDue", () => {
     expect((await trial(null)).entry.reviewDue).toBe(false);
   });
 
-  it("is false for Raiders and Freelancers (the schema keeps their review date empty)", async () => {
+  it("is false for Raiders (the schema keeps their review date empty) and guild Freelancers", async () => {
     expect((await trial(null, "RAIDER")).entry.reviewDue).toBe(false);
-    await prisma.rosterCharacter.deleteMany({ where: { personId: world.people.member.id } });
-    await prisma.teamMember.deleteMany({ where: { personId: world.people.member.id, teamId: world.teamA1.id } });
-    expect((await trial(null, "FREE_LANCER")).entry.reviewDue).toBe(false);
+    // Feature 3 (adjusted): a Freelancer is the guild's, listed with no review date.
+    await prisma.guildFreelancer.create({ data: { guildId: world.guildA.id, personId: world.people.endedTeamMember.id } });
+    const roster = await getRoster(world.directory, as("officer"), world.teamA1.id);
+    const listed = roster.filter((e) => e.freelancer);
+    expect(listed).toHaveLength(1);
+    expect(listed.every((e) => !e.reviewDue && e.reviewBy === null)).toBe(true);
   });
 
   it("entries still carry no Discord ids, notes or join notes", async () => {

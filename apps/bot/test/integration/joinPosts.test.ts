@@ -404,6 +404,59 @@ describe("Approve and Decline", () => {
     expect(radio.options.find((o: { default?: boolean }) => o.default).value).toBe("FREE_LANCER");
   });
 
+  // Feature 3: a Freelancer belongs to the guild.
+  it("opens with No team yet, under 'Team (Raiders and Trials only)', when Freelancer is picked", async () => {
+    await setup();
+    await ask(undefined, "WHEN_FREE");
+    const button = await press("approve");
+    const labels = button.modals[0].components as { label?: string; component?: { custom_id?: string; options?: { value: string; default?: boolean }[] } }[];
+    const team = labels.find((c) => c.component?.custom_id === "team")!;
+    expect(team.label).toBe("Team (Raiders and Trials only)");
+    expect(team.component!.options!.find((o) => o.default)!.value).toBe("none");
+  });
+
+  it("approves a Freelancer onto the guild: no team place, and the post and DM say so", async () => {
+    await setup();
+    await ask(undefined, "WHEN_FREE");
+    const { done } = await submit("approve", { type: "FREE_LANCER", team: "none" });
+    expect(await prisma.guildFreelancer.count({ where: { guildId: guild.id, personId: asker.id, endedAt: null } })).toBe(1);
+    expect(await prisma.teamMember.count({ where: { personId: asker.id } })).toBe(0);
+    expect(payloadText(done.updates[0] as never)).toContain(`**Approved** by <@${OFFICER}> · Freelancer`);
+    expect(payloadText(done.updates[0] as never)).not.toContain("no team yet");
+    expect(payloadText(dmsOf(client).get(ASKER)!.at(-1) as never)).toContain("Freelancers can join any of the guild's teams.");
+  });
+
+  it("Freelancer with a team: refused privately with an Approve as Freelancer button, which approves in that same message", async () => {
+    await setup();
+    await ask(undefined, "WHEN_FREE");
+    const { done } = await submit("approve", { type: "FREE_LANCER", team: team.id });
+    expect((await prisma.guildMember.findFirstOrThrow({ where: { personId: asker.id } })).status).toBe("PENDING");
+    const refusal = done.replies[0];
+    expect(payloadText(refusal)).toContain("Freelancers aren't placed on a team. Pick No team yet.");
+    const free = ids(refusal).find((i) => i.startsWith("rc-req:approve-free:"))!;
+    expect(free).toMatch(/^rc-req:approve-free:[0-9a-f-]{36}:\d+$/);
+    const tap = fakeButton(free, base(OFFICER));
+    await handleRequest(tap);
+    await settle();
+    expect(payloadText(tap.updates[0])).toContain("Zul Ky approved as Freelancer. We'll let them know.");
+    expect(await prisma.guildFreelancer.count({ where: { personId: asker.id, endedAt: null } })).toBe(1);
+    // A second tap is an ordinary refusal, writing nothing.
+    const again = fakeButton(free, base(OFFICER));
+    await handleRequest(again);
+    expect(payloadText(again.updates[0])).toContain("already approved them.");
+    expect(await prisma.guildFreelancer.count({ where: { personId: asker.id } })).toBe(1);
+  });
+
+  it("Approve as Freelancer runs every check: a raider's tap is refused", async () => {
+    await setup();
+    await ask(undefined, "WHEN_FREE");
+    const row = await prisma.guildMember.findFirstOrThrow({ where: { personId: asker.id } });
+    const tap = fakeButton(`rc-req:approve-free:${row.id}:${row.requestedAt.getTime()}`, base(OTHER));
+    await handleRequest(tap);
+    expect(payloadText(tap.updates[0])).toContain("Only officers and guild leaders of Ascend can decide join requests.");
+    expect((await prisma.guildMember.findUniqueOrThrow({ where: { id: row.id } })).status).toBe("PENDING");
+  });
+
   it("declines with a reason and the wait; the DM says when they can ask again", async () => {
     await setup();
     await ask();
