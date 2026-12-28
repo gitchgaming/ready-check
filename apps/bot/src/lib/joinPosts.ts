@@ -171,7 +171,15 @@ export async function joinPostsIdle(): Promise<void> {
 /** Forgets failed DMs (tests). */
 export function resetJoinPosts(): void {
   failedDms.clear();
+  lastDrawn.clear();
 }
+
+/**
+ * What each post was last edited to, by message id, so a redraw that would
+ * change nothing (a losing press redrawing after the winner's decision, E6.3)
+ * edits nothing. Forgotten on restart, when the next redraw edits once.
+ */
+const lastDrawn = new Map<string, string>();
 
 type Sendable = {
   id: string;
@@ -220,8 +228,12 @@ async function sync(client: Client, memberId: string, notify: boolean): Promise<
     const channel = await sendableChannel(client, r.requestChannelId);
     if (channel) {
       try {
+        // Fetched even when unchanged, so a deleted post is found and posted again.
         const message = await channel.messages.fetch(r.requestMessageId);
+        const drawn = JSON.stringify(payload);
+        if (lastDrawn.get(r.requestMessageId) === drawn) return;
         await message.edit(payload);
+        lastDrawn.set(r.requestMessageId, drawn);
         return;
       } catch (err) {
         if (discordCode(err) !== UNKNOWN_MESSAGE) throw err;
@@ -241,6 +253,7 @@ async function sync(client: Client, memberId: string, notify: boolean): Promise<
     return;
   }
   const message = await channel.send(payload);
+  lastDrawn.set(message.id, JSON.stringify(payload));
   if (!(await recordRequestPost(r.memberId, r.requestedAt, channel.id, message.id))) {
     // Another post won, or the request was replaced meanwhile: one post only.
     await message.delete().catch(() => undefined);
