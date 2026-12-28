@@ -1,6 +1,8 @@
 import { guildOfPath, noteOwnChange } from "./live.js";
 
 export type Person = { id: string; displayName: string };
+/** E6.1: the pages the menu offers this person, as the server works them out. */
+export type MenuPage = "home" | "roster" | "setup";
 export type ClosedReason = "not_open" | "starting" | "not_allowed";
 
 export type SessionState =
@@ -8,7 +10,7 @@ export type SessionState =
   | { status: "signedOut"; ended: boolean }
   | { status: "unreachable" }
   | { status: "busy"; retryAfter: number }
-  | { status: "open"; person: Person }
+  | { status: "open"; person: Person; pages: MenuPage[] }
   | { status: "closed"; person: Person; reason: ClosedReason; inAllowedServer: boolean };
 
 /** Seconds from a 429's Retry-After, at least 1 and at most 5 minutes. */
@@ -38,9 +40,10 @@ export async function fetchSession(): Promise<SessionState> {
     access?: "open" | "closed";
     reason?: ClosedReason;
     inAllowedServer?: boolean;
+    pages?: MenuPage[];
   };
   if (!body.signedIn || !body.person) return { status: "signedOut", ended: body.ended === true };
-  if (body.access === "open") return { status: "open", person: body.person };
+  if (body.access === "open") return { status: "open", person: body.person, pages: body.pages ?? ["home"] };
   return {
     status: "closed",
     person: body.person,
@@ -56,7 +59,7 @@ export type HomeGuild = {
   serverName: string | null;
   leaderRoles: HomeRole[];
   officerRoles: HomeRole[];
-  /** Whether this person can open the roster page for this guild (staging only until E6). */
+  /** Whether this person can open the roster page for this guild (roster.view). */
   canViewRoster: boolean;
 };
 export type HomeData = { guilds: HomeGuild[]; ownedServersWithoutGuild: { id: string; name: string | null }[] };

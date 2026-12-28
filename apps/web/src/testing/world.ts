@@ -2,6 +2,7 @@
 // run against. Every id and name the tests use is exported from here.
 import { FakeSiteDirectory } from "../../test/siteDirectory.js";
 import type { SiteDirectory } from "../directory.js";
+import { SEED_PLAN } from "@ready-check/core/seedPool.js";
 
 export const SERVER = {
   main: "111111111111111111", // listed: the seeded guild
@@ -51,6 +52,9 @@ export const ALLOWED_SERVER_IDS = [SERVER.main, SERVER.second] as const;
 /** The extra raiders who make Raider a big role. */
 export const extraRaiderIds = Array.from({ length: MANY_HOLDERS - 4 }, (_, i) => `9100000000000000${String(i).padStart(2, "0")}`);
 
+/** E5: the seeded pool's Discord ids, one per plan key (seed:01 is 920000000000000001). */
+export const seedDiscordId = (key: string) => `92${"0".repeat(14)}${key.slice(-2)}`;
+
 function freshWorld(): FakeSiteDirectory {
   const d = new FakeSiteDirectory()
     .nameServer(SERVER.main, SERVER_NAME.main)
@@ -82,6 +86,12 @@ function freshWorld(): FakeSiteDirectory {
     for (const serverId of Object.values(SERVER)) d.nameMember(serverId, person.discordId, person.name);
   }
   extraRaiderIds.forEach((id, i) => d.join(SERVER.main, id, [ROLE.raider]).nameMember(SERVER.main, id, `Extra Raider ${i + 1}`));
+  // E5: the seeded pool are ordinary members of the main server, holding no
+  // mapped role, except one who has left Discord but is still in the guild's records.
+  for (const p of SEED_PLAN) {
+    if (!p.leftDiscord) d.join(SERVER.main, seedDiscordId(p.key));
+    d.nameMember(SERVER.main, seedDiscordId(p.key), p.displayName);
+  }
   return d;
 }
 

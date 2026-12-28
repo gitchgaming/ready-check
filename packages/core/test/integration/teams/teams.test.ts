@@ -103,7 +103,7 @@ describe("teams", () => {
     await renameTeam(directory, as(officer), team.id, "Main Raid");
     expect(await prisma.auditLog.count({ where: { action: "team.rename" } })).toBe(0);
     await renameTeam(directory, as(officer), team.id, "Alt Raid");
-    expect((await listTeams(directory, as(raider), guild.id)).map((t) => t.name)).toEqual(["Alt Raid"]);
+    expect((await listTeams(directory, as(officer), guild.id)).map((t) => t.name)).toEqual(["Alt Raid"]);
   });
 
   it("one of two racing creates of the same name wins, accents folded as core folds them", async () => {
@@ -288,7 +288,7 @@ describe("getRoster", () => {
     }
     const roster = await getRoster(directory, as(officer), team.id);
     expect(roster.map((p) => p.characters[0]!.firstName)).toEqual(["Ann", "Zed", "Bob", "Amy"]);
-    // A member sees no review dates.
-    expect((await getRoster(directory, as(raider), team.id)).every((p) => p.reviewBy === null)).toBe(true);
+    // E6.1: a member is refused until E10.
+    await expect(getRoster(directory, as(raider), team.id)).rejects.toThrow(AccessDenied);
   });
 });

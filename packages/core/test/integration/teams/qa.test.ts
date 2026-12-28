@@ -753,7 +753,9 @@ describe("reads", () => {
     await place(t, p.officer2, "FREE_LANCER");
     const ended = await place(t, p.leader, "RAIDER");
     await endPlace(directory, officer(), ended.id);
-    expect(await listTeams(directory, as(p.member), guild.id)).toEqual([{ id: t.id, name: "Main Raid", counts: { raiders: 1, trials: 1, freelancers: 1 } }]);
+    // E6.1: officers only until E10.
+    await expect(listTeams(directory, as(p.member), guild.id)).rejects.toThrow(AccessDenied);
+    expect(await listTeams(directory, officer(), guild.id)).toEqual([{ id: t.id, name: "Main Raid", counts: { raiders: 1, trials: 1, freelancers: 1 } }]);
   });
 
   it("getRoster gives active places only, without Discord ids, join notes or officer notes, and reviewBy only to officers", async () => {
@@ -771,10 +773,9 @@ describe("reads", () => {
     expect(forOfficer[0]!.characters).toEqual([expect.objectContaining({ id: c.id, isMain: true, class: c.class })]);
     expect((forOfficer[0] as { reviewBy?: Date }).reviewBy).toBeInstanceOf(Date);
 
-    const forMember = await getRoster(directory, as(p.member2), t.id);
-    // Absent or null: either way the review date never reaches a non-officer.
-    expect((forMember[0] as { reviewBy?: Date | null }).reviewBy ?? null).toBeNull();
-    for (const view of [forOfficer, forMember]) {
+    // E6.1: a member is refused outright until E10, so nothing reaches them.
+    await expect(getRoster(directory, as(p.member2), t.id)).rejects.toThrow(AccessDenied);
+    for (const view of [forOfficer]) {
       const text = JSON.stringify(view);
       for (const leak of [p.member2.discordId, "secret join note", "secret officer note", p.member.id]) expect(text).not.toContain(leak);
     }

@@ -76,10 +76,13 @@ Vite 8 with Tailwind 4, in the bot's own process.
   fixing its name and timezone, mapping and unmapping roles; E4's join
   settings, `PUT /api/guilds/:guildId/settings`, which checks the officer
   channel against the directory's `listChannels`).
-  `stagingRoster.ts` is E2's read-only `/api/staging/roster` for the
-  `/roster` page (`client/src/roster/`), 404 unless `stagingViews` is on
-  (startSite: `RAILWAY_ENVIRONMENT_NAME=staging`; the testing entry); E6's
-  real pages replace it. `events.ts`
+  `roster.ts` is E6.1's roster page API (`client/src/roster/`, its lines
+  in `wording.ts`): a guild's teams and a team's roster behind
+  `roster.view` (officers until E10; a removed team is 404 `team_removed`,
+  any other team the person can't see 403), and E3's waiting requests
+  (`join.decide`) until E6.3's requests page. `/api/session` names the
+  menu's pages (`pages`: home, roster where `roster.view` passes, setup),
+  which every signed-in page shows (`Menu` in `App.tsx`). `events.ts`
   is live updates (D6): `GET /api/events`, a server-sent event stream, and
   its hub (`eventHub`, which `startSite`'s `close` ends first). The pages use
   TanStack Router (`client/src/router.tsx`) and Query; `/setup` is
@@ -121,7 +124,7 @@ Vite 8 with Tailwind 4, in the bot's own process.
   the name rules, `NAME_LETTERS`, and the per-guild name claims with
   `claimNamesInGuild`/`releaseNamesInGuild` under a per-person lock), `teams.ts` (E2:
   teams, places as Raider, Trial or Freelancer, roster characters, a
-  Trial's review date, `removeFromGuild`, and the staging roster's reads
+  Trial's review date, `removeFromGuild`, and the roster page's reads
   `listTeams`/`getRoster`), `joins.ts` (E3: `requestToJoin`,
   `withdrawRequest`, `joinState` and the staging page's
   `listJoinRequests`, oldest first; E4's `approveRequest`, `declineRequest`,
@@ -357,7 +360,13 @@ Vite 8 with Tailwind 4, in the bot's own process.
   "👻 Acting as …" (`withFooter`). What a ghost does is audited with the
   ghost as actor; the link to the real person is the `ghosts.actAs` entry
   (by them, naming the ghost). `/ghosts remove` with no team also forgets
-  the guild's ghost visitors that never asked. `docs/releasing.md` → Ghost test raiders.
+  the guild's ghost visitors that never asked, and removes the teams
+  `/ghosts seed` made that never held a real person. `/ghosts seed` (E5,
+  core's `seed.ts` and `seedPool.ts`) writes a realistic pool of 62 with
+  past dates through `seedMemberInTx` (only in `seed.ts`; refuses real
+  people outside a local test database), and only its 6 pending people ask
+  through `requestToJoin`, so only they post; the browser tests' world
+  seeds the same pool as ordinary members. `docs/releasing.md` → Ghost test raiders.
 - **The site shares the bot's process** (phase 0c), so nothing on it may
   stop the bot: a site that can't start, a request that throws, or a
   promise rejected with nobody waiting only logs (`startSite`, `createSite`'s
@@ -534,14 +543,16 @@ import the bot.
 - Commit messages never carry claude.ai links (no `Claude-Session:` trailer,
   session, project or artifact URLs), even when an attribution template asks
   for one; `Co-Authored-By` is fine. PR descriptions may link them.
-- Never put the owner's name in anything on GitHub (PR titles, bodies,
-  comments, reviews, commits, code, docs, file and branch names), even when
-  an attribution template supplies it; write "the owner". The git hooks
-  refuse a commit or push that holds it and CI checks every PR
-  (`docs/releasing.md` → The owner's name); a refusal names only the place.
-  Never bypass them with `--no-verify`. A "BLOCKED_OWNER_NAMES isn't set"
-  refusal means the session predates the setting: say so, don't work
-  around it. The PR attribution line credits the login only:
+- Never put the owner's name in anything on GitHub or in the repository
+  (PR titles, bodies, comments, reviews, commits, branch and file names,
+  and code, comments, tests, test data and docs), even when an attribution
+  template supplies it; write "the owner". Search the staged changes, the
+  commit message and the branch name for it before every commit and push;
+  the git hooks also refuse a commit or push that holds it and CI checks
+  every PR (`docs/releasing.md` → The owner's name); a refusal names only
+  the place. Never bypass them with `--no-verify`. A "BLOCKED_OWNER_NAMES
+  isn't set" refusal means the session predates the setting: say so, don't
+  work around it. The PR attribution line credits the login only:
   `_Requested by @gitchgaming · [project thread](...)_`, under the marker
   comment line. `.claude/hooks/pr-attribution-guard.sh` blocks GitHub tool
   calls whose text has a bolded "Requested by" name.
