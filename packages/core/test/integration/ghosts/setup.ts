@@ -97,6 +97,7 @@ export async function realRows() {
     teamMembers: await prisma.teamMember.findMany({ where: { person: real }, orderBy: { id: "asc" } }),
     characters: await prisma.character.findMany({ where: { person: real }, orderBy: { id: "asc" }, include: { specs: true } }),
     roster: await prisma.rosterCharacter.findMany({ where: { character: { person: real } }, orderBy: { id: "asc" } }),
+    freelancers: await prisma.guildFreelancer.findMany({ where: { person: real }, orderBy: { id: "asc" } }),
   };
 }
 
@@ -106,6 +107,12 @@ export async function ghostRowCount() {
     people: await prisma.person.count({ where: { isTest: true } }),
     audit: await prisma.auditLog.count({ where: { action: { startsWith: "ghosts." } } }),
   };
+}
+
+/** The guild's ghost Freelancers (feature 3: a Freelancer belongs to the guild), as person ids. */
+export async function ghostFreelancers(guildId: string): Promise<string[]> {
+  const rows = await prisma.guildFreelancer.findMany({ where: { guildId, endedAt: null, person: { isTest: true } }, select: { personId: true } });
+  return rows.map((r) => r.personId);
 }
 
 /** A ghost's characters and places, for checking what a preset made. */

@@ -8,7 +8,7 @@ import { fetchHome, type ApiResult, type Person } from "../session.js";
 import { text } from "../text.js";
 import { getRoster, getTeams, type PlaceType, type RosterData, type RosterPlace, type TeamsData } from "./api.js";
 import { getRequests } from "../requests/api.js";
-import { altLine, rolesLine, summaryLine, trialWeek } from "./wording.js";
+import { alsoOnLine, altLine, rolesLine, summaryLine, trialWeek } from "./wording.js";
 
 // E6.1: a team's roster, for officers (roster.view) until E10. The guild and
 // team live in the address bar; live updates refetch through the guild's
@@ -122,7 +122,8 @@ function GuildRoster({ guildId, teamId, control }: { guildId: string; teamId: st
   const first = data.teams[0]!;
   const picked = teamId ?? first.id;
   const known = data.teams.some((t) => t.id === picked);
-  const people = (c: { raiders: number; trials: number; freelancers: number }) => c.raiders + c.trials + c.freelancers;
+  // The team's own people; the guild's Freelancers belong to every team (feature 3).
+  const people = (c: { raiders: number; trials: number; freelancers: number }) => c.raiders + c.trials;
   return (
     <>
       <Picker
@@ -164,27 +165,42 @@ function TeamRoster({ guildId, teamId, control }: { guildId: string; teamId: str
   const now = new Date();
   const firstNames = places.map((p) => mainOf(p)?.firstName).filter((n): n is string => n !== undefined);
   const sharedFirstNames = new Set(firstNames.filter((n, i) => firstNames.indexOf(n) !== i));
+  // Roles count the team's own places; the guild's Freelancers aren't on it (feature 3).
+  const placed = places.filter((p) => !p.freelancer);
   return (
     <section className="flex flex-col gap-4" aria-labelledby={`team-${team.id}`}>
       <h3 id={`team-${team.id}`} className="text-xl font-semibold">
         {team.name}
       </h3>
       <p className="text-zinc-300">{summaryLine(team.counts, team.name)}</p>
-      {places.length > 0 && <p className="text-zinc-300">{rolesLine(places.map((p) => mainOf(p)?.mainRole ?? null))}</p>}
+      {placed.length > 0 && <p className="text-zinc-300">{rolesLine(placed.map((p) => mainOf(p)?.mainRole ?? null))}</p>}
       {GROUPS.map((type) => {
         // Trials with a review due first: they're what an officer opens that group for.
         const group = places.filter((p) => p.type === type).sort((a, b) => Number(b.reviewDue) - Number(a.reviewDue));
         if (group.length === 0) return null;
         const headingId = `group-${team.id}-${type}`;
+        const items = group.map((place) => <Place key={place.teamMemberId ?? `f-${place.personId}`} place={place} now={now} sharedFirstNames={sharedFirstNames} />);
+        if (type === "FREE_LANCER") {
+          // Feature 3: the guild's Freelancers, last and folded, with their count in the heading.
+          return (
+            <details key={type} className="flex flex-col gap-2">
+              <summary id={headingId} className="flex min-h-11 cursor-pointer items-center text-lg font-semibold">
+                {T.freelancersHeading(group.length)}
+              </summary>
+              <p className="text-sm text-zinc-300">{T.freelancersLine}</p>
+              <ul className="gap-x-8 lg:columns-2" aria-labelledby={headingId}>
+                {items}
+              </ul>
+            </details>
+          );
+        }
         return (
           <section key={type} className="flex flex-col gap-2" aria-labelledby={headingId}>
             <h4 id={headingId} className="text-lg font-semibold">
               {`${T.group[type]} (${group.length})`}
             </h4>
             <ul className="gap-x-8 lg:columns-2" aria-labelledby={headingId}>
-              {group.map((place) => (
-                <Place key={place.teamMemberId} place={place} now={now} sharedFirstNames={sharedFirstNames} />
-              ))}
+              {items}
             </ul>
           </section>
         );
@@ -204,7 +220,6 @@ function Place({ place, now, sharedFirstNames }: { place: RosterPlace; now: Date
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-medium">{main ? T.characterName(main.firstName, main.lastName) : place.displayName}</span>
         {place.type === "TRIAL" && <span className="rounded-full border border-sky-400 px-2 py-0.5 text-sm text-sky-200">{trialWeek(place.addedAt, now)}</span>}
-        {place.type === "FREE_LANCER" && <span className="rounded-full border border-sky-400 px-2 py-0.5 text-sm text-sky-200">{T.freelancer}</span>}
         {place.reviewDue && <span className="rounded-full border border-amber-400 px-2 py-0.5 text-sm text-amber-200">{T.reviewDue}</span>}
       </div>
       {main ? <p className="text-sm text-zinc-300">{T.specs(T.className[main.class], main.main, main.off)}</p> : <p className="text-sm text-zinc-400">{T.noCharacter}</p>}
@@ -214,6 +229,11 @@ function Place({ place, now, sharedFirstNames }: { place: RosterPlace; now: Date
             {altLine(alt, main, { className: T.className[alt.class], fullMain: sharedFirstNames.has(main.firstName) })}
           </p>
         ))}
+      {(place.alsoOn ?? []).map((a) => (
+        <p key={`${a.teamName}-${a.type}`} className="text-sm text-zinc-400">
+          {alsoOnLine(a)}
+        </p>
+      ))}
     </li>
   );
 }

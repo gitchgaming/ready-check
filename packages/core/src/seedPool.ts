@@ -47,6 +47,8 @@ export interface SeedPerson {
   note?: string;
   characters: SeedCharacter[];
   places: SeedPlace[];
+  /** A guild Freelancer since this many days ago (feature 3: Freelancers belong to the guild). */
+  freelancerDaysAgo?: number;
   /** Browser tests only: in the guild's records but no longer in the Discord server. */
   leftDiscord?: boolean;
 }
@@ -231,14 +233,14 @@ function build(): SeedPerson[] {
     const rostered = i === 9 ? [0] : all(characters.length);
     const places: SeedPlace[] = [{ team: "Main Raid", type: "RAIDER", placedDaysAgo: 45, characters: rostered, main: 0 }];
     // One also raids on Alt Raid with their alt as main there (seed 01),
-    // and one is a Freelancer there (seed 02).
+    // and one is a guild Freelancer too (seed 02).
     if (i === 0) places.push({ team: "Alt Raid", type: "RAIDER", placedDaysAgo: 30, characters: [0, 1], main: 1 });
-    if (i === 1) places.push({ team: "Alt Raid", type: "FREE_LANCER", placedDaysAgo: 20, characters: [0], main: 0 });
     add({
       status: "APPROVED",
       commitment: "EVERY_RAID",
       characters,
       places,
+      ...(i === 1 ? { freelancerDaysAgo: 20 } : {}),
       ...(i === 10 ? { displayName: LONG_DISPLAY_NAME } : {}),
     });
   });
@@ -255,20 +257,18 @@ function build(): SeedPerson[] {
     }),
   );
 
-  // Main Raid's 3 Freelancers, all Raiders on Alt Raid too.
+  // 3 guild Freelancers who are Raiders on Alt Raid too.
   for (const main of OTHERS.freelancers) {
     add({
       status: "APPROVED",
       commitment: "WHEN_FREE",
       characters: [main],
-      places: [
-        { team: "Main Raid", type: "FREE_LANCER", placedDaysAgo: 25, characters: [0], main: 0 },
-        { team: "Alt Raid", type: "RAIDER", placedDaysAgo: 25, characters: [0], main: 0 },
-      ],
+      places: [{ team: "Alt Raid", type: "RAIDER", placedDaysAgo: 25, characters: [0], main: 0 }],
+      freelancerDaysAgo: 25,
     });
   }
 
-  // Alt Raid only: 4 Raiders, 1 Trial due 5 days ago, 3 Freelancers.
+  // Alt Raid only: 4 Raiders, 1 Trial due 5 days ago; then 3 guild Freelancers on no team.
   for (const main of OTHERS.altRaiders) {
     add({ status: "APPROVED", commitment: "EVERY_RAID", characters: [main], places: [{ team: "Alt Raid", type: "RAIDER", placedDaysAgo: 35, characters: [0], main: 0 }] });
   }
@@ -276,7 +276,7 @@ function build(): SeedPerson[] {
     add({ status: "APPROVED", commitment: "EVERY_RAID", characters: [main], places: [{ team: "Alt Raid", type: "TRIAL", placedDaysAgo: 33, characters: [0], main: 0 }] });
   }
   for (const main of OTHERS.altFreelancers) {
-    add({ status: "APPROVED", commitment: "WHEN_FREE", characters: [main], places: [{ team: "Alt Raid", type: "FREE_LANCER", placedDaysAgo: 15, characters: [0], main: 0 }] });
+    add({ status: "APPROVED", commitment: "WHEN_FREE", characters: [main], places: [], freelancerDaysAgo: 15 });
   }
 
   // 4 approved with no team: one had a Main Raid place an officer ended,

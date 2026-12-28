@@ -106,12 +106,13 @@ describe("against the E5 seed", () => {
     const body = await json(res);
     expect(body.guild).toEqual({ id: seeded.guildIds.main, name: "Test Guild" });
     expect(body.teams.map((t: any) => [t.name, t.counts])).toEqual([
-      ["Main Raid", { raiders: 34, trials: 5, freelancers: 3 }],
+      // Feature 3 (adjusted): 7 guild Freelancers, less anyone placed on the team.
+      ["Main Raid", { raiders: 34, trials: 5, freelancers: 6 }],
       ["Alt Raid", { raiders: 8, trials: 1, freelancers: 4 }],
     ]);
   });
 
-  it.each([["Main Raid", 34, 5, 3], ["Alt Raid", 8, 1, 4]] as const)("%s: counts, groups in order, A to Z by main", async (name, r, t, f) => {
+  it.each([["Main Raid", 34, 5, 6], ["Alt Raid", 8, 1, 4]] as const)("%s: counts, groups in order, A to Z by main", async (name, r, t, f) => {
     const id = name === "Main Raid" ? mainRaid : altRaid;
     const res = await get(`/api/teams/${id}/roster`, "leader");
     expect(res.status).toBe(200);
@@ -121,7 +122,8 @@ describe("against the E5 seed", () => {
     expect(types).toEqual([...Array(r).fill("RAIDER"), ...Array(t).fill("TRIAL"), ...Array(f).fill("FREE_LANCER")]);
     for (const type of ["RAIDER", "TRIAL", "FREE_LANCER"]) {
       const mains = body.roster.filter((e: any) => e.type === type).map((e: any) => {
-        const m = e.characters.find((c: any) => c.isMain);
+        // A guild Freelancer is headed by their oldest character (feature 3).
+        const m = e.characters.find((c: any) => c.isMain) ?? e.characters[0];
         return `${m.firstName} ${m.lastName}`;
       });
       expect(mains).toEqual([...mains].sort((a, b) => a.localeCompare(b, "en")));

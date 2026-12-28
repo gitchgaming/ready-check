@@ -1,4 +1,7 @@
 import {
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
   ContainerBuilder,
   LabelBuilder,
   MessageFlags,
@@ -14,7 +17,7 @@ import {
 } from "discord.js";
 import { prisma } from "@ready-check/core/db.js";
 import { AccessDenied, checkAccess, type Actor } from "@ready-check/core/accessControl.js";
-import { AlreadyDecided, StaleRequest, approveRequest, declineRequest, decisionRefusal, type DecisionRefusalCode } from "@ready-check/core/joins.js";
+import { AlreadyDecided, FreelancerNoTeam, StaleRequest, approveRequest, declineRequest, decisionRefusal, type DecisionRefusalCode } from "@ready-check/core/joins.js";
 import { REASON_MAX } from "@ready-check/core/teams.js";
 import { directoryOf } from "../commands/join.js";
 import { personFor } from "../lib/people.js";
@@ -62,6 +65,8 @@ export const REQ_TEXT = {
         return "They're already on that team. Pick another, or No team yet.";
       case "no_characters":
         return "They have no characters to place. Approve with No team yet.";
+      case "freelancer_no_team":
+        return "Freelancers aren't placed on a team. Pick No team yet.";
       case "bad_reason":
         return `Reason: at most ${REASON_MAX} characters, with no hidden characters.`;
       default:
@@ -69,12 +74,33 @@ export const REQ_TEXT = {
     }
   },
   gone: "That request no longer exists.",
+  /** Feature 3: the button under the freelancer_no_team refusal. */
+  approveFree: "Approve as Freelancer",
   tooManyTeams: "-# This guild has more teams than fit here. Pick No team yet and place them on the site.",
   wentWrong: "Something went wrong handling that.",
 } as const;
 
 const privately = (text: string) => ({
   components: [new ContainerBuilder().addTextDisplayComponents((t) => t.setContent(text))],
+  flags: V2_PRIVATE,
+  allowedMentions: NO_PINGS,
+});
+
+/**
+ * Feature 3: the freelancer_no_team refusal, with one button that approves
+ * as Freelancer with no team: rc-req:approve-free:<memberId>:<ms>, no list
+ * mark; a press updates this same message and runs every check again.
+ */
+const freelancerNoTeam = (ref: ReqRef) => ({
+  components: [
+    new ContainerBuilder()
+      .addTextDisplayComponents((t) => t.setContent(REQ_TEXT.refusal("freelancer_no_team")))
+      .addActionRowComponents(
+        new ActionRowBuilder<ButtonBuilder>().addComponents(
+          new ButtonBuilder().setCustomId(`${REQ_PREFIX}approve-free:${ref.memberId}:${ref.requestedAt}`).setLabel(REQ_TEXT.approveFree).setStyle(ButtonStyle.Success),
+        ),
+      ),
+  ],
   flags: V2_PRIVATE,
   allowedMentions: NO_PINGS,
 });
@@ -144,7 +170,7 @@ async function approveForm(ref: ReqRef, summary: NonNullable<Awaited<ReturnType<
           .setRequired(true)
           .addOptions(types.map((t) => new RadioGroupOptionBuilder().setLabel(TYPE_LABELS[t]).setValue(t).setDefault(t === picked))),
       ),
-      new LabelBuilder().setLabel("Team").setStringSelectMenuComponent(select),
+      new LabelBuilder().setLabel("Team (Raiders and Trials only)").setStringSelectMenuComponent(select),
     );
   if (teams.length > TEAMS_SHOWN) modal.addTextDisplayComponents((t) => t.setContent(REQ_TEXT.tooManyTeams));
   return modal;
@@ -176,13 +202,19 @@ const notOfficer = (ref: ReqRef, guildName: string) => (ref.list ? REQ_LIST_TEXT
 type Summary = NonNullable<Awaited<ReturnType<typeof requestSummary>>>;
 
 /** From the list: redraws its page as the presser (the request's own guild), then says why privately. */
-async function redrawListThen(interaction: ButtonInteraction | ModalSubmitInteraction, ref: ReqRef & { list: { page: number } }, summary: Summary, text: string) {
+async function redrawListThen(
+  interaction: ButtonInteraction | ModalSubmitInteraction,
+  ref: ReqRef & { list: { page: number } },
+  summary: Summary,
+  text: string,
+  payload: ReturnType<typeof privately> = privately(text),
+) {
   const list = stripList(await drawList(interaction, summary.guildId, ref.list.page));
   if (interaction.isButton() || interaction.isFromMessage()) {
     await interaction.update(list);
-    return void (await interaction.followUp(privately(text)));
+    return void (await interaction.followUp(payload));
   }
-  await interaction.reply(privately(text));
+  await interaction.reply(payload);
 }
 
 /** The list's line after a decision, from core's answer: "Maelis Hopeful approved as Trial on Main Raid, review <t:…:D>. We'll let them know." */
@@ -280,8 +312,9 @@ async function onSubmit(interaction: ModalSubmitInteraction, ref: ReqRef) {
       }
       const text = err instanceof StaleRequest ? REQ_TEXT.refusal("replaced") : await refused(interaction, ref, err, summary.guildName);
       if (!text) throw err;
-      return redrawListThen(interaction, { ...ref, list: ref.list }, summary, text);
+      return redrawListThen(interaction, { ...ref, list: ref.list }, summary, text, err instanceof FreelancerNoTeam ? freelancerNoTeam(ref) : undefined);
     }
+    if (err instanceof FreelancerNoTeam) return void (await interaction.reply(freelancerNoTeam(ref)));
     if (err instanceof StaleRequest) {
       if (!interaction.isFromMessage()) return void (await interaction.reply(privately(REQ_TEXT.refusal("replaced"))));
       await interaction.update(replacedPost());
@@ -307,6 +340,20 @@ async function onSubmit(interaction: ModalSubmitInteraction, ref: ReqRef) {
   } else await interaction.reply(privately("Done."));
 }
 
+/** "Approve as Freelancer" under a freelancer_no_team refusal: approves with no team, then says so in that same message. */
+async function onApproveFree(interaction: ButtonInteraction, ref: ReqRef) {
+  const summary = await requestSummary(ref.memberId);
+  if (!summary) return void (await interaction.update(privately(REQ_TEXT.gone)));
+  let text: string;
+  try {
+    const row = await approveRequest(directoryOf(interaction), await actorFor(interaction), { memberId: ref.memberId, requestedAt: ref.requestedAt, type: "FREE_LANCER" });
+    text = await resultLine(summary, row, "approve");
+  } catch (err) {
+    text = err instanceof StaleRequest ? REQ_TEXT.refusal("replaced") : ((await refused(interaction, ref, err, summary.guildName)) ?? REQ_TEXT.wentWrong);
+  }
+  await interaction.update(privately(text));
+}
+
 /** Every rc-req: button and form. */
 export async function handleRequest(interaction: MessageComponentInteraction | ModalSubmitInteraction): Promise<void> {
   const ref = parse(interaction.customId);
@@ -315,6 +362,8 @@ export async function handleRequest(interaction: MessageComponentInteraction | M
     if (ref.action === "approve-form" || ref.action === "decline-form") return onSubmit(interaction, ref);
   } else if (interaction.isButton() && (ref.action === "approve" || ref.action === "decline")) {
     return onPress(interaction, ref);
+  } else if (interaction.isButton() && ref.action === "approve-free" && !ref.list) {
+    return onApproveFree(interaction, ref);
   }
   await interaction.reply(privately(REQ_TEXT.wentWrong));
 }

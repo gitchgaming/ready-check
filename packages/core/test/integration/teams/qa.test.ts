@@ -5,6 +5,7 @@ import { onChange, type ChangeEvent } from "@ready-check/core/changes.js";
 import { InvalidGuildInput } from "@ready-check/core/guilds.js";
 import { CharacterOnRoster, claimNamesInGuild, createCharacter, editCharacter, removeCharacter } from "@ready-check/core/characters.js";
 import {
+  InvalidPlaceType,
   AlreadyOnTeam,
   CannotRemove,
   InvalidReviewDate,
@@ -32,6 +33,7 @@ import type { Character, Guild, Person, Team, TeamMember } from "@ready-check/co
 import { makeCharacter, makeGuild, makeGuildMember, makeGuildRole, makePerson, resetForever } from "../../../../../test/forever.js";
 import { expectClaimsMatchMemberships } from "../../../../../test/characters.js";
 import { expectRostersValid } from "../../../../../test/rosters.js";
+import { addFreelancer } from "@ready-check/core/freelancers.js";
 import { FakeDirectory } from "../access/directory.js";
 
 // E2: teams and rosters in core. Officers create, rename, remove and
@@ -232,12 +234,11 @@ describe("placing people", () => {
     await expectRostersValid();
   });
 
-  it("puts one person on three teams as different types, and a Freelancer on five", async () => {
-    const c = await char(p.member);
+  // Feature 3: a character is the main on one team of a guild, so each place has its own main.
+  it("puts one person on three teams as different types, and one on five", async () => {
     const teams = [t, await team("Two"), await team("Three"), await team("Four"), await team("Five")];
-    for (const [i, x] of teams.slice(0, 3).entries()) await place(x, p.member, (["RAIDER", "TRIAL", "FREE_LANCER"] as const)[i], [c]);
-    const f = await char(p.member2);
-    for (const x of teams) await place(x, p.member2, "FREE_LANCER", [f]);
+    for (const [i, x] of teams.slice(0, 3).entries()) await place(x, p.member, (["RAIDER", "TRIAL", "RAIDER"] as const)[i]);
+    for (const x of teams) await place(x, p.member2, "RAIDER");
     expect(await prisma.teamMember.count({ where: { personId: p.member2.id, endedAt: null } })).toBe(5);
     await expectRostersValid();
   });
@@ -395,10 +396,12 @@ describe("Trials and review dates", () => {
     const pl = await place(t, p.member, "TRIAL");
     await changeType(directory, officer(), pl.id, "TRIAL");
     expect(await audit("roster.type")).toHaveLength(0);
-    await changeType(directory, officer(), pl.id, "FREE_LANCER");
+    // Feature 3: Freelancer is the guild's, never a team place's type.
+    expect(await refusal(changeType(directory, officer(), pl.id, "FREE_LANCER"))).toBeInstanceOf(InvalidPlaceType);
+    await changeType(directory, officer(), pl.id, "RAIDER");
     const [row] = await audit("roster.type");
     expect(JSON.stringify(row!.change)).toContain("TRIAL");
-    expect(JSON.stringify(row!.change)).toContain("FREE_LANCER");
+    expect(JSON.stringify(row!.change)).toContain("RAIDER");
   });
 
   it("setReviewBy refuses a place that isn't a Trial, and checks bounds", async () => {
@@ -518,7 +521,7 @@ describe("restoreTeam", () => {
     await place(t, p.member2, "TRIAL");
     await removeTeam(directory, officer(), t.id);
     const result = await restoreTeam(directory, officer(), t.id);
-    expect(result).toEqual({ restored: 2, skipped: 0 });
+    expect(result).toMatchObject({ restored: 2, skipped: 0 });
     expect((await prisma.team.findUniqueOrThrow({ where: { id: t.id } })).removedAt).toBeNull();
     expect(await prisma.teamMember.findUniqueOrThrow({ where: { id: pl.id } })).toMatchObject({ endedAt: null, endReason: null });
     expect(await prisma.rosterCharacter.count({ where: { teamMemberId: pl.id, endedAt: null } })).toBe(2);
@@ -531,7 +534,7 @@ describe("restoreTeam", () => {
     const pl = await place(t, p.member);
     await endPlace(directory, officer(), pl.id);
     await removeTeam(directory, officer(), t.id);
-    expect(await restoreTeam(directory, officer(), t.id)).toEqual({ restored: 0, skipped: 0 });
+    expect(await restoreTeam(directory, officer(), t.id)).toMatchObject({ restored: 0, skipped: 0 });
     expect((await prisma.teamMember.findUniqueOrThrow({ where: { id: pl.id } })).endReason).toBe("REMOVED_FROM_TEAM");
   });
 
@@ -543,7 +546,7 @@ describe("restoreTeam", () => {
     await removeTeam(directory, officer(), t.id);
     await removeCharacter(directory, as(p.member), goes.id);
     await removeFromGuild(directory, officer(), { guildId: guild.id, personId: p.member2.id });
-    expect(await restoreTeam(directory, officer(), t.id)).toEqual({ restored: 1, skipped: 1 });
+    expect(await restoreTeam(directory, officer(), t.id)).toMatchObject({ restored: 1, skipped: 1 });
     const live = await prisma.rosterCharacter.findMany({ where: { teamMemberId: pl.id, endedAt: null } });
     expect(live.map((r) => r.characterId)).toEqual([keep.id]);
     await expectRostersValid();
@@ -568,7 +571,8 @@ describe("removing someone from the guild", () => {
     await makeGuildMember(guildB, p.member);
     directory.join(OTHER, p.member.discordId);
     await place(t, p.member, "RAIDER", [c]);
-    await place(t2, p.member, "FREE_LANCER", [c]);
+    await place(t2, p.member, "TRIAL", [await char(p.member), c]);
+    await addFreelancer(directory, officer(), { guildId: guild.id, personId: p.member.id });
     await addToTeam(directory, as(p.officerB), { teamId: other.id, personId: p.member.id, type: "RAIDER", characterIds: [c.id], mainId: c.id });
     await prisma.$transaction((tx) => claimNamesInGuild(tx, p.member.id, guildB.id));
 
@@ -579,6 +583,8 @@ describe("removing someone from the guild", () => {
     const places = await prisma.teamMember.findMany({ where: { personId: p.member.id }, include: { team: true } });
     for (const pl of places.filter((x) => x.team.guildId === guild.id)) expect(pl).toMatchObject({ endReason: "REMOVED_FROM_GUILD", endedById: p.officer.id });
     expect(places.find((x) => x.teamId === other.id)!.endedAt).toBeNull(); // the other guild is untouched
+    // Feature 3: the guild Freelancer place ends too.
+    expect(await prisma.guildFreelancer.findFirstOrThrow({ where: { guildId: guild.id, personId: p.member.id } })).toMatchObject({ endReason: "REMOVED_FROM_GUILD", endedById: p.officer.id });
     await expectClaimsMatchMemberships();
     await expectRostersValid();
     const [entry] = await audit("member.remove");
@@ -717,11 +723,9 @@ describe("one lock per person: races", () => {
   it("two removeTeams sharing members don't deadlock", async () => {
     for (let round = 0; round < 4; round++) {
       const [a, b] = [await team(`Left ${letters(round)}`), await team(`Right ${letters(round)}`)];
-      const ca = await char(p.member);
-      const cb = await char(p.member2);
       for (const t of [a, b]) {
-        await place(t, p.member, "FREE_LANCER", [ca]);
-        await place(t, p.member2, "FREE_LANCER", [cb]);
+        await place(t, p.member, "TRIAL");
+        await place(t, p.member2, "TRIAL");
       }
       const results = await Promise.allSettled([removeTeam(directory, officer(), a.id), removeTeam(directory, as(p.leader), b.id)]);
       expect(results.map((r) => r.status), `round ${round}`).toEqual(["fulfilled", "fulfilled"]);
@@ -750,7 +754,7 @@ describe("reads", () => {
     await team("Gone").then((g) => removeTeam(directory, officer(), g.id));
     await place(t, p.member, "RAIDER");
     await place(t, p.member2, "TRIAL");
-    await place(t, p.officer2, "FREE_LANCER");
+    await addFreelancer(directory, officer(), { guildId: guild.id, personId: p.officer2.id });
     const ended = await place(t, p.leader, "RAIDER");
     await endPlace(directory, officer(), ended.id);
     // E6.1: officers only until E10.

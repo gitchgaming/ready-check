@@ -130,7 +130,8 @@ describe("approveRequest", () => {
     await expectClaimsMatchMemberships();
   });
 
-  it.each(["RAIDER", "TRIAL", "FREE_LANCER"] as const)("onto a team as a %s, with every live character, the oldest as main", async (type) => {
+  // Feature 3: a Freelancer is approved onto the guild, never a team (guildFreelancersQa.test.ts).
+  it.each(["RAIDER", "TRIAL"] as const)("onto a team as a %s, with every live character, the oldest as main", async (type) => {
     const person = p.asker;
     const old = await makeCharacter(person, { firstName: "Oldest", lastName: "One", createdAt: new Date("2026-01-01") });
     await makeCharacter(person, { firstName: "Newer", lastName: "Two", createdAt: new Date("2026-06-01") });
