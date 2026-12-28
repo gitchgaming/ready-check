@@ -44,10 +44,21 @@ const ts = (d: Date, style = "R") => `<t:${Math.floor(d.getTime() / 1000)}:${sty
 export const reqId = (action: string, r: { memberId: string; requestedAt: Date }) =>
   `${REQ_PREFIX}${action}:${r.memberId}:${r.requestedAt.getTime()}`;
 
+/**
+ * One line someone typed (a note, a reason), escaped so nothing in it formats:
+ * besides escapeMarkdown's defaults, headings, lists and masked links (a
+ * `[Verify](https://…)` under the bot's name is a phishing link), and a
+ * leading `-#`, which no option covers.
+ */
+export function escapeNote(line: string): string {
+  const escaped = escapeMarkdown(line, { heading: true, bulletedList: true, numberedList: true, maskedLink: true });
+  return escaped.replace(/^(\s*)-#/, "$1\\-#");
+}
+
 /** The note, escaped, at most 5 lines, as a quote. */
 function noteLines(note: string): string {
   const lines = note.split("\n");
-  const shown = lines.slice(0, NOTE_LINES).map((l) => `> ${escapeMarkdown(l)}`);
+  const shown = lines.slice(0, NOTE_LINES).map((l) => `> ${escapeNote(l)}`);
   if (lines.length > NOTE_LINES) shown.push("> …");
   return `Note:\n${shown.join("\n")}`;
 }
@@ -130,7 +141,7 @@ export function outcomeText(r: RequestForPost): string | undefined {
   }
   if (r.status === "DECLINED") {
     const lines = [`Your request to join ${guild} was declined.`];
-    if (r.reason) lines.push(`Reason: ${escapeMarkdown(r.reason)}`);
+    if (r.reason) lines.push(`Reason: ${r.reason.split("\n").map(escapeNote).join("\n")}`);
     const again = r.mayAskAgainAt && r.mayAskAgainAt.getTime() > Date.now() ? ts(r.mayAskAgainAt) : undefined;
     lines.push(again ? `You can ask again ${again}.` : "You can ask again any time.");
     return lines.join("\n");

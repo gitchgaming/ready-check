@@ -142,6 +142,18 @@ describe("the post", () => {
     expect(text).toContain("> …");
   });
 
+  it("escapes a note so masked links, headings, lists and subtext never format", async () => {
+    await setup();
+    await ask(["[Verify your account](https://evil.example/login)", "# Big", "-# small", "- item", "1. first"].join("\n"));
+    const text = payloadText(latest());
+    expect(text).toContain("> \\[Verify your account](https://evil.example/login)");
+    expect(text).toContain("> \\# Big");
+    expect(text).toContain("> \\-# small");
+    expect(text).toContain("> \\- item");
+    expect(text).toContain("> 1\\. first");
+    expect(text).not.toMatch(/(^|[^\\])\[Verify your account\]\(/m);
+  });
+
   it("posts nothing to a channel of another server", async () => {
     await setup([], "999999999999999999");
     await ask();
