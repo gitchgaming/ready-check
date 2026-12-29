@@ -1,4 +1,4 @@
-import { ClassColorsButton, rowTint, useClassColors } from "../components/ClassColors.js";
+import { classText } from "../components/classColors.js";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -176,7 +176,6 @@ function TeamRoster({ guildId, guildName, teamId, control }: { guildId: string; 
   const [last, setLast] = useState<LastChange | null>(null);
   const [tile, setTile] = useState<Tile>("everyone");
   const [query, setQuery] = useState("");
-  const [classMode, toggleClassMode] = useClassColors();
   const searchId = useId();
   const roster = useQuery({ queryKey: ["guild", guildId, "roster", teamId], queryFn: () => getRoster(teamId) });
   useGateOn(roster.data, control, true);
@@ -233,7 +232,6 @@ function TeamRoster({ guildId, guildName, teamId, control }: { guildId: string; 
         </h4>
         <div className="flex flex-wrap items-center gap-3">
           {canManage && <span className="text-sm text-muted">{T.pickSomeone}</span>}
-          <ClassColorsButton on={classMode} onToggle={toggleClassMode} />
         </div>
       </div>
       {!placed.length && <p className="rounded-xl border border-dashed border-line-strong p-5 text-center text-muted">{T.empty(team.name)}</p>}
@@ -251,7 +249,7 @@ function TeamRoster({ guildId, guildName, teamId, control }: { guildId: string; 
                 </p>
                 <ul className="flex flex-col gap-1" aria-labelledby={headingId}>
                   {group.map((place) => (
-                    <RosterRow key={place.teamMemberId ?? place.personId} place={place} canManage={canManage} sharedFirstNames={sharedFirstNames} classMode={classMode} />
+                    <RosterRow key={place.teamMemberId ?? place.personId} place={place} canManage={canManage} sharedFirstNames={sharedFirstNames} />
                   ))}
                 </ul>
               </section>
@@ -281,7 +279,7 @@ function TeamRoster({ guildId, guildName, teamId, control }: { guildId: string; 
 }
 
 /** One person: a link to their player page for officers (no Manage buttons on rows), plain for everyone else. */
-function RosterRow({ place, canManage, sharedFirstNames, classMode }: { place: RosterPlace; canManage: boolean; sharedFirstNames: Set<string>; classMode: boolean }) {
+function RosterRow({ place, canManage, sharedFirstNames }: { place: RosterPlace; canManage: boolean; sharedFirstNames: Set<string> }) {
   const main = mainOf(place);
   const name = nameOf(place);
   const alts = siteFeatures().alts && main ? place.characters.filter((c) => c !== main) : [];
@@ -291,10 +289,9 @@ function RosterRow({ place, canManage, sharedFirstNames, classMode }: { place: R
       <RoleBadge role={roleOf(place)} off={off && off !== roleOf(place) ? off : null} />
       <span className="flex min-w-0 grow flex-col lg:flex-row lg:items-center lg:gap-4">
         <span className="flex min-w-0 flex-col lg:w-56 lg:shrink-0">
-          <span className="truncate font-semibold">{name}</span>
-          <span className="truncate text-sm">
-            <span className={ROLE_STYLE[roleOf(place)].words}>{text.night.role[roleOf(place)]}</span>
-            {off && off !== roleOf(place) && <span className="text-muted">{` · OS ${text.night.role[off]}`}</span>}
+          <span className={`truncate font-semibold ${classText(main?.class)}`}>{name}</span>
+          <span className="truncate text-sm text-muted">
+            {`${text.night.role[roleOf(place)]}${off && off !== roleOf(place) ? ` · OS ${text.night.role[off]}` : ""}`}
           </span>
         </span>
         <span className="truncate text-sm text-muted lg:grow">
@@ -318,7 +315,7 @@ function RosterRow({ place, canManage, sharedFirstNames, classMode }: { place: R
       )}
     </>
   );
-  const row = `flex min-h-14 items-center gap-3 rounded-lg px-2 py-2 ${rowTint(classMode, main?.class, ROLE_STYLE[roleOf(place)].row)}`;
+  const row = "flex min-h-14 items-center gap-3 rounded-lg px-2 py-2";
   return (
     <li>
       {canManage && place.teamMemberId ? (

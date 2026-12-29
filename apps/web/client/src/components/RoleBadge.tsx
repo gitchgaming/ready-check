@@ -17,6 +17,24 @@ export const ROLE_PATH: Record<SpecRole, string> = {
   DAMAGE: "M14.5 3H21v6.5L10 20.5 7.5 18l-2 2L4 18.5l2-2L3.5 14z",
 };
 
+/** An OS badge takes its own role's colours (owner decision): background, icon and border. */
+export const OS_STYLE: Record<SpecRole, { box: string }> = {
+  TANK: { box: "border-[#7f1d1d] bg-[#3b1414] text-[#fca5a5]" },
+  HEALER: { box: "border-[#166534] bg-[#0f2e1a] text-[#86efac]" },
+  DAMAGE: { box: "border-[#1e40af] bg-[#10223f] text-[#93c5fd]" },
+};
+
+/** A full-size badge for an OS spec (My character, the player page): its role's OS colours. */
+export function OsBadge({ role }: { role: SpecRole }) {
+  return (
+    <span aria-hidden="true" className={`inline-flex size-[34px] shrink-0 items-center justify-center rounded-lg border ${OS_STYLE[role].box}`}>
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round">
+        <path d={ROLE_PATH[role]} />
+      </svg>
+    </span>
+  );
+}
+
 export function RoleBadge({ role, off }: { role: SpecRole; off: SpecRole | null }) {
   return (
     <span aria-hidden="true" className={`relative inline-flex size-[34px] shrink-0 items-center justify-center rounded-lg ${ROLE_STYLE[role].tile}`}>
@@ -24,8 +42,8 @@ export function RoleBadge({ role, off }: { role: SpecRole; off: SpecRole | null 
         <path d={ROLE_PATH[role]} />
       </svg>
       {off && (
-        <span className="absolute -bottom-1 -right-1 inline-flex size-[18px] items-center justify-center rounded-md border border-zinc-900 bg-zinc-500">
-          <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="white" strokeWidth="2" strokeLinejoin="round">
+        <span className={`absolute -bottom-1 -right-1 inline-flex size-[18px] items-center justify-center rounded-md border ring-[1.5px] ring-[#18181b] ${OS_STYLE[off].box}`}>
+          <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
             <path d={ROLE_PATH[off]} />
           </svg>
         </span>

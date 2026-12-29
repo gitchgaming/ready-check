@@ -932,8 +932,6 @@ export const text = {
       DRUID: "Druid", HUNTER: "Hunter", MAGE: "Mage", PALADIN: "Paladin", PRIEST: "Priest", ROGUE: "Rogue", SHAMAN: "Shaman", WARLOCK: "Warlock", WARRIOR: "Warrior",
     } as Record<string, string>,
   },
-  // The toggle on every list of players: names the colours it switches to.
-  classColors: { class: "Class colors", role: "Role colors" },
   // The attendance card (officers only), on the player page and My character.
   attendance: {
     heading: "Attendance",

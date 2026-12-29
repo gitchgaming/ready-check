@@ -29,7 +29,7 @@ import { ChangeNightDialog } from "./Changes.js";
 import { AfterNightDialog } from "./AfterNight.js";
 import { RaidTile, Range, Tag, ToastLine, raidLabel, useToast } from "./parts.js";
 import { ROLE_STYLE, RoleBadge } from "../components/RoleBadge.js";
-import { ClassColorsButton, rowTint, useClassColors } from "../components/ClassColors.js";
+import { classText } from "../components/classColors.js";
 
 // The Night page: one night's raids, and one list of who's coming, by role
 // (Tanks, Healers, Damage, A to Z), each row with a role badge and its role
@@ -93,7 +93,6 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
   const [toast, setToast] = useToast();
   const [open, setOpen] = useState<{ kind: "change" | "after" }>();
   const [filter, setFilter] = useState<Filter>("everyone");
-  const [classMode, toggleClassMode] = useClassColors();
   const chips = useId();
   const result = night.data;
   useEffect(() => {
@@ -236,9 +235,8 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
               );
             })}
           </fieldset>
-          <ClassColorsButton on={classMode} onToggle={toggleClassMode} />
           </div>
-          {me && <MyRow person={me} data={data} onSettle={settle} classMode={classMode} />}
+          {me && <MyRow person={me} data={data} onSettle={settle} />}
           {shown.length === 0 ? (
             <p className="text-muted">{N.nobody}</p>
           ) : (
@@ -252,7 +250,7 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
                   </p>
                   <ul className="flex flex-col gap-2">
                     {group.map((p) => (
-                      <PersonRow key={p.teamMemberId} person={p} data={data} expects={expects} onSettle={settle} classMode={classMode} />
+                      <PersonRow key={p.teamMemberId} person={p} data={data} expects={expects} onSettle={settle} />
                     ))}
                   </ul>
                 </div>
@@ -279,9 +277,9 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
 
 function RoleLine({ person }: { person: NightPerson }) {
   return (
-    <span className="text-sm">
-      <span className={ROLE_STYLE[person.role].words}>{N.role[person.role]}</span>
-      {person.offRole && <span className="text-muted">{` · OS ${N.role[person.offRole]}${person.offSpec ? ` (${person.offSpec})` : ""}`}</span>}
+    <span className="text-sm text-muted">
+      <span>{N.role[person.role]}</span>
+      {person.offRole && <span>{` · OS ${N.role[person.offRole]}${person.offSpec ? ` (${person.offSpec})` : ""}`}</span>}
     </span>
   );
 }
@@ -296,15 +294,15 @@ function stateLine(p: NightPerson, data: NightData) {
   return p.out && p.outAt ? N.calledOut(when(p.outAt)) : null;
 }
 
-function PersonRow({ person, data, expects, onSettle, classMode }: { person: NightPerson; data: NightData; expects: boolean; onSettle: Settle; classMode: boolean }) {
+function PersonRow({ person, data, expects, onSettle }: { person: NightPerson; data: NightData; expects: boolean; onSettle: Settle }) {
   const off = data.night.kind === "OFF_NIGHT";
   const line = stateLine(person, data);
   const detail = N.detail(person.wowClass ? (N.classes[person.wowClass] ?? person.wowClass) : "", person.spec, N.place[person.type]);
   return (
-    <li className={`flex flex-wrap items-center gap-3 rounded-lg p-2 ${rowTint(classMode, person.wowClass, ROLE_STYLE[person.role].row)}`}>
+    <li className="flex flex-wrap items-center gap-3 rounded-lg p-2">
       <RoleBadge role={person.role} off={person.offRole} />
       <div className="flex min-w-0 flex-1 flex-col">
-        <span className="font-medium">{nameOf(person)}</span>
+        <span className={`font-medium ${classText(person.wowClass)}`}>{nameOf(person)}</span>
         {line ? <span className={`text-sm ${off ? "text-indigo-200" : "text-amber-300"}`}>{line}</span> : <span className="text-sm text-muted">{detail}</span>}
         <RoleLine person={person} />
       </div>
@@ -347,7 +345,7 @@ function StateSwitch({ person, data, onSettle }: { person: NightPerson; data: Ni
 }
 
 /** The raider's own row, on top, with one large button (sticky at the bottom on phones). */
-function MyRow({ person, data, onSettle, classMode }: { person: NightPerson; data: NightData; onSettle: Settle; classMode: boolean }) {
+function MyRow({ person, data, onSettle }: { person: NightPerson; data: NightData; onSettle: Settle }) {
   const n = data.night;
   const off = n.kind === "OFF_NIGHT";
   const yes = off ? person.signedUp : !person.out;
@@ -355,10 +353,10 @@ function MyRow({ person, data, onSettle, classMode }: { person: NightPerson; dat
   const state = off ? (yes ? N.mine.up : N.mine.notUp) : yes ? N.mine.in : N.mine.out;
   const label = off ? (yes ? N.mine.cancelSignUp : N.mine.signUp) : yes ? N.mine.callOut : N.mine.imIn;
   return (
-    <div className={`flex flex-wrap items-center gap-3 rounded-lg border border-accent-line p-3 ${rowTint(classMode, person.wowClass, ROLE_STYLE[person.role].row)}`}>
+    <div className="flex flex-wrap items-center gap-3 rounded-lg border border-accent-line p-3">
       <RoleBadge role={person.role} off={person.offRole} />
       <div className="flex min-w-0 flex-1 flex-col">
-        <span className="font-medium">{`${nameOf(person)} · ${N.you}`}</span>
+        <span className={`font-medium ${classText(person.wowClass)}`}>{`${nameOf(person)} · ${N.you}`}</span>
         <span className={`text-sm ${yes ? "text-green-300" : "text-amber-300"}`}>{state}</span>
         <RoleLine person={person} />
       </div>

@@ -1,5 +1,5 @@
-import { ROLE_STYLE, RoleBadge } from "../components/RoleBadge.js";
-import { classBg } from "../components/classColors.js";
+import { RoleBadge } from "../components/RoleBadge.js";
+import { classText } from "../components/classColors.js";
 import type { SpecRole } from "../schedule/api.js";
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
@@ -185,10 +185,9 @@ function GuildRequests({ guildId, control }: { guildId: string; control: GateCon
                     >
                       {main?.mainRole && <RoleBadge role={main.mainRole} off={main.offRole && main.offRole !== main.mainRole ? main.offRole : null} />}
                       <span className="flex min-w-0 flex-col gap-0.5">
-                        <span className="font-semibold">{main ? fullName(main) : card.displayName}</span>
+                        <span className={`font-semibold ${classText(main?.class)}`}>{main ? fullName(main) : card.displayName}</span>
                         {main?.mainRole && <RoleWords role={main.mainRole} off={main.offRole} />}
                         <span className="flex items-center gap-2 text-sm text-muted">
-                          {main && <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${classBg(main.class)}`} />}
                           {[main ? R.className[main.class] : null, T.listWants[siteFeatures().freelancers ? card.commitment : "EVERY_RAID"], ago(card.requestedAtMs, Date.now())].filter(Boolean).join(" · ")}
                           {kept.get(card.memberId)?.done ? ` · ${T.decidedMark}` : ""}
                         </span>
@@ -329,7 +328,7 @@ function Card({
       <div className="flex items-center gap-3">
         {main?.mainRole && <RoleBadge role={main.mainRole} off={main.offRole && main.offRole !== main.mainRole ? main.offRole : null} />}
         <div className="flex min-w-0 flex-col">
-          <h4 id={headingId} className="text-lg font-semibold">
+          <h4 id={headingId} className={`text-lg font-semibold ${classText(main?.class)}`}>
             {main ? fullName(main) : card.displayName}
           </h4>
           {main?.mainRole && <RoleWords role={main.mainRole} off={main.offRole} spec={main.main} offSpec={main.off} />}
@@ -338,7 +337,6 @@ function Card({
       <p className="text-sm text-muted">{card.isTest ? T.testRaider : T.who(card.member?.displayName ?? card.displayName, card.member?.username ?? null)}</p>
       {/* The class with its dot, then when they asked. */}
       <p className="flex flex-wrap items-center gap-2 text-sm text-zinc-300">
-        {main && <span aria-hidden="true" className={`size-2 rounded-full ${classBg(main.class)}`} />}
         {main && <span>{`${R.className[main.class]} · `}</span>}
         <time dateTime={card.requestedAt}>{T.asked(ago(card.requestedAtMs, Date.now()), when(card.requestedAtMs, timezone))}</time>
       </p>
@@ -403,10 +401,10 @@ function RoleWords({ role, off, spec, offSpec }: { role: SpecRole; off: SpecRole
   const N = text.night;
   const offWords = off ? ` · OS ${N.role[off]}${offSpec ? ` (${offSpec})` : ""}` : "";
   return (
-    <span className="text-sm">
-      <span className={ROLE_STYLE[role].words}>{N.role[role]}</span>
-      {spec && <span className="text-muted">{` · ${spec}`}</span>}
-      {off && (off !== role || offSpec) && <span className="text-muted">{offWords}</span>}
+    <span className="text-sm text-muted">
+      <span>{N.role[role]}</span>
+      {spec && <span>{` · ${spec}`}</span>}
+      {off && (off !== role || offSpec) && <span>{offWords}</span>}
     </span>
   );
 }

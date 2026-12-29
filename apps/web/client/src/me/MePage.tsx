@@ -1,9 +1,10 @@
+import { classText } from "../components/classColors.js";
 import { AttendanceCard } from "../components/AttendanceCard.js";
 import { useEffect, useId, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { buttonClass, Gate, ghostClass, secondaryClass, type GateControl } from "../App.js";
 import { Chip } from "../components/Chip.js";
-import { ROLE_STYLE, RoleBadge, type SpecRole } from "../components/RoleBadge.js";
+import { OsBadge, ROLE_STYLE, RoleBadge, type SpecRole } from "../components/RoleBadge.js";
 import type { ChangeResult } from "../session.js";
 import { editCall, getMe, type Saving, type SpecSave, type MyCharacter, type MyTeam, type Spec } from "./api.js";
 import { text } from "../text.js";
@@ -110,8 +111,8 @@ function SpecRow({ label, spec }: { label: string; spec: Spec | null }) {
       <span className="w-24 shrink-0 text-sm text-muted">{label}</span>
       {spec ? (
         <span className="flex items-center gap-2">
-          <RoleBadge role={spec.role} off={null} />
-          <span className={label === M.offSpec ? "text-zinc-400" : ROLE_STYLE[spec.role].words}>{M.roleSpec(N.role[spec.role], spec.spec)}</span>
+          {label === M.offSpec ? <OsBadge role={spec.role} /> : <RoleBadge role={spec.role} off={null} />}
+          <span className="text-zinc-300">{M.roleSpec(N.role[spec.role], spec.spec)}</span>
         </span>
       ) : (
         <span className="text-muted">{M.none}</span>
@@ -154,7 +155,7 @@ function CharacterCard({
           {[...c.firstName][0]}
         </span>
         <div className="flex min-w-0 flex-col">
-          <h3 id={`char-${c.id}`} className="text-lg font-semibold">
+          <h3 id={`char-${c.id}`} className={`text-lg font-semibold ${classText(c.class)}`}>
             {name}
           </h3>
           <p className="text-sm text-muted">{[cls, c.main?.spec].filter(Boolean).join(" · ")}</p>

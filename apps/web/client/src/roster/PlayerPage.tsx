@@ -1,10 +1,11 @@
+import { classText } from "../components/classColors.js";
 import { AttendanceCard } from "../components/AttendanceCard.js";
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useSearch } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { dangerClass, Gate, secondaryClass, type GateControl } from "../App.js";
 import { Chip } from "../components/Chip.js";
-import { ROLE_STYLE, RoleBadge } from "../components/RoleBadge.js";
+import { OsBadge, ROLE_STYLE, RoleBadge } from "../components/RoleBadge.js";
 import { UpdatedJustNow } from "../LiveUpdates.js";
 import { PAGES } from "../pages.js";
 import { sendApi } from "../session.js";
@@ -94,7 +95,7 @@ function Loaded({ data, back }: { data: PlayerData; back: ReactNode }) {
       {back}
       <header className="flex flex-col gap-1">
         <p className="text-sm font-medium text-indigo-300">{P.eyebrow(data.team.name, place)}</p>
-        <h2 className="text-2xl font-semibold">{name}</h2>
+        <h2 className={`text-2xl font-semibold ${classText(data.character?.class)}`}>{name}</h2>
         <UpdatedJustNow guildId={data.guild.id} />
       </header>
       {last && <UndoLine key={`${last.kind}-${last.at}`} guildId={data.guild.id} change={last} onDone={() => void refetch()} />}
@@ -196,8 +197,8 @@ function SpecLine({ label, spec, muted }: { label: string; spec: Spec | null; mu
       <span className="w-24 shrink-0 text-sm text-muted">{label}</span>
       {spec ? (
         <span className="flex items-center gap-2">
-          <RoleBadge role={spec.role} off={null} />
-          <span className={muted ? "text-zinc-400" : ROLE_STYLE[spec.role].words}>{text.me.roleSpec(N.role[spec.role], spec.spec)}</span>
+          {muted ? <OsBadge role={spec.role} /> : <RoleBadge role={spec.role} off={null} />}
+          <span className="text-zinc-300">{text.me.roleSpec(N.role[spec.role], spec.spec)}</span>
         </span>
       ) : (
         <span className="text-muted">{text.me.none}</span>
@@ -214,7 +215,7 @@ function CharacterCard({ data }: { data: PlayerData }) {
       {c ? (
         <>
           <p className="py-3 font-semibold">
-            {`${c.firstName} ${c.lastName}`} <span className="font-normal text-muted">{`· ${R.className[c.class as keyof typeof R.className]}`}</span>
+            <span className={classText(c.class)}>{`${c.firstName} ${c.lastName}`}</span> <span className="font-normal text-muted">{`· ${R.className[c.class as keyof typeof R.className]}`}</span>
           </p>
           <SpecLine label={text.me.mainSpec} spec={c.main} />
           <SpecLine label={text.me.offSpec} spec={c.off} muted />
