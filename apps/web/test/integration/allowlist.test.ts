@@ -89,7 +89,7 @@ describe("GET /api/session", () => {
 
   it.each(["officer", "leader", "owner"] as const)("is open for the %s", async (who) => {
     const { body } = await get(site(), "/api/session", await cookieFor(people[who]));
-    expect(body).toEqual({ signedIn: true, person: { id: people[who].id, displayName: people[who].displayName }, access: "open", pages: expect.any(Array), waiting: expect.any(Number) });
+    expect(body).toEqual({ signedIn: true, person: { id: people[who].id, displayName: people[who].displayName }, access: "open", features: { freelancers: true, multipleGuilds: true, multipleTeams: true, alts: true }, pages: expect.any(Array), waiting: expect.any(Number) });
   });
 
   it.each(["member", "stranger"] as const)("is closed, not open yet, for a %s", async (who) => {

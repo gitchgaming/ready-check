@@ -1,4 +1,5 @@
 import { MessageFlags, type BaseInteraction, type MessageComponentInteraction, type ModalSubmitInteraction } from "discord.js";
+import { featureOn } from "@ready-check/core/features.js";
 import { prisma } from "@ready-check/core/db.js";
 import { AccessDenied, checkAccess, type Actor, type MemberDirectory } from "@ready-check/core/accessControl.js";
 import { addToTeam, endPlace, getRoster, TeamRemoved, type RosterEntry } from "@ready-check/core/teams.js";
@@ -52,6 +53,8 @@ async function peopleOf(directory: MemberDirectory, actor: Actor, teamId: string
       version: e.version,
     }))
     .filter((p) => p.value !== "f:null")
+    // While Freelancers are switched off, Manage lists none of them.
+    .filter((p) => p.type !== "FREE_LANCER" || featureOn("freelancers"))
     .sort((a, b) => a.name.localeCompare(b.name, "en") || a.value.localeCompare(b.value));
 }
 
@@ -170,13 +173,15 @@ async function addNext(interaction: BaseInteraction, teamId: string, personId: s
   const type = state[0] as "r" | "t";
   const free = person.characters.filter((c) => !c.mainOn);
   const mainText = state.length > 1 ? state[1] : undefined;
-  if (mainText === undefined && free.length > 1 && state.length === 1) {
+  // While alts are switched off, there's no main to choose: their oldest free character.
+  if (mainText === undefined && free.length > 1 && featureOn("alts") && state.length === 1) {
     return addStep(team, who, { kind: "main", type, free: free.map(fullName), taken: person.characters.filter((c) => c.mainOn).map((c) => ({ name: fullName(c), team: c.mainOn! })) });
   }
   const main = Number(mainText ?? "0");
   if (!free[main]) return addStep(team, who, { kind: "type" }, MANAGE_TEXT.refusal("stale"));
   const keep = state[2];
-  if (person.freelancer && keep === undefined) return addStep(team, who, { kind: "keep", type, main });
+  // While Freelancers are switched off, an existing one isn't asked and stays as they are.
+  if (person.freelancer && featureOn("freelancers") && keep === undefined) return addStep(team, who, { kind: "keep", type, main });
   const place = type === "t" ? ("TRIAL" as const) : ("RAIDER" as const);
   try {
     const added = await addToTeam(directory, actor, {

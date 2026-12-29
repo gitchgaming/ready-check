@@ -1,0 +1,44 @@
+// The plan's switches, Discord's side: while Freelancers are off, Approve
+// offers Raider and Trial only, every request starts as a Trial, and
+// /roster lists and counts no Freelancers.
+import { afterEach, describe, expect, it } from "vitest";
+import { setFeatures } from "@ready-check/core/features.js";
+import type { RosterEntry } from "@ready-check/core/teams.js";
+import * as bot from "../../src/lib/approvePicker.js";
+import { rosterMessage } from "../../src/lib/rosterView.js";
+import { buttonLabels, payloadText } from "../../../../test/discord.js";
+
+const TEAMS = [{ id: "00000000-0000-4000-8000-000000000001", name: "Main Raid" }];
+const draw = () =>
+  bot.pickerMessage({ memberId: "11111111-1111-4111-8111-111111111111", requestedAt: 1_798_000_000_000, name: "Maelis Hopeful", commitment: "WHEN_FREE", teams: TEAMS, pick: bot.startPick("WHEN_FREE", [TEAMS[0]!.id], false) });
+
+afterEach(() => setFeatures());
+
+describe("with Freelancers off", () => {
+  it("Approve offers Raider and Trial, and a Freelancer's request starts as a Trial", () => {
+    setFeatures({ freelancers: false });
+    expect(bot.startPick("WHEN_FREE", [TEAMS[0]!.id], false).place).toBe("TRIAL");
+    const labels = buttonLabels(draw() as never).map((b: { label: string }) => b.label);
+    expect(labels).toEqual(expect.arrayContaining(["Raider", "✓ Trial"]));
+    expect(labels.some((l: string) => l.includes("Freelancer"))).toBe(false);
+    setFeatures({ freelancers: true });
+    expect(buttonLabels(draw() as never).map((b: { label: string }) => b.label).some((l: string) => l.includes("Freelancer"))).toBe(true);
+  });
+
+  it("/roster lists and counts none of the guild's Freelancers", () => {
+    const base = {
+      version: 1, displayName: "x", alsoOn: [], limitedTo: null, addedAt: new Date("2026-12-01T00:00:00Z"), reviewBy: null, reviewDue: false,
+    };
+    const raider: RosterEntry = { ...base, teamMemberId: "tm-1", guildFreelancerId: null, personId: "p-1", type: "RAIDER", freelancer: false,
+      characters: [{ id: "c-1", firstName: "Raelyn", lastName: "Brightsong", class: "PALADIN", main: "Holy", off: null, mainRole: "HEALER", isMain: true }] };
+    const freelancer: RosterEntry = { ...base, teamMemberId: null, guildFreelancerId: "gf-2", personId: "p-2", type: "FREE_LANCER", freelancer: true,
+      characters: [{ id: "c-2", firstName: "Niamh", lastName: "Oakleaf", class: "MAGE", main: "Frost", off: null, mainRole: "DAMAGE", isMain: false }] };
+    const team = { id: "00000000-0000-4000-8000-000000000001", name: "Main Raid", guildName: "Ascend", counts: { raiders: 1, trials: 0, freelancers: 1 } };
+    setFeatures({ freelancers: false });
+    const off = payloadText(rosterMessage(team, [raider, freelancer], 0, new Date(), [], ["Brena Hopeful"]) as never);
+    expect(off).toContain("Raelyn");
+    expect(off).not.toMatch(/Niamh|Freelancer|Brena/);
+    setFeatures({ freelancers: true });
+    expect(payloadText(rosterMessage(team, [raider, freelancer], 0, new Date()) as never)).toContain("Niamh");
+  });
+});

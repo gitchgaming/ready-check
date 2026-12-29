@@ -1,4 +1,5 @@
 import { prisma } from "./db.js";
+import { FeatureOff, featureOn, requireFeature } from "./features.js";
 import { AccessDenied, authorize, guildStanding, type Actor, type MemberDirectory, type Standing } from "./accessControl.js";
 import { withAudit, type Tx } from "./audit.js";
 import { AlreadyOnTeam, cleanReason, InvalidPlaceType, InvalidReason, InvalidRoster, MainElsewhere, NotApprovedMember, placeInTx, TeamRemoved } from "./teams.js";
@@ -156,6 +157,8 @@ export const DECISION_REFUSALS = [
   "main_elsewhere",
   "bad_reason",
   "bad_request",
+  // The plan's switches: approving as a Freelancer while they're switched off.
+  "feature_off",
 ] as const;
 export type DecisionRefusalCode = (typeof DECISION_REFUSALS)[number];
 export interface DecisionRefusal {
@@ -194,6 +197,7 @@ export async function decisionRefusal(err: unknown): Promise<DecisionRefusal | u
     return { code: "main_elsewhere", ...(c ? { main: `${c.firstName} ${c.lastName}` } : {}), team: err.teamName };
   }
   if (err instanceof InvalidPlaceType || err instanceof InvalidDecision) return { code: "bad_request" };
+  if (err instanceof FeatureOff) return { code: "feature_off" };
   return undefined;
 }
 
@@ -335,6 +339,8 @@ export async function requestToJoin(directory: MemberDirectory, actor: Actor, in
   countAttempt(personId);
 
   const commitment = cleanCommitment(input.commitment);
+  // Asking as a Freelancer (WHEN_FREE) only while Freelancers are switched on.
+  if (commitment !== "EVERY_RAID") requireFeature("freelancers");
   const note = cleanJoinNote(input.note);
   const character: PreparedCharacter | undefined = input.character ? prepareCharacter(input.character) : undefined;
 
@@ -586,6 +592,7 @@ export async function approveRequest(directory: MemberDirectory, actor: Actor, i
   await authorize(directory, actor, "join.decide", { memberId, ...(teamId ? { teamId } : {}) });
   if (typeof input.type !== "string" || !TYPES.includes(input.type as TeamMemberType)) throw new InvalidPlaceType();
   const type = input.type as TeamMemberType;
+  if (type === "FREE_LANCER") requireFeature("freelancers");
   const requestedAt = cleanRequestedAt(input.requestedAt);
   // A team limit is a Freelancer's only; with Raider or Trial it's a request neither door sends.
   if (input.teams !== undefined && type !== "FREE_LANCER") throw new InvalidDecision("teams");
@@ -631,7 +638,8 @@ export async function approveRequest(directory: MemberDirectory, actor: Actor, i
           orderBy: [{ createdAt: "asc" }, { id: "asc" }],
           select: { id: true },
         });
-        const ids = characters.map((c) => c.id);
+        // While alts are switched off, the roster holds their main alone.
+        const ids = characters.map((c) => c.id).slice(0, featureOn("alts") ? undefined : 1);
         await placeInTx(tx, by, { teamId, personId: row.personId, type, characterIds: ids, mainId: ids[0] }, now);
       }
       // Feature 3: a Freelancer's place is the guild's, written after the person's lock (lockRequest).

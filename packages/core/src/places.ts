@@ -1,4 +1,5 @@
 import { prisma } from "./db.js";
+import { FeatureOff } from "./features.js";
 import { authorize, type Actor, type MemberDirectory } from "./accessControl.js";
 import { DryRun, withAudit, wouldWork, type Tx } from "./audit.js";
 import { lockPersonCharacters } from "./characters.js";
@@ -93,6 +94,8 @@ export const PLACE_REFUSALS = [
   "main_elsewhere",
   "place_ended",
   "bad_request",
+  // The plan's switches: making or bringing back a Freelancer while they're switched off.
+  "feature_off",
 ] as const;
 export type PlaceRefusalCode = (typeof PLACE_REFUSALS)[number];
 export interface PlaceRefusal {
@@ -112,6 +115,7 @@ export function placeRefusal(err: unknown): PlaceRefusal | null {
   if (err instanceof AlreadyFreelancer) return { code: "freelancer_again" };
   if (err instanceof MainElsewhere) return { code: "main_elsewhere", ...(err.teamName ? { team: err.teamName } : {}) };
   if (err instanceof PlaceEnded) return { code: "place_ended" };
+  if (err instanceof FeatureOff) return { code: "feature_off" };
   if (err instanceof InvalidRoster || err instanceof InvalidPlaceType || err instanceof NotATrial || err instanceof InvalidReviewDate || err instanceof InvalidReason) {
     return { code: "bad_request" };
   }

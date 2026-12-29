@@ -9,6 +9,7 @@ import {
   TextInputBuilder,
   TextInputStyle,
 } from "discord.js";
+import { featureOn } from "@ready-check/core/features.js";
 import { escapeName } from "./joinPosts.js";
 
 // Feature 4, slice 1 on Discord: /roster's Manage message. One private
@@ -87,6 +88,8 @@ export const MANAGE_TEXT = {
         return team ? `That character is the main on ${team} now. Pick another.` : "That character is the main on another team now. Pick another.";
       case "place_ended":
         return "They're no longer on this team.";
+      case "feature_off":
+        return "Freelancers aren't switched on yet.";
       default:
         return "That didn't work. Refresh and try again.";
     }
@@ -179,7 +182,7 @@ export function manageHome(team: { id: string; name: string }, people: ManagePer
   const box = new ContainerBuilder().addTextDisplayComponents((t) => t.setContent([MANAGE_TEXT.title(escapeName(team.name)), ...(notice ? [`**${notice}**`] : [])].join("\n")));
   withResult(box, result);
   box.addActionRowComponents(
-    new ActionRowBuilder<ButtonBuilder>().addComponents(button(manageId("add", team.id, 0), MANAGE_TEXT.add, ButtonStyle.Primary), button(manageId("mkf", team.id, 0), MANAGE_TEXT.makeFreelancer)),
+    new ActionRowBuilder<ButtonBuilder>().addComponents(button(manageId("add", team.id, 0), MANAGE_TEXT.add, ButtonStyle.Primary), ...(featureOn("freelancers") ? [button(manageId("mkf", team.id, 0), MANAGE_TEXT.makeFreelancer)] : [])),
   );
   const shown = people.slice(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE);
   if (shown.length === 0) box.addTextDisplayComponents((t) => t.setContent(MANAGE_TEXT.noOne));

@@ -4,6 +4,12 @@ export type Person = { id: string; displayName: string };
 /** E6.1: the pages the menu offers this person, as the server works them out. */
 export type MenuPage = "home" | "roster" | "requests" | "setup";
 export type ClosedReason = "not_open" | "starting" | "not_allowed";
+/** The plan's three switches, as the server was started with them (all off until it says). */
+export type Features = { freelancers: boolean; multipleGuilds: boolean; multipleTeams: boolean; alts: boolean };
+
+let shown: Features = { freelancers: false, multipleGuilds: false, multipleTeams: false, alts: false };
+/** The switches from the last open session: pages hide what's switched off. */
+export const siteFeatures = (): Features => shown;
 
 export type SessionState =
   | { status: "loading" }
@@ -42,8 +48,10 @@ export async function fetchSession(): Promise<SessionState> {
     inAllowedServer?: boolean;
     pages?: MenuPage[];
     waiting?: number;
+    features?: Partial<Features>;
   };
   if (!body.signedIn || !body.person) return { status: "signedOut", ended: body.ended === true };
+  if (body.access === "open") shown = { freelancers: body.features?.freelancers === true, multipleGuilds: body.features?.multipleGuilds === true, multipleTeams: body.features?.multipleTeams === true, alts: body.features?.alts === true };
   if (body.access === "open") return { status: "open", person: body.person, pages: body.pages ?? ["home"], waiting: body.waiting ?? 0 };
   return {
     status: "closed",

@@ -13,6 +13,7 @@ import {
 import type { AuthConfig } from "../config.js";
 import { checkAccess } from "@ready-check/core/accessControl.js";
 import { prisma } from "@ready-check/core/db.js";
+import { features } from "@ready-check/core/features.js";
 import { actorFor, currentSession, guardedRoute, siteContext, siteRefusal, type SignedIn } from "../access.js";
 import { addressKey, clientAddress, createRateLimiter, type Limit } from "../rateLimit.js";
 import { clearSessionCookie, COOKIE_BASE, SESSION_COOKIE, sessionToken } from "./cookies.js";
@@ -173,7 +174,7 @@ export function authRoutes(
     if (!found) return c.json({ signedIn: false });
     const { directory, allowedServerIds } = siteContext(c);
     const refusal = await siteRefusal(c, found);
-    if (refusal === undefined) return c.json({ signedIn: true, person: found.person, access: "open", ...(await menuPages(c, found)) });
+    if (refusal === undefined) return c.json({ signedIn: true, person: found.person, access: "open", features: features(), ...(await menuPages(c, found)) });
     // Whether mapping a role could help them: they're in a listed server.
     const inAllowedServer = allowedServerIds.some((id) => directory.ready(id) && directory.isMember(id, found.discordId));
     return c.json({ signedIn: true, person: found.person, access: "closed", reason: refusal, inAllowedServer });

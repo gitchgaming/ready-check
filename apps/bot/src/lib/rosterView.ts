@@ -1,4 +1,5 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, ContainerBuilder, MessageFlags, StringSelectMenuBuilder, escapeMarkdown } from "discord.js";
+import { featureOn } from "@ready-check/core/features.js";
 import type { RosterEntry } from "@ready-check/core/teams.js";
 import { appEmoji } from "@ready-check/core/emojis.js";
 import { escapeName } from "./joinPosts.js";
@@ -204,6 +205,12 @@ export function rosterMessage(
   noTeam: string[] = [],
   options: { manage?: boolean } = {},
 ) {
+  // While Freelancers are switched off, /roster shows none of them.
+  if (!featureOn("freelancers")) {
+    team = { ...team, counts: { ...team.counts, freelancers: 0 } };
+    entries = entries.filter((e) => !e.freelancer);
+    noTeam = [];
+  }
   const pages = rosterPages(team, entries, now, noTeam);
   const page = Math.min(Math.max(0, Math.trunc(requestedPage) || 0), pages.length - 1);
   const stamp = Math.floor(now.getTime() / 1000);

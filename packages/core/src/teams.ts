@@ -1,4 +1,5 @@
 import { DateTime } from "luxon";
+import { FeatureOff, featureOn } from "./features.js";
 import { prisma } from "./db.js";
 import { authorize, checkAccess, guildStanding, STANDINGS, type Actor, type MemberDirectory } from "./accessControl.js";
 import { withAudit, type AuditEntry, type Tx } from "./audit.js";
@@ -202,6 +203,12 @@ export async function createTeam(directory: MemberDirectory, actor: Actor, input
     actor,
     (team: Team) => ({ action: "team.create", guildId, teamId: team.id, targetIds: [team.id], texts: [{ kind: "teamName", text: name }] }),
     async (tx) => {
+      if (!featureOn("multipleTeams")) {
+        // One live team per guild while several teams are switched off; the
+        // guild row's lock makes two racing creates take turns.
+        await tx.$queryRaw`SELECT "id" FROM "Guild" WHERE "id" = ${guildId}::uuid FOR NO KEY UPDATE`;
+        if ((await tx.team.count({ where: { guildId, removedAt: null } })) > 0) throw new FeatureOff("multipleTeams");
+      }
       if (!(await nameIsFree(tx, guildId, nameKey))) throw new TeamNameTaken();
       return tx.team.create({ data: { guildId, name, nameKey } });
     },
@@ -338,6 +345,10 @@ export async function restoreTeam(directory: MemberDirectory, actor: Actor, team
   return audited(actor, async (tx) => {
     const team = await lockTeam(tx, id, "update");
     if (!team.removedAt) throw new NothingToChange(nothing);
+    if (!featureOn("multipleTeams")) {
+      await tx.$queryRaw`SELECT "id" FROM "Guild" WHERE "id" = ${team.guildId}::uuid FOR NO KEY UPDATE`;
+      if ((await tx.team.count({ where: { guildId: team.guildId, removedAt: null } })) > 0) throw new FeatureOff("multipleTeams");
+    }
     if (!(await nameIsFree(tx, team.guildId, team.nameKey))) throw new TeamNameTaken();
     const removedAt = team.removedAt;
     const ended = await tx.teamMember.findMany({
@@ -772,6 +783,8 @@ export async function addToTeam(
   const type = cleanType(input.type);
   const by = actorPersonId(actor);
   const first = await prisma.team.findUniqueOrThrow({ where: { id: teamId } });
+  // While alts are switched off, a roster holds the main alone.
+  if (!featureOn("alts") && Array.isArray(input.characterIds) && input.characterIds.length > 1) throw new FeatureOff("alts");
   let chosenMain: string | undefined = input.mainId === undefined ? undefined : asUuid(input.mainId);
   return withAudit(
     actor,
@@ -904,6 +917,7 @@ export async function setRosterCharacters(
 ): Promise<TeamMember> {
   const id = asUuid(teamMemberId);
   await authorize(directory, actor, "roster.manage", { teamMemberId: id });
+  if (!featureOn("alts") && Array.isArray(input.characterIds) && input.characterIds.length > 1) throw new FeatureOff("alts");
   return audited(actor, async (tx) => {
     const { place, team } = await lockPlace(tx, id);
     const roster = await checkRoster(tx, place.personId, input.characterIds, input.mainId);

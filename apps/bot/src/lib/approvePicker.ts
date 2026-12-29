@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { featureOn } from "@ready-check/core/features.js";
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, ContainerBuilder, MessageFlags } from "discord.js";
 import { REQ_PREFIX, escapeName } from "./joinPosts.js";
 import { listNames } from "./words.js";
@@ -87,8 +88,9 @@ export function startFor(place: Place, teamIds: string[]): Pick {
   return { place, mode: "later", teams: [], chose: false };
 }
 
-export function startPick(commitment: "EVERY_RAID" | "WHEN_FREE", teamIds: string[]): Pick {
-  return startFor(commitment === "WHEN_FREE" ? "FREE_LANCER" : "TRIAL", teamIds);
+export function startPick(commitment: "EVERY_RAID" | "WHEN_FREE", teamIds: string[], freelancers = true): Pick {
+  // While Freelancers are switched off, every request starts as a Trial.
+  return startFor(commitment === "WHEN_FREE" && freelancers ? "FREE_LANCER" : "TRIAL", teamIds);
 }
 
 export function setPlace(pick: Pick, place: Place, teamIds: string[]): Pick {
@@ -266,7 +268,8 @@ export function pickerMessage(input: PickerInput) {
     t.setContent([PICKER_TEXT.title(escapeName(input.name)), PICKER_TEXT.wants[input.commitment], ...(input.notice ? [`**${input.notice}**`] : [])].join("\n")),
   );
   container.addTextDisplayComponents((t) => t.setContent(PICKER_TEXT.placeLabel));
-  container.addActionRowComponents(rows(ORDER.map((p) => box(LETTER[p], PICKER_TEXT.place[p], pick.place === p))));
+  // While Freelancers are switched off, Place is Raider or Trial only.
+  container.addActionRowComponents(rows(ORDER.filter((p) => p !== "FREE_LANCER" || featureOn("freelancers")).map((p) => box(LETTER[p], PICKER_TEXT.place[p], pick.place === p))));
   // Pick now or Decide later: only with teams, and above the picker's size only for a Freelancer (a Raider or Trial's team is then the site's).
   if (teams.length > 0 && (fits || free)) {
     container.addTextDisplayComponents((t) => t.setContent(PICKER_TEXT.teamLabel));

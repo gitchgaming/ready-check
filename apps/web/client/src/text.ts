@@ -145,6 +145,8 @@ export const text = {
           return `${main ?? "Their main"} is already the main on ${team ?? "another team"}. Approve with Decide later, then place them with another character.`;
         case "bad_reason":
           return "Reason: at most 200 characters, with no hidden characters.";
+        case "feature_off":
+          return "Freelancers aren't switched on. Approve as a Raider or Trial.";
         default:
           return "Something went wrong handling that.";
       }
@@ -222,6 +224,8 @@ export const text = {
           return team ? `That character is the main on ${team} now. Pick another.` : "That character is the main on another team now. Pick another.";
         case "place_ended":
           return "They're no longer on this team.";
+        case "feature_off":
+          return "Freelancers aren't switched on yet.";
         default:
           return "That didn't work. Refresh and try again.";
       }

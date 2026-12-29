@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { buttonClass, secondaryClass } from "../App.js";
-import type { ChangeResult, GuildSetup } from "../session.js";
+import { siteFeatures, type ChangeResult, type GuildSetup } from "../session.js";
 import { getTeams, type TeamSummary } from "../roster/api.js";
 import { text } from "../text.js";
 import { createTeamCall, getGuild, renameTeamCall, type NameAnswer, type NameSubmit, type Settle, type TeamCall, type TeamDone, type Toast, type UndoWith } from "./api.js";
@@ -78,7 +78,9 @@ export function Teams({
           ))}
         </ul>
       )}
-      {can ? <AddTeam onCreate={create} /> : <p className="text-sm text-zinc-400">{T.onlyOfficers}</p>}
+      {/* While several teams are switched off, a guild has one team: Rename only, once it has it. */}
+      {can && (siteFeatures().multipleTeams || list.length === 0) && <AddTeam onCreate={create} />}
+      {!can && <p className="text-sm text-zinc-400">{T.onlyOfficers}</p>}
     </Step>
   );
 }

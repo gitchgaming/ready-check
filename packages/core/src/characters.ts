@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { FeatureOff, featureOn } from "./features.js";
 import { prisma } from "./db.js";
 import { authorize, type Actor, type MemberDirectory } from "./accessControl.js";
 import { withAudit, writeAudit, type AuditEntry, type Tx } from "./audit.js";
@@ -294,6 +295,8 @@ export async function createCharacterInTx(tx: Tx, actor: Actor, personId: string
   await lockPersonCharacters(tx, personId);
   const live = await tx.character.count({ where: { personId, removedAt: null } });
   if (live >= CHARACTER_LIMIT) throw new TooManyCharacters();
+  // While alts are switched off, a person has one live character: their main.
+  if (live >= 1 && !featureOn("alts")) throw new FeatureOff("alts");
   const ch = await tx.character.create({
     data: { personId, firstName: c.firstName, lastName: c.lastName, nameKey: c.nameKey, class: c.wowClass, specs: { create: c.specs } },
     include: { specs: true },
@@ -324,6 +327,7 @@ export async function createCharacter(directory: MemberDirectory, actor: Actor, 
       await lockPersonCharacters(tx, personId);
       const live = await tx.character.count({ where: { personId, removedAt: null } });
       if (live >= CHARACTER_LIMIT) throw new TooManyCharacters();
+      if (live >= 1 && !featureOn("alts")) throw new FeatureOff("alts");
       const ch = await tx.character.create({
         data: { personId, firstName: c.firstName, lastName: c.lastName, nameKey: c.nameKey, class: c.wowClass, specs: { create: c.specs } },
         include: { specs: true },

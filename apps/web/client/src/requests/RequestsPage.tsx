@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Gate, SignedInBar, buttonClass, secondaryClass, type GateControl } from "../App.js";
 import { UpdatedJustNow } from "../LiveUpdates.js";
 import { PAGES } from "../pages.js";
-import { fetchHome, type ApiResult, type Person } from "../session.js";
+import { fetchHome, siteFeatures, type ApiResult, type Person } from "../session.js";
 import { text } from "../text.js";
 import { getTeams, type PlaceType } from "../roster/api.js";
 import { approve, decline, getRequests, type DecisionResult, type RequestCard, type RequestsData } from "./api.js";
@@ -446,7 +446,7 @@ function ApprovePanel({
   const list = (drawn?.teams ?? live).map((t) => live.find((l) => l.id === t.id) ?? t);
   const ids = list.map((t) => t.id);
   const nameOf = (id: string) => list.find((t) => t.id === id)?.name ?? "";
-  const current: Pick = pick ?? startPick(card.commitment, ids);
+  const current: Pick = pick ?? startPick(card.commitment, ids, siteFeatures().freelancers);
   const shownTeams = current.teams.filter((id) => ids.includes(id));
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<{ text: string; final: boolean }>();
@@ -527,7 +527,7 @@ function ApprovePanel({
           <legend className="mb-2 text-sm text-zinc-300">{T.placeLabel}</legend>
           {/* All three fit one row at 360px: a wrapped Freelancer box is what sank the class boxes. */}
           <div className="flex flex-wrap gap-1.5">
-            {(["RAIDER", "TRIAL", "FREE_LANCER"] as const).map((t) => (
+            {(siteFeatures().freelancers ? (["RAIDER", "TRIAL", "FREE_LANCER"] as const) : (["RAIDER", "TRIAL"] as const)).map((t) => (
               <Chip
                 key={t}
                 type="radio"

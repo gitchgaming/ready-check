@@ -33,8 +33,9 @@ export function startFor(place: Place, teamIds: string[]): Pick {
  * no teams there's nothing to pick: a Raider or Trial waits for one, a
  * Freelancer can sign up for any team.
  */
-export function startPick(commitment: "EVERY_RAID" | "WHEN_FREE", teamIds: string[]): Pick {
-  return startFor(commitment === "WHEN_FREE" ? "FREE_LANCER" : "TRIAL", teamIds);
+export function startPick(commitment: "EVERY_RAID" | "WHEN_FREE", teamIds: string[], freelancers = true): Pick {
+  // While Freelancers are switched off, every request starts as a Trial.
+  return startFor(commitment === "WHEN_FREE" && freelancers ? "FREE_LANCER" : "TRIAL", teamIds);
 }
 
 /** Whether Pick now and Decide later show at all: only when the guild has teams. */

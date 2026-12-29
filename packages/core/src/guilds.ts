@@ -1,7 +1,11 @@
 import { prisma } from "./db.js";
+import { FeatureOff, featureOn } from "./features.js";
 import { AccessDenied, authorize, type AccessOptions, type Actor, type MemberDirectory } from "./accessControl.js";
 import { withAudit } from "./audit.js";
 import type { Guild } from "./generated/prisma/client.js";
+
+/** The advisory lock class for one server's guild creates (two-key form, apart from the person lock's). */
+const GUILD_SERVER_LOCK = 0x47_53_52_56; // "GSRV"
 
 // D5: creating a guild (the server owner, in a server the site lists) and
 // fixing its name and timezone (the owner or a guild leader). Access is
@@ -128,7 +132,15 @@ export async function createGuild(
         change: { serverId: guild.serverId, timezone: guild.timezone },
         texts: [{ kind: "guildName", text: guild.name }],
       }),
-      (tx) => tx.guild.create({ data: { serverId: input.serverId, name, timezone } }),
+      async (tx) => {
+        if (!featureOn("multipleGuilds")) {
+          // One guild per server while several guilds are switched off; the
+          // server's advisory lock makes two racing creates take turns.
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(${GUILD_SERVER_LOCK}::int, hashtext(${input.serverId}))`;
+          if ((await tx.guild.count({ where: { serverId: input.serverId } })) > 0) throw new FeatureOff("multipleGuilds");
+        }
+        return tx.guild.create({ data: { serverId: input.serverId, name, timezone } });
+      },
     );
   } catch (err) {
     nameRace(err);

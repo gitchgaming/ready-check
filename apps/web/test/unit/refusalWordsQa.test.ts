@@ -24,6 +24,8 @@ const CONTRACT_CODES = [
   "main_elsewhere",
   "bad_reason",
   "bad_request",
+  // The plan's switches: approving as a Freelancer while they're switched off.
+  "feature_off",
 ] as const;
 
 const site = (code: string, by?: string, status?: string) => (text.requests.refusal as any)(code, { by, status });

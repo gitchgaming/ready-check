@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { buttonClass, dangerClass, secondaryClass } from "../App.js";
 import { Chip } from "../components/Chip.js";
 import { Combobox, type ComboOption } from "../components/Combobox.js";
+import { siteFeatures } from "../session.js";
 import { text } from "../text.js";
 import {
   addPlace,
@@ -147,12 +148,14 @@ function AddForm({ guildId, teamId, teamName, close, onChange }: { guildId: stri
   const person = people.find((p) => p.personId === personId && p.canAdd);
   const free = person ? person.characters.filter((c) => !c.mainOn) : [];
   const taken = person ? person.characters.filter((c) => c.mainOn) : [];
-  const main = free.find((c) => c.id === mainId) ?? free[0];
+  // While alts are switched off, there's no main to choose: their oldest free character.
+  const choose = siteFeatures().alts && free.length > 1;
+  const main = (choose ? free.find((c) => c.id === mainId) : undefined) ?? free[0];
   const options: ComboOption[] = people.map((p) => ({
     id: p.personId,
     label: fullName(p.characters[0]!),
     keywords: [...p.characters.slice(1).map(fullName), p.member?.displayName ?? "", p.member?.username ?? ""].join(" "),
-    ...(candidateNote(p) ? { note: candidateNote(p), disabled: true } : p.characters.length > 1 ? { note: T.alsoCharacters(p.characters.slice(1).map(fullName)) } : {}),
+    ...(candidateNote(p) ? { note: candidateNote(p), disabled: true } : p.characters.length > 1 && siteFeatures().alts ? { note: T.alsoCharacters(p.characters.slice(1).map(fullName)) } : {}),
   }));
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -199,8 +202,8 @@ function AddForm({ guildId, teamId, teamName, close, onChange }: { guildId: stri
               ))}
             </div>
           </fieldset>
-          {free.length === 1 && <p className="text-zinc-200">{T.mainIs(fullName(free[0]!))}</p>}
-          {free.length > 1 && (
+          {!choose && main && <p className="text-zinc-200">{T.mainIs(fullName(main))}</p>}
+          {choose && (
             <fieldset className="flex flex-col gap-2">
               <legend className="mb-2 text-sm text-zinc-300">{T.mainLabel}</legend>
               <div className="flex flex-wrap gap-1.5">
@@ -215,7 +218,7 @@ function AddForm({ guildId, teamId, teamName, close, onChange }: { guildId: stri
               {T.mainElsewhere(fullName(c), c.mainOn!)}
             </p>
           ))}
-          {person.freelancer && (
+          {person.freelancer && siteFeatures().freelancers && (
             <div className="flex flex-col gap-1">
               <label className="flex min-h-11 cursor-pointer items-center gap-3">
                 <input type="checkbox" role="switch" className="m-0 size-5 accent-indigo-400" checked={keep} onChange={() => setKeep(!keep)} aria-describedby={keepId} />

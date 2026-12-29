@@ -4,6 +4,7 @@ import { BOT_INTENTS } from "./lib/intents.js";
 import { routeInteraction } from "./interactions/router.js";
 import { backupConfig, dailyKeys, runBackup } from "./lib/backup.js";
 import { loadAppEmojis } from "@ready-check/core/emojis.js";
+import { featureLines } from "@ready-check/core/featureChecks.js";
 import { assertNoGhostsOutsideStaging } from "@ready-check/core/ghosts.js";
 import { pruneExpiredSessions } from "@ready-check/core/sessions.js";
 import { describeGuild, describeGuilds } from "./lib/guilds.js";
@@ -40,6 +41,13 @@ const client = new Client({
 const directory = siteDirectory(client);
 const allowedServerIds = allowedServerIdsFromEnv(process.env);
 for (const warning of siteAccessWarnings(process.env)) console.warn(warning);
+// The plan's switches: say which are on, and warn (never stop) when one is off over data that has it.
+featureLines()
+  .then(({ info, warnings }) => {
+    console.log(info);
+    for (const warning of warnings) console.warn(warning);
+  })
+  .catch((err) => console.error("Couldn't check the switches against the database:", err));
 const site = await startSite({ directory, allowedServerIds });
 // Losing access in Discord ends their site sessions (D4).
 watchSiteAccess(client, { directory, allowedServerIds, endSessions: deleteSessionsFor });

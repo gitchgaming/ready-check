@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Gate, SignedInBar, type GateControl } from "../App.js";
 import { UpdatedJustNow } from "../LiveUpdates.js";
 import { PAGES } from "../pages.js";
-import { fetchHome, type ApiResult, type Person } from "../session.js";
+import { fetchHome, siteFeatures, type ApiResult, type Person } from "../session.js";
 import { text } from "../text.js";
 import { getRoster, getTeams, type PlaceType, type RosterData, type RosterPlace, type TeamsData } from "./api.js";
 import { getRequests } from "../requests/api.js";
@@ -118,7 +118,7 @@ function GuildRoster({ guildId, teamId, control }: { guildId: string; teamId: st
     return (
       <>
         <p className="text-zinc-300">{T.noTeams}</p>
-        <NoTeamFreelancers guildId={guildId} hasTeams={false} control={control} />
+        {siteFeatures().freelancers && <NoTeamFreelancers guildId={guildId} hasTeams={false} control={control} />}
         <WaitingList guildId={guildId} />
       </>
     );
@@ -141,7 +141,7 @@ function GuildRoster({ guildId, teamId, control }: { guildId: string; teamId: st
       ) : (
         <TeamGone guildId={guildId} firstTeamId={first.id} />
       )}
-      <NoTeamFreelancers guildId={guildId} hasTeams control={control} />
+      {siteFeatures().freelancers && <NoTeamFreelancers guildId={guildId} hasTeams control={control} />}
       <WaitingList guildId={guildId} />
     </>
   );
@@ -177,7 +177,7 @@ function TeamRoster({ guildId, guildName, teamId, control }: { guildId: string; 
       <h3 id={`team-${team.id}`} className="text-xl font-semibold">
         {team.name}
       </h3>
-      <p className="text-zinc-300">{summaryLine(team.counts, team.name)}</p>
+      <p className="text-zinc-300">{summaryLine(siteFeatures().freelancers ? team.counts : { ...team.counts, freelancers: 0 }, team.name)}</p>
       {placed.length > 0 && <p className="text-zinc-300">{rolesLine(placed.map((p) => mainOf(p)?.mainRole ?? null))}</p>}
       {last && <UndoLine key={`${last.kind}-${last.at}`} guildId={guildId} change={last} onDone={() => undefined} />}
       <AddPanel guildId={guildId} teamId={team.id} teamName={team.name} onChange={setLast} />
@@ -192,6 +192,8 @@ function TeamRoster({ guildId, guildName, teamId, control }: { guildId: string; 
           </Place>
         ));
         if (type === "FREE_LANCER") {
+          // While Freelancers are switched off, the roster shows none of them.
+          if (!siteFeatures().freelancers) return null;
           // Feature 3: the guild's Freelancers, last and folded, with their count in the heading.
           return (
             <details key={type} className="flex flex-col gap-2">

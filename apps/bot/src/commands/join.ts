@@ -22,6 +22,7 @@ import {
   type ModalSubmitInteraction,
   type StringSelectMenuInteraction,
 } from "discord.js";
+import { featureOn } from "@ready-check/core/features.js";
 import { prisma } from "@ready-check/core/db.js";
 import { AccessDenied, type Actor, type MemberDirectory } from "@ready-check/core/accessControl.js";
 import { CharacterNameTaken, InvalidCharacterName, NAME_LETTERS, NAME_MAX, cleanCharacterName } from "@ready-check/core/characters.js";
@@ -263,8 +264,9 @@ export function stepOne(guild: { id: string; name: string }, s: DraftState, char
     }
   }
 
-  box.addTextDisplayComponents((t) => t.setContent("**How often can you raid?**"));
-  for (const pick of ["raider", "freelancer"] as const) {
+  // While Freelancers are switched off, everyone asks as a Raider: no choice to show.
+  if (featureOn("freelancers")) box.addTextDisplayComponents((t) => t.setContent("**How often can you raid?**"));
+  for (const pick of featureOn("freelancers") ? (["raider", "freelancer"] as const) : []) {
     const c = COMMITMENTS[pick];
     if (pick === s.commitment) {
       // The picked one has no button: a disabled one looks unavailable, and an enabled one would do nothing.
@@ -279,7 +281,7 @@ export function stepOne(guild: { id: string; name: string }, s: DraftState, char
       );
     }
   }
-  box.addTextDisplayComponents((t) => t.setContent(TEXT.spotsNote));
+  if (featureOn("freelancers")) box.addTextDisplayComponents((t) => t.setContent(TEXT.spotsNote));
   box.addSeparatorComponents(new SeparatorBuilder());
   const ready = s.mode === "have" || (s.cls !== null && s.main !== null);
   box.addActionRowComponents(
@@ -627,7 +629,7 @@ async function onForm(interaction: ModalSubmitInteraction, guild: { id: string; 
     row = await requestToJoin(directoryFor(interaction), actor, {
       guildId: guild.id,
       fromServerId: interaction.guildId,
-      commitment: COMMITMENTS[s.commitment].value,
+      commitment: featureOn("freelancers") ? COMMITMENTS[s.commitment].value : "EVERY_RAID",
       note,
       character:
         s.mode === "new" && s.cls && s.main

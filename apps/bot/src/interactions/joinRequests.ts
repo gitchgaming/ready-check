@@ -15,6 +15,7 @@ import {
   type MessageComponentInteraction,
   type ModalSubmitInteraction,
 } from "discord.js";
+import { featureOn } from "@ready-check/core/features.js";
 import { prisma } from "@ready-check/core/db.js";
 import { AccessDenied, checkAccess, type Actor } from "@ready-check/core/accessControl.js";
 import { AlreadyDecided, StaleRequest, approveRequest, declineRequest, decisionRefusal, type DecisionRefusalCode } from "@ready-check/core/joins.js";
@@ -77,6 +78,8 @@ export const REQ_TEXT = {
         return `${main ? escapeName(main) : "Their main"} is already the main on ${team ? escapeName(team) : "another team"}. Approve with Decide later, then place them with another character.`;
       case "bad_reason":
         return `Reason: at most ${REASON_MAX} characters, with no hidden characters.`;
+      case "feature_off":
+        return "Freelancers aren't switched on. Approve as a Raider or Trial.";
       default:
         return "Something went wrong handling that.";
     }
@@ -239,7 +242,7 @@ async function onPress(interaction: ButtonInteraction, ref: ReqRef) {
   if (ref.action !== "approve") return void (await interaction.showModal(declineForm(ref, summary.name)));
   // Option B: one private message that redraws as they tap; from the list, the list message itself.
   const teams = await liveTeams(summary.guildId);
-  const picker = pickerMessage({ ...pickerBase(ref, summary, teams), pick: startPick(summary.commitment, sortedIds(teams)) });
+  const picker = pickerMessage({ ...pickerBase(ref, summary, teams), pick: startPick(summary.commitment, sortedIds(teams), featureOn("freelancers")) });
   if (ref.list) return void (await interaction.update(stripFlags(picker)));
   await interaction.reply(picker);
 }
@@ -352,7 +355,7 @@ async function onPick(interaction: ButtonInteraction, parsed: NonNullable<Return
   // An old picker (before Pick now or Decide later): the new choices from the start, deciding nothing.
   if (parsed.old && summary.status === "PENDING" && summary.requestedAt.getTime() === ref.requestedAt) {
     const teams = await liveTeams(summary.guildId);
-    return void (await interaction.update(stripFlags(pickerMessage({ ...pickerBase(ref, summary, teams), pick: startPick(summary.commitment, sortedIds(teams)), notice: PICKER_TEXT.oldPicker }))));
+    return void (await interaction.update(stripFlags(pickerMessage({ ...pickerBase(ref, summary, teams), pick: startPick(summary.commitment, sortedIds(teams), featureOn("freelancers")), notice: PICKER_TEXT.oldPicker }))));
   }
   if (summary.status !== "PENDING" || summary.requestedAt.getTime() !== ref.requestedAt) {
     if (summary.status === "PENDING") return end(REQ_TEXT.refusal("replaced"));
@@ -374,7 +377,7 @@ async function onPick(interaction: ButtonInteraction, parsed: NonNullable<Return
   const pick: Pick | undefined = parsed.fp === fingerprint(teams) ? decodeState(parsed.state, teams) : undefined;
   // The teams changed since this was drawn (or the id isn't one we draw): start again, deciding nothing.
   if (!pick) {
-    return void (await interaction.update(stripFlags(pickerMessage({ ...base, pick: startPick(summary.commitment, sortedIds(teams)), notice: PICKER_TEXT.teamsChanged }))));
+    return void (await interaction.update(stripFlags(pickerMessage({ ...base, pick: startPick(summary.commitment, sortedIds(teams), featureOn("freelancers")), notice: PICKER_TEXT.teamsChanged }))));
   }
   if (parsed.tap.kind !== "ok") return void (await interaction.update(stripFlags(pickerMessage({ ...base, pick: applyTap(pick, parsed.tap, teams) }))));
   // Approve is disabled on Pick now with no team; a forged press decides nothing.
@@ -391,7 +394,7 @@ async function onPick(interaction: ButtonInteraction, parsed: NonNullable<Return
     if ((err instanceof AccessDenied && !teamGone) || (refusal && FINAL.has(refusal.code)) || err instanceof StaleRequest) return end(text);
     // Something they can fix here: the picker again, with why; a removed team starts again with the teams as they are.
     const fresh = await liveTeams(summary.guildId);
-    const again = teamGone || refusal?.code === "team_removed" ? startPick(summary.commitment, sortedIds(fresh)) : pick;
+    const again = teamGone || refusal?.code === "team_removed" ? startPick(summary.commitment, sortedIds(fresh), featureOn("freelancers")) : pick;
     return void (await interaction.update(stripFlags(pickerMessage({ ...pickerBase(ref, summary, fresh), pick: again, notice: text }))));
   }
   // The officer channel post redraws itself from core's announcement.

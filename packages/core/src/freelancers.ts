@@ -1,4 +1,5 @@
 import { prisma } from "./db.js";
+import { requireFeature } from "./features.js";
 import { authorize, type Actor, type MemberDirectory } from "./accessControl.js";
 import { DryRun, type Tx } from "./audit.js";
 import { lockPersonCharacters } from "./characters.js";
@@ -164,6 +165,7 @@ export async function addFreelancer(directory: MemberDirectory, actor: Actor, in
   const guildId = asUuid(input.guildId);
   const personId = asUuid(input.personId);
   await authorize(directory, actor, "freelancer.manage", { guildId, personId });
+  requireFeature("freelancers");
   const by = actorPersonId(actor);
   return audited(actor, async (tx) => {
     await lockGuildShare(tx, guildId);
@@ -220,6 +222,8 @@ export async function restoreFreelancer(
 ): Promise<GuildFreelancer> {
   const id = asUuid(guildFreelancerId);
   await authorize(directory, actor, "freelancer.manage", { guildFreelancerId: id });
+  // Bringing one back makes a Freelancer again: only while they're switched on.
+  requireFeature("freelancers");
   const by = actorPersonId(actor);
   const ended = await prisma.guildFreelancer.findUniqueOrThrow({ where: { id } });
   return audited(actor, async (tx) => {
