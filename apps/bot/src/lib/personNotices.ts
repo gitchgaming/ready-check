@@ -25,7 +25,7 @@ export const NOTICE_TEXT = {
 
 /** The notice's words, or null for one there's nothing to say about (its team is gone from the records). */
 export function noticeText(n: NoticeToSend): string | null {
-  const reason = n.reason ? `\n${NOTICE_TEXT.reason(escapeNote(n.reason))}` : "";
+  const reason = n.reason ? `\n${NOTICE_TEXT.reason(n.reason.split("\n").map(escapeNote).join("\n"))}` : "";
   switch (n.kind) {
     case "roster.add":
       return n.teamName && n.type ? NOTICE_TEXT.added(escapeName(n.teamName), NOTICE_TEXT.place[n.type]) : null;
@@ -42,7 +42,21 @@ const box = (text: string) => new ContainerBuilder().addTextDisplayComponents((t
 
 /** Sends every notice whose DM hasn't been tried, each claimed first so it never goes twice; a failed DM waits for their next reply. */
 export async function sendNotices(client: Client): Promise<void> {
-  for (const n of await noticesToDm()) {
+  // Core hands them over 100 at a time; every one handled leaves the list
+  // (claimed, sent or failed), so ask again until none are left. A batch
+  // that comes back the same means nothing could be claimed: stop there.
+  let last = "";
+  for (;;) {
+    const batch = await noticesToDm();
+    const ids = batch.map((n) => n.id).join(",");
+    if (batch.length === 0 || ids === last) return;
+    last = ids;
+    await sendBatch(client, batch);
+  }
+}
+
+async function sendBatch(client: Client, batch: NoticeToSend[]): Promise<void> {
+  for (const n of batch) {
     const text = noticeText(n);
     if (!(await claimNotice(n.id))) continue;
     if (!text || contactableIds([n.discordId]).length === 0) continue;

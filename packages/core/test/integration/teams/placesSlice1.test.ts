@@ -6,6 +6,7 @@ import { prisma } from "@ready-check/core/db.js";
 import type { Actor } from "@ready-check/core/accessControl.js";
 import { approveRequest, requestToJoin, resetJoinAttempts } from "@ready-check/core/joins.js";
 import { addFreelancer, endFreelancer, restoreFreelancer, setFreelancerTeams } from "@ready-check/core/freelancers.js";
+import { createCharacter, editCharacter, removeCharacter } from "@ready-check/core/characters.js";
 import { addToTeam, endPlace, removeFromGuild, removeTeam, restoreTeam } from "@ready-check/core/teams.js";
 import { addCandidates, PLACE_REFUSALS, placeRefusal, restorePlace, undoAdd, UndoExpired } from "@ready-check/core/places.js";
 import { claimNotice, noticeDmFailed, noticesToDm, noticesWaiting } from "@ready-check/core/notices.js";
@@ -203,6 +204,69 @@ describe("addCandidates", () => {
     await prisma.character.update({ where: { id: heal.id }, data: { removedAt: new Date() } });
     expect((await addCandidates(directory, officer(), main.id)).find((c) => c.personId === p.thrall.id)?.canAdd).toBe(false);
     expect((await addCandidates(directory, officer(), alt.id)).map((c) => c.personId)).not.toContain(p.thrall.id);
+  });
+
+  it("in two guilds, every character listed is one that holds a name claim in the team's guild (characters are shared, and claimed in every guild they're pending or approved in)", async () => {
+    // Security's review: Add must never offer a character that belongs only
+    // to another guild. Through core's own paths (create, ask, approve,
+    // rename, remove, decline), every live character holds a claim in every
+    // guild where its person is pending or approved, so the list's guild has
+    // them all; this walks those paths in two servers and checks it each time.
+    const SERVER_B = "222222222222222222";
+    const ownerB = await makePerson({ discordId: "910000000000000099", displayName: "ownerB" });
+    const guildB = await makeGuild({ serverId: SERVER_B, name: "Valor" });
+    await makeGuildRole(guildB, ownerB, { roleId: "601", level: "OFFICER" });
+    const officerB = await makePerson({ discordId: "910000000000000098", displayName: "officerB" });
+    directory.setOwner(SERVER_B, ownerB.discordId).join(SERVER_B, ownerB.discordId).join(SERVER_B, officerB.discordId, ["601"]).join(SERVER_B, p.maelis.discordId);
+    const teamB = await makeForeverTeam(guildB, { name: "Valor Main" });
+    const asB = as(officerB);
+    const claimedIn = async (g: Guild) =>
+      new Set((await prisma.characterNameClaim.findMany({ where: { guildId: g.id } })).map((c) => c.characterId));
+    // Her claims are exactly her live characters in each guild she's pending or approved in
+    // (the factories' world above makes no claims, so this checks her alone).
+    const check = async () => {
+      const live = await prisma.character.findMany({ where: { personId: p.maelis.id, removedAt: null } });
+      const guilds = await prisma.guildMember.findMany({ where: { personId: p.maelis.id, status: { in: ["PENDING", "APPROVED"] } } });
+      const want = new Set(guilds.flatMap((g) => live.map((c) => `${g.guildId}|${c.id}|${c.nameKey}`)));
+      const claims = await prisma.characterNameClaim.findMany({ where: { character: { personId: p.maelis.id } } });
+      expect(new Set(claims.map((c) => `${c.guildId}|${c.characterId}|${c.nameKey}`))).toEqual(want);
+      for (const [g, team, who] of [[guild, main, officer()], [guildB, teamB, asB]] as const) {
+        const claimed = await claimedIn(g);
+        for (const c of (await addCandidates(directory, who, team.id)).filter((c) => c.personId === p.maelis.id)) {
+          for (const ch of c.characters) expect(claimed.has(ch.id)).toBe(true);
+        }
+      }
+    };
+    // Maelis joins Ascend with one character, made as she asks.
+    const first = await createCharacter(directory, as(p.maelis), { personId: p.maelis.id, firstName: "Maelis", lastName: "Hopeful", wowClass: "PRIEST", main: "Holy" });
+    await requestToJoin(directory, as(p.maelis), { guildId: guild.id, fromServerId: SERVER, commitment: "WHEN_FREE" });
+    let row = await prisma.guildMember.findFirstOrThrow({ where: { personId: p.maelis.id, guildId: guild.id } });
+    await approveRequest(directory, officer(), { memberId: row.id, requestedAt: row.requestedAt.getTime(), type: "RAIDER" } as never);
+    await check();
+    // A character made while she's only in Ascend is claimed there alone; Valor can't see her at all.
+    const second = await createCharacter(directory, as(p.maelis), { personId: p.maelis.id, firstName: "Shadra", lastName: "Hopeful", wowClass: "PRIEST", main: "Shadow" });
+    expect((await addCandidates(directory, asB, teamB.id)).map((c) => c.personId)).not.toContain(p.maelis.id);
+    await check();
+    // Asking Valor claims every live character there, both old ones included.
+    await requestToJoin(directory, as(p.maelis), { guildId: guildB.id, fromServerId: SERVER_B, commitment: "WHEN_FREE" });
+    row = await prisma.guildMember.findFirstOrThrow({ where: { personId: p.maelis.id, guildId: guildB.id } });
+    await approveRequest(directory, asB, { memberId: row.id, requestedAt: row.requestedAt.getTime(), type: "RAIDER" } as never);
+    expect([...(await claimedIn(guildB))].sort()).toEqual([first.id, second.id].sort());
+    await check();
+    // A character made now is claimed in both; a rename moves both claims; a removal frees both.
+    const third = await createCharacter(directory, as(p.maelis), { personId: p.maelis.id, firstName: "Brena", lastName: "Hopeful", wowClass: "PRIEST", main: "Holy" });
+    expect((await claimedIn(guild)).has(third.id) && (await claimedIn(guildB)).has(third.id)).toBe(true);
+    await editCharacter(directory, as(p.maelis), third.id, { firstName: "Brenna" });
+    await check();
+    await removeCharacter(directory, as(p.maelis), second.id);
+    await check();
+    // Removed from Valor, her names there are freed and Valor no longer lists her; Ascend still lists both live characters.
+    await removeFromGuild(directory, asB, { guildId: guildB.id, personId: p.maelis.id });
+    expect((await claimedIn(guildB)).size).toBe(0);
+    expect((await addCandidates(directory, asB, teamB.id)).map((c) => c.personId)).not.toContain(p.maelis.id);
+    const inAscend = (await addCandidates(directory, officer(), main.id)).find((c) => c.personId === p.maelis.id)!;
+    expect(inAscend.characters.map((c) => c.id).sort()).toEqual([first.id, third.id].sort());
+    await check();
   });
 
   it("is refused to a raider and to the agent", async () => {

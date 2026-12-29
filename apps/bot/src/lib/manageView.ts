@@ -57,6 +57,8 @@ export const MANAGE_TEXT = {
   removedFreelancer: (name: string) => `${name} removed as Freelancer`,
   placeLine: { RAIDER: "Raider", TRIAL: "Trial", FREE_LANCER: "Freelancer" } as const,
   gone: "That team was removed.",
+  /** A press whose place or Freelancer row belongs to another server (Discord only). */
+  notHere: "That isn't in this server.",
   noOne: "No one on this team yet.",
   /** Core's PLACE_REFUSALS, the site's words (text.manage.refusal). */
   refusal: (code: string, team?: string, character?: string): string => {

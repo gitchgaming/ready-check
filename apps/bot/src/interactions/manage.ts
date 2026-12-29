@@ -82,6 +82,36 @@ export async function openManage(interaction: MessageComponentInteraction, teamI
   await interaction.reply({ ...payload, flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2 });
 }
 
+/**
+ * A press on a place or a guild Freelancer row (Take off, Remove as
+ * Freelancer, their forms and Undos) is answered only when that row's guild,
+ * read from the records, is in the server the press came from, and a team
+ * the id names is that guild's: as /raidlead requests checks (security's
+ * review of feature 4).
+ */
+async function rowHere(interaction: BaseInteraction, parsed: ParsedManage): Promise<boolean> {
+  if (!("n" in parsed)) return true;
+  switch (parsed.action) {
+    case "off":
+    case "offm":
+    case "uoff":
+    case "uadd": {
+      const place = await prisma.teamMember.findUnique({ where: { id: parsed.id }, select: { team: { select: { guild: { select: { serverId: true } } } } } });
+      return place?.team.guild.serverId === interaction.guildId;
+    }
+    case "rmf":
+    case "rmfm":
+    case "urmf": {
+      const row = await prisma.guildFreelancer.findUnique({ where: { id: parsed.id }, select: { guildId: true, guild: { select: { serverId: true } } } });
+      if (!row || row.guild.serverId !== interaction.guildId || !parsed.teamId) return false;
+      const team = await prisma.team.findUnique({ where: { id: parsed.teamId }, select: { guildId: true } });
+      return team?.guildId === row.guildId;
+    }
+    default:
+      return true;
+  }
+}
+
 /** The team a place or a Freelancer row's press is about, read from the records. */
 async function teamOfPlace(teamMemberId: string): Promise<string | null> {
   return (await prisma.teamMember.findUnique({ where: { id: teamMemberId }, select: { teamId: true } }))?.teamId ?? null;
@@ -190,6 +220,12 @@ export async function handleManage(interaction: MessageComponentInteraction | Mo
     return;
   }
   if (parsed.action === "open" && interaction.isMessageComponent()) return openManage(interaction, parsed.id);
+  if (!(await rowHere(interaction, parsed))) {
+    if (interaction.isModalSubmit() && !interaction.isFromMessage()) {
+      await interaction.reply({ ...manageNotice(MANAGE_TEXT.notHere), flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2 });
+    } else await (interaction as MessageComponentInteraction).update(manageNotice(MANAGE_TEXT.notHere));
+    return;
+  }
   // The forms open in place of an update, so they come before anything that redraws.
   if ((parsed.action === "off" || parsed.action === "rmf") && interaction.isButton()) return openForm(interaction, parsed);
   await redraw(await answer(interaction, parsed));

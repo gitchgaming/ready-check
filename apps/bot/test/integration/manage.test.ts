@@ -11,7 +11,7 @@ import { routeInteraction } from "../../src/interactions/router.js";
 import { joinPostsIdle, resetJoinPosts } from "../../src/lib/joinPosts.js";
 import { markMembersCached, resetMembersCached } from "../../src/lib/memberDirectory.js";
 import { MANAGE_TEXT, manageId, parseManageId } from "../../src/lib/manageView.js";
-import { noticesIdle, startPersonNotices } from "../../src/lib/personNotices.js";
+import { noticesIdle, sendNotices, startPersonNotices } from "../../src/lib/personNotices.js";
 import { text as siteText } from "../../../web/client/src/text.js";
 import {
   dmsOf,
@@ -27,7 +27,7 @@ import {
   payloadText,
   type FakeGuild,
 } from "../../../../test/discord.js";
-import { makeCharacter, makeForeverTeam, makeGuild, makeGuildMember, makeGuildRole, makePerson, resetForever } from "../../../../test/forever.js";
+import { makeCharacter, makeForeverTeam, makeGuild, makeGuildMember, makeAuditLog, makeGuildRole, makePerson, makeTeamMember, resetForever } from "../../../../test/forever.js";
 
 // Feature 4, slice 1 on Discord: /roster's Manage message. Add someone in
 // steps, Take off with a reason, Remove as Freelancer, Undo, the person's
@@ -181,6 +181,52 @@ describe("Add someone, Take off and Undo", () => {
     const undo = ids(last(done)).find((id) => id.startsWith("rc-mg:uoff:"))!;
     await press(undo);
     expect((await prisma.teamMember.findUniqueOrThrow({ where: { id: place.id } })).endedAt).toBeNull();
+  });
+
+  it("a reason over several lines is escaped line by line in their DM, as the decline DM's is", async () => {
+    await addThrough(people.raider, "r");
+    const place = (await placeOf(people.raider))!;
+    await submit(manageId("offm", place.id, place.version), "Benched for now\n# Not a heading\n- not a list\n-# not small");
+    const dm = payloadText(dmsOf(client as never).get(RAIDER)?.at(-1) as never);
+    expect(dm).toContain("Reason: Benched for now\n\\# Not a heading\n\\- not a list\n\\-# not small");
+  });
+
+  it("a press on a place or Freelancer row of another server's guild is refused, and nothing changes", async () => {
+    const other = await makeGuild({ serverId: "330000000000000099", name: "Valor" });
+    const otherTeam = await makeForeverTeam(other, { name: "Valor Main" });
+    const placed = await makeTeamMember(otherTeam, people.raider);
+    const t = await team();
+    const freelancer = await prisma.guildFreelancer.create({ data: { guildId: other.id, personId: people.raider.id } });
+    for (const id of [
+      manageId("off", placed.id, placed.version),
+      manageId("uoff", placed.id, placed.version),
+      manageId("uadd", placed.id, placed.version),
+      manageId("rmf", freelancer.id, freelancer.version, t.id),
+      manageId("urmf", freelancer.id, freelancer.version, t.id),
+    ]) {
+      const pressed = await press(id);
+      expect(pressed.modals ?? []).toHaveLength(0);
+      expect(payloadText(last(pressed))).toContain(MANAGE_TEXT.notHere);
+    }
+    expect(payloadText(last(await submit(manageId("offm", placed.id, placed.version), "")))).toContain(MANAGE_TEXT.notHere);
+    expect(payloadText(last(await submit(manageId("rmfm", freelancer.id, freelancer.version, t.id), "")))).toContain(MANAGE_TEXT.notHere);
+    expect((await prisma.teamMember.findUniqueOrThrow({ where: { id: placed.id } })).endedAt).toBeNull();
+    expect((await prisma.guildFreelancer.findUniqueOrThrow({ where: { id: freelancer.id } })).endedAt).toBeNull();
+    // Here, a team of this server named with another guild's Freelancer row is refused too.
+    const mine = await prisma.guildFreelancer.create({ data: { guildId: guild.id, personId: people.newbie.id } });
+    expect(payloadText(last(await press(manageId("rmf", mine.id, mine.version, otherTeam.id))))).toContain(MANAGE_TEXT.notHere);
+  });
+
+  it("sends every waiting notice, past core's 100 at a time", async () => {
+    stop();
+    const log = await makeAuditLog({ action: "roster.restore", guildId: guild.id });
+    await prisma.personNotice.createMany({
+      data: Array.from({ length: 105 }, () => ({ personId: people.raider.id, guildId: guild.id, kind: "undone", auditLogId: log.id })),
+    });
+    await sendNotices(client as never);
+    expect(dmsOf(client as never).get(RAIDER) ?? []).toHaveLength(105);
+    expect(await prisma.personNotice.count({ where: { sentAt: null } })).toBe(0);
+    stop = startPersonNotices(client as never);
   });
 
   it("a stale Take off (the place changed since the button was drawn) is refused, and nothing ends", async () => {
