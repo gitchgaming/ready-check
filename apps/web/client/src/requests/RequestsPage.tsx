@@ -457,7 +457,8 @@ function ApprovePanel({
     // Only when the live teams change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loaded, liveKey, drawn === null]);
-  const list = drawn?.teams ?? live;
+  // The drawn teams, with today's names: a rename keeps the ids, so it needs no reset.
+  const list = (drawn?.teams ?? live).map((t) => live.find((l) => l.id === t.id) ?? t);
   const ids = list.map((t) => t.id);
   const nameOf = (id: string) => list.find((t) => t.id === id)?.name ?? "";
   const current: Pick = pick ?? startPick(card.commitment, ids);
@@ -494,7 +495,7 @@ function ApprovePanel({
     if (freshKey !== drawn.key) {
       setBusy(false);
       // The effect resets the picks when the new list renders; a failed fetch sends nothing either.
-      if (freshKey === null) setRefusal({ text: T.teamsChanged, final: false });
+      if (freshKey === null) setRefusal({ text: T.unreachable, final: false });
       return;
     }
     const result = await approve(guildId, card, current.place, free ? { teams: teamsToSend({ shown: ids, checked: shownTeams }) } : { teamId: shownTeams[0] ?? null });
