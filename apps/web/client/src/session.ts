@@ -233,8 +233,8 @@ export type GuildSetup = {
   settings: { autoApprove: boolean; channel: SetupChannel | null };
   /** Discord posts: where the bot keeps the Ask to join post and each team's schedule post. */
   posts: {
-    join: { channel: SetupChannel | null; message: string | null; posted: boolean };
-    teams: { id: string; name: string; channel: SetupChannel | null; posted: boolean }[];
+    join: { channel: SetupChannel | null; message: string | null; posted: boolean; postedAt: string | null };
+    teams: { id: string; name: string; channel: SetupChannel | null; posted: boolean; postedAt: string | null }[];
   };
   /** Only for those who may change the settings. */
   channels?: SetupChannel[];

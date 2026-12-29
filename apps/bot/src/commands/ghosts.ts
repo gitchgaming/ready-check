@@ -11,7 +11,7 @@ import { AccessDenied, type Actor } from "@ready-check/core/accessControl.js";
 import { prisma } from "@ready-check/core/db.js";
 import {
   GHOST_BATCH_LIMIT,
-  GHOST_PRESETS,
+  shownGhostPresets,
   GhostsNotAllowed,
   LeaderRoleNotHeld,
   NotAGhost,
@@ -41,8 +41,11 @@ const PRESET_LABELS: Record<GhostPreset, string> = {
   shortHealers: "40, short on healers",
   hybrids: "Hybrids with off-specs",
   alts: "Players with alts",
-  trialsFreelancers: "Trials and Free Lancers",
+  trialsFreelancers: "Trials and Freelancers",
 };
+
+/** The preset's name as the switches have it: Trials only while Freelancers are off. */
+const presetLabel = (p: GhostPreset) => (p === "trialsFreelancers" && !featureOn("freelancers") ? "Trials" : PRESET_LABELS[p]);
 
 export const data = new SlashCommandBuilder()
   .setName("ghosts")
@@ -63,7 +66,7 @@ export const data = new SlashCommandBuilder()
           .setName("preset")
           .setDescription("Which kind of pool")
           .setRequired(true)
-          .addChoices(...GHOST_PRESETS.map((p) => ({ name: PRESET_LABELS[p], value: p }))),
+          .addChoices(...shownGhostPresets().map((p) => ({ name: presetLabel(p), value: p }))),
       )
       .addIntegerOption((o) =>
         o.setName("count").setDescription(`How many (the preset's size if left out)`).setMinValue(1).setMaxValue(GHOST_BATCH_LIMIT),
@@ -277,7 +280,7 @@ export async function execute(interaction: ChatInputCommandInteraction, client: 
         count: interaction.options.getInteger("count") ?? undefined,
         seed: interaction.options.getString("seed") ?? undefined,
       });
-      return void (await reply(interaction, `👻 Added ${people.length} ghost raiders to **${team.name}** (${PRESET_LABELS[preset]}).`));
+      return void (await reply(interaction, `👻 Added ${people.length} ghost raiders to **${team.name}** (${presetLabel(preset)}).`));
     }
 
     if (sub === "list") {

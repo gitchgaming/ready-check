@@ -167,14 +167,14 @@ export function setupRoutes(app: Hono, endSessions: EndSessions = endSessionsIfR
         },
         // Discord posts: the Ask to join post and each live team's schedule post.
         posts: {
-          join: { channel: chosenChannel(channels, guild.joinChannelId), message: guild.joinMessage, posted: guild.joinMessageId !== null },
+          join: { channel: chosenChannel(channels, guild.joinChannelId), message: guild.joinMessage, posted: guild.joinMessageId !== null, postedAt: guild.joinPostedAt?.toISOString() ?? null },
           teams: (
             await prisma.team.findMany({
               where: { guildId: guild.id, removedAt: null },
               orderBy: { nameKey: "asc" },
-              select: { id: true, name: true, channelId: true, messageId: true },
+              select: { id: true, name: true, channelId: true, messageId: true, postedAt: true },
             })
-          ).map((t) => ({ id: t.id, name: t.name, channel: chosenChannel(channels, t.channelId), posted: t.messageId !== null })),
+          ).map((t) => ({ id: t.id, name: t.name, channel: chosenChannel(channels, t.channelId), posted: t.messageId !== null, postedAt: t.postedAt?.toISOString() ?? null })),
         },
         ...(can.editSettings || can.editPosts ? { channels: channels.map(channelJson) } : {}),
         roles: roles.map((role) => {

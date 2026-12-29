@@ -34,6 +34,8 @@ export const ROUTE_ACTIONS: Readonly<Record<string, RouteAction>> = Object.freez
   "PUT /api/guilds/:guildId/settings": "guild.settings",
   "PUT /api/guilds/:guildId/join-post": "join.post",
   "PUT /api/teams/:teamId/schedule-post": "raid.manage",
+  "POST /api/guilds/:guildId/join-post/repost": "join.post",
+  "POST /api/teams/:teamId/schedule-post/repost": "raid.manage",
   // D6: live updates. "session" here, and site.enter in the handler, so a
   // cold cache still opens the stream (it answers 403 for anything else).
   "GET /api/events": "session",

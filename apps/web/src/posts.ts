@@ -2,7 +2,7 @@ import type { Context, Hono } from "hono";
 import { z } from "zod";
 import { prisma } from "@ready-check/core/db.js";
 import { AccessDenied, type Target } from "@ready-check/core/accessControl.js";
-import { setJoinPost, setSchedulePostChannel } from "@ready-check/core/discordPosts.js";
+import { repostJoinPost, repostSchedulePost, setJoinPost, setSchedulePostChannel } from "@ready-check/core/discordPosts.js";
 import { RaidRefused } from "@ready-check/core/raidNights.js";
 import { NothingToChange } from "@ready-check/core/teams.js";
 import { actorFor, guardedRoute, signedIn, siteContext, siteReason } from "./access.js";
@@ -88,4 +88,13 @@ export function postRoutes(app: Hono): void {
     },
     { target: teamTarget },
   );
+
+  // Settings' Repost: the old message goes, and the bot posts a new one.
+  guardedRoute(app, "POST", "/api/guilds/:guildId/join-post/repost", (c) =>
+    answer(c, () => repostJoinPost(siteContext(c).directory, actorFor(signedIn(c)), { guildId: idParam(c, "guildId") })),
+  { target: guildTarget });
+
+  guardedRoute(app, "POST", "/api/teams/:teamId/schedule-post/repost", (c) =>
+    answer(c, () => repostSchedulePost(siteContext(c).directory, actorFor(signedIn(c)), { teamId: idParam(c, "teamId") })),
+  { target: teamTarget });
 }

@@ -107,7 +107,7 @@ function NightBlock({ data, night }: { data: ScheduleData; night: PageNight }) {
   return (
     <div className={`flex flex-col gap-2 rounded-lg border p-2 ${off ? "border-accent-line bg-accent-soft" : "border-line bg-surface"} ${night.cancelled ? "opacity-75" : ""}`}>
       <span className={`text-sm font-medium ${night.cancelled ? "text-muted line-through" : ""}`}>
-        <Range startsAt={night.startsAt} endsAt={night.endsAt} zone={data.timezone} withZone={false} />
+        <Range startsAt={night.startsAt} endsAt={night.endsAt} zone={data.timezone} />
       </span>
       {(off || night.cancelled) && <span className="flex flex-wrap gap-1">{night.cancelled ? <Tag tone="muted">{S.cancelledTag}</Tag> : <Tag tone="off">{S.offNightTag}</Tag>}</span>}
       {night.raids.map((r) => (

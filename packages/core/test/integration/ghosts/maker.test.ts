@@ -1,3 +1,4 @@
+import { setFeatures } from "@ready-check/core/features.js";
 import { beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@ready-check/core/db.js";
 import { AccessDenied } from "@ready-check/core/accessControl.js";
@@ -150,6 +151,21 @@ describe("presets", () => {
     expect(types.has("TRIAL")).toBe(true);
     expect(types.has("FREE_LANCER")).toBe(false);
     expect(await ghostFreelancers(world.guild.id)).toHaveLength(5);
+  });
+
+  // Owner feedback, staging: the presets follow the switches.
+  it("with Freelancers off, trialsFreelancers places only Trials; with alts off, no preset makes an alt", async () => {
+    setFeatures({ freelancers: false, alts: false });
+    try {
+      await add("trialsFreelancers", { count: 6 });
+      await add("full40", { count: 30 });
+      const placed = await ghostsOn(world.teamA.id);
+      expect(placed.filter((m) => m.type === "TRIAL")).toHaveLength(6);
+      expect(await ghostFreelancers(world.guild.id)).toHaveLength(0);
+      for (const { characters } of placed) expect(characters.filter((c) => !c.isMain)).toEqual([]);
+    } finally {
+      setFeatures();
+    }
   });
 });
 

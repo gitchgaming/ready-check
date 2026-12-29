@@ -46,7 +46,7 @@ export async function setSchedulePostChannel(directory: MemberDirectory, actor: 
     await tx.$queryRaw`SELECT "id" FROM "Team" WHERE "id" = ${team.id}::uuid FOR UPDATE`;
     const fresh = await tx.team.findUniqueOrThrow({ where: { id: team.id } });
     await retire(tx, team.guild.serverId, fresh.channelId, fresh.messageId);
-    const saved = await tx.team.update({ where: { id: team.id }, data: { channelId, messageId: null } });
+    const saved = await tx.team.update({ where: { id: team.id }, data: { channelId, messageId: null, postedAt: null } });
     return {
       result: saved,
       entry: { action: "team.post", guildId: team.guildId, teamId: team.id, targetIds: [team.id], change: { after: { channel: channelId ? "set" : "none" } } },
@@ -72,7 +72,7 @@ export async function setJoinPost(directory: MemberDirectory, actor: Actor, inpu
     if (moved) await retire(tx, guild.serverId, guild.joinChannelId, guild.joinMessageId);
     const saved = await tx.guild.update({
       where: { id: guild.id },
-      data: { joinChannelId: channelId, joinMessage: message, ...(moved ? { joinMessageId: null } : {}) },
+      data: { joinChannelId: channelId, joinMessage: message, ...(moved ? { joinMessageId: null, joinPostedAt: null } : {}) },
     });
     return {
       result: saved,
@@ -84,6 +84,38 @@ export async function setJoinPost(directory: MemberDirectory, actor: Actor, inpu
         ...(message && message !== guild.joinMessage ? { texts: [{ kind: "joinMessage", text: message }] } : {}),
       },
     };
+  });
+}
+
+/**
+ * Settings' Repost: retires the team's schedule message (the sweep deletes
+ * it) and the bot posts a new one at the bottom of the channel. Nothing to
+ * do while none is posted yet.
+ */
+export async function repostSchedulePost(directory: MemberDirectory, actor: Actor, input: { teamId: string }) {
+  await authorize(directory, actor, "raid.manage", { teamId: input.teamId });
+  return audited(actor, async (tx) => {
+    const team = await lockTeamShare(tx, input.teamId);
+    await tx.$queryRaw`SELECT "id" FROM "Team" WHERE "id" = ${team.id}::uuid FOR UPDATE`;
+    const fresh = await tx.team.findUniqueOrThrow({ where: { id: team.id } });
+    if (!fresh.channelId || !fresh.messageId) throw new NothingToChange(fresh);
+    await retire(tx, team.guild.serverId, fresh.channelId, fresh.messageId);
+    const saved = await tx.team.update({ where: { id: team.id }, data: { messageId: null, postedAt: null } });
+    return { result: saved, entry: { action: "team.repost", guildId: team.guildId, teamId: team.id, targetIds: [team.id] } };
+  });
+}
+
+/** Repost for the guild's Ask to join post (join.post), on the same terms. */
+export async function repostJoinPost(directory: MemberDirectory, actor: Actor, input: { guildId: string }) {
+  await authorize(directory, actor, "join.post", { guildId: input.guildId });
+  return audited(actor, async (tx) => {
+    await lockGuildShare(tx, input.guildId);
+    await tx.$queryRaw`SELECT "id" FROM "Guild" WHERE "id" = ${input.guildId}::uuid FOR NO KEY UPDATE`;
+    const guild = await tx.guild.findUniqueOrThrow({ where: { id: input.guildId } });
+    if (!guild.joinChannelId || !guild.joinMessageId) throw new NothingToChange(guild);
+    await retire(tx, guild.serverId, guild.joinChannelId, guild.joinMessageId);
+    const saved = await tx.guild.update({ where: { id: guild.id }, data: { joinMessageId: null, joinPostedAt: null } });
+    return { result: saved, entry: { action: "guild.joinRepost", guildId: guild.id, targetIds: [guild.id] } };
   });
 }
 
@@ -118,19 +150,19 @@ export async function postsToKeep(guildId?: string): Promise<(SchedulePostToMake
 
 /** Records the bot's new schedule post, only if that channel is still the chosen one and nothing is posted; false means delete it. */
 export async function recordBotSchedulePost(teamId: string, channelId: string, messageId: string): Promise<boolean> {
-  const { count } = await prisma.team.updateMany({ where: { id: teamId, channelId, messageId: null, removedAt: null }, data: { messageId } });
+  const { count } = await prisma.team.updateMany({ where: { id: teamId, channelId, messageId: null, removedAt: null }, data: { messageId, postedAt: new Date() } });
   return count === 1;
 }
 
 /** Records the bot's new Ask to join post, on the same terms. */
 export async function recordBotJoinPost(guildId: string, channelId: string, messageId: string): Promise<boolean> {
-  const { count } = await prisma.guild.updateMany({ where: { id: guildId, joinChannelId: channelId, joinMessageId: null }, data: { joinMessageId: messageId } });
+  const { count } = await prisma.guild.updateMany({ where: { id: guildId, joinChannelId: channelId, joinMessageId: null }, data: { joinMessageId: messageId, joinPostedAt: new Date() } });
   return count === 1;
 }
 
 /** Forgets an Ask to join post deleted by hand, so the bot posts it again. Only if it's still that message. */
 export async function forgetJoinPost(guildId: string, messageId: string): Promise<void> {
-  await prisma.guild.updateMany({ where: { id: guildId, joinMessageId: messageId }, data: { joinMessageId: null } });
+  await prisma.guild.updateMany({ where: { id: guildId, joinMessageId: messageId }, data: { joinMessageId: null, joinPostedAt: null } });
 }
 
 /** Old posts to delete, oldest first. */

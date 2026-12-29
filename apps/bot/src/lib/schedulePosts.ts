@@ -29,6 +29,7 @@ export const POST_TEXT = {
   inLine: (raiders: number, trials: number, out: number) =>
     raiders + trials + out === 0 ? "Nobody on the team yet." : `${plural(raiders, "Raider")} and ${plural(trials, "Trial")} in${out ? ` · ${out} out` : ""}`,
   inShort: (n: number, out: number) => `${n} in${out ? `, ${out} out` : ""}`,
+  yourZone: "-# Times are shown in your timezone.",
   footer:
     "-# Raid nights count for attendance: Raiders and Trials are in unless they call out. Off-night raids are opt-in and never do. Status calls you out of Next Up or back in, or signs you up for an off-night raid; /attendance covers every raid night, and /howitworks explains the rest.",
   status: "Status",
@@ -71,6 +72,7 @@ export function drawSchedulePost(s: SchedulePostState): { content: string; compo
       lines.push(`- ${POST_TEXT.when(raidTime(n.startsAt), discordTime(n.endsAt, "t"))}${tags(n)} · ${raidsLine(n)}${count}`);
     }
   }
+  if (s.next) lines.push(POST_TEXT.yourZone);
   lines.push(POST_TEXT.footer);
   const content = lines.filter((l) => l !== "").join("\n");
   const components = [new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId(statusId(s.teamId)).setLabel(POST_TEXT.status).setStyle(ButtonStyle.Primary))];

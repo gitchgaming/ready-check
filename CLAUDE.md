@@ -540,6 +540,10 @@ Vite 8 with Tailwind 4, in the bot's own process.
   new message is deleted. A new channel retires the old post
   (`RetiredPost`, which the sweep deletes). A post deleted by hand is
   posted again, since the channel stays chosen; choosing none stops it.
+  Settings shows when the bot posted each current message (`Team.postedAt`,
+  `Guild.joinPostedAt`, set by the bot's record and cleared with the message)
+  and Repost (`POST …/schedule-post/repost`, `…/join-post/repost`), which
+  retires the message so the sweep posts a new one.
   The Ask to join post's message is in `Guild.joinMessage` and only in
   `AuditText` (`guild.joinPost`), and a new message alone is an edit.
   The bot's tests choose channels and add nights through core, as the

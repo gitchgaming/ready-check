@@ -1,11 +1,11 @@
-import { useId } from "react";
+import { useId, useState } from "react";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Gate, secondaryClass, type GateControl } from "../App.js";
 import { UpdatedJustNow } from "../LiveUpdates.js";
 import { PAGES } from "../pages.js";
 import type { WizardStep } from "../router.js";
-import type { GuildSetup, SetupChannel } from "../session.js";
+import { sendApi, type GuildSetup, type SetupChannel } from "../session.js";
 import { text } from "../text.js";
 import { getTeams } from "../roster/api.js";
 import { getGuild, getNights } from "./api.js";
@@ -81,9 +81,25 @@ function Settings({ control }: { control: GateControl }) {
 
 function PostsCard({ data, onEdit }: { data: GuildSetup; onEdit: () => void }) {
   const id = useId();
-  const rows: { key: string; label: string; channel: SetupChannel | null; posted: boolean; join: boolean }[] = [
-    ...data.posts.teams.map((t) => ({ key: t.id, label: S.schedule(t.name), channel: t.channel, posted: t.posted, join: false })),
-    { key: "join", label: S.join, channel: data.posts.join.channel, posted: data.posts.join.posted, join: true },
+  const rows: { key: string; label: string; channel: SetupChannel | null; posted: boolean; postedAt: string | null; join: boolean; repost: string }[] = [
+    ...data.posts.teams.map((t) => ({
+      key: t.id,
+      label: S.schedule(t.name),
+      channel: t.channel,
+      posted: t.posted,
+      postedAt: t.postedAt,
+      join: false,
+      repost: `/api/teams/${encodeURIComponent(t.id)}/schedule-post/repost`,
+    })),
+    {
+      key: "join",
+      label: S.join,
+      channel: data.posts.join.channel,
+      posted: data.posts.join.posted,
+      postedAt: data.posts.join.postedAt,
+      join: true,
+      repost: `/api/guilds/${encodeURIComponent(data.guild.id)}/join-post/repost`,
+    },
   ];
   return (
     <section className="flex flex-col rounded-xl border border-line bg-surface" aria-labelledby={`${id}-h`}>
@@ -100,13 +116,48 @@ function PostsCard({ data, onEdit }: { data: GuildSetup; onEdit: () => void }) {
               <p className="font-medium">{row.label}</p>
               <p className={row.channel ? "text-zinc-100" : "text-muted"}>{row.channel ? (row.channel.name ? `#${row.channel.name}` : text.wizard.posts.gone) : S.notPosted}</p>
               {row.channel?.name && <ChannelNotes channel={row.channel} posted={row.posted} join={row.join} />}
+              {row.postedAt && <p className="text-sm text-muted">{S.lastPosted(ago(row.postedAt))}</p>}
             </div>
-            <button type="button" className={secondaryClass} onClick={onEdit} aria-label={`${row.channel ? S.changeChannel : S.choose}: ${row.label}`}>
-              {row.channel ? S.changeChannel : S.choose}
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className={secondaryClass} onClick={onEdit} aria-label={`${row.channel ? S.changeChannel : S.choose}: ${row.label}`}>
+                {row.channel ? S.changeChannel : S.choose}
+              </button>
+              {row.posted && <Repost label={row.label} path={row.repost} />}
+            </div>
           </li>
         ))}
       </ul>
     </section>
+  );
+}
+
+/** "2 hours ago". */
+function ago(iso: string): string {
+  const minutes = Math.round((new Date(iso).getTime() - Date.now()) / 60_000);
+  const words = new Intl.RelativeTimeFormat("en-US", { numeric: "auto" });
+  if (Math.abs(minutes) < 60) return words.format(minutes, "minute");
+  if (Math.abs(minutes) < 24 * 60) return words.format(Math.round(minutes / 60), "hour");
+  return words.format(Math.round(minutes / (24 * 60)), "day");
+}
+
+/** Repost: the old message goes, and the bot posts a new one at the bottom of the channel. */
+function Repost({ label, path }: { label: string; path: string }) {
+  const [state, setState] = useState<"idle" | "busy" | "done" | "failed">("idle");
+  const send = async () => {
+    setState("busy");
+    const sent = await sendApi("POST", path, {});
+    setState(sent.status === "ok" ? "done" : "failed");
+  };
+  return (
+    <>
+      <button type="button" className={secondaryClass} aria-label={`${S.repost}: ${label}`} disabled={state === "busy"} onClick={() => void send()}>
+        {state === "busy" ? S.reposting : S.repost}
+      </button>
+      {(state === "done" || state === "failed") && (
+        <p className={`basis-full text-sm ${state === "done" ? "text-green-300" : "text-amber-200"}`} role="status">
+          {state === "done" ? S.reposted : S.repostFailed}
+        </p>
+      )}
+    </>
   );
 }

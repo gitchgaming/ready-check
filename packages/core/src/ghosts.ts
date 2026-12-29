@@ -124,6 +124,9 @@ export function withGhosts(base: MemberDirectory, env: Env = process.env): Membe
 // ---------------------------------------------------------------- presets
 
 export const GHOST_PRESETS = ["full40", "shortHealers", "hybrids", "alts", "trialsFreelancers"] as const;
+
+/** The presets the switches allow: no alts preset while alts are off (owner feedback, staging). */
+export const shownGhostPresets = (): GhostPreset[] => GHOST_PRESETS.filter((p) => p !== "alts" || featureOn("alts"));
 export type GhostPreset = (typeof GHOST_PRESETS)[number];
 
 /** One ghost to make: their type on the team and their characters. */
@@ -181,7 +184,12 @@ const pick = <T>(list: readonly T[], i: number) => list[i % list.length];
 
 /** The plans for a preset's default pool, in order. */
 function presetPlans(preset: GhostPreset): GhostPlan[] {
-  const raider = (main: CharacterPlan, type: TeamMemberType = "RAIDER", alts: CharacterPlan[] = []): GhostPlan => ({ type, main, alts });
+  // The switches decide: no alts while alts are off, and Trials in place of Freelancers while Freelancers are off.
+  const raider = (main: CharacterPlan, type: TeamMemberType = "RAIDER", alts: CharacterPlan[] = []): GhostPlan => ({
+    type: type === "FREE_LANCER" && !featureOn("freelancers") ? "TRIAL" : type,
+    main,
+    alts: featureOn("alts") ? alts : [],
+  });
   const mix = (tanks: number, healers: number, damage: number) => [
     ...Array.from({ length: tanks }, (_, i) => pick(TANKS, i)),
     ...Array.from({ length: healers }, (_, i) => pick(HEALERS, i)),
@@ -202,6 +210,7 @@ function presetPlans(preset: GhostPreset): GhostPlan[] {
         raider(pick([...TANKS, ...HEALERS], i), "RAIDER", i % 3 === 0 ? [pick(DAMAGE, i), pick(HEALERS, i + 1)] : [pick(DAMAGE, i)]),
       );
     case "trialsFreelancers":
+      // With Freelancers off, every one is a Trial.
       return mix(1, 3, 8).map((main, i) => raider(main, i % 2 === 0 ? "TRIAL" : "FREE_LANCER"));
   }
 }

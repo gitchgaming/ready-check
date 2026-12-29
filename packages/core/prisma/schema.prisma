@@ -105,6 +105,8 @@ model Guild {
   joinChannelId          String?
   joinMessage            String?
   joinMessageId          String?
+  /// When the bot posted the current Ask to join message; null while none is posted.
+  joinPostedAt           DateTime?
   // A Discord role given to approved members; null means off.
   approvedRoleId         String?
   membersSeeAuditLog     Boolean  @default(false)
@@ -218,6 +220,8 @@ model Team {
   // with no message is posted by the bot by itself.
   channelId String?
   messageId String?
+  /// When the bot posted the current schedule message; null while none is posted.
+  postedAt  DateTime?
   createdAt DateTime  @default(now())
   // Removing is soft (E2), so ended places and audit keep pointing here;
   // restoreTeam can bring it back.

@@ -730,7 +730,7 @@ export async function recordSchedulePost(
 /** Forgets a post that's gone from Discord (deleted by hand). Only if it's still that message. */
 export async function forgetSchedulePost(teamId: string, messageId: string): Promise<void> {
   // The channel stays chosen, so the bot posts it again (lib/discordPosts.ts).
-  await prisma.team.updateMany({ where: { id: teamId, messageId }, data: { messageId: null } });
+  await prisma.team.updateMany({ where: { id: teamId, messageId }, data: { messageId: null, postedAt: null } });
 }
 
 /** Where a removed team's schedule post is, so the bot can say so once; undefined for a live team or one with no post. */

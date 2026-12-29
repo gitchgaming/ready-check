@@ -10,6 +10,8 @@ import {
   postsToKeep,
   recordBotJoinPost,
   recordBotSchedulePost,
+  repostJoinPost,
+  repostSchedulePost,
   retiredPosts,
   setJoinPost,
   setSchedulePostChannel,
@@ -114,5 +116,36 @@ describe("the Ask to join post", () => {
   it("refuses a raider and a message too long", async () => {
     expect(await refused(setJoinPost(directory, as(raider), { guildId: guild.id, channelId: CHANNEL_A, message: null }))).toBe("access");
     expect(await refused(setJoinPost(directory, as(officer), { guildId: guild.id, channelId: CHANNEL_A, message: "x".repeat(501) }))).toBe("bad_input");
+  });
+});
+
+// Settings: Last posted and Repost (owner feedback, staging).
+describe("Repost", () => {
+  it("a schedule post records when it was posted; Repost retires it, so the bot posts a new one", async () => {
+    await setSchedulePostChannel(directory, as(officer), { teamId: team.id, channelId: CHANNEL_A });
+    // Nothing posted yet: nothing to repost.
+    await repostSchedulePost(directory, as(officer), { teamId: team.id });
+    expect(await prisma.auditLog.count({ where: { action: "team.repost" } })).toBe(0);
+    expect(await recordBotSchedulePost(team.id, CHANNEL_A, "400000000000000001")).toBe(true);
+    expect((await prisma.team.findUniqueOrThrow({ where: { id: team.id } })).postedAt).toBeInstanceOf(Date);
+    expect(await refused(repostSchedulePost(directory, as(raider), { teamId: team.id }))).toBe("access");
+    await repostSchedulePost(directory, as(officer), { teamId: team.id });
+    const after = await prisma.team.findUniqueOrThrow({ where: { id: team.id } });
+    expect([after.channelId, after.messageId, after.postedAt]).toEqual([CHANNEL_A, null, null]);
+    expect((await retiredPosts()).map((r) => r.messageId)).toContain("400000000000000001");
+    expect(await postsToKeep(guild.id)).toEqual([{ kind: "schedule", teamId: team.id, serverId: SERVER, channelId: CHANNEL_A }]);
+    expect(await prisma.auditLog.count({ where: { action: "team.repost" } })).toBe(1);
+  });
+
+  it("the Ask to join post the same way", async () => {
+    await setJoinPost(directory, as(officer), { guildId: guild.id, channelId: CHANNEL_B, message: null });
+    expect(await recordBotJoinPost(guild.id, CHANNEL_B, "400000000000000009")).toBe(true);
+    expect((await prisma.guild.findUniqueOrThrow({ where: { id: guild.id } })).joinPostedAt).toBeInstanceOf(Date);
+    expect(await refused(repostJoinPost(directory, as(raider), { guildId: guild.id }))).toBe("access");
+    await repostJoinPost(directory, as(officer), { guildId: guild.id });
+    const after = await prisma.guild.findUniqueOrThrow({ where: { id: guild.id } });
+    expect([after.joinChannelId, after.joinMessageId, after.joinPostedAt]).toEqual([CHANNEL_B, null, null]);
+    expect((await retiredPosts()).map((r) => r.messageId)).toContain("400000000000000009");
+    expect(await prisma.auditLog.count({ where: { action: "guild.joinRepost" } })).toBe(1);
   });
 });

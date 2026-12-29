@@ -26,7 +26,7 @@ export const SCHEDULE_TEXT = {
   you: (out: boolean) => (out ? "you: ❌ Out" : "you: ✅ In"),
   count: (inN: number, out: number) => `${inN} in${out ? `, ${out} out` : ""}`,
   seeRoster: "-# See a night's roster with /schedule night:. Call out with /attendance.",
-  summary: (n: number, roles: string) => `**${n} in**${roles ? `: ${roles}` : ""}`,
+  summary: (n: number, roles: string, spots: number | null = null) => `**${spots !== null && n > spots ? `${n} available for ${spots} spots` : `${n} in`}**${roles ? `: ${roles}` : ""}`,
   roles: { TANK: ["Tank", "Tanks"], HEALER: ["Healer", "Healers"], DAMAGE: ["Damage", "Damage"] } as const,
   calledOut: (n: number) => `**Called out (${n})**`,
   noCharacter: "No character on the team",
@@ -120,6 +120,18 @@ export function scheduleText(view: NonNullable<Awaited<ReturnType<typeof viewSch
 
 const chip = (p: RosterPerson) => `\`${p.name ?? SCHEDULE_TEXT.noCharacter}\`${p.type === "TRIAL" ? ` (${SCHEDULE_TEXT.trial})` : ""}`;
 
+/**
+ * The spots a night's live raids hold, when that's clear: raids of one size
+ * run side by side (two Barrow Deeps (10) are 20 spots). Raids of mixed
+ * sizes may run one after another, and rounds aren't known until lineups,
+ * so those give null and the line keeps "N in". No lineups are published yet.
+ */
+export function nightSpots(raids: readonly { size: number; cancelled: boolean }[]): number | null {
+  const live = raids.filter((x) => !x.cancelled);
+  if (!live.length || new Set(live.map((x) => x.size)).size !== 1) return null;
+  return live.reduce((n, x) => n + x.size, 0);
+}
+
 /** One night's roster: in by role, then class, by name; then who called out. */
 export function rosterText(r: NightRoster): string {
   const lines = [SCHEDULE_TEXT.rosterHeading(r.teamName, raidTime(r.startsAt))];
@@ -129,7 +141,7 @@ export function rosterText(r: NightRoster): string {
   else lines.push(raidNames(r.raids).map(({ raid: x, label }) => (x.cancelled ? `~~${label}~~ (${SCHEDULE_TEXT.cancelled.toLowerCase()})` : label)).join(" · "));
   if (expects) {
     const roles = (["TANK", "HEALER", "DAMAGE"] as const).map((role) => [role, r.in.filter((p) => p.role === role)] as const);
-    lines.push(SCHEDULE_TEXT.summary(r.in.length, roles.filter(([, ps]) => ps.length).map(([role, ps]) => `${ps.length} ${SCHEDULE_TEXT.roles[role][ps.length === 1 ? 0 : 1]}`).join(", ")));
+    lines.push(SCHEDULE_TEXT.summary(r.in.length, roles.filter(([, ps]) => ps.length).map(([role, ps]) => `${ps.length} ${SCHEDULE_TEXT.roles[role][ps.length === 1 ? 0 : 1]}`).join(", "), nightSpots(r.raids)));
     if (r.in.length === 0) lines.push(SCHEDULE_TEXT.nobodyIn);
     for (const [role, ps] of roles) {
       if (!ps.length) continue;

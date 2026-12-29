@@ -930,6 +930,11 @@ export const text = {
     changeChannel: "Change channel",
     choose: "Choose a channel",
     allSteps: "Open the setup wizard",
+    lastPosted: (ago: string) => `Last posted ${ago}`,
+    repost: "Repost",
+    reposting: "Reposting…",
+    reposted: "Ready Check posts it again within a minute.",
+    repostFailed: "Couldn't repost it. Try again.",
   },
   player: {
     back: "Roster",
