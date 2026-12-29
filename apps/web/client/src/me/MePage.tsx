@@ -1,3 +1,4 @@
+import { AttendanceCard } from "../components/AttendanceCard.js";
 import { useEffect, useId, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { buttonClass, Gate, ghostClass, secondaryClass, type GateControl } from "../App.js";
@@ -70,6 +71,9 @@ function Me({ control }: { control: GateControl }) {
       },
     });
   };
+  // Officers only: the server sends a team's card only to them.
+  const several = data.teams.length > 1;
+  const cards = data.teams.flatMap((t) => (t.attendance ? [{ teamId: t.teamId, data: t.attendance, zone: t.timezone, heading: several ? text.attendance.headingFor(t.teamName) : undefined }] : []));
   return (
     <>
       {header}
@@ -80,6 +84,9 @@ function Me({ control }: { control: GateControl }) {
           ) : (
             data.characters.map((c) => <CharacterCard key={c.id} character={c} specs={data.specs[c.class] ?? []} onSaved={refetch} setToast={setToast} />)
           )}
+          {cards.map((c) => (
+            <AttendanceCard key={c.teamId} data={c.data} zone={c.zone} heading={c.heading} />
+          ))}
         </div>
         <div className="flex min-w-0 flex-col gap-4 lg:flex-[5_1_0%]">
           {data.teams.length === 0 ? (

@@ -17,6 +17,7 @@ import {
 } from "@ready-check/core/raidNights.js";
 import { AttendanceRefused, setAttendance, setAttendanceFor, setSignUp, setSignUpFor } from "@ready-check/core/callOuts.js";
 import { NightNotFound } from "@ready-check/core/nightRoster.js";
+import { MarkRefused, setNightMark } from "@ready-check/core/nightMarks.js";
 import { nightPage, schedulePage } from "@ready-check/core/schedulePage.js";
 import { actorFor, guardedRoute, signedIn, siteContext, siteReason } from "./access.js";
 
@@ -68,6 +69,7 @@ function refusal(c: Context, err: unknown) {
   if (err instanceof TeamRemoved) return c.json({ error: "team_removed" }, 404);
   if (err instanceof NightNotFound) return c.json({ error: "not_found" }, 404);
   if (err instanceof RaidRefused) return c.json({ error: err.code }, err.code === "bad_input" ? 400 : err.code === "not_found" || err.code === "team_removed" ? 404 : 409);
+  if (err instanceof MarkRefused) return c.json({ error: err.code }, err.code === "bad_mark" ? 400 : err.code === "not_found" ? 404 : 409);
   if (err instanceof AttendanceRefused) return c.json({ error: err.code }, err.code === "not_found" || err.code === "team_removed" ? 404 : 409);
   throw err;
 }
@@ -160,6 +162,13 @@ export function scheduleRoutes(app: Hono): void {
     else if (typeof b.signedUp === "boolean") await setSignUpFor(directory, actor, { raidNightId, teamMemberId, on: b.signedUp });
     else return c.json({ error: "bad_request" }, 400);
     return ok(c);
+  }), { target: targets.person });
+
+  // After the night (officers): one mark per tap; the answer names the mark before, for Undo.
+  guardedRoute(app, "PUT", "/api/raid-nights/:raidNightId/marks/:teamMemberId", withBody(async (c, b) => {
+    const { directory, actor } = ctx(c);
+    const r = await setNightMark(directory, actor, { raidNightId: idParam(c, "raidNightId"), teamMemberId: idParam(c, "teamMemberId"), mark: b.mark });
+    return c.json({ ok: true, mark: r.mark, before: r.before });
   }), { target: targets.person });
 
   for (const [path, change] of [["cancel", cancelRaid], ["restore", restoreRaid]] as const) {

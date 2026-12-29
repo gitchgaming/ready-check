@@ -3,6 +3,7 @@ import { authorize, checkAccess, type Actor, type MemberDirectory } from "./acce
 import { cleanParagraph } from "./guilds.js";
 import { audited, NothingToChange } from "./teams.js";
 import { comingNightsFor, type PageNight } from "./schedulePage.js";
+import { attendanceCard, type AttendanceCard } from "./nightMarks.js";
 import type { SpecRole, TeamMemberType, WowClass } from "./generated/prisma/client.js";
 
 // The site's player page (officers: roster.manage): one place on a team, with
@@ -48,6 +49,8 @@ export interface PlayerPage {
   note: { text: string; updatedAt: Date } | null;
   nights: PageNight[];
   can: { manage: boolean; note: boolean; attendance: boolean };
+  /** Officers only (attendance.manage): the last four lockout weeks and since joining. */
+  attendance?: AttendanceCard;
 }
 
 async function placeOf(id: string) {
@@ -77,6 +80,7 @@ export async function playerPage(directory: MemberDirectory, actor: Actor, teamM
     main ? checkAccess(directory, actor, "note.view", { guildId, characterId: main.id }) : false,
     checkAccess(directory, actor, "attendance.manage", { teamId }),
   ]);
+  const card = canAttendance ? await attendanceCard(place.id) : null;
   const spec = (slot: "MAIN" | "OFF") => {
     const s = main?.specs.find((x) => x.slot === slot);
     return s ? { spec: s.spec, role: s.role } : null;
@@ -98,6 +102,7 @@ export async function playerPage(directory: MemberDirectory, actor: Actor, teamM
     note: canNote && note ? { text: note.officerNote, updatedAt: note.updatedAt } : null,
     nights,
     can: { manage: true, note: canNote, attendance: canAttendance },
+    ...(card ? { attendance: card } : {}),
   };
 }
 

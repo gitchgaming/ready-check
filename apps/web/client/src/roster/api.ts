@@ -1,3 +1,4 @@
+import type { AttendanceData } from "../components/attendance.js";
 import type { PageNight } from "../schedule/api.js";
 import { fetchApi, fetchApiOrMissing, type ApiResult } from "../session.js";
 import { noteOwnChange } from "../live.js";
@@ -171,6 +172,8 @@ export type PlayerData = {
   note: { text: string; updatedAt: string } | null;
   nights: PageNight[];
   can: { manage: boolean; note: boolean; attendance: boolean };
+  /** Officers only. */
+  attendance?: AttendanceData;
   member: { displayName: string; username: string } | null;
 };
 

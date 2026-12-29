@@ -4,6 +4,7 @@ import { authorize, checkAccess, actingPerson, type Actor, type MemberDirectory 
 import { TeamRemoved } from "./teams.js";
 import { countedPlaces, NightNotFound, type RosterPerson } from "./nightRoster.js";
 import { endsAt, weekStartOf, WEEKS_AHEAD } from "./raidNights.js";
+import { marksOf } from "./nightMarks.js";
 import { INSTANCE_CODES, RAID_INSTANCES, instanceName, raidNames } from "./raidInstances.js";
 import type { NightKind, SpecRole } from "./generated/prisma/client.js";
 
@@ -217,6 +218,8 @@ export interface NightPage {
   otherNights: { id: string; kind: NightKind; startsAt: Date; endsAt: Date }[];
   people: NightPerson[];
   can: { manage: boolean; attendance: boolean; removeOffNight: boolean };
+  /** Officers only (attendance.manage), once a raid night has started: After the night's marks by place. Never sent to a Raider. */
+  marks?: Record<string, "NO_SHOW" | "EXCUSED">;
 }
 
 const ROLE_ORDER: Record<SpecRole, number> = { TANK: 0, HEALER: 1, DAMAGE: 2 };
@@ -300,5 +303,6 @@ export async function nightPage(directory: MemberDirectory, actor: Actor, input:
     otherNights: others.map((o) => ({ id: o.id, kind: o.kind, startsAt: o.startsAt, endsAt: endsAt(o) })),
     people: shaped,
     can: { manage, attendance, removeOffNight: manage && removeOffNight },
+    ...(attendance && night.kind === "MANDATORY" && night.startsAt <= now ? { marks: await marksOf(id) } : {}),
   };
 }

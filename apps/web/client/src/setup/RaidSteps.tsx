@@ -17,6 +17,7 @@ import {
 } from "./api.js";
 import { Step } from "./parts.js";
 import { LENGTH_DEFAULT, LENGTHS } from "../schedule/api.js";
+import { sizeTile } from "../schedule/parts.js";
 
 // The wizard's optional raid steps: a team's weekly nights (a day and a time
 // in the guild's timezone, named on every time shown), then the raids on
@@ -44,9 +45,6 @@ export function clock(hour: number, minute: number): string {
 /** "Wednesdays at 8:00 PM CST". */
 export const nightName = (night: Pick<WeeklyNight, "weekday" | "hour" | "minute">, zone: string) =>
   W.nightHeading(W.days[night.weekday - 1] ?? "", clock(night.hour, night.minute), zone);
-
-/** Each raid's tile colour (the design spec); its size is always written on it, and its name beside it. */
-const TILE: Record<string, string> = { BARROW: "bg-teal-700", HYJAL: "bg-blue-700", ONY: "bg-orange-700" };
 
 const TIMES = Array.from({ length: 48 }, (_, i) => ({ hour: Math.floor(i / 2), minute: (i % 2) * 30 }));
 
@@ -236,7 +234,7 @@ function RaidRow({ raid, onTitle, onRemove }: { raid: WeeklyRaid; onTitle: (titl
   const shown = raid.title ? raid.kind : raid.name;
   return (
     <li className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface p-3">
-      <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] font-bold text-white ${TILE[raid.instance] ?? "bg-zinc-700"}`} aria-hidden="true">
+      <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] font-bold text-white ${sizeTile(raid.size)}`} aria-hidden="true">
         {raid.size}
       </span>
       <span className="flex min-w-32 flex-col">

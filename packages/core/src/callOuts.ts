@@ -4,6 +4,7 @@ import type { Tx } from "./audit.js";
 import { lockPersonCharacters } from "./characters.js";
 import { audited, NothingToChange, TeamRemoved } from "./teams.js";
 import { lockTeamShare } from "./raidNights.js";
+import { clearMarkInTx } from "./nightMarks.js";
 
 // Piece 6: call-outs. Raiders and Trials are in for every raid night unless
 // they call out; one call-out covers every raid that night. A raider calls
@@ -124,6 +125,8 @@ async function change(
     const by = byOfficer ? { byOfficer: true } : undefined;
     if (out) {
       const row = await tx.callOut.create({ data: { guildId: team.guildId, teamId: team.id, raidNightId: id, teamMemberId: place.id, personId: who.personId } });
+      // A call-out takes the place of an After the night mark.
+      await clearMarkInTx(tx, id, place.id);
       return { result: result(true), entry: { action: "attendance.out", guildId: team.guildId, teamId: team.id, subjectIds: [who.personId], targetIds: [id, row.id], change: by } };
     }
     await tx.callOut.update({ where: { id: live!.id }, data: { endedAt: new Date() } });

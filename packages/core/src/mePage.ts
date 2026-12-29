@@ -3,6 +3,7 @@ import { actingPerson, authorize, checkAccess, type Actor, type MemberDirectory 
 import { SPECS } from "./specs.js";
 import { comingNightsFor, type PageNight } from "./schedulePage.js";
 import { raidNames } from "./raidInstances.js";
+import { attendanceCard, type AttendanceCard } from "./nightMarks.js";
 import type { SpecRole, WowClass } from "./generated/prisma/client.js";
 
 // The site's My character page: the person's own characters with their
@@ -34,6 +35,8 @@ export interface MyTeamNights {
   nights: PageNight[];
   /** Raid nights of the past four weeks they called out of, newest first. */
   pastCallOuts: { id: string; startsAt: Date; raids: string[] }[];
+  /** Officers only (attendance.manage on the team): their own attendance card. Never sent to a Raider, even about themselves. */
+  attendance?: AttendanceCard;
 }
 
 export interface MePage {
@@ -67,6 +70,7 @@ export async function mePage(directory: MemberDirectory, actor: Actor, now = new
       include: { night: { include: { raids: { where: { removedAt: null }, orderBy: [{ size: "desc" }, { instance: "asc" }, { createdAt: "asc" }] } } } },
       orderBy: { night: { startsAt: "desc" } },
     });
+    const card = (await checkAccess(directory, actor, "attendance.manage", { teamId: place.teamId })) ? await attendanceCard(place.id, now) : null;
     teams.push({
       teamId: place.teamId,
       teamName: place.team.name,
@@ -75,6 +79,7 @@ export async function mePage(directory: MemberDirectory, actor: Actor, now = new
       type: place.type as "RAIDER" | "TRIAL",
       nights: await comingNightsFor(place, place.team.guildId, MY_NIGHTS, now),
       pastCallOuts: past.map((c) => ({ id: c.night.id, startsAt: c.night.startsAt, raids: raidNames(c.night.raids).map((r) => r.name) })),
+      ...(card ? { attendance: card } : {}),
     });
   }
   return {

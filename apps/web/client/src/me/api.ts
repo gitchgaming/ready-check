@@ -1,3 +1,4 @@
+import type { AttendanceData } from "../components/attendance.js";
 import type { SpecRole } from "../components/RoleBadge.js";
 import type { PageNight } from "../schedule/api.js";
 import { fetchApi, sendApi, type ApiResult, type ChangeResult } from "../session.js";
@@ -14,6 +15,8 @@ export type MyTeam = {
   type: "RAIDER" | "TRIAL";
   nights: PageNight[];
   pastCallOuts: { id: string; startsAt: string; raids: string[] }[];
+  /** Officers only: their own attendance card. */
+  attendance?: AttendanceData;
 };
 export type MeData = { characters: MyCharacter[]; specs: Record<string, Spec[]>; teams: MyTeam[] };
 

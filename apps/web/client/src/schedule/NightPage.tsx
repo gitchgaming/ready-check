@@ -26,6 +26,7 @@ import {
   type SpecRole,
 } from "./api.js";
 import { ChangeNightDialog } from "./Changes.js";
+import { AfterNightDialog } from "./AfterNight.js";
 import { RaidTile, Range, Tag, ToastLine, raidLabel, useToast } from "./parts.js";
 import { ROLE_STYLE, RoleBadge } from "../components/RoleBadge.js";
 
@@ -89,7 +90,7 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
   const key = ["guild", guildId, "night", id];
   const night = useQuery({ queryKey: key, queryFn: () => getNight(id) });
   const [toast, setToast] = useToast();
-  const [open, setOpen] = useState<{ kind: "change" }>();
+  const [open, setOpen] = useState<{ kind: "change" | "after" }>();
   const [filter, setFilter] = useState<Filter>("everyone");
   const chips = useId();
   const result = night.data;
@@ -159,6 +160,11 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
           </Link>
         </div>
         <div className="flex items-center gap-2">
+          {data.marks && !n.cancelled && expects && (
+            <button type="button" className={secondaryClass} onClick={() => setOpen({ kind: "after" })}>
+              {N.after.button}
+            </button>
+          )}
           {manage && !n.cancelled && (
             <button type="button" className={secondaryClass} onClick={() => setOpen({ kind: "change" })}>
               {off ? N.editOffNight : N.changeDay}
@@ -260,6 +266,7 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
           onDone={(w) => void finish(w)}
         />
       )}
+      {open?.kind === "after" && <AfterNightDialog data={data} onClose={() => setOpen(undefined)} onChanged={refresh} />}
       <ToastLine toast={toast} onClose={() => setToast(undefined)} />
     </section>
   );

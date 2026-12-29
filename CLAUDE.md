@@ -210,7 +210,8 @@ Vite 8 with Tailwind 4, in the bot's own process.
   moving, cancelling, the sync `syncTeam`/`syncAll`, the post's
   `schedulePostState`, and `retimeNightsInTx` for a timezone change),
   `callOuts.ts` (piece 6: `setAttendance`, `setAttendanceFor`,
-  `myAttendance`), `nightRoster.ts` (`nightRoster`, `viewSchedule`,
+  `myAttendance`), `nightMarks.ts` (piece 8: After the night's
+  `setNightMark` and the officers-only `attendanceCard`), `nightRoster.ts` (`nightRoster`, `viewSchedule`,
   `countedPlaces`),
   `specs.ts` (each class's specs and their roles), `emojis.ts`
   (loads application emojis by name) and `time.ts` (Discord timestamps,
@@ -521,6 +522,12 @@ Vite 8 with Tailwind 4, in the bot's own process.
   raids don't move on the site in the first release (`moveRaid` and
   `moveRaidToDay` stay in core, unexposed). The post keeps a night in Next
   Up until it ends.
+- **Raid sizes' colours** (owner decision): 40 gold `#a16207`, 20 cyan
+  `#0e7490`, 10 slate `#475569`, white text, the size always written on
+  the tile (`sizeTile` in `client/src/schedule/parts.tsx`, used by every
+  tile and the calendar's day badges). The calendar shows every week as day
+  tiles, at any width, when any week can't give each raid day 150 px and
+  each empty day 56 px (`weekWidth`), so the two formats never mix.
 - **The schedule post** (piece 5, `lib/schedulePosts.ts`). One per team
   (`Team.channelId`, `messageId`), posted where officers chose (Discord
   posts, below). Next Up (until the night ends) and Coming Up (`COMING_UP_MAX`
@@ -558,6 +565,20 @@ Vite 8 with Tailwind 4, in the bot's own process.
   after it starts, audited with the officer as actor. Freelancers don't call
   out; they'll sign up. Every change answers privately with an Undo that
   sets the state it names.
+- **After the night and the attendance card** (piece 8, `nightMarks.ts`,
+  `NightMark`, migration `20270106000000_night_marks`). Once a raid night
+  has started, an officer (`attendance.manage`) marks those who were in as
+  No-show or Excused (counts like a call-out); Was there is no row, so a
+  normal night needs no taps. One audited `attendance.mark` per tap
+  (`change: {from, to}`), Undo sets the mark it names, a call-out deletes
+  the place's mark, and forgetting a ghost deletes theirs. The Night page's
+  `marks`, the player page's and My character's `attendance` are sent only
+  where `attendance.manage` passes, never to a Raider, even about themselves
+  (`raidersOnSite.test.ts` checks). The card covers the last 4 lockout weeks
+  and the time since the place began: one state per raid night held
+  (mandatory, uncancelled, with a live raid, started) in the order no-show,
+  excused, called out, there; Showed up is there ÷ held. Sat out waits for
+  published lineups, so it's left out rather than shown as zero.
 - **What raiders see** (piece 6). `night.view` (rule `teamMemberOrOfficer`)
   lets a team's own people and officers see its schedule and a night's
   roster (`/schedule night:`): who's in by role, then class, by roster

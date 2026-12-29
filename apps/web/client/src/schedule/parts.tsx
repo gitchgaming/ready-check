@@ -7,14 +7,17 @@ import { rangeOf, zoneName, type PageRaid } from "./api.js";
 
 const S = text.schedule;
 
-/** Each raid's tile colour (the design spec); its size is always written on it, and its name beside it. */
-const TILE: Record<string, string> = { BARROW: "bg-teal-700", HYJAL: "bg-blue-700", ONY: "bg-orange-700" };
+/** Each raid's tile color, by its size (the design spec; owner's pick, 2026-12-29): its size is always written on it, and its name beside it. */
+// Raid sizes' colours, all with white text: 40 gold, 20 cyan, 10 slate
+// (owner decision), kept apart from the role, selection and called-out colours.
+const TILE: Record<number, string> = { 40: "bg-[#a16207]", 20: "bg-[#0e7490]", 10: "bg-[#475569]" };
+export const sizeTile = (size: number) => TILE[size] ?? "bg-zinc-700";
 
 export function RaidTile({ raid, small = false }: { raid: Pick<PageRaid, "instance" | "size">; small?: boolean }) {
   return (
     <span
       aria-hidden="true"
-      className={`inline-flex shrink-0 items-center justify-center rounded-md font-semibold text-white ${TILE[raid.instance] ?? "bg-zinc-700"} ${small ? "size-7 text-xs" : "size-10 text-sm"}`}
+      className={`inline-flex shrink-0 items-center justify-center rounded-md font-semibold text-white ${sizeTile(raid.size)} ${small ? "size-7 text-xs" : "size-10 text-sm"}`}
     >
       {raid.size}
     </span>

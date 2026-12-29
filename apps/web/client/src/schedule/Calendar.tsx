@@ -1,11 +1,11 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { ghostClass } from "../App.js";
 import { PAGES } from "../pages.js";
 import { text } from "../text.js";
 import { clockOf, dateLabel, localDate, shortDate, weekdayOf, zoneName, type PageNight, type ScheduleData } from "./api.js";
 import { weekDaysOf } from "./Changes.js";
-import { RaidTile, Range, Tag } from "./parts.js";
+import { RaidTile, Range, sizeTile, Tag } from "./parts.js";
 
 // The Schedule's calendar: each lockout week as a row of its 7 days,
 // Tuesday to Monday. From 1024 px a day with raids is a wide column (never
@@ -13,13 +13,40 @@ import { RaidTile, Range, Tag } from "./parts.js";
 // day a narrow dashed + (never under 56 px) that opens Add raid on that
 // date. Below that, each week is a row of day tiles, and the picked day's
 // card shows under it. Today has an indigo border; off-night raids are
-// indigo. No dragging: a night changes on its own page.
+// indigo. No dragging: a night changes on its own page. If any week shown
+// can't give each raid day 150 px and each empty day 56 px, every week shows
+// as day tiles at every width, so the two formats never mix.
 
 const S = text.schedule;
 const C = S.calendar;
 
 const dayNumber = (date: string) => Number(date.slice(8, 10));
 const shortDay = (date: string) => new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "short" }).format(new Date(`${date}T12:00:00Z`));
+const RAID_DAY = 150;
+const EMPTY_DAY = 56;
+const GAP = 8;
+
+/** The width a week needs to draw as columns: 150 px per raid day, 56 per empty day, and the gaps. */
+export function weekWidth(raidDays: number): number {
+  return raidDays * RAID_DAY + (7 - raidDays) * EMPTY_DAY + 6 * GAP;
+}
+
+/** True when the box at ref is narrower than the busiest week needs. */
+function useTooBusy(need: number) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(Number.POSITIVE_INFINITY);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const read = () => setWidth(el.clientWidth);
+    read();
+    const watch = new ResizeObserver(read);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
+  return { ref, busy: width < need };
+}
+
 const raidsWords = (nights: PageNight[]) =>
   nights.flatMap((n) => n.raids.map((r) => `${r.title ?? r.name} (${r.size})${n.kind === "OFF_NIGHT" ? `, ${S.offNightTag}` : ""}`)).join(", ");
 
@@ -42,23 +69,28 @@ export function CalendarWeeks({ data, onAdd }: { data: ScheduleData; onAdd: (dat
   const zone = data.timezone;
   const today = localDate(new Date().toISOString(), zone);
   const heading = (weekStart: string) => S.weekHeading(shortDate(weekStart, zone), `${weekdayOf(weekStart, zone)} ${clockOf(weekStart, zone)} ${zoneName(zone)}`);
+  const weeks = data.weeks.map((week) => ({
+    weekStart: week.weekStart,
+    days: weekDaysOf(week.weekStart, zone).map((date) => ({ date, nights: week.nights.filter((n) => localDate(n.startsAt, zone) === date) })),
+  }));
+  const need = Math.max(0, ...weeks.map((w) => weekWidth(w.days.filter((d) => d.nights.length !== 0).length)));
+  const { ref, busy } = useTooBusy(need);
   return (
-    <>
-      {data.weeks.map((week) => {
-        const days = weekDaysOf(week.weekStart, zone).map((date) => ({ date, nights: week.nights.filter((n) => localDate(n.startsAt, zone) === date) }));
-        return (
-          <section key={week.weekStart} aria-label={heading(week.weekStart)} className="flex flex-col gap-2">
-            <h3 className="text-sm font-semibold uppercase tracking-wide text-muted">{heading(week.weekStart)}</h3>
+    <div ref={ref} className="flex flex-col gap-6" data-calendar={busy ? "tiles" : "columns"}>
+      {weeks.map(({ weekStart, days }) => (
+        <section key={weekStart} aria-label={heading(weekStart)} className="flex flex-col gap-2">
+          <h3 className="text-sm font-semibold uppercase tracking-wide text-muted">{heading(weekStart)}</h3>
+          {!busy && (
             <ol className="hidden gap-2 lg:flex">
               {days.map((d) => (
                 <DesktopDay key={d.date} data={data} date={d.date} nights={d.nights} today={d.date === today} past={d.date.localeCompare(today) < 0} onAdd={onAdd} />
               ))}
             </ol>
-            <PhoneWeek data={data} days={days} today={today} onAdd={onAdd} />
-          </section>
-        );
-      })}
-    </>
+          )}
+          <PhoneWeek data={data} days={days} today={today} onAdd={onAdd} always={busy} />
+        </section>
+      ))}
+    </div>
   );
 }
 
@@ -142,14 +174,14 @@ function CountBar({ night }: { night: PageNight }) {
   );
 }
 
-/** Below 1024 px: a row of day tiles (radios), and the picked day's card under it. */
-function PhoneWeek({ data, days, today, onAdd }: { data: ScheduleData; days: { date: string; nights: PageNight[] }[]; today: string; onAdd: (date: string) => void }) {
+/** Below 1024 px, or at any width when a week is too busy: a row of day tiles (radios), and the picked day's card under it. */
+function PhoneWeek({ data, days, today, onAdd, always }: { data: ScheduleData; days: { date: string; nights: PageNight[] }[]; today: string; onAdd: (date: string) => void; always: boolean }) {
   const first = days.find((d) => d.date === today) ?? days.find((d) => d.nights.length !== 0) ?? days[0]!;
   const [picked, setPicked] = useState(first.date);
   const day = days.find((d) => d.date === picked) ?? first;
   const name = `week-${days[0]!.date}`;
   return (
-    <div className="flex flex-col gap-3 lg:hidden">
+    <div className={`flex flex-col gap-3 ${always ? "" : "lg:hidden"}`}>
       <fieldset className="grid grid-cols-7 gap-1">
         <legend className="sr-only">{C.week(dateLabel(days[0]!.date))}</legend>
         {days.map((d) => {
@@ -176,7 +208,7 @@ function PhoneWeek({ data, days, today, onAdd }: { data: ScheduleData; days: { d
               <span aria-hidden="true" className="flex flex-wrap justify-center gap-0.5">
                 {d.nights.flatMap((n) =>
                   n.raids.map((r) => (
-                    <span key={r.id} className={`rounded px-0.5 text-[10px] font-semibold ${n.kind === "OFF_NIGHT" ? "bg-indigo-600 text-white" : "bg-zinc-600 text-white"}`}>
+                    <span key={r.id} className={`rounded px-0.5 text-[10px] font-semibold text-white ${sizeTile(r.size)} ${n.kind === "OFF_NIGHT" ? "ring-1 ring-indigo-300" : ""}`}>
                       {r.size}
                     </span>
                   )),

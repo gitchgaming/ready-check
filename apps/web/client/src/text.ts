@@ -880,9 +880,68 @@ export const text = {
       save: "Save change",
     },
     done: { saved: "Saved", moved: "Night moved", cancelled: "Cancelled", restored: "Restored", removed: "Removed" },
+    // After the night (officers): marking the exceptions among those who were in.
+    after: {
+      button: "After the night",
+      title: "After the night",
+      officersOnly: "Officers only. Raiders never see these marks.",
+      intro: "Everyone who was in starts as Was there, so tap only the exceptions. Excused means they told an officer late, and counts like a call-out.",
+      states: { THERE: "Was there", NO_SHOW: "No-show", EXCUSED: "Excused" },
+      markLabel: (name: string) => `${name} after the night`,
+      summary: (wereIn: number, there: number, noShows: number, excused: number) => [
+        `${wereIn} ${wereIn === 1 ? "was" : "were"} in`,
+        `${there} was there`,
+        `${noShows} no-show${noShows === 1 ? "" : "s"}`,
+        `${excused} excused`,
+      ],
+      saved: (name: string, mark: string) => `Saved: ${name} is ${mark}.`,
+      undo: "Undo",
+      undone: (name: string, mark: string) => `Undone: ${name} is ${mark} again.`,
+      done: "Done",
+      nobody: "Nobody was in, so there's nothing to mark.",
+      refusal: (code: string): string => {
+        switch (code) {
+          case "not_started":
+            return "That night hasn't started yet, so there's nothing to mark.";
+          case "called_out":
+            return "They called out of that night, so there's nothing to mark.";
+          case "cancelled":
+            return "That night is cancelled, so there's nothing to mark.";
+          case "no_raids":
+            return "That night had no raids, so nobody was expected.";
+          case "not_on_team":
+            return "They're not a Raider or Trial on that team any more.";
+          case "not_found":
+            return "That night isn't there any more.";
+          default:
+            return "That didn't save. Try again.";
+        }
+      },
+    },
     classes: {
       DRUID: "Druid", HUNTER: "Hunter", MAGE: "Mage", PALADIN: "Paladin", PRIEST: "Priest", ROGUE: "Rogue", SHAMAN: "Shaman", WARLOCK: "Warlock", WARRIOR: "Warrior",
     } as Record<string, string>,
+  },
+  // The attendance card (officers only), on the player page and My character.
+  attendance: {
+    heading: "Attendance",
+    headingFor: (team: string) => `Attendance on ${team}`,
+    officersOnly: "Officers only. Raiders never see this, even about themselves.",
+    window: "Last 4 lockout weeks",
+    wasThere: "Was there",
+    of: (n: number, of: number) => `${n} of ${of}`,
+    calledOut: "Called out",
+    noShows: "No-shows",
+    excused: "Excused",
+    showedUp: "Showed up",
+    percent: (p: number | null) => (p === null ? "None yet" : `${p}%`),
+    stripLabel: "Raid nights, oldest first",
+    states: { THERE: "Was there", CALLED_OUT: "Called out", NO_SHOW: "No-show", EXCUSED: "Excused" } as Record<string, string>,
+    short: { THERE: "✓", CALLED_OUT: "CO", NO_SHOW: "NS", EXCUSED: "Ex" } as Record<string, string>,
+    square: (date: string, state: string) => `${date}: ${state}`,
+    noNights: "No raid nights held in the last 4 lockout weeks.",
+    since: (p: number | null, nights: number, date: string) =>
+      p === null ? `No raid nights yet since ${date}` : `${p}% of ${nights} raid night${nights === 1 ? "" : "s"} since ${date}`,
   },
   // The player page (officers): one place on a team.
   // Home: the greeting, the next night, what needs an officer, their own next nights.

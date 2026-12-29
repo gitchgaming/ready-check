@@ -1,3 +1,4 @@
+import { AttendanceCard } from "../components/AttendanceCard.js";
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useSearch } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -104,6 +105,7 @@ function Loaded({ data, back }: { data: PlayerData; back: ReactNode }) {
           <div className="flex min-w-0 flex-col gap-4 lg:flex-[7_1_0%]">
             <PlaceCard data={data} name={name} onChange={(ch) => (setLast(ch), void refetch())} />
             <NightsCard data={data} />
+            {data.attendance && <AttendanceCard data={data.attendance} zone={data.guild.timezone} />}
           </div>
           <div className="flex min-w-0 flex-col gap-4 lg:flex-[5_1_0%]">
             <CharacterCard data={data} />

@@ -62,7 +62,13 @@ export type NightData = {
   otherNights: { id: string; kind: NightKind; startsAt: string; endsAt: string }[];
   people: NightPerson[];
   can: { manage: boolean; attendance: boolean; removeOffNight: boolean };
+  /** Officers only, once a raid night has started: After the night's marks by place. */
+  marks?: Record<string, "NO_SHOW" | "EXCUSED">;
 };
+
+export type Mark = "THERE" | "NO_SHOW" | "EXCUSED";
+export type Refresh = () => Promise<void>;
+export const markCall = (nightId: string, teamMemberId: string, mark: Mark): Promise<Sent> => sendApi("PUT", `/api/raid-nights/${nightId}/marks/${teamMemberId}`, { mark });
 
 export type Missing = ApiResult<never> | { status: "notFound" };
 export const getSchedule = (teamId: string) => fetchApiOrMissing<ScheduleData>(`/api/teams/${teamId}/schedule`);

@@ -87,19 +87,19 @@ model Session {
 // core's check only for the race; core's check is the rule. Checked
 // 2026-12-24: migrate diff leaves the expression index alone.
 model Guild {
-  id                     String   @id @default(uuid()) @db.Uuid
+  id                     String    @id @default(uuid()) @db.Uuid
   serverId               String
   name                   String
   timezone               String
   // Weekly lockout reset, default Tuesday 15:00 UTC.
-  resetWeekday           Int      @default(2)
-  resetHour              Int      @default(15)
-  resetMinute            Int      @default(0)
-  resetTimezone          String   @default("UTC")
+  resetWeekday           Int       @default(2)
+  resetHour              Int       @default(15)
+  resetMinute            Int       @default(0)
+  resetTimezone          String    @default("UTC")
   // Where join requests and officer-role alerts are posted.
   alertsChannelId        String?
   // Settings, all off by default.
-  autoApprove            Boolean  @default(false)
+  autoApprove            Boolean   @default(false)
   // The Ask to join post the bot keeps (Discord posts): its channel, the
   // officers' optional message (markdown, no pings) and, once posted, the message.
   joinChannelId          String?
@@ -109,9 +109,9 @@ model Guild {
   joinPostedAt           DateTime?
   // A Discord role given to approved members; null means off.
   approvedRoleId         String?
-  membersSeeAuditLog     Boolean  @default(false)
-  leaderConfirmsOfficers Boolean  @default(false)
-  createdAt              DateTime @default(now())
+  membersSeeAuditLog     Boolean   @default(false)
+  leaderConfirmsOfficers Boolean   @default(false)
+  createdAt              DateTime  @default(now())
 
   roles           GuildRole[]
   members         GuildMember[]
@@ -127,6 +127,7 @@ model Guild {
   raids           Raid[]
   callOuts        CallOut[]
   signUps         SignUp[]
+  nightMarks      NightMark[]
 
   @@unique([serverId, name])
 }
@@ -237,6 +238,7 @@ model Team {
   raids            Raid[]
   callOuts         CallOut[]
   signUps          SignUp[]
+  nightMarks       NightMark[]
 
   // Live teams' names are unique per guild ignoring capitals, even in a race.
   @@unique([guildId, nameKey], map: "team_name_key", where: raw("\"removedAt\" IS NULL"))
@@ -307,6 +309,7 @@ model TeamMember {
   characters RosterCharacter[]
   callOuts   CallOut[]
   signUps    SignUp[]
+  nightMarks NightMark[]
 
   // The target of RosterCharacter's same-person link.
   @@unique([id, teamId, personId])
@@ -355,24 +358,24 @@ model RosterCharacter {
 // person per guild (GuildFreelancer_active_key). addedById is null when
 // Ready Check added them (auto-approve, the migration).
 model GuildFreelancer {
-  id        String          @id @default(uuid()) @db.Uuid
-  guildId   String          @db.Uuid
-  personId  String          @db.Uuid
-  addedById String?         @db.Uuid
-  addedAt   DateTime        @default(now())
-  endedAt   DateTime?
-  endedById String?         @db.Uuid
-  endReason PlaceEndReason?
+  id         String          @id @default(uuid()) @db.Uuid
+  guildId    String          @db.Uuid
+  personId   String          @db.Uuid
+  addedById  String?         @db.Uuid
+  addedAt    DateTime        @default(now())
+  endedAt    DateTime?
+  endedById  String?         @db.Uuid
+  endReason  PlaceEndReason?
   // Limited to the teams in GuildFreelancerTeam (the team limit). False means
   // any team, with no active team rows: core keeps that rule.
-  limited   Boolean         @default(false)
+  limited    Boolean         @default(false)
   // When an officer last set the limit (approve, Pick their teams). Restoring
   // a team revives its row only when the limit is no newer than the removal,
   // so a later pick is never undone. Null: never set since this column came.
   limitSetAt DateTime?
   // Goes up in the same update as every write to this row or its team rows
   // (core only, never @updatedAt), so a stale press is refused.
-  version   Int             @default(1)
+  version    Int             @default(1)
 
   guild   Guild                 @relation(fields: [guildId], references: [id], onDelete: Cascade)
   person  Person                @relation("freelancer", fields: [personId], references: [id])
@@ -618,19 +621,19 @@ enum RaidRemovedReason {
 // A team's weekly night: a weekday and a time in the guild's timezone.
 // Rule team_night_time: weekday is 1–7 (1 = Monday), hour 0–23, minute 0–59.
 model TeamNight {
-  id        String    @id @default(uuid()) @db.Uuid
-  guildId   String    @db.Uuid
-  teamId    String    @db.Uuid
-  weekday   Int
-  hour      Int
-  minute    Int
+  id            String    @id @default(uuid()) @db.Uuid
+  guildId       String    @db.Uuid
+  teamId        String    @db.Uuid
+  weekday       Int
+  hour          Int
+  minute        Int
   // How long the night runs, 30 to 720 minutes in 15-minute steps (rule
   // team_night_length); its dated nights copy it.
-  lengthMinutes Int     @default(180)
-  createdAt DateTime  @default(now())
-  removedAt DateTime?
+  lengthMinutes Int       @default(180)
+  createdAt     DateTime  @default(now())
+  removedAt     DateTime?
   // Goes up in every write to the row (core only).
-  version   Int       @default(1)
+  version       Int       @default(1)
 
   guild  Guild       @relation(fields: [guildId], references: [id], onDelete: Cascade)
   team   Team        @relation(fields: [teamId, guildId], references: [id, guildId], onDelete: Cascade)
@@ -700,14 +703,15 @@ model RaidNight {
   removedReason RaidRemovedReason?
   version       Int                @default(1)
 
-  guild  Guild      @relation(fields: [guildId], references: [id], onDelete: Cascade)
-  team   Team       @relation(fields: [teamId, guildId], references: [id, guildId], onDelete: Cascade)
-  weekly TeamNight? @relation(fields: [teamNightId, teamId], references: [id, teamId], onDelete: Cascade)
-  raids  Raid[]     @relation("raidNight")
+  guild      Guild       @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  team       Team        @relation(fields: [teamId, guildId], references: [id, guildId], onDelete: Cascade)
+  weekly     TeamNight?  @relation(fields: [teamNightId, teamId], references: [id, teamId], onDelete: Cascade)
+  raids      Raid[]      @relation("raidNight")
   // The targets of Raid's same-team and same-week links.
-  inWeek Raid[]     @relation("raidWeek")
-  callOuts CallOut[]
-  signUps  SignUp[]
+  inWeek     Raid[]      @relation("raidWeek")
+  callOuts   CallOut[]
+  signUps    SignUp[]
+  nightMarks NightMark[]
 
   @@unique([teamNightId, date])
   @@unique([teamId, startsAt], map: "raid_night_live_key", where: raw("\"removedAt\" IS NULL"))
@@ -775,6 +779,38 @@ model CallOut {
   @@unique([raidNightId, teamMemberId], map: "call_out_live_key", where: raw("\"endedAt\" IS NULL"))
   @@index([raidNightId])
   @@index([personId])
+}
+
+// After the night (piece 8): an officer's mark that someone who was in
+// (not called out) was a no-show, or excused (told an officer late; counts
+// like a call-out). No row means they were there, so a normal night needs
+// no taps. One row per place and night, changed in place; Was there deletes
+// it. Officers only: never sent to a Raider. Forget me deletes them.
+model NightMark {
+  id           String        @id @default(uuid()) @db.Uuid
+  guildId      String        @db.Uuid
+  teamId       String        @db.Uuid
+  raidNightId  String        @db.Uuid
+  teamMemberId String        @db.Uuid
+  personId     String        @db.Uuid
+  mark         NightMarkKind
+  markedById   String?       @db.Uuid
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  guild Guild      @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  team  Team       @relation(fields: [teamId, guildId], references: [id, guildId], onDelete: Cascade)
+  night RaidNight  @relation(fields: [raidNightId, teamId], references: [id, teamId], onDelete: Cascade)
+  place TeamMember @relation(fields: [teamMemberId, teamId, personId], references: [id, teamId, personId], onDelete: Cascade)
+
+  @@unique([raidNightId, teamMemberId])
+  @@index([teamMemberId])
+  @@index([personId])
+}
+
+enum NightMarkKind {
+  NO_SHOW
+  EXCUSED
 }
 
 // A Discord post the bot should delete: an old schedule or Ask to join post

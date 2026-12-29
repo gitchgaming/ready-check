@@ -95,3 +95,38 @@ test("an officer adds a raid night and an off-night raid, then opens the night",
   await expect(page.getByRole("status").filter({ hasText: "Night moved" })).toBeVisible();
   await expect(page.getByRole("heading", { name: /9:00 PM–12:00 AM/ })).toBeVisible();
 });
+
+test("a week too busy for the grid shows every week as day tiles", async ({ page, request, baseURL }) => {
+  test.skip(test.info().project.name === "phone", "phones always show day tiles");
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer", `/schedule?guild=${guildIds.main}`);
+  await expect(page.getByRole("heading", { name: "Schedule" })).toBeVisible();
+  // Through the page's own fetch, so the session cookie and origin go with it.
+  const call = (method: string, path: string, body?: unknown) =>
+    page.evaluate(
+      async ([m, p, b]) => {
+        const res = await fetch(p as string, { method: m as string, headers: { "content-type": "application/json" }, body: b === undefined ? undefined : JSON.stringify(b) });
+        return res.json() as Promise<Record<string, unknown>>;
+      },
+      [method, path, body] as const,
+    );
+  const teams = (await call("GET", `/api/guilds/${guildIds.main}/teams`)) as { teams: { id: string; name: string }[] };
+  const team = teams.teams.find((t) => t.name === "Main Raid") ?? teams.teams[0]!;
+  // Two raid nights fit the grid.
+  const add = async (weekday: number) => {
+    const { night } = (await call("POST", `/api/teams/${team.id}/nights`, { weekday, hour: 20, minute: 0 })) as { night: { id: string } };
+    await call("POST", `/api/nights/${night.id}/raids`, { instance: "BARROW" });
+  };
+  for (const day of [1, 3]) await add(day);
+  await page.reload();
+  await page.getByRole("button", { name: "Calendar" }).click();
+  await expect(page.locator("[data-calendar]")).toHaveAttribute("data-calendar", "columns");
+  // Six raid days in a week can't each have 150 px: every week becomes tiles.
+  for (const day of [2, 4, 5, 6]) await add(day);
+  await page.reload();
+  await expect(page.locator("[data-calendar]")).toHaveAttribute("data-calendar", "tiles");
+  const tiles = page.getByRole("group", { name: /, by day$/ });
+  expect(await tiles.count()).toBeGreaterThan(1);
+  await expect(tiles.first()).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Add raid on / })).toHaveCount(0);
+});
