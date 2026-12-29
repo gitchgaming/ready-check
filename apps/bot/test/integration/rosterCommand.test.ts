@@ -143,3 +143,14 @@ describe("/roster", () => {
     expect(payloadText(reply)).toContain("**Alt Raid** · Ascend");
   });
 });
+
+describe("/ghosts add", () => {
+  it("answers \"thinking…\" first, since 40 ghosts take longer than Discord's 3 seconds, then fills the answer in", async () => {
+    const before = await prisma.teamMember.count({ where: { teamId: (await mainRaid()).id, endedAt: null } });
+    const i = fakeChatInput({ commandName: "ghosts", subcommand: "add", options: { preset: "full40", count: 3, team: (await mainRaid()).id }, ...as(OFFICER) });
+    await run(i);
+    expect(i.deferred).toBe(true);
+    expect((last(i) as { content?: string }).content).toContain("Added 3 ghost raiders to **Main Raid**");
+    expect(await prisma.teamMember.count({ where: { teamId: (await mainRaid()).id, endedAt: null } })).toBe(before + 3);
+  });
+});

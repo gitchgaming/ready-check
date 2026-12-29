@@ -101,6 +101,9 @@ export async function routeInteraction(
     console.error("Error handling interaction:", err);
     if (interaction.isRepliable() && !interaction.replied && !interaction.deferred) {
       await interaction.reply({ content: "Something went wrong handling that.", flags: MessageFlags.Ephemeral }).catch(() => null);
+    } else if (interaction.isRepliable() && interaction.deferred && !interaction.replied) {
+      // A deferred answer would otherwise stay on "thinking…" for good.
+      await interaction.editReply({ content: "Something went wrong handling that." }).catch(() => null);
     }
   }
 }

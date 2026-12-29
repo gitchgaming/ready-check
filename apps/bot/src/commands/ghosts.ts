@@ -103,8 +103,11 @@ export const data = new SlashCommandBuilder()
       ),
   );
 
+/** A private answer; once deferred (every subcommand but be-me), it fills in the "thinking…" reply. */
 const reply = (interaction: ChatInputCommandInteraction, content: string) =>
-  interaction.reply({ content, flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
+  interaction.deferred || interaction.replied
+    ? interaction.editReply({ content, allowedMentions: { parse: [] } })
+    : interaction.reply({ content, flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
 
 /** What /ghosts setup did, naming the guild and team ghosts now go to. */
 export function setupReply(done: { guildName: string; teamName: string; madeGuild: boolean; madeTeam: boolean }): string {
@@ -198,6 +201,9 @@ export async function execute(interaction: ChatInputCommandInteraction, client: 
   const directory = memberDirectory(client);
   const actor: Actor = { kind: "person", person: await realPersonFor(interaction.user) };
   const sub = interaction.options.getSubcommand();
+  // Adding 40 ghosts, seeding or removing takes longer than Discord's 3 seconds
+  // to answer, so every subcommand that touches the database answers "thinking…" first.
+  if (sub !== "be-me") await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
   try {
     if (sub === "be-me") {
@@ -233,8 +239,6 @@ export async function execute(interaction: ChatInputCommandInteraction, client: 
       const target = picked ? guilds.find((g) => g.id === picked) : guilds.length === 1 ? guilds[0] : undefined;
       if (guilds.length === 0) return void (await reply(interaction, "This server has no guild yet. Run `/ghosts setup` first."));
       if (!target) return void (await reply(interaction, picked ? "That guild no longer exists." : "This server has more than one guild. Pick one with `guild:`."));
-      // About 60 people take a few seconds: answer privately once, at the end.
-      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
       try {
         const result = await seedGuild(directory, actor, { guildId: target.id, serverId });
         const guild = await prisma.guild.findUnique({ where: { id: target.id }, select: { alertsChannelId: true } });
