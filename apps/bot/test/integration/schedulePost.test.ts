@@ -171,7 +171,7 @@ describe("/raidlead team post", () => {
     const post = text(here);
     expect(post.length).toBeLessThanOrEqual(2000);
     expect(post).not.toContain("…");
-    expect(post).toContain("Onyxia's Lair (40) · Onyxia's Lair (40) · Hyjal Summit (20)");
+    expect(post).toContain("Onyxia's Lair 1 (40) · Onyxia's Lair 2 (40) · Hyjal Summit (20)");
     expect(post).toContain("32 Raiders and 8 Trials in");
     expect(post.match(/^- /gm)).toHaveLength(6);
   });

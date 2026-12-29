@@ -13,7 +13,7 @@ import {
 import { prisma } from "@ready-check/core/db.js";
 import { AccessDenied, type Actor } from "@ready-check/core/accessControl.js";
 import { featureOn } from "@ready-check/core/features.js";
-import { raidLabel } from "@ready-check/core/raidInstances.js";
+import { raidsLine } from "@ready-check/core/raidInstances.js";
 import { raidTime, zoneAbbrev } from "@ready-check/core/time.js";
 import { schedulePostState } from "@ready-check/core/raidNights.js";
 import { ATTENDANCE_REFUSALS, attendanceRefusal, myAttendance, setAttendance, setAttendanceFor, type AttendanceResult, type MyNight, type MyTeam } from "@ready-check/core/callOuts.js";
@@ -93,7 +93,7 @@ export function attendanceText(teams: MyTeam[]): string {
     if (t.nights.length === 0) return [...lines, ATT_TEXT.noNights].join("\n");
     lines.push(ATT_TEXT.summary(counted.filter((n) => !n.out).length, counted.length));
     for (const n of t.nights.slice(0, 12)) {
-      const raids = n.raids.map(raidLabel).join(" · ");
+      const raids = raidsLine(n.raids, " · ");
       const state = n.cancelled ? ATT_TEXT.cancelled : !expects(n) ? ATT_TEXT.noRaids : n.out ? ATT_TEXT.isOut : ATT_TEXT.isIn;
       lines.push(`- ${raidTime(n.startsAt)}${raids && !n.cancelled ? ` · ${raids}` : ""} · ${state}`);
     }
@@ -131,7 +131,7 @@ export async function autocomplete(interaction: AutocompleteInteraction): Promis
       // A night with nothing to miss can still be come back in for, if they were out.
       .filter((n) => expects(n) || n.out)
       .map((n) => {
-        const raids = n.raids.filter((r) => !r.cancelled).map(raidLabel).join(", ");
+        const raids = raidsLine(n.raids.filter((r) => !r.cancelled), ", ");
         const name = `${several ? `${t.teamName} · ` : ""}${nightLabel(n.startsAt, person.timezone ?? t.timezone)}${raids ? ` · ${raids}` : ""} — ${n.out ? ATT_TEXT.pickIn : ATT_TEXT.pickOut}`;
         return { name: clip(name), value: n.id, at: n.startsAt.getTime() };
       }),

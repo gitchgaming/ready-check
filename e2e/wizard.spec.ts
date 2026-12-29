@@ -1,0 +1,60 @@
+// The setup wizard: one step at a time, through the optional raid nights and
+// raids (with a title, and two of one raid numbered), to the summary.
+import { expect, test } from "@playwright/test";
+import { reset, signInAs } from "./helpers.js";
+
+test("an officer goes through the wizard and adds a raid night with two raids", async ({ page, request, baseURL }) => {
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer", `/setup?guild=${guildIds.main}&step=guild`);
+  await expect(page.getByRole("heading", { name: "Name your guild" })).toBeVisible();
+  await expect(page.getByText("Step 1 of 7")).toBeVisible();
+  if (process.env.WIZARD_SHOTS) await page.screenshot({ path: `/tmp/wizard-guild-${test.info().project.name}.png`, fullPage: true });
+
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("heading", { name: "Who runs the guild?" })).toBeVisible();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("heading", { name: "Name your team" })).toBeVisible();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("heading", { name: "Where should join requests go?" })).toBeVisible();
+  await page.getByRole("button", { name: "Continue" }).click();
+
+  // Raid nights, optional: the zone is named on the time.
+  await expect(page.getByText("Step 5 of 7 · Optional")).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^When does .+ raid\?$/ })).toBeVisible();
+  await page.getByLabel("Day").selectOption({ label: "Wednesday" });
+  await page.getByLabel(/^Time \(/).selectOption({ label: "8:00 PM" });
+  await page.getByRole("button", { name: "Add a night" }).click();
+  await expect(page.getByRole("status").filter({ hasText: /Wednesdays at 8:00 PM \S+ added\./ })).toBeVisible();
+  if (process.env.WIZARD_SHOTS) await page.screenshot({ path: `/tmp/wizard-nights-${test.info().project.name}.png`, fullPage: true });
+  await page.getByRole("button", { name: "Continue" }).click();
+
+  // Raids: two Barrow Deeps are numbered until one has a title.
+  await expect(page.getByRole("heading", { name: "What do you run each night?" })).toBeVisible();
+  await page.getByRole("button", { name: "Add Barrow Deeps, 10 players" }).click();
+  await expect(page.getByRole("status").filter({ hasText: /^Barrow Deeps \(10\) added to Wednesdays/ })).toBeVisible();
+  await page.getByRole("button", { name: "Add Barrow Deeps, 10 players" }).click();
+  await expect(page.getByRole("button", { name: "Remove Barrow Deeps 2 (10)" })).toBeVisible();
+  await page.getByLabel("Title for Barrow Deeps 1 (10)").fill("Main group");
+  await page.getByLabel("Title for Barrow Deeps 1 (10)").press("Enter");
+  await expect(page.getByRole("status").filter({ hasText: "Saved: Main group: Barrow Deeps (10)." })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Remove Main group (10)" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Remove Barrow Deeps (10)" })).toBeVisible();
+  if (process.env.WIZARD_SHOTS) await page.screenshot({ path: `/tmp/wizard-raids-${test.info().project.name}.png`, fullPage: true });
+  await page.getByRole("button", { name: "Finish setup" }).click();
+
+  // Done: everything, with Edit.
+  await expect(page.getByRole("heading", { name: /is set up$/ })).toBeVisible();
+  await expect(page.getByText(/Wednesdays at 8:00 PM \S+: Main group \(10\)/)).toBeVisible();
+  if (process.env.WIZARD_SHOTS) await page.screenshot({ path: `/tmp/wizard-done-${test.info().project.name}.png`, fullPage: true });
+  await page.getByRole("button", { name: "Edit: Raid nights" }).click();
+  await expect(page.getByText("Step 5 of 7 · Optional")).toBeVisible();
+});
+
+test("the raid steps can be skipped", async ({ page, request, baseURL }) => {
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer", `/setup?guild=${guildIds.main}&step=nights`);
+  await page.getByRole("button", { name: "Skip for now" }).click();
+  await expect(page.getByText("Raids go on raid nights, and there are none yet.", { exact: false })).toBeVisible();
+  await page.getByRole("button", { name: "Skip for now" }).click();
+  await expect(page.getByRole("heading", { name: /is set up$/ })).toBeVisible();
+});

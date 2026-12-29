@@ -343,6 +343,119 @@ export const text = {
       WARRIOR: "Warrior",
     } as const,
   },
+  // The setup wizard: one step at a time, with optional raid steps at the end.
+  wizard: {
+    open: "Set up step by step",
+    allOnOne: "See every setting on one page",
+    stepsLabel: "Setup steps",
+    progress: (n: number, of: number, optional: boolean) => `Step ${n} of ${of}${optional ? " · Optional" : ""}`,
+    optional: "Optional",
+    doneMark: "(done)",
+    back: "Back",
+    next: "Continue",
+    skip: "Skip for now",
+    finish: "Finish setup",
+    toRoster: "Go to the roster",
+    edit: "Edit",
+    add: "Add",
+    notChosen: "Not chosen",
+    noneYet: "None yet",
+    needsGuild: "Create the guild first.",
+    needsTeam: "Add a team first.",
+    steps: {
+      guild: { label: "Guild", title: "Name your guild", intro: "This is how Ready Check shows your guild to raiders and officers." },
+      roles: {
+        label: "Roles",
+        title: "Who runs the guild?",
+        intro: "Pick the Discord roles your leaders and officers already have. Anyone with them can use the officer tools.",
+      },
+      team: { label: "Team", title: "Name your team", intro: "The group of raiders who raid together on the same nights." },
+      joins: {
+        label: "Join requests",
+        title: "Where should join requests go?",
+        intro: "When someone asks to join, Ready Check posts it in an officer channel with Approve and Decline.",
+      },
+      nights: {
+        label: "Raid nights",
+        title: (team: string) => `When does ${team} raid?`,
+        intro: (zone: string) => `Add your weekly raid nights. Times are ${zone}. You can skip this and add nights later.`,
+      },
+      raids: {
+        label: "Raids",
+        title: "What do you run each night?",
+        intro: "Add the raids on each night. Two of the same raid on one night are numbered, or give them a title.",
+      },
+      done: { label: "Done", title: (guild: string) => `${guild} is set up`, intro: "Here's everything you set up. Change any of it now, or come back to this page later." },
+    },
+    sub: {
+      guild: (name: string, zone: string) => `${name} · ${zone}`,
+      roles: (leaders: number, officers: number) => `${leaders} leader, ${officers} officer role${officers === 1 ? "" : "s"}`,
+      joins: (channel: string | null, auto: boolean) => `${channel ? `#${channel}` : "No channel"}${auto ? " · auto-approve" : ""}`,
+      nights: (n: number) => (n ? `${n} a week` : "None yet"),
+      raids: (n: number) => (n === 1 ? "1 raid a week" : `${n} raids a week`),
+      done: "Check and finish",
+    },
+    summary: {
+      guild: "Guild",
+      leaders: "Guild Leader roles",
+      officers: "Officer roles",
+      team: "Team",
+      joins: "Join requests",
+      joinsValue: (channel: string | null, auto: boolean) =>
+        `${channel ? `#${channel}` : "Not chosen"}${auto ? ", auto-approve on" : ", officers decide"}`,
+      nights: "Raid nights",
+      raids: "Raids",
+    },
+    whatsNext: "What's next",
+    nextJoinPost: "Post the Ask to join button in Discord with /raidlead join-post, so people can ask to join.",
+    nextRaids: "Add or change raid nights and raids any time on this page.",
+    // The raid steps.
+    team: "Team",
+    noNights: "No raid nights yet.",
+    nightsSummary: "Ready Check makes each night 4 weeks ahead and keeps the schedule post up to date. Everyone sees times in their own timezone.",
+    noNightsFine: "No nights is fine. Add them later on this page.",
+    day: "Day",
+    time: (zone: string) => `Time (${zone})`,
+    addNight: "Add a night",
+    remove: "Remove",
+    adding: "Adding…",
+    nightHeading: (day: string, time: string, zone: string) => `${day}s at ${time} ${zone}`,
+    removeNight: (night: string) => `Remove ${night}`,
+    nightAdded: (night: string) => `${night} added.`,
+    nightRemoved: (night: string) => `${night} removed, with its raids.`,
+    raidsGoOnNights: "Raids go on raid nights, and there are none yet. Go back a step to add one, or skip this.",
+    raidCount: (n: number) => (n === 0 ? "No raids" : n === 1 ? "1 raid" : `${n} raids`),
+    players: (n: number) => `${n} players`,
+    addRaid: "Add a raid",
+    addRaidLabel: (raid: string, size: number) => `Add ${raid}, ${size} players`,
+    titleLabel: (raid: string) => `Title for ${raid}`,
+    titlePlaceholder: "Add a title (optional)",
+    titleHint: "Up to 40 characters. Saved when you leave the box.",
+    removeRaid: (raid: string) => `Remove ${raid}`,
+    raidAdded: (raid: string, night: string) => `${raid} added to ${night}.`,
+    raidRemoved: (raid: string) => `${raid} removed.`,
+    titleSaved: (raid: string) => `Saved: ${raid}.`,
+    onlyOfficersRaids: "Officers add raid nights and raids.",
+    days: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"] as const,
+    refusal: (code: string) => {
+      switch (code) {
+        case "night_taken":
+          return "That team already raids then.";
+        case "too_many_nights":
+          return "A team has at most 7 weekly nights.";
+        case "too_many_raids":
+          return "A night holds at most 6 raids.";
+        case "bad_input":
+          return "That doesn't look right. A title is up to 40 characters, with no line breaks.";
+        case "not_found":
+          return "That was removed meanwhile.";
+        case "team_removed":
+          return "That team was removed.";
+        default:
+          return "That didn't work. Try again.";
+      }
+    },
+  },
   setup: {
     title: "Guild setup",
     stepServer: "1. Server",

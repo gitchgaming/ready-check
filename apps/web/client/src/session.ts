@@ -131,10 +131,10 @@ export type ChangeResult<T> =
   | { status: "closed"; reason: ClosedReason }
   | { status: "busy"; retryAfter: number }
   | { status: "unreachable" }
-  | { status: "invalid"; field: string }
+  | { status: "invalid"; field: string; code?: string }
   | { status: "nameTaken" }
   | { status: "nightsWontMove"; why: "clash" | "other_week" | "past"; team: string; date: string }
-  | { status: "conflict" }
+  | { status: "conflict"; code?: string }
   | { status: "notMappable"; reason: "everyone" | "managed" | "missing" }
   | { status: "cantPost"; missing: ChannelPermission[] }
   | { status: "notFound" };
@@ -160,13 +160,13 @@ export async function sendApi<T>(method: string, path: string, body?: unknown): 
   if (res.status === 401) return { status: "signedOut" };
   if (res.status === 403) return { status: "closed", reason: (json.reason as ClosedReason | undefined) ?? "not_allowed" };
   if (res.status === 429) return { status: "busy", retryAfter: retryAfterSeconds(res) };
-  if (res.status === 400) return { status: "invalid", field: json.field ?? "" };
+  if (res.status === 400) return { status: "invalid", field: json.field ?? "", ...(json.error ? { code: json.error } : {}) };
   if (res.status === 404) return { status: "notFound" };
   if (res.status === 409 && json.error === "nights_wont_move") {
     const why = json.why === "clash" || json.why === "other_week" || json.why === "past" ? json.why : "clash";
     return { status: "nightsWontMove", why, team: String(json.team ?? ""), date: String(json.date ?? "") };
   }
-  if (res.status === 409) return json.error === "name_taken" ? { status: "nameTaken" } : { status: "conflict" };
+  if (res.status === 409) return json.error === "name_taken" ? { status: "nameTaken" } : { status: "conflict", ...(json.error ? { code: json.error } : {}) };
   if (res.status === 422 && json.error === "bot_cannot_post") {
     const missing = Array.isArray(json.missing) ? (json.missing as ChannelPermission[]) : [];
     return { status: "cantPost", missing };

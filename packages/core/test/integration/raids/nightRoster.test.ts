@@ -70,7 +70,7 @@ describe("a night's roster", () => {
       ["Jaina Frost", "MAGE", "DAMAGE", "TRIAL"],
     ]);
     expect(r.out.map((p) => p.name)).toEqual(["Anduin Light"]);
-    expect(r.raids).toEqual([{ instance: "ONY", size: 40, cancelled: false }]);
+    expect(r.raids).toEqual([{ instance: "ONY", size: 40, title: null, cancelled: false }]);
   });
 
   it("is for the team's own people and officers, not the rest of the guild or another team", async () => {

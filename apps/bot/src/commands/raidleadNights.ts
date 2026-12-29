@@ -10,7 +10,7 @@ import { prisma } from "@ready-check/core/db.js";
 import { AccessDenied, authorize, type Actor } from "@ready-check/core/accessControl.js";
 import { featureOn } from "@ready-check/core/features.js";
 import { parseTime, raidTime, discordTime, zoneAbbrev } from "@ready-check/core/time.js";
-import { INSTANCE_CODES, instanceSize, raidLabel } from "@ready-check/core/raidInstances.js";
+import { INSTANCE_CODES, instanceSize, raidLabel, raidNames, raidsLine } from "@ready-check/core/raidInstances.js";
 import {
   addOneOffNight,
   addOneOffRaid,
@@ -231,7 +231,7 @@ async function comingNights(teams: ServerTeam[], cancelled?: boolean) {
     where: { teamId: { in: teams.map((t) => t.id) }, removedAt: null, startsAt: { gt: new Date() }, ...(cancelled === undefined ? {} : cancelled ? { cancelledAt: { not: null } } : { cancelledAt: null }) },
     orderBy: [{ startsAt: "asc" }, { id: "asc" }],
     take: 60,
-    include: { raids: { where: { removedAt: null }, orderBy: [{ size: "desc" }, { instance: "asc" }] } },
+    include: { raids: { where: { removedAt: null }, orderBy: [{ size: "desc" }, { instance: "asc" }, { weekly: { createdAt: "asc" } }, { createdAt: "asc" }, { id: "asc" }] } },
   });
 }
 
@@ -266,7 +266,7 @@ export async function autocomplete(interaction: AutocompleteInteraction): Promis
     } else {
       const nights = await comingNights(teams, sub === "restore");
       choices = nights.map((n) => ({
-        name: `${teamName(n.teamId)}${nightLabel(n.startsAt, tz(n.teamId))} · ${n.raids.length ? n.raids.map(raidLabel).join(", ") : NIGHTS_TEXT.noRaids}`,
+        name: `${teamName(n.teamId)}${nightLabel(n.startsAt, tz(n.teamId))} · ${n.raids.length ? raidsLine(n.raids, ", ") : NIGHTS_TEXT.noRaids}`,
         value: n.id,
       }));
     }
@@ -297,7 +297,7 @@ export async function autocomplete(interaction: AutocompleteInteraction): Promis
     const raidId = interaction.options.get("raid")?.value;
     const raid = typeof raidId === "string" && /^[0-9a-f-]{36}$/i.test(raidId) ? await prisma.raid.findUnique({ where: { id: raidId } }) : null;
     const nights = (await comingNights(teams, false)).filter((n) => !raid || (n.teamId === raid.teamId && n.weekStart.getTime() === raid.weekStart.getTime() && n.id !== raid.raidNightId));
-    choices = nights.map((n) => ({ name: `${teamName(n.teamId)}${nightLabel(n.startsAt, tz(n.teamId))} · ${n.raids.length ? n.raids.map(raidLabel).join(", ") : NIGHTS_TEXT.noRaids}`, value: n.id }));
+    choices = nights.map((n) => ({ name: `${teamName(n.teamId)}${nightLabel(n.startsAt, tz(n.teamId))} · ${n.raids.length ? raidsLine(n.raids, ", ") : NIGHTS_TEXT.noRaids}`, value: n.id }));
   }
   await interaction.respond(
     choices
@@ -500,14 +500,14 @@ export function weeksText(s: TeamSchedule): string {
     const zone = zoneAbbrev(new Date(), s.timezone);
     lines.push(
       `**Every week** (${zone}): ` +
-        s.weeklyNights.map((w) => `${weeklyLabel(w).replace("Every ", "")}${w.raids.length ? `: ${w.raids.map(raidLabel).join(", ")}` : ""}`).join(" · "),
+        s.weeklyNights.map((w) => `${weeklyLabel(w).replace("Every ", "")}${w.raids.length ? `: ${raidsLine(w.raids, ", ")}` : ""}`).join(" · "),
     );
   }
   for (const week of s.weeks) {
     lines.push(`### Lockout week from ${discordTime(week.weekStart, "D")}`);
     if (week.nights.length === 0) lines.push(`-# ${NIGHTS_TEXT.noNights}`);
     for (const n of week.nights) {
-      const raids = n.raids.map((r) => `${raidLabel(r)}${r.cancelled && !n.cancelled ? `, ${NIGHTS_TEXT.cancelled.toLowerCase()}` : ""}${r.moved ? `, ${NIGHTS_TEXT.moved}` : ""}`);
+      const raids = raidNames(n.raids).map(({ raid: r, label }) => `${label}${r.cancelled && !n.cancelled ? `, ${NIGHTS_TEXT.cancelled.toLowerCase()}` : ""}${r.moved ? `, ${NIGHTS_TEXT.moved}` : ""}`);
       const what = n.cancelled ? `**${NIGHTS_TEXT.cancelled}**` : raids.length ? raids.join(" · ") : NIGHTS_TEXT.noRaids;
       lines.push(`- ${raidTime(n.startsAt)}${n.weekly ? "" : " (one-off)"} · ${what}`);
     }

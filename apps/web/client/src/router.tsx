@@ -22,7 +22,9 @@ function NotFound() {
 
 const root = createRootRoute({ component: Outlet, notFoundComponent: NotFound });
 
-export type SetupSearch = { guild?: string };
+export const WIZARD_STEPS = ["guild", "roles", "team", "joins", "nights", "raids", "done"] as const;
+export type WizardStep = (typeof WIZARD_STEPS)[number];
+export type SetupSearch = { guild?: string; step?: WizardStep; team?: string };
 export type RosterSearch = { guild?: string; team?: string };
 export type RequestsSearch = { guild?: string };
 const isId = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v);
@@ -33,9 +35,12 @@ const routeTree = root.addChildren([
     getParentRoute: () => root,
     path: PAGES.setup,
     component: SetupPage,
-    // Only a guild id is kept; anything else in the query is dropped.
-    validateSearch: (search: Record<string, unknown>): SetupSearch =>
-      typeof search.guild === "string" && /^[0-9a-f-]{36}$/i.test(search.guild) ? { guild: search.guild } : {},
+    // A guild id, the wizard's step and its raid steps' team are kept; anything else in the query is dropped.
+    validateSearch: (search: Record<string, unknown>): SetupSearch => ({
+      ...(isId(search.guild) ? { guild: search.guild } : {}),
+      ...((WIZARD_STEPS as readonly unknown[]).includes(search.step) ? { step: search.step as WizardStep } : {}),
+      ...(isId(search.team) ? { team: search.team } : {}),
+    }),
   }),
   createRoute({
     getParentRoute: () => root,

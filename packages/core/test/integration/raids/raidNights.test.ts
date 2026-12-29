@@ -8,6 +8,8 @@ import { prisma } from "@ready-check/core/db.js";
 import type { Actor } from "@ready-check/core/accessControl.js";
 import { AccessDenied } from "@ready-check/core/accessControl.js";
 import {
+  setWeeklyRaidTitle,
+  weeklyNights,
   addOneOffNight,
   addOneOffRaid,
   addWeeklyNight,
@@ -290,5 +292,37 @@ describe("cancelling, restoring and one-offs", () => {
     const row = await prisma.auditLog.findFirstOrThrow({ where: { action: "raid.move" } });
     expect(row.guildId).toBe(guild.id);
     expect(JSON.stringify(row.change)).not.toMatch(/Ascend|Molten|officer/);
+  });
+});
+
+describe("raid titles", () => {
+  it("numbers two untitled raids of one kind on a night, and a title takes the coming weeks along", async () => {
+    const wed = await addWeeklyNight(directory, as(officer), { teamId: team.id, weekday: 3, hour: 20, minute: 0 });
+    const first = await addWeeklyRaid(directory, as(officer), { teamNightId: wed.id, instance: "BARROW" });
+    // Raids on a night are in the order they were added; two in the same millisecond would be in either order.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await addWeeklyRaid(directory, as(officer), { teamNightId: wed.id, instance: "BARROW", title: "  Alt   group " });
+    let view = await weeklyNights(directory, as(officer), team.id);
+    expect(view.nights[0]!.raids.map((r) => r.name)).toEqual(["Barrow Deeps", "Alt group"]);
+    expect((await prisma.raid.findMany({ where: { teamId: team.id, title: "Alt group" } })).length).toBeGreaterThan(0);
+
+    await setWeeklyRaidTitle(directory, as(officer), { teamRaidId: (await prisma.teamRaid.findFirstOrThrow({ where: { title: "Alt group" } })).id, title: "" });
+    view = await weeklyNights(directory, as(officer), team.id);
+    expect(view.nights[0]!.raids.map((r) => r.name)).toEqual(["Barrow Deeps 1", "Barrow Deeps 2"]);
+    expect(await prisma.raid.count({ where: { teamId: team.id, title: { not: null } } })).toBe(0);
+
+    await setWeeklyRaidTitle(directory, as(officer), { teamRaidId: first.id, title: "Main group" });
+    const dated = await prisma.raid.findMany({ where: { teamRaidId: first.id } });
+    expect(dated.every((r) => r.title === "Main group")).toBe(true);
+    const audit = await prisma.auditLog.findFirstOrThrow({ where: { action: "raid.weeklyRaid.title" }, orderBy: { at: "desc" } });
+    expect(JSON.stringify(audit)).not.toContain("Main group");
+  });
+
+  it("refuses a title that's too long or holds control characters, and a raider", async () => {
+    const wed = await addWeeklyNight(directory, as(officer), { teamId: team.id, weekday: 3, hour: 20, minute: 0 });
+    expect(await refused(addWeeklyRaid(directory, as(officer), { teamNightId: wed.id, instance: "BARROW", title: "x".repeat(41) }))).toBe("bad_input");
+    expect(await refused(addWeeklyRaid(directory, as(officer), { teamNightId: wed.id, instance: "BARROW", title: "a\u0007b" }))).toBe("bad_input");
+    const raid = await addWeeklyRaid(directory, as(officer), { teamNightId: wed.id, instance: "BARROW" });
+    await expect(setWeeklyRaidTitle(directory, as(raider), { teamRaidId: raid.id, title: "Mine" })).rejects.toThrow();
   });
 });

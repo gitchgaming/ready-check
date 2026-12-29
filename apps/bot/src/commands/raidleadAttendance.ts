@@ -10,7 +10,7 @@ import {
 import { prisma } from "@ready-check/core/db.js";
 import { AccessDenied, authorize, type Actor } from "@ready-check/core/accessControl.js";
 import { featureOn } from "@ready-check/core/features.js";
-import { raidLabel } from "@ready-check/core/raidInstances.js";
+import { raidsLine } from "@ready-check/core/raidInstances.js";
 import { raidTime } from "@ready-check/core/time.js";
 import { attendanceRefusal, setAttendanceFor, ATTENDANCE_REFUSALS, type AttendanceResult } from "@ready-check/core/callOuts.js";
 import { countedPlaces } from "@ready-check/core/nightRoster.js";
@@ -85,9 +85,9 @@ export async function autocomplete(interaction: AutocompleteInteraction): Promis
       where: { teamId: team.id, removedAt: null, startsAt: { gt: new Date(Date.now() - 7 * 24 * 3_600_000) } },
       orderBy: [{ startsAt: "asc" }, { id: "asc" }],
       take: 40,
-      include: { raids: { where: { removedAt: null, cancelledAt: null }, orderBy: [{ size: "desc" }, { instance: "asc" }] } },
+      include: { raids: { where: { removedAt: null, cancelledAt: null }, orderBy: [{ size: "desc" }, { instance: "asc" }, { weekly: { createdAt: "asc" } }, { createdAt: "asc" }, { id: "asc" }] } },
     });
-    choices = nights.map((n) => ({ name: clip(`${nightLabel(n.startsAt, person.timezone ?? team.timezone)}${n.cancelledAt ? " · Cancelled" : n.raids.length ? ` · ${n.raids.map(raidLabel).join(", ")}` : " · No raids"}`), value: n.id }));
+    choices = nights.map((n) => ({ name: clip(`${nightLabel(n.startsAt, person.timezone ?? team.timezone)}${n.cancelledAt ? " · Cancelled" : n.raids.length ? ` · ${raidsLine(n.raids, ", ")}` : " · No raids"}`), value: n.id }));
   }
   await interaction.respond(choices.filter((c) => c.name.toLowerCase().includes(typed)).slice(0, 25));
   return true;

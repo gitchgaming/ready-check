@@ -41,6 +41,13 @@ export const ROUTE_ACTIONS: Readonly<Record<string, RouteAction>> = Object.freez
   // The plan's piece 2: create and rename teams on the setup page.
   "POST /api/guilds/:guildId/teams": "team.manage",
   "PATCH /api/teams/:teamId": "team.manage",
+  // The setup wizard's raid steps: a team's weekly nights and raids, with titles.
+  "GET /api/teams/:teamId/nights": "raid.view",
+  "POST /api/teams/:teamId/nights": "raid.manage",
+  "DELETE /api/nights/:teamNightId": "raid.manage",
+  "POST /api/nights/:teamNightId/raids": "raid.manage",
+  "PATCH /api/raids/:teamRaidId": "raid.manage",
+  "DELETE /api/raids/:teamRaidId": "raid.manage",
   // E6.3: the requests page.
   "GET /api/guilds/:guildId/requests": "join.decide",
   "POST /api/requests/:memberId/approve": "join.decide",

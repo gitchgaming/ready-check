@@ -132,7 +132,7 @@ export interface MyNight {
   startsAt: Date;
   weekly: boolean;
   cancelled: boolean;
-  raids: { instance: string; size: number; cancelled: boolean }[];
+  raids: { instance: string; size: number; title: string | null; cancelled: boolean }[];
   out: boolean;
 }
 
@@ -178,7 +178,7 @@ export async function myAttendance(directory: MemberDirectory, actor: Actor, inp
       orderBy: [{ startsAt: "asc" }, { id: "asc" }],
       take: MY_NIGHTS_MAX,
       include: {
-        raids: { where: { removedAt: null }, orderBy: [{ size: "desc" }, { instance: "asc" }, { id: "asc" }] },
+        raids: { where: { removedAt: null }, orderBy: [{ size: "desc" }, { instance: "asc" }, { weekly: { createdAt: "asc" } }, { createdAt: "asc" }, { id: "asc" }] },
         callOuts: { where: { teamMemberId: place.id, endedAt: null }, select: { id: true } },
       },
     });
@@ -192,7 +192,7 @@ export async function myAttendance(directory: MemberDirectory, actor: Actor, inp
         startsAt: n.startsAt,
         weekly: n.teamNightId !== null,
         cancelled: n.cancelledAt !== null,
-        raids: n.raids.map((r) => ({ instance: r.instance, size: r.size, cancelled: r.cancelledAt !== null })),
+        raids: n.raids.map((r) => ({ instance: r.instance, size: r.size, title: r.title, cancelled: r.cancelledAt !== null })),
         out: n.callOuts.length > 0,
       })),
     });

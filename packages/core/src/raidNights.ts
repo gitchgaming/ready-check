@@ -3,7 +3,7 @@ import { prisma } from "./db.js";
 import { authorize, type Actor, type MemberDirectory } from "./accessControl.js";
 import type { AuditEntry, Tx } from "./audit.js";
 import { audited, lockGuildShare, NothingToChange, TeamRemoved } from "./teams.js";
-import { RAID_INSTANCES, RETIRED_INSTANCES, instanceSize, isInstance } from "./raidInstances.js";
+import { RAID_INSTANCES, RETIRED_INSTANCES, instanceName, instanceSize, isInstance, raidNames } from "./raidInstances.js";
 import type { Raid, RaidNight, TeamNight, TeamRaid } from "./generated/prisma/client.js";
 
 // Piece 4 of the first release: raid nights and raids. A team has weekly
@@ -19,6 +19,8 @@ import type { Raid, RaidNight, TeamNight, TeamRaid } from "./generated/prisma/cl
 export const WEEKS_AHEAD = 4;
 /** At most this many weekly nights per team (one a day, and a bit). */
 export const WEEKLY_NIGHTS_MAX = 7;
+/** A raid title's most characters. */
+export const RAID_TITLE_MAX = 40;
 /** At most this many raids on one night. */
 export const RAIDS_PER_NIGHT_MAX = 6;
 /** One-off nights can be added at most this far ahead. */
@@ -93,6 +95,16 @@ function cleanTime(hour: unknown, minute: unknown): { hour: number; minute: numb
   const m = minute as number;
   if (h < 0 || h > 23 || m < 0 || m > 59) throw new RaidRefused("bad_input");
   return { hour: h, minute: m };
+}
+
+/** A raid's title: trimmed, inner spaces collapsed, 1 to 40 characters with no control characters; empty or none is null (rule raid_title). */
+export function cleanRaidTitle(raw: unknown): string | null {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== "string") throw new RaidRefused("bad_input");
+  const title = raw.normalize("NFC").replace(/\s+/g, " ").trim();
+  if (title === "") return null;
+  if ([...title].length > RAID_TITLE_MAX || /[\p{Cc}\p{Cf}]/u.test(title)) throw new RaidRefused("bad_input");
+  return title;
 }
 
 /** A raid from today's list, at its one size: a size, when given, must be that one. */
@@ -190,18 +202,19 @@ export async function removeWeeklyNight(directory: MemberDirectory, actor: Actor
 export async function addWeeklyRaid(
   directory: MemberDirectory,
   actor: Actor,
-  input: { teamNightId: unknown; instance: unknown; size?: unknown },
+  input: { teamNightId: unknown; instance: unknown; size?: unknown; title?: unknown },
 ): Promise<TeamRaid> {
   const teamNightId = asUuid(input.teamNightId);
   const teamId = await teamOf("teamNight", teamNightId);
   await authorize(directory, actor, "raid.manage", { teamId });
   const { instance, size } = cleanRaid(input.instance, input.size);
+  const title = cleanRaidTitle(input.title);
   const raid = await audited(actor, async (tx) => {
     const team = await lockTeamShare(tx, teamId);
     const weekly = await tx.teamNight.findUniqueOrThrow({ where: { id: teamNightId } });
     if (weekly.removedAt) throw new RaidRefused("not_found");
     if ((await tx.teamRaid.count({ where: { teamNightId, removedAt: null } })) >= RAIDS_PER_NIGHT_MAX) throw new RaidRefused("too_many_raids");
-    const row = await tx.teamRaid.create({ data: { guildId: team.guildId, teamId, teamNightId, instance, size } });
+    const row = await tx.teamRaid.create({ data: { guildId: team.guildId, teamId, teamNightId, instance, size, title } });
     return { result: row, entry: { action: "raid.weeklyRaid.add", guildId: team.guildId, teamId, targetIds: [row.id, teamNightId], change: { after: { instance, size } } } };
   });
   await syncTeam(teamId);
@@ -442,13 +455,13 @@ export async function teamSchedule(directory: MemberDirectory, actor: Actor, tea
     prisma.teamNight.findMany({
       where: { teamId, removedAt: null },
       orderBy: [{ weekday: "asc" }, { hour: "asc" }, { minute: "asc" }],
-      include: { raids: { where: { removedAt: null }, orderBy: [{ size: "desc" }, { instance: "asc" }, { id: "asc" }] } },
+      include: { raids: { where: { removedAt: null }, orderBy: [{ size: "desc" }, { instance: "asc" }, { createdAt: "asc" }, { id: "asc" }] } },
     }),
     prisma.raidNight.findMany({
       where: { teamId, removedAt: null, weekStart: { gte: from, lt: until } },
       orderBy: [{ startsAt: "asc" }, { id: "asc" }],
       // Biggest raid first, then by instance code, so both doors list them the same way.
-      include: { raids: { where: { removedAt: null }, orderBy: [{ size: "desc" }, { instance: "asc" }, { id: "asc" }], include: { weekly: { select: { teamNightId: true } } } } },
+      include: { raids: { where: { removedAt: null }, orderBy: [{ size: "desc" }, { instance: "asc" }, { weekly: { createdAt: "asc" } }, { createdAt: "asc" }, { id: "asc" }], include: { weekly: { select: { teamNightId: true } } } } },
     }),
   ]);
   const byWeek = new Map<number, WeekNight[]>();
@@ -464,6 +477,7 @@ export async function teamSchedule(directory: MemberDirectory, actor: Actor, tea
         id: r.id,
         instance: r.instance,
         size: r.size,
+        title: r.title,
         weekly: r.teamRaidId !== null,
         cancelled: r.cancelledAt !== null || n.cancelledAt !== null,
         moved: r.weekly !== null && r.weekly.teamNightId !== n.teamNightId,
@@ -474,7 +488,7 @@ export async function teamSchedule(directory: MemberDirectory, actor: Actor, tea
     teamId,
     teamName: team.name,
     timezone: team.guild.timezone,
-    weeklyNights: weekly.map((w) => ({ id: w.id, weekday: w.weekday, hour: w.hour, minute: w.minute, raids: w.raids.map((r) => ({ id: r.id, instance: r.instance, size: r.size })) })),
+    weeklyNights: weekly.map((w) => ({ id: w.id, weekday: w.weekday, hour: w.hour, minute: w.minute, raids: w.raids.map((r) => ({ id: r.id, instance: r.instance, size: r.size, title: r.title })) })),
     weeks: [...byWeek.entries()].map(([ms, list]) => ({ weekStart: new Date(ms), nights: list })),
   };
 }
@@ -527,7 +541,7 @@ export async function syncTeam(teamId: string, now = new Date()): Promise<{ nigh
       data: nights.flatMap((n) =>
         weekly
           .find((w) => w.id === n.teamNightId)!
-          .raids.map((r) => ({ guildId: team.guildId, teamId, raidNightId: n.id, teamRaidId: r.id, instance: r.instance, size: r.size, weekStart: n.weekStart })),
+          .raids.map((r) => ({ guildId: team.guildId, teamId, raidNightId: n.id, teamRaidId: r.id, instance: r.instance, size: r.size, title: r.title, weekStart: n.weekStart })),
       ),
       skipDuplicates: true,
     });
@@ -569,7 +583,7 @@ export interface PostNight {
   startsAt: Date;
   weekly: boolean;
   cancelled: boolean;
-  raids: { instance: string; size: number; cancelled: boolean }[];
+  raids: { instance: string; size: number; title: string | null; cancelled: boolean }[];
   /** Raiders and Trials (counted as in the state's totals) who called out of this night. */
   raidersOut: number;
   trialsOut: number;
@@ -609,7 +623,7 @@ export async function schedulePostState(teamId: string, now = new Date()): Promi
     orderBy: [{ startsAt: "asc" }, { id: "asc" }],
     take: COMING_UP_MAX + 1,
     include: {
-      raids: { where: { removedAt: null }, orderBy: [{ size: "desc" }, { instance: "asc" }, { id: "asc" }] },
+      raids: { where: { removedAt: null }, orderBy: [{ size: "desc" }, { instance: "asc" }, { weekly: { createdAt: "asc" } }, { createdAt: "asc" }, { id: "asc" }] },
       callOuts: { where: { endedAt: null }, select: { teamMemberId: true } },
     },
   });
@@ -619,7 +633,7 @@ export async function schedulePostState(teamId: string, now = new Date()): Promi
     startsAt: n.startsAt,
     weekly: n.teamNightId !== null,
     cancelled: n.cancelledAt !== null,
-    raids: n.raids.map((r) => ({ instance: r.instance, size: r.size, cancelled: r.cancelledAt !== null })),
+    raids: n.raids.map((r) => ({ instance: r.instance, size: r.size, title: r.title, cancelled: r.cancelledAt !== null })),
     raidersOut: outOf(n, "RAIDER"),
     trialsOut: outOf(n, "TRIAL"),
   }));
@@ -752,4 +766,52 @@ export async function retiredRaidsLine(): Promise<string | null> {
   const list = (rows: { instance: string; _count: { _all: number } }[]) =>
     rows.map((r) => `${RETIRED_INSTANCES[r.instance] ?? r.instance} ×${r._count._all}`).join(", ") || "none";
   return `Raids with a retired instance, kept as they are: weekly ${list(weekly)}; dated ${list(dated)}.`;
+}
+
+/**
+ * Renames a weekly raid (null clears it), and the raids it made that haven't
+ * started, so the coming weeks show the new name; started ones keep theirs.
+ */
+export async function setWeeklyRaidTitle(directory: MemberDirectory, actor: Actor, input: { teamRaidId: unknown; title: unknown }): Promise<TeamRaid> {
+  const id = asUuid(input.teamRaidId);
+  const teamId = await teamOf("teamRaid", id);
+  await authorize(directory, actor, "raid.manage", { teamId });
+  const title = cleanRaidTitle(input.title);
+  return audited(actor, async (tx) => {
+    const team = await lockTeamShare(tx, teamId);
+    const weekly = await tx.teamRaid.findUniqueOrThrow({ where: { id } });
+    if (weekly.removedAt) throw new RaidRefused("not_found");
+    if (weekly.title === title) throw new NothingToChange(weekly);
+    const now = new Date();
+    const future = await tx.raid.findMany({ where: { teamRaidId: id, removedAt: null, night: { startsAt: { gt: now } } }, select: { id: true, raidNightId: true } });
+    await lockNights(tx, future.map((r) => r.raidNightId));
+    await tx.raid.updateMany({ where: { id: { in: future.map((r) => r.id) } }, data: { title, version: { increment: 1 } } });
+    const row = await tx.teamRaid.update({ where: { id }, data: { title, version: { increment: 1 } } });
+    // The title is free text, so the audit row says only whether there is one.
+    return { result: row, entry: { action: "raid.weeklyRaid.title", guildId: team.guildId, teamId, targetIds: [id, ...future.map((r) => r.id)], change: { titled: title !== null } } };
+  });
+}
+
+/** A team's weekly nights with their raids, for the setup page: live ones, by weekday and time. */
+export async function weeklyNights(directory: MemberDirectory, actor: Actor, teamIdRaw: unknown) {
+  const teamId = asUuid(teamIdRaw);
+  await authorize(directory, actor, "raid.view", { teamId });
+  const team = await prisma.team.findUnique({ where: { id: teamId }, include: { guild: { select: { timezone: true } } } });
+  if (!team || team.removedAt) throw new RaidRefused("team_removed");
+  const nights = await prisma.teamNight.findMany({
+    where: { teamId, removedAt: null },
+    orderBy: [{ weekday: "asc" }, { hour: "asc" }, { minute: "asc" }],
+    include: { raids: { where: { removedAt: null }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] } },
+  });
+  return {
+    teamId,
+    timezone: team.guild.timezone,
+    nights: nights.map((n) => ({
+      id: n.id,
+      weekday: n.weekday,
+      hour: n.hour,
+      minute: n.minute,
+      raids: raidNames(n.raids).map(({ raid, name }) => ({ id: raid.id, instance: raid.instance, kind: instanceName(raid.instance), size: raid.size, title: raid.title, name })),
+    })),
+  };
 }

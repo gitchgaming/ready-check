@@ -635,6 +635,9 @@ model TeamRaid {
   teamNightId String    @db.Uuid
   instance    String
   size        Int
+  // An officer's name for it ("Main group"); null shows the raid's own name,
+  // numbered when a night has two of it ("Barrow Deeps 1"). Rule raid_title.
+  title       String?
   createdAt   DateTime  @default(now())
   removedAt   DateTime?
   version     Int       @default(1)
@@ -698,6 +701,8 @@ model Raid {
   teamRaidId    String?            @db.Uuid
   instance      String
   size          Int
+  // Copied from its weekly raid when made, and kept in step while it hasn't started.
+  title         String?
   weekStart     DateTime
   createdAt     DateTime           @default(now())
   cancelledAt   DateTime?

@@ -46,3 +46,19 @@ export type NameAnswer = Promise<string | true>;
 export type NameSubmit = (name: string) => NameAnswer;
 export type TeamCall = () => Promise<ChangeResult<SavedTeam>>;
 export type TeamDone = (saved: SavedTeam) => Toast;
+
+// The wizard's raid steps: a team's weekly nights and their raids.
+export type WeeklyRaid = { id: string; instance: string; kind: string; size: number; title: string | null; name: string };
+export type WeeklyNight = { id: string; weekday: number; hour: number; minute: number; raids: WeeklyRaid[] };
+export type RaidChoice = { code: string; name: string; size: number };
+export type WeeklyNights = { teamId: string; timezone: string; nights: WeeklyNight[]; instances: RaidChoice[] };
+
+export const getNights = (teamId: string) => fetchApi<WeeklyNights>(`/api/teams/${teamId}/nights`);
+export const addNightCall = (teamId: string, night: { weekday: number; hour: number; minute: number }) =>
+  sendApi<{ night: { id: string } }>("POST", `/api/teams/${teamId}/nights`, night);
+export const removeNightCall = (nightId: string) => sendApi<{ ok: true }>("DELETE", `/api/nights/${nightId}`);
+export const addRaidCall = (nightId: string, instance: string) =>
+  sendApi<{ raid: { id: string } }>("POST", `/api/nights/${nightId}/raids`, { instance, title: null });
+export const titleRaidCall = (raidId: string, title: string | null) => sendApi<{ ok: true }>("PATCH", `/api/raids/${raidId}`, { title });
+export const removeRaidCall = (raidId: string) => sendApi<{ ok: true }>("DELETE", `/api/raids/${raidId}`);
+export type OnProblem = (words: string) => void;

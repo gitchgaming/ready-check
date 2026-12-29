@@ -28,6 +28,9 @@ const states = (guild: string): State[] => [
   { name: "owner home", who: "owner", path: "/", ready: "Test Guild" },
   { name: "leader setup", who: "leader", path: `/setup?guild=${guild}`, ready: "Guild setup" },
   { name: "owner setup, no guild picked", who: "owner", path: "/setup", ready: "Guild setup" },
+  { name: "leader wizard, roles", who: "leader", path: `/setup?guild=${guild}&step=roles`, ready: "Who runs the guild?" },
+  { name: "leader wizard, raids", who: "leader", path: `/setup?guild=${guild}&step=raids`, ready: "What do you run each night?" },
+  { name: "leader wizard, done", who: "leader", path: `/setup?guild=${guild}&step=done`, ready: "Guild Leader roles" },
   // E6.1: the roster page, on the seed's full Main Raid and its Trials.
   { name: "roster, signed out", path: "/roster", ready: "Sign in with Discord" },
   { name: "officer roster, Main Raid", who: "officer", path: "/roster", ready: "Raiders (34)" },

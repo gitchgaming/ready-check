@@ -1,6 +1,6 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, type Client } from "discord.js";
 import { onChange } from "@ready-check/core/changes.js";
-import { raidLabel } from "@ready-check/core/raidInstances.js";
+import { raidNames } from "@ready-check/core/raidInstances.js";
 import { discordTime, raidTime } from "@ready-check/core/time.js";
 import { forgetSchedulePost, nightExpectsPeople, postedTeams, removedTeamPost, schedulePostState, type PostNight, type SchedulePostState } from "@ready-check/core/raidNights.js";
 
@@ -36,7 +36,7 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 function raidsLine(n: PostNight): string {
   if (n.cancelled) return `**${POST_TEXT.cancelled}**`;
   if (n.raids.length === 0) return POST_TEXT.noRaids;
-  return n.raids.map((r) => (r.cancelled ? `~~${raidLabel(r)}~~ (${POST_TEXT.cancelled.toLowerCase()})` : raidLabel(r))).join(" · ");
+  return raidNames(n.raids).map(({ raid: r, label }) => (r.cancelled ? `~~${label}~~ (${POST_TEXT.cancelled.toLowerCase()})` : label)).join(" · ");
 }
 
 /** The post's text: every time a Discord timestamp, every state in words, nothing that pings. */

@@ -127,7 +127,7 @@ describe("a night's roster at its biggest", () => {
     }));
     const text = rosterText({
       nightId: "n", teamId: "t", teamName: "Abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwx", timezone: "UTC", startsAt: NOW, weekly: true, cancelled: false,
-      raids: [{ instance: "ONY", size: 40, cancelled: false }, { instance: "ONY", size: 40, cancelled: false }, { instance: "HYJAL", size: 20, cancelled: false }],
+      raids: [{ instance: "ONY", size: 40, title: null, cancelled: false }, { instance: "ONY", size: 40, title: null, cancelled: false }, { instance: "HYJAL", size: 20, title: null, cancelled: false }],
       in: people.slice(0, 34), out: people.slice(34),
     });
     expect(text.length).toBeLessThanOrEqual(2000);

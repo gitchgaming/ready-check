@@ -102,6 +102,15 @@ Vite 8 with Tailwind 4, in the bot's own process.
   `fingerprint`, `member.remove`). The setup page's `PATCH /api/guilds/:guildId`
   answers 409 `nights_wont_move` (with `why`, `team`, `date`) when a new
   timezone can't keep a coming night at its local time.
+  `raids.ts` is the setup wizard's raid steps: a team's weekly nights
+  (`GET|POST /api/teams/:teamId/nights`, `DELETE /api/nights/:id`) and
+  their raids (`POST /api/nights/:id/raids`, `PATCH|DELETE /api/raids/:id`,
+  the PATCH setting a title), behind `raid.view` and `raid.manage`, with
+  core's `RaidRefused` codes. The wizard is `/setup?step=` (`setup/Wizard.tsx`,
+  `RaidSteps.tsx`, words in `text.wizard`): guild, roles, team, join
+  requests, then optional raid nights and raids, then a summary; each step
+  is the one-page setup's own part (`InWizard` drops their boxes and
+  numbers), and `/setup` without a step is still that one page.
   `/api/session` names the menu's pages (`pages`: home, roster where
   `roster.view` passes, requests where `join.decide` does, setup) and the
   number `waiting` in those guilds, which every signed-in page shows
@@ -471,7 +480,14 @@ Vite 8 with Tailwind 4, in the bot's own process.
   its one size (`RAID_INSTANCES`: Barrow Deeps 10, Hyjal Summit 20,
   Onyxia's Lair 40), so picking the raid is the whole choice; Vanilla's codes
   are `RETIRED_INSTANCES`, never offered but still named, and boot logs any
-  still stored. Raids are written "Onyxia's Lair (40)" everywhere. Attendance belongs to the night: a night with no raids
+  still stored. Raids are written "Onyxia's Lair (40)" everywhere. A raid may have a
+  title (`TeamRaid.title`, copied to its dated `Raid`s; 1 to 40 characters,
+  rules `team_raid_title`/`raid_title`; the
+  audit row says only `titled`, never the words): "Main group: Barrow Deeps (10)".
+  Untitled raids of one kind on a night are numbered in the order added
+  ("Barrow Deeps 1 (10)", `raidNames`), and a night's raids sort by size,
+  then raid, then the order added. Every time the wizard writes names the
+  guild's zone ("Wednesdays at 8:00 PM CST"). Attendance belongs to the night: a night with no raids
   expects nobody. Night times on a clock change: a time that doesn't exist
   moves forward an hour; one that happens twice takes the first. Changing
   the guild's timezone moves every coming night to keep its local date and

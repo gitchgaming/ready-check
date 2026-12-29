@@ -2,7 +2,7 @@ import { MessageFlags, SlashCommandBuilder, type AutocompleteInteraction, type C
 import { prisma } from "@ready-check/core/db.js";
 import { AccessDenied, authorize, type Actor } from "@ready-check/core/accessControl.js";
 import { featureOn } from "@ready-check/core/features.js";
-import { raidLabel } from "@ready-check/core/raidInstances.js";
+import { raidNames, raidsLine } from "@ready-check/core/raidInstances.js";
 import { raidTime } from "@ready-check/core/time.js";
 import { nightExpectsPeople, type PostNight } from "@ready-check/core/raidNights.js";
 import { NightNotFound, nightRoster, viewSchedule, type NightRoster, type RosterPerson } from "@ready-check/core/nightRoster.js";
@@ -86,12 +86,12 @@ export async function autocomplete(interaction: AutocompleteInteraction): Promis
     where: { teamId: { in: shown.map((t) => t.id) }, removedAt: null, startsAt: { gt: new Date(Date.now() - 24 * 3_600_000) } },
     orderBy: [{ startsAt: "asc" }, { id: "asc" }],
     take: 60,
-    include: { raids: { where: { removedAt: null, cancelledAt: null }, orderBy: [{ size: "desc" }, { instance: "asc" }] } },
+    include: { raids: { where: { removedAt: null, cancelledAt: null }, orderBy: [{ size: "desc" }, { instance: "asc" }, { weekly: { createdAt: "asc" } }, { createdAt: "asc" }, { id: "asc" }] } },
   });
   const several = shown.length > 1;
   const choices = nights.map((n) => {
     const team = shown.find((t) => t.id === n.teamId)!;
-    const raids = n.cancelledAt ? SCHEDULE_TEXT.cancelled : n.raids.map(raidLabel).join(", ") || SCHEDULE_TEXT.noRaids;
+    const raids = n.cancelledAt ? SCHEDULE_TEXT.cancelled : raidsLine(n.raids, ", ") || SCHEDULE_TEXT.noRaids;
     return { name: clip(`${several ? `${team.name} · ` : ""}${nightLabel(n.startsAt, tz ?? team.timezone)} · ${raids}`), value: n.id };
   });
   await interaction.respond(choices.filter((c) => c.name.toLowerCase().includes(typed)).slice(0, 25));
@@ -106,7 +106,7 @@ export function scheduleText(view: NonNullable<Awaited<ReturnType<typeof viewSch
   const people = state.raiders + state.trials;
   for (const n of nights) {
     const out = n.raidersOut + n.trialsOut;
-    const raids = n.cancelled ? `**${SCHEDULE_TEXT.cancelled}**` : n.raids.length ? n.raids.map((r) => (r.cancelled ? `~~${raidLabel(r)}~~` : raidLabel(r))).join(" · ") : SCHEDULE_TEXT.noRaids;
+    const raids = n.cancelled ? `**${SCHEDULE_TEXT.cancelled}**` : n.raids.length ? raidNames(n.raids).map(({ raid: r, label }) => (r.cancelled ? `~~${label}~~` : label)).join(" · ") : SCHEDULE_TEXT.noRaids;
     const parts = [raidTime(n.startsAt), raids];
     if (nightExpectsPeople(n)) {
       parts.push(SCHEDULE_TEXT.count(people - out, out));
@@ -126,7 +126,7 @@ export function rosterText(r: NightRoster): string {
   const expects = !r.cancelled && r.raids.some((x) => !x.cancelled);
   if (r.cancelled) lines.push(`**${SCHEDULE_TEXT.cancelled}**`);
   else if (r.raids.length === 0) lines.push(SCHEDULE_TEXT.noRaids);
-  else lines.push(r.raids.map((x) => (x.cancelled ? `~~${raidLabel(x)}~~ (${SCHEDULE_TEXT.cancelled.toLowerCase()})` : raidLabel(x))).join(" · "));
+  else lines.push(raidNames(r.raids).map(({ raid: x, label }) => (x.cancelled ? `~~${label}~~ (${SCHEDULE_TEXT.cancelled.toLowerCase()})` : label)).join(" · "));
   if (expects) {
     const roles = (["TANK", "HEALER", "DAMAGE"] as const).map((role) => [role, r.in.filter((p) => p.role === role)] as const);
     lines.push(SCHEDULE_TEXT.summary(r.in.length, roles.filter(([, ps]) => ps.length).map(([role, ps]) => `${ps.length} ${SCHEDULE_TEXT.roles[role][ps.length === 1 ? 0 : 1]}`).join(", ")));

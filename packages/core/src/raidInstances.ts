@@ -37,8 +37,37 @@ export const isRaidSize = (raw: unknown): raw is RaidSize => typeof raw === "num
 /** The one size an instance runs at. */
 export const instanceSize = (instance: RaidInstance): RaidSize => RAID_INSTANCES[instance].size;
 
-/** "Onyxia's Lair (40)": how both doors name a raid, so the size never reads as part of the name. */
-export function raidLabel(raid: { instance: string; size: number }): string {
-  const name = isInstance(raid.instance) ? RAID_INSTANCES[raid.instance].name : (RETIRED_INSTANCES[raid.instance] ?? raid.instance);
-  return `${name} (${raid.size})`;
+/** An instance code's name, retired codes included. */
+export const instanceName = (instance: string) => (isInstance(instance) ? RAID_INSTANCES[instance].name : (RETIRED_INSTANCES[instance] ?? instance));
+
+/**
+ * "Onyxia's Lair (40)": how both doors name a raid, so the size never reads as
+ * part of the name. With a title, "Main group: Barrow Deeps (10)"; `number`
+ * tells two untitled raids of one kind on a night apart ("Barrow Deeps 2 (10)").
+ */
+export function raidLabel(raid: { instance: string; size: number; title?: string | null }, number?: number): string {
+  const name = instanceName(raid.instance);
+  if (raid.title) return `${raid.title}: ${name} (${raid.size})`;
+  return `${name}${number ? ` ${number}` : ""} (${raid.size})`;
 }
+
+/**
+ * One night's raids, each with the name both doors show: its title, or the
+ * raid's own name, numbered in the order given when the night has more than
+ * one untitled raid of that kind ("Barrow Deeps 1", "Barrow Deeps 2").
+ */
+export function raidNames<R extends { instance: string; size: number; title?: string | null }>(raids: readonly R[]): { raid: R; name: string; label: string }[] {
+  const untitled = (r: R) => !r.title;
+  const counts = new Map<string, number>();
+  for (const r of raids) if (untitled(r)) counts.set(r.instance, (counts.get(r.instance) ?? 0) + 1);
+  const seen = new Map<string, number>();
+  return raids.map((raid) => {
+    const n = untitled(raid) && (counts.get(raid.instance) ?? 0) > 1 ? (seen.set(raid.instance, (seen.get(raid.instance) ?? 0) + 1), seen.get(raid.instance)!) : undefined;
+    const name = raid.title ?? `${instanceName(raid.instance)}${n ? ` ${n}` : ""}`;
+    return { raid, name, label: raidLabel(raid, n) };
+  });
+}
+
+/** A night's raids as one line: "Barrow Deeps 1 (10) · Barrow Deeps 2 (10)". */
+export const raidsLine = (raids: readonly { instance: string; size: number; title?: string | null }[], join = " · ") =>
+  raidNames(raids).map((r) => r.label).join(join);

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useRef, type ReactNode } from "react";
 import { dangerClass, secondaryClass } from "../App.js";
 import type { ApiResult, SetupData } from "../session.js";
 import { text } from "../text.js";
@@ -12,7 +12,18 @@ const T = text.setup;
 export type Server = SetupData["servers"][number];
 
 
+/** In the wizard a step's parts sit under the wizard's own heading: no box, and no number in their titles. */
+export const InWizard = createContext(false);
+
 export function Step({ title, children }: { title: string; children: ReactNode }) {
+  const bare = useContext(InWizard);
+  if (bare)
+    return (
+      <section className="flex flex-col gap-3">
+        <h3 className="text-base font-semibold text-zinc-200">{title.replace(/^\d+\.\s*/, "")}</h3>
+        {children}
+      </section>
+    );
   return (
     <section className="flex flex-col gap-3 rounded-lg border border-zinc-700 p-4">
       <h3 className="text-lg font-semibold">{title}</h3>
