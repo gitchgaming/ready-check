@@ -38,8 +38,8 @@ const echo = (name: string): Command => ({
 });
 
 describe("routeInteraction: commands", () => {
-  it("registers /site, /join, /raidlead, /roster, /attendance, /schedule, /timezone and /profile while the views are rebuilt (D5, E3, E6.2, piece 6)", () => {
-    expect(commands.map((c) => c.data.name)).toEqual(["site", "join", "raidlead", "roster", "attendance", "schedule", "timezone", "profile"]);
+  it("registers /site, /join, /raidlead, /roster, /attendance, /schedule, /timezone, /profile and /howitworks while the views are rebuilt (D5, E3, E6.2, piece 6)", () => {
+    expect(commands.map((c) => c.data.name)).toEqual(["site", "join", "raidlead", "roster", "attendance", "schedule", "timezone", "profile", "howitworks"]);
   });
 
   it("sends a slash command and its autocomplete to the command", async () => {
@@ -56,7 +56,7 @@ describe("routeInteraction: commands", () => {
 
   it("ignores unknown commands, and autocomplete for commands without it", async () => {
     const { client, guild } = setup();
-    const run = fakeChatInput({ commandName: "howitworks", guild });
+    const run = fakeChatInput({ commandName: "callout", guild });
     await routeInteraction(run, client);
     expect(run.replies).toHaveLength(0);
 

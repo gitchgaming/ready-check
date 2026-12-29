@@ -638,9 +638,9 @@ export async function schedulePostState(teamId: string, now = new Date()): Promi
 /** Whether a night expects anyone: it isn't cancelled and holds a raid that isn't. A night with no raids expects nobody. */
 export const nightExpectsPeople = (n: PostNight): boolean => !n.cancelled && n.raids.some((r) => !r.cancelled);
 
-/** Live teams with a schedule post, for the bot's redraws. */
+/** Teams with a schedule post, for the bot's redraws (a removed one's post is redrawn once to say so, then forgotten). */
 export async function postedTeams(guildId?: string): Promise<string[]> {
-  const teams = await prisma.team.findMany({ where: { removedAt: null, messageId: { not: null }, ...(guildId ? { guildId } : {}) }, select: { id: true } });
+  const teams = await prisma.team.findMany({ where: { messageId: { not: null }, ...(guildId ? { guildId } : {}) }, select: { id: true } });
   return teams.map((t) => t.id);
 }
 
@@ -666,4 +666,11 @@ export async function recordSchedulePost(
 /** Forgets a post that's gone from Discord (deleted by hand), so redraws stop trying. Only if it's still that message. */
 export async function forgetSchedulePost(teamId: string, messageId: string): Promise<void> {
   await prisma.team.updateMany({ where: { id: teamId, messageId }, data: { channelId: null, messageId: null } });
+}
+
+/** Where a removed team's schedule post is, so the bot can say so once; undefined for a live team or one with no post. */
+export async function removedTeamPost(teamId: string): Promise<{ channelId: string; messageId: string; serverId: string; teamName: string } | undefined> {
+  const team = await prisma.team.findUnique({ where: { id: teamId }, include: { guild: { select: { serverId: true } } } });
+  if (!team?.removedAt || !team.channelId || !team.messageId) return undefined;
+  return { channelId: team.channelId, messageId: team.messageId, serverId: team.guild.serverId, teamName: team.name };
 }

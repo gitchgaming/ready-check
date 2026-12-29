@@ -184,3 +184,20 @@ describe("/raidlead team post", () => {
     await vi.waitFor(async () => expect((await prisma.team.findUniqueOrThrow({ where: { id: team.id } })).messageId).toBeNull());
   });
 });
+
+describe("a removed team's post", () => {
+  it("says the team was removed, drops its button, and stops redrawing", async () => {
+    await cmd("team", "post");
+    stop = startSchedulePosts(client, 0);
+    await schedulePostsIdle();
+    await prisma.team.update({ where: { id: team.id }, data: { removedAt: new Date() } });
+    // A change in the guild queues the redraw (any record event will do).
+    const { announce } = await import("@ready-check/core/changes.js");
+    announce({ kind: "record", action: "team.remove", guildId: guild.id, targetIds: [team.id] } as never);
+    await schedulePostsIdle();
+    const last = here.sent[0]!.payloads.at(-1) as { content: string; components: unknown[] };
+    expect(last.content).toBe("## Main Raid: raid schedule\nThis team was removed, so this schedule no longer updates.");
+    expect(last.components).toEqual([]);
+    expect((await prisma.team.findUniqueOrThrow({ where: { id: team.id } })).messageId).toBeNull();
+  });
+});

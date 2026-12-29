@@ -2,7 +2,7 @@ import { ActionRowBuilder, ButtonBuilder, ButtonStyle, type Client } from "disco
 import { onChange } from "@ready-check/core/changes.js";
 import { raidLabel } from "@ready-check/core/raidInstances.js";
 import { discordTime, raidTime } from "@ready-check/core/time.js";
-import { forgetSchedulePost, nightExpectsPeople, postedTeams, schedulePostState, type PostNight, type SchedulePostState } from "@ready-check/core/raidNights.js";
+import { forgetSchedulePost, nightExpectsPeople, postedTeams, removedTeamPost, schedulePostState, type PostNight, type SchedulePostState } from "@ready-check/core/raidNights.js";
 
 // Piece 5: each team's schedule post (/raidlead team post), with Next Up and
 // Coming Up. It names nobody, only counts, so no ghost or forgotten person
@@ -27,8 +27,9 @@ export const POST_TEXT = {
   inLine: (raiders: number, trials: number, out: number) =>
     raiders + trials + out === 0 ? "Nobody on the team yet." : `${plural(raiders, "Raider")} and ${plural(trials, "Trial")} in${out ? ` · ${out} out` : ""}`,
   inShort: (n: number, out: number) => `${n} in${out ? `, ${out} out` : ""}`,
-  footer: "-# Raiders and Trials are in unless they call out. Status calls you out of Next Up, or back in; /attendance covers every night.",
+  footer: "-# Raiders and Trials are in unless they call out. Status calls you out of Next Up, or back in; /attendance covers every night, and /howitworks explains the rest.",
   status: "Status",
+  removed: (team: string) => `## ${team}: raid schedule\nThis team was removed, so this schedule no longer updates.`,
 } as const;
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -86,7 +87,8 @@ interface Editable {
 
 async function redraw(client: Client, teamId: string): Promise<void> {
   const state = await schedulePostState(teamId);
-  if (!state?.channelId || !state.messageId) return;
+  if (!state) return sayRemoved(client, teamId);
+  if (!state.channelId || !state.messageId) return;
   const payload = drawSchedulePost(state);
   const key = `${state.messageId}:${payload.content}`;
   if (drawn.get(teamId) === key) return;
@@ -101,6 +103,19 @@ async function redraw(client: Client, teamId: string): Promise<void> {
   if (!message) return;
   await message.edit(payload);
   drawn.set(teamId, key);
+}
+
+/** A removed team's post says so, without its button, once; then it's forgotten. */
+async function sayRemoved(client: Client, teamId: string): Promise<void> {
+  const gone = await removedTeamPost(teamId);
+  if (!gone) return;
+  const channel = (await client.channels.fetch(gone.channelId).catch(() => null)) as unknown as Editable | null;
+  if (channel && "messages" in channel && channel.guildId === gone.serverId) {
+    const message = await channel.messages.fetch(gone.messageId).catch(() => null);
+    await message?.edit({ content: POST_TEXT.removed(gone.teamName), components: [], allowedMentions: { parse: [] } });
+  }
+  await forgetSchedulePost(teamId, gone.messageId);
+  drawn.delete(teamId);
 }
 
 /** Queues one redraw of a team's post: changes within REDRAW_MS make one edit, one team at a time. */
