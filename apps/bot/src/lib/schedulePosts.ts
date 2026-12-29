@@ -1,4 +1,4 @@
-import type { Client } from "discord.js";
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, type Client } from "discord.js";
 import { onChange } from "@ready-check/core/changes.js";
 import { raidLabel } from "@ready-check/core/raidInstances.js";
 import { discordTime, raidTime } from "@ready-check/core/time.js";
@@ -24,10 +24,11 @@ export const POST_TEXT = {
   nobody: "No raids planned, so nobody is expected.",
   cancelled: "Cancelled",
   oneOff: "one-off",
-  inLine: (raiders: number, trials: number) =>
-    raiders + trials === 0 ? "Nobody on the team yet." : `${plural(raiders, "Raider")} and ${plural(trials, "Trial")} in`,
-  inShort: (n: number) => `${n} in`,
-  footer: "-# Raiders and Trials are in unless they call out.",
+  inLine: (raiders: number, trials: number, out: number) =>
+    raiders + trials + out === 0 ? "Nobody on the team yet." : `${plural(raiders, "Raider")} and ${plural(trials, "Trial")} in${out ? ` · ${out} out` : ""}`,
+  inShort: (n: number, out: number) => `${n} in${out ? `, ${out} out` : ""}`,
+  footer: "-# Raiders and Trials are in unless they call out. Status calls you out of Next Up, or back in; /attendance covers every night.",
+  status: "Status",
 } as const;
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -39,25 +40,30 @@ function raidsLine(n: PostNight): string {
 }
 
 /** The post's text: every time a Discord timestamp, every state in words, nothing that pings. */
-export function drawSchedulePost(s: SchedulePostState): { content: string; allowedMentions: { parse: [] } } {
+/** The post's one button: the person's own status for Next Up (interactions/attendance.ts). */
+export const statusId = (teamId: string) => `rc-att:status:${teamId}`;
+
+export function drawSchedulePost(s: SchedulePostState): { content: string; components: ActionRowBuilder<ButtonBuilder>[]; allowedMentions: { parse: [] } } {
   const lines = [POST_TEXT.title(s.teamName)];
   const people = s.raiders + s.trials;
+  const outOf = (n: PostNight) => n.raidersOut + n.trialsOut;
   if (!s.next) lines.push(POST_TEXT.nothing);
   else {
     const n = s.next;
     lines.push(POST_TEXT.nextUp, `**${raidTime(n.startsAt)}** (${discordTime(n.startsAt, "R")})${n.weekly ? "" : ` · ${POST_TEXT.oneOff}`}`, raidsLine(n));
-    lines.push(nightExpectsPeople(n) ? POST_TEXT.inLine(s.raiders, s.trials) : n.cancelled ? "" : POST_TEXT.nobody);
+    lines.push(nightExpectsPeople(n) ? POST_TEXT.inLine(s.raiders - n.raidersOut, s.trials - n.trialsOut, outOf(n)) : n.cancelled ? "" : POST_TEXT.nobody);
   }
   if (s.coming.length) {
     lines.push(POST_TEXT.comingUp);
     for (const n of s.coming) {
-      const count = nightExpectsPeople(n) ? ` · ${POST_TEXT.inShort(people)}` : "";
+      const count = nightExpectsPeople(n) ? ` · ${POST_TEXT.inShort(people - outOf(n), outOf(n))}` : "";
       lines.push(`- ${raidTime(n.startsAt)}${n.weekly ? "" : ` (${POST_TEXT.oneOff})`} · ${raidsLine(n)}${count}`);
     }
   }
   lines.push(POST_TEXT.footer);
   const content = lines.filter((l) => l !== "").join("\n");
-  return { content: content.length > 2000 ? `${content.slice(0, 1990)}\n…` : content, allowedMentions: { parse: [] } };
+  const components = [new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId(statusId(s.teamId)).setLabel(POST_TEXT.status).setStyle(ButtonStyle.Primary))];
+  return { content: content.length > 2000 ? `${content.slice(0, 1990)}\n…` : content, components, allowedMentions: { parse: [] } };
 }
 
 // ---------------------------------------------------------------- redraws, batched per team

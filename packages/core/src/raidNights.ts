@@ -102,7 +102,7 @@ function cleanRaid(instance: unknown, size: unknown): { instance: string; size: 
 
 // ---------------------------------------------------------------- locks
 
-async function lockTeamShare(tx: Tx, teamId: string) {
+export async function lockTeamShare(tx: Tx, teamId: string) {
   const team = await tx.team.findUnique({ where: { id: teamId }, include: { guild: true } });
   if (!team) throw new RaidRefused("not_found");
   await lockGuildShare(tx, team.guildId);
@@ -568,6 +568,9 @@ export interface PostNight {
   weekly: boolean;
   cancelled: boolean;
   raids: { instance: string; size: number; cancelled: boolean }[];
+  /** Raiders and Trials (counted as in the state's totals) who called out of this night. */
+  raidersOut: number;
+  trialsOut: number;
 }
 
 export interface SchedulePostState {
@@ -593,24 +596,30 @@ export interface SchedulePostState {
 export async function schedulePostState(teamId: string, now = new Date()): Promise<SchedulePostState | undefined> {
   const team = await prisma.team.findUnique({ where: { id: teamId }, include: { guild: { select: { name: true, serverId: true } } } });
   if (!team || team.removedAt) return undefined;
-  const placed = await prisma.teamMember.groupBy({
-    by: ["type"],
-    where: { teamId, endedAt: null, person: { forgottenAt: null, guildMembers: { some: { guildId: team.guildId, status: "APPROVED" } } } },
-    _count: { _all: true },
+  const placed = await prisma.teamMember.findMany({
+    where: { teamId, endedAt: null, type: { in: ["RAIDER", "TRIAL"] }, person: { forgottenAt: null, guildMembers: { some: { guildId: team.guildId, status: "APPROVED" } } } },
+    select: { id: true, type: true },
   });
-  const count = (t: string) => placed.find((p) => p.type === t)?._count._all ?? 0;
+  const typeOf = new Map(placed.map((p) => [p.id, p.type]));
+  const count = (t: string) => placed.filter((p) => p.type === t).length;
   const nights = await prisma.raidNight.findMany({
     where: { teamId, removedAt: null, startsAt: { gt: new Date(now.getTime() - POST_GRACE_HOURS * 3_600_000) } },
     orderBy: [{ startsAt: "asc" }, { id: "asc" }],
     take: COMING_UP_MAX + 1,
-    include: { raids: { where: { removedAt: null }, orderBy: [{ size: "desc" }, { instance: "asc" }, { id: "asc" }] } },
+    include: {
+      raids: { where: { removedAt: null }, orderBy: [{ size: "desc" }, { instance: "asc" }, { id: "asc" }] },
+      callOuts: { where: { endedAt: null }, select: { teamMemberId: true } },
+    },
   });
+  const outOf = (n: (typeof nights)[number], t: string) => n.callOuts.filter((c) => typeOf.get(c.teamMemberId) === t).length;
   const shaped: PostNight[] = nights.map((n) => ({
     id: n.id,
     startsAt: n.startsAt,
     weekly: n.teamNightId !== null,
     cancelled: n.cancelledAt !== null,
     raids: n.raids.map((r) => ({ instance: r.instance, size: r.size, cancelled: r.cancelledAt !== null })),
+    raidersOut: outOf(n, "RAIDER"),
+    trialsOut: outOf(n, "TRIAL"),
   }));
   return {
     teamId,

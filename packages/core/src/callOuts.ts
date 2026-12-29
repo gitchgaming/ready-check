@@ -1,0 +1,166 @@
+import { prisma } from "./db.js";
+import { actingPerson, authorize, type Actor, type MemberDirectory } from "./accessControl.js";
+import type { Tx } from "./audit.js";
+import { lockPersonCharacters } from "./characters.js";
+import { audited, NothingToChange, TeamRemoved } from "./teams.js";
+import { lockTeamShare } from "./raidNights.js";
+
+// Piece 6: call-outs. Raiders and Trials are in for every raid night unless
+// they call out; one call-out covers every raid that night. A raider calls
+// out (or comes back in) for themselves, until the night starts, on a night
+// that isn't cancelled and holds a raid that isn't (a night with no raids
+// expects nobody). Freelancers don't call out: they'll sign up instead.
+// Undo sets the state it names, never toggles, so pressing it twice is safe.
+// Locks: guild row FOR SHARE, the team FOR SHARE, the person, the night FOR
+// SHARE (cancelling and moving take it FOR UPDATE), then the call-out.
+
+export const ATTENDANCE_REFUSALS = {
+  not_found: "That raid night doesn't exist any more.",
+  started: "That night has started, so it can't change now. Tell an officer.",
+  cancelled: "That night is cancelled, so there's nothing to call out of.",
+  no_raids: "That night has no raids planned, so nobody is expected.",
+  not_on_team: "You're not a Raider or Trial on that team, so there's nothing to call out of.",
+  team_removed: "That team has been removed.",
+} as const;
+export type AttendanceRefusalCode = keyof typeof ATTENDANCE_REFUSALS;
+
+export class AttendanceRefused extends Error {
+  constructor(readonly code: AttendanceRefusalCode) {
+    super(ATTENDANCE_REFUSALS[code]);
+    this.name = "AttendanceRefused";
+  }
+}
+
+export function attendanceRefusal(err: unknown): AttendanceRefusalCode | undefined {
+  if (err instanceof AttendanceRefused) return err.code;
+  if (err instanceof TeamRemoved) return "team_removed";
+  return undefined;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const asUuid = (id: unknown): string => (typeof id === "string" && UUID.test(id) ? id : "00000000-0000-0000-0000-000000000000");
+
+export interface AttendanceResult {
+  nightId: string;
+  teamId: string;
+  teamName: string;
+  startsAt: Date;
+  out: boolean;
+  /** False when they were already in that state (no audit row). */
+  changed: boolean;
+}
+
+/** The active Raider or Trial place a person holds on a team, if any. */
+const placeOf = (tx: Tx | typeof prisma, teamId: string, personId: string) =>
+  tx.teamMember.findFirst({ where: { teamId, personId, endedAt: null, type: { in: ["RAIDER", "TRIAL"] } } });
+
+/**
+ * Calls the actor out of a night (out true), back in (false), or the other
+ * way round from where they are ("toggle", decided under the locks).
+ * signup.own on the night's team.
+ */
+export async function setAttendance(directory: MemberDirectory, actor: Actor, input: { raidNightId: unknown; out: boolean | "toggle" }): Promise<AttendanceResult> {
+  const id = asUuid(input.raidNightId);
+  const found = await prisma.raidNight.findUnique({ where: { id }, select: { teamId: true } });
+  if (!found) throw new AttendanceRefused("not_found");
+  const person = actingPerson(actor);
+  await authorize(directory, actor, "signup.own", { teamId: found.teamId });
+  if (!person) throw new AttendanceRefused("not_on_team");
+  return audited(actor, async (tx) => {
+    const team = await lockTeamShare(tx, found.teamId);
+    await lockPersonCharacters(tx, person.id);
+    const rows = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "RaidNight" WHERE "id" = ${id}::uuid FOR SHARE`;
+    if (rows.length === 0) throw new AttendanceRefused("not_found");
+    const night = await tx.raidNight.findUniqueOrThrow({ where: { id }, include: { raids: { where: { removedAt: null, cancelledAt: null } } } });
+    if (night.removedAt) throw new AttendanceRefused("not_found");
+    const place = await placeOf(tx, team.id, person.id);
+    if (!place) throw new AttendanceRefused("not_on_team");
+    const live = await tx.callOut.findFirst({ where: { raidNightId: id, teamMemberId: place.id, endedAt: null } });
+    const out = input.out === "toggle" ? !live : input.out === true;
+    const result = (changed: boolean): AttendanceResult => ({ nightId: id, teamId: team.id, teamName: team.name, startsAt: night.startsAt, out, changed });
+    if (Boolean(live) === out) throw new NothingToChange(result(false));
+    if (night.startsAt <= new Date()) throw new AttendanceRefused("started");
+    // Coming back in is always allowed before the night starts; calling out needs something to miss.
+    if (out && night.cancelledAt) throw new AttendanceRefused("cancelled");
+    if (out && night.raids.length === 0) throw new AttendanceRefused("no_raids");
+    if (out) {
+      const row = await tx.callOut.create({ data: { guildId: team.guildId, teamId: team.id, raidNightId: id, teamMemberId: place.id, personId: person.id } });
+      return { result: result(true), entry: { action: "attendance.out", guildId: team.guildId, teamId: team.id, subjectIds: [person.id], targetIds: [id, row.id] } };
+    }
+    await tx.callOut.update({ where: { id: live!.id }, data: { endedAt: new Date() } });
+    return { result: result(true), entry: { action: "attendance.in", guildId: team.guildId, teamId: team.id, subjectIds: [person.id], targetIds: [id, live!.id] } };
+  });
+}
+
+export interface MyNight {
+  id: string;
+  startsAt: Date;
+  weekly: boolean;
+  cancelled: boolean;
+  raids: { instance: string; size: number; cancelled: boolean }[];
+  out: boolean;
+}
+
+export interface MyTeam {
+  teamId: string;
+  teamName: string;
+  timezone: string;
+  type: "RAIDER" | "TRIAL";
+  nights: MyNight[];
+}
+
+/** How many nights the personal view lists per team. */
+export const MY_NIGHTS_MAX = 20;
+
+/**
+ * The actor's own coming nights, for each team in the server's guilds where
+ * they're a Raider or Trial (signup.own on each), nights that haven't
+ * started, soonest first.
+ */
+export async function myAttendance(directory: MemberDirectory, actor: Actor, input: { serverId: string; teamId?: unknown }): Promise<MyTeam[]> {
+  const person = actingPerson(actor);
+  if (!person) return [];
+  const places = await prisma.teamMember.findMany({
+    where: {
+      personId: person.id,
+      endedAt: null,
+      type: { in: ["RAIDER", "TRIAL"] },
+      team: { removedAt: null, guild: { serverId: input.serverId }, ...(input.teamId !== undefined ? { id: asUuid(input.teamId) } : {}) },
+    },
+    include: { team: { include: { guild: { select: { timezone: true } } } } },
+    orderBy: [{ team: { createdAt: "asc" } }, { teamId: "asc" }],
+  });
+  const now = new Date();
+  const out: MyTeam[] = [];
+  for (const place of places) {
+    try {
+      await authorize(directory, actor, "signup.own", { teamId: place.teamId });
+    } catch {
+      continue;
+    }
+    const nights = await prisma.raidNight.findMany({
+      where: { teamId: place.teamId, removedAt: null, startsAt: { gt: now } },
+      orderBy: [{ startsAt: "asc" }, { id: "asc" }],
+      take: MY_NIGHTS_MAX,
+      include: {
+        raids: { where: { removedAt: null }, orderBy: [{ size: "desc" }, { instance: "asc" }, { id: "asc" }] },
+        callOuts: { where: { teamMemberId: place.id, endedAt: null }, select: { id: true } },
+      },
+    });
+    out.push({
+      teamId: place.teamId,
+      teamName: place.team.name,
+      timezone: place.team.guild.timezone,
+      type: place.type as "RAIDER" | "TRIAL",
+      nights: nights.map((n) => ({
+        id: n.id,
+        startsAt: n.startsAt,
+        weekly: n.teamNightId !== null,
+        cancelled: n.cancelledAt !== null,
+        raids: n.raids.map((r) => ({ instance: r.instance, size: r.size, cancelled: r.cancelledAt !== null })),
+        out: n.callOuts.length > 0,
+      })),
+    });
+  }
+  return out;
+}

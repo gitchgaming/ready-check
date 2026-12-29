@@ -168,6 +168,8 @@ export const AGENT_REFUSED: readonly Action[] = [
   "freelancer.manage",
   // Who's on a team, and Undo of it, stays with a person (feature 4).
   "roster.manage",
+  // Calling out of a night, or coming back in, is a person's own choice (piece 6).
+  "signup.own",
   // Asking to join, or taking it back, is a person's own choice (E3).
   "join.request",
   "join.withdraw",
@@ -210,7 +212,7 @@ export interface GuildStanding {
   cacheReady: boolean;
 }
 
-function actingPerson(actor: Actor): ActorPerson | undefined {
+export function actingPerson(actor: Actor): ActorPerson | undefined {
   if (actor.kind === "person") return actor.person;
   if (actor.kind === "agent") return actor.officer;
   return undefined;

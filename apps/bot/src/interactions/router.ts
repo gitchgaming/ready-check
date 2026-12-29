@@ -2,6 +2,7 @@ import { ContainerBuilder, MessageFlags, TextDisplayBuilder, type Client, type I
 import { commands, type Command } from "../commands/index.js";
 import * as join from "../commands/join.js";
 import * as roster from "../commands/roster.js";
+import * as attendance from "../commands/attendance.js";
 import { handleRequest } from "./joinRequests.js";
 import { REQ_LIST_PREFIX, handleRequestsList } from "./requestsList.js";
 import { REQ_PREFIX, outcomeNotices } from "../lib/joinPosts.js";
@@ -67,6 +68,12 @@ export async function routeInteraction(
     // /raidlead requests' Previous, Next, Refresh and guild dropdown (E6.4).
     if (interaction.isMessageComponent() && interaction.customId.startsWith(REQ_LIST_PREFIX)) {
       await handleRequestsList(interaction);
+      return;
+    }
+
+    // The schedule post's Status button and the call-outs' Undo (piece 6).
+    if (interaction.isButton() && interaction.customId.startsWith(attendance.ATT_PREFIX)) {
+      await attendance.handleComponent(interaction);
       return;
     }
 

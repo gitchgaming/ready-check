@@ -118,6 +118,7 @@ model Guild {
   teamRaids       TeamRaid[]
   raidNights      RaidNight[]
   raids           Raid[]
+  callOuts        CallOut[]
 
   @@unique([serverId, name])
 }
@@ -222,6 +223,7 @@ model Team {
   weeklyRaids      TeamRaid[]
   raidNights       RaidNight[]
   raids            Raid[]
+  callOuts         CallOut[]
 
   // Live teams' names are unique per guild ignoring capitals, even in a race.
   @@unique([guildId, nameKey], map: "team_name_key", where: raw("\"removedAt\" IS NULL"))
@@ -290,6 +292,7 @@ model TeamMember {
   addedBy    Person?           @relation("addedBy", fields: [addedById], references: [id], onDelete: Restrict)
   endedBy    Person?           @relation("endedBy", fields: [endedById], references: [id])
   characters RosterCharacter[]
+  callOuts   CallOut[]
 
   // The target of RosterCharacter's same-person link.
   @@unique([id, teamId, personId])
@@ -673,6 +676,7 @@ model RaidNight {
   raids  Raid[]     @relation("raidNight")
   // The targets of Raid's same-team and same-week links.
   inWeek Raid[]     @relation("raidWeek")
+  callOuts CallOut[]
 
   @@unique([teamNightId, date])
   @@unique([teamId, startsAt], map: "raid_night_live_key", where: raw("\"removedAt\" IS NULL"))
@@ -710,4 +714,32 @@ model Raid {
   @@unique([teamRaidId, weekStart])
   @@index([raidNightId])
   @@index([teamId, weekStart])
+}
+
+// Piece 6: a call-out. Raiders and Trials are in for every raid night unless
+// they call out, and one call-out covers every raid that night (attendance
+// belongs to the night). It points at the place (TeamMember), so it covers
+// every character, and only counts while that place is active. endedAt set
+// means they came back in; rows are kept as history. At most one live
+// call-out per place and night (call_out_live_key). The night and the place
+// are the same team's: both links carry teamId, and the place's carries the
+// person too.
+model CallOut {
+  id           String    @id @default(uuid()) @db.Uuid
+  guildId      String    @db.Uuid
+  teamId       String    @db.Uuid
+  raidNightId  String    @db.Uuid
+  teamMemberId String    @db.Uuid
+  personId     String    @db.Uuid
+  createdAt    DateTime  @default(now())
+  endedAt      DateTime?
+
+  guild Guild      @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  team  Team       @relation(fields: [teamId, guildId], references: [id, guildId], onDelete: Cascade)
+  night RaidNight  @relation(fields: [raidNightId, teamId], references: [id, teamId], onDelete: Cascade)
+  place TeamMember @relation(fields: [teamMemberId, teamId, personId], references: [id, teamId, personId], onDelete: Cascade)
+
+  @@unique([raidNightId, teamMemberId], map: "call_out_live_key", where: raw("\"endedAt\" IS NULL"))
+  @@index([raidNightId])
+  @@index([personId])
 }
