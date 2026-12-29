@@ -413,8 +413,9 @@ Vite 8 with Tailwind 4, in the bot's own process.
   so changing one needs a restart; missing means off. Off, core refuses what would make a new one
   (`FeatureOff`, code `feature_off`, worded the same on both doors), and both
   doors hide it (the site reads them from `/api/session`'s `features`,
-  `siteFeatures()`). Once on, a switch stays on, so turning one off over data
-  that has it is only a boot warning (`featureChecks.ts`), never a stop.
+  `siteFeatures()`). A switch is meant to go only from off to on, and nothing
+  handles turning one back off: off over data that has it just hides it
+  again, with a boot warning (`featureChecks.ts`), never a stop.
   Tests and the browser tests run with all four on (`vitest.config.ts`,
   `playwright.config.ts`); each switch's own tests turn it off with
   `setFeatures`. Any new way to make someone a Freelancer calls
