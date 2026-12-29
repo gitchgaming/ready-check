@@ -6,10 +6,11 @@ import { rosterText } from "../../src/commands/schedule.js";
 import { routeInteraction } from "../../src/interactions/router.js";
 import { markMembersCached, resetMembersCached } from "../../src/lib/memberDirectory.js";
 import { fakeAutocomplete, fakeButton, fakeChatInput, fakeClient, fakeGuild, fakeMember, fakeRole, type FakeGuild } from "../../../../test/discord.js";
+import { weeklyNight } from "../raidSetup.js";
 import { makeCharacter, makeForeverTeam, makeGuild, makeGuildMember, makeGuildRole, makePerson, makeRosterCharacter, makeTeamMember, resetForever } from "../../../../test/forever.js";
 
-// Piece 6 in Discord: /schedule and a night's roster, /timezone, and
-// /raidlead attendance with its Undo.
+// Piece 6 in Discord: /schedule and a night's roster, and /timezone.
+// Officers change someone's attendance on the site since /raidlead went.
 
 const SERVER = "300000000000000001";
 const OFFICER = "310000000000000002";
@@ -68,10 +69,7 @@ beforeEach(async () => {
   });
   client = fakeClient({ guilds: [server as never] });
   markMembersCached(SERVER);
-  await cmd("raidlead", { day: "1", time: "7:00 PM" }, OFFICER, "add", "nights");
-  const monday = (await pick("raidlead", "night", OFFICER, "add", "raid")).find((c) => c.name === "Every Monday 7:00 PM")!.value;
-  await cmd("raidlead", { instance: "ONY", night: monday }, OFFICER, "add", "raid");
-  await cmd("raidlead", { instance: "BARROW", night: monday }, OFFICER, "add", "raid");
+  await weeklyNight(client, OFFICER, team.id, 1, 19, 0, ["ONY", "BARROW"]);
 });
 afterEach(() => vi.useRealTimers());
 
@@ -151,25 +149,12 @@ describe("/timezone", () => {
   });
 });
 
-describe("/raidlead attendance", () => {
-  it("lets an officer call someone out, even after the night starts, with an Undo", async () => {
-    const members = await pick("raidlead", "member", OFFICER, "attendance");
-    expect(members.map((m) => m.name)).toEqual(["Anduin Light · Priest", "Grom Shield · Warrior", "Jaina Frost · Mage · Trial"]);
-    const healer = members[0]!.value;
-    const night = (await pick("raidlead", "night", OFFICER, "attendance"))[0]!.value;
-    vi.setSystemTime(new Date("2027-01-05T02:00:00Z"));
-    const out = await cmd("raidlead", { member: healer, night, state: "out" }, OFFICER, "attendance");
-    expect(said(out).content).toBe(`❌ Anduin Light is out for **<t:${TONIGHT}:F>**.`);
-    const undo = said(out).components![0]!.toJSON().components[0]!.custom_id;
-    expect(undo).toBe(`rc-att:of:${night}:${healer}:in`);
-    const back = await run(fakeButton(undo, as(OFFICER)));
-    expect(said(back).content).toBe(`✅ Anduin Light is back in for **<t:${TONIGHT}:F>**.`);
-    // A raider pressing an officer's Undo is refused.
-    const raider = await run(fakeButton(undo.replace(/:in$/, ":out"), as(TANK)));
-    expect(said(raider).content).toBe("Only officers and guild leaders can change someone's attendance.");
-  });
-
-  it("shows no names to a raider's picker", async () => {
-    expect(await pick("raidlead", "member", TANK, "attendance")).toEqual([]);
+describe("the officers' call-out Undo from /raidlead attendance", () => {
+  it("is retired with the command, and changes nothing", async () => {
+    const night = await tonight();
+    const member = (await prisma.teamMember.findFirstOrThrow({ where: { teamId: team.id } })).id;
+    const old = await run(fakeButton(`rc-att:of:${night}:${member}:out`, as(OFFICER)));
+    expect(said(old).content).toMatch(/website|retired|replaced|no longer/i);
+    expect(await prisma.callOut.count()).toBe(0);
   });
 });

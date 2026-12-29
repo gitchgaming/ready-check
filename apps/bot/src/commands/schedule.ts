@@ -9,7 +9,7 @@ import { NightNotFound, nightRoster, viewSchedule, type NightRoster, type Roster
 import { personFor } from "../lib/people.js";
 import { CLASS_NAME } from "../lib/rosterView.js";
 import { directoryOf } from "./join.js";
-import { nightLabel, serverTeams, type ServerTeam } from "./raidleadNights.js";
+import { nightLabel, serverTeams, type ServerTeam } from "../lib/serverTeams.js";
 
 // Piece 6: /schedule, privately: a team's coming nights with their raids,
 // how many are in, and the viewer's own status; with a night, that night's

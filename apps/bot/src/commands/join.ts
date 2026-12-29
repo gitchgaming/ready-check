@@ -473,7 +473,7 @@ let directoryFor = (interaction: BaseInteraction): MemberDirectory => memberDire
 export function setJoinDirectory(fn: (interaction: BaseInteraction) => MemberDirectory): void {
   directoryFor = fn;
 }
-/** The directory /join and /raidlead check access with. */
+/** The directory /join and the officers' buttons check access with. */
 export const directoryOf = (interaction: BaseInteraction): MemberDirectory => directoryFor(interaction);
 
 const actorFor = async (interaction: BaseInteraction): Promise<Actor> => ({ kind: "person", person: await personFor(interaction.user) });

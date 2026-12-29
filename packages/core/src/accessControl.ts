@@ -88,7 +88,7 @@ export const ACTION_RULES = {
   "join.request": "visitor",
   // E3: taking back your own pending request; names the guild and the person.
   "join.withdraw": "self",
-  // E3: posting a Join button in a channel (/raidlead join-post); writes nothing.
+  // E3: posting a Join button in a channel (the site's Discord posts); writes nothing.
   "join.post": { atLeast: "OFFICER" },
   "guild.view": { atLeast: "MEMBER" },
   // E6: officers only until E10 opens rosters to members on the site and in Discord at once.

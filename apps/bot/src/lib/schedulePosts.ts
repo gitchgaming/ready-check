@@ -4,7 +4,7 @@ import { raidNames } from "@ready-check/core/raidInstances.js";
 import { discordTime, raidTime } from "@ready-check/core/time.js";
 import { forgetSchedulePost, nightExpectsPeople, postedTeams, removedTeamPost, schedulePostState, type PostNight, type SchedulePostState } from "@ready-check/core/raidNights.js";
 
-// Piece 5: each team's schedule post (/raidlead team post), with Next Up and
+// Piece 5: each team's schedule post (its channel is chosen on the site), with Next Up and
 // Coming Up. It names nobody, only counts, so no ghost or forgotten person
 // can show. Redraws are batched per team: a burst of changes waits
 // REDRAW_MS and makes one edit, and an edit that wouldn't change the text
@@ -19,7 +19,7 @@ export const POST_TEXT = {
   title: (team: string) => `## ${team}: raid schedule`,
   nextUp: "### Next up",
   comingUp: "### Coming up",
-  nothing: "No raid nights coming up yet. Officers add them with /raidlead nights add.",
+  nothing: "No raid nights coming up yet. Officers add them on the website.",
   noRaids: "No raids planned",
   cancelled: "Cancelled",
   offNight: "Off-night raid · opt-in",

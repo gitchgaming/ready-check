@@ -447,7 +447,7 @@ export const text = {
       previewButton: "Ask to join",
     },
     whatsNext: "What's next",
-    nextJoinPost: "Post the Ask to join button in Discord with /raidlead join-post, so people can ask to join.",
+    nextJoinPost: "Choose where the Ask to join button is posted in the Discord posts step, so people can ask to join.",
     nextRaids: "Add or change raid nights and raids any time on this page.",
     // The raid steps.
     team: "Team",

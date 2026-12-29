@@ -3,7 +3,6 @@ import { prisma } from "@ready-check/core/db.js";
 import { resetJoinAttempts } from "@ready-check/core/joins.js";
 import type { Guild, Person } from "@ready-check/core/generated/prisma/client.js";
 import * as join from "../../src/commands/join.js";
-import * as raidlead from "../../src/commands/raidlead.js";
 import { routeInteraction, RETIRED_VIEW_REPLY } from "../../src/interactions/router.js";
 import { makeGuild, makeGuildMember, makeGuildRole, makePerson, resetForever } from "../../../../test/forever.js";
 import { fakeButton, fakeChannel, fakeChatInput, fakeClient, fakeGuild, fakeModalSubmit, fakeSelect, flattenComponents, payloadText } from "../../../../test/discord.js";
@@ -163,56 +162,6 @@ describe("/join", () => {
     await makeGuild({ serverId: SERVER, name: "Second" });
     const view = await stepOneFor();
     expect(ids(view).filter((i) => i.startsWith(`${join.PREFIX}go:`))).toHaveLength(2);
-  });
-});
-
-describe("/raidlead join-post", () => {
-  it("lets officers post a Join button with no pings, and refuses others", async () => {
-    const channel = fakeChannel();
-    const run = fakeChatInput({ commandName: "raidlead", subcommand: "join-post", userId: OFFICER, guild: discordGuild as never, channel });
-    await raidlead.execute(run, fakeClient());
-    expect(run.replies[0]).toMatchObject({ content: `${raidlead.TEXT.posted}\n${raidlead.TEXT.noOfficerChannel}` });
-    const post = channel.sent[0]!.payloads[0] as { allowedMentions: unknown };
-    expect(post.allowedMentions).toEqual({ parse: [] });
-    expect(ids(post)).toEqual([`${join.PREFIX}start:${guild.id}`]);
-
-    const refused = fakeChatInput({ commandName: "raidlead", subcommand: "join-post", userId: USER, guild: discordGuild as never, channel });
-    await raidlead.execute(refused, fakeClient());
-    expect(refused.replies[0]).toMatchObject({ content: raidlead.TEXT.notOfficer });
-  });
-});
-
-describe("/raidlead join-post's words", () => {
-  const post = async (options: Record<string, unknown> = {}) => {
-    const channel = fakeChannel();
-    const run = fakeChatInput({ commandName: "raidlead", subcommand: "join-post", userId: OFFICER, guild: discordGuild as never, channel, options });
-    await raidlead.execute(run, fakeClient());
-    return { run, channel, text: channel.sent[0] ? payloadText(channel.sent[0].payloads[0] as never) : "" };
-  };
-
-  it("says what the post is for and what people are joining", async () => {
-    const { text } = await post();
-    expect(text).toContain("## Join Ascend");
-    expect(text).toContain("Ascend keeps its raid roster on Ready Check.");
-    expect(text).toContain("Raider or a Freelancer");
-    expect(text).not.toContain("Trial");
-  });
-
-  it("shows the officer's optional message, and nothing pings", async () => {
-    const { channel, text } = await post({ message: "Recruiting **healers** for Tuesday nights. <@123>" });
-    expect(text).toContain("Recruiting **healers** for Tuesday nights.");
-    expect((channel.sent[0]!.payloads[0] as { allowedMentions: unknown }).allowedMentions).toEqual({ parse: [] });
-  });
-
-  it("refuses a message with hidden characters, posting nothing", async () => {
-    const { run, channel } = await post({ message: "Hi\u202Ethere" });
-    expect(run.replies[0]).toMatchObject({ content: raidlead.TEXT.badMessage });
-    expect(channel.sent).toHaveLength(0);
-  });
-
-  it("registers the message as optional, at most 500 characters", () => {
-    const sub = raidlead.data.toJSON().options![0] as { options: { name: string; required?: boolean; max_length?: number }[] };
-    expect(sub.options.find((o) => o.name === "message")).toMatchObject({ required: false, max_length: 500 });
   });
 });
 

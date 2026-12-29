@@ -6,9 +6,10 @@ and guild leader roles, teams of Raiders, Trials and Free Lancers, and each
 player's characters. The plan is the "Forever raiding: attendance and
 roster rework" doc (linked from `docs/future-features.md`). Phase 0 removed
 today's raid commands and views (C4); the rebuilt bot has `/site` (a
-link to the website), `/join`, `/raidlead` (join post, requests, raid
-nights and raids, the schedule post, officers' call-outs), `/roster`,
-`/attendance`, `/schedule`, `/timezone`, `/profile` and `/howitworks`.
+link to the website), `/join`, `/roster`, `/attendance`, `/schedule`,
+`/timezone`, `/profile` and `/howitworks`. Officers' work (requests, raid
+nights and raids, the Discord posts, someone else's call-out) is on the
+site; `/raidlead` went once the site took over each of its jobs.
 Production keeps its last release until a new one.
 
 ## Stack and commands
@@ -143,40 +144,32 @@ Vite 8 with Tailwind 4, in the bot's own process.
   list: `/site` (`site.ts`, D5: a private link to the site's front page),
   `/join` (`join.ts`, E3: asking to join a guild in two private steps; its
   draft lives in its custom ids, `rc-join:<action>:<guildId>:<state>`, so
-  a restart never loses it), `/raidlead` (`raidlead.ts`: the officers'
-  commands: `join-post`, which posts an Ask to join button that
-  says what the post is for, with an optional `message` from the officer,
-  and `requests`, E6.4's queue of join requests privately for officers,
-  `interactions/requestsList.ts`, drawn by `lib/requestsView.ts` in the
-  site's words and order, 7 a page; its buttons are
-  `rc-reqlist:<prev|next|refresh|guild>:<guildId>:<page>`, and its Approve
-  and Decline are E4's ids marked `:list:<page>`, so their forms redraw
-  the list instead of the post)
-  and `/roster` (`roster.ts`, E6.2, with feature 4's Manage button: a private
+  a restart never loses it; `joinPost` draws the Ask to join post the
+  bot keeps where officers chose) and `/roster` (`roster.ts`, E6.2, with feature 4's Manage button: a private
   message, `interactions/manage.ts` drawn by `lib/manageView.ts`, ids
   `rc-mg:<action>:<id>:<version or page>[:<state>]`, parsed strictly; the
   site's words, a test checks; a team's roster privately for
   officers, drawn by `lib/rosterView.ts` in the site's words and order,
   paged by text length; Previous, Next, Refresh and a team dropdown,
   `rc-roster:<prev|next|refresh|team>:<teamId>:<page>`, rerun core on every
-  press); the raid commands of pieces 4 to 6: `/raidlead nights|raid|weeks|team post`
-  (`raidleadNights.ts`) and `/raidlead attendance` (`raidleadAttendance.ts`,
-  an officer's call-out for someone, with Undo `rc-att:of:<nightId>:<teamMemberId>:<in|out>`),
-  `/attendance` (`attendance.ts`: a raider's coming nights, `night:` toggles
-  one; the post's Status button `rc-att:status:<teamId>` and Undo
-  `rc-att:set:<nightId>:<in|out>`, which sets the state it names),
+  press); `/attendance` (`attendance.ts`: a raider's coming nights, `night:` toggles
+  one; the post's Status button `rc-att:status:<teamId>`, which signs up
+  for an off-night, and Undos `rc-att:set:<nightId>:<in|out>` and
+  `rc-att:su:<nightId>:<on|off>`, which set the state they name),
   `/schedule` (`schedule.ts`: a team's nights, or with `night:` its roster),
   `/timezone`, `/profile` (fix a character's name or specs) and
   `/howitworks` (its lines follow the switches) everywhere, and on staging
-  `/ghosts` (`ghosts.ts`). A `team` option shows only while several teams is on.
+  `/ghosts` (`ghosts.ts`). A `team` option shows only while several teams is on;
+  `lib/serverTeams.ts` lists a server's teams for those pickers.
 - `apps/bot/src/interactions/router.ts` — routes slash commands and
   autocomplete by command name (`index.ts` only sets up the client). Every
   button, select or form gets `RETIRED_VIEW_REPLY` privately (the old
   views' posts are still in channels), except `/join`'s (`rc-join:` ids),
-  `/roster`'s (`rc-roster:`), `/raidlead requests`' (`rc-reqlist:`) and the
-  officers' Approve and Decline (`rc-req:` ids, `interactions/joinRequests.ts`,
-  E4; parsed strictly, the `:list:<page>` mark included) and the call-outs'
-  buttons (`rc-att:`, `commands/attendance.ts`). It also puts a person's waiting
+  `/roster`'s (`rc-roster:`), the officers' Approve and Decline (`rc-req:`
+  ids, `interactions/joinRequests.ts`, E4; parsed strictly) and the
+  call-outs' buttons (`rc-att:`, `commands/attendance.ts`). `/raidlead`'s
+  old buttons (`rc-reqlist:`, `rc-req:` ids marked `:list:`, `rc-att:of:`)
+  get the retired reply. It also puts a person's waiting
   join outcomes on their next private `reply` (`carryOutcomes`).
 - `packages/core/` — `prisma/` (schema and migrations) and, in `src/`, `db.ts`,
   `accessControl.ts`, `audit.ts`, `guildRoles.ts`, `guilds.ts` (D5:
@@ -429,13 +422,9 @@ Vite 8 with Tailwind 4, in the bot's own process.
   every check. Up to 20 teams fit Discord's 40 components; above that,
   teams are chosen on the site. The post changes only from core's
   announcement; `rc-req:approve-free:` (old posts) says it was replaced.
-  From `/raidlead requests` (E6.4) the same buttons and forms carry
-  `:list:<page>`: a stale press, a refused submit and a decision redraw
-  the list (`update`, then a private `followUp` for a refusal), and the
-  post redraws itself from the announcement. The mark never skips a
-  check; the guild comes from the request's row and must be the
-  interaction's server, and the list's result line comes only from
-  core's answer.
+  The line after a decision comes only from core's answer, in the site's
+  words (`lib/requestsView.ts`, which a test checks). Discord's requests
+  list (E6.4) went with `/raidlead`; officers use the Requests page.
 - **Add and Take off, with Undo** (feature 4 slice 1,
   `/mnt/project-files/rework/e6-5-manage-people-contract.md`). `TeamMember`,
   `GuildFreelancer` and `GuildMember` carry an integer `version` that every
@@ -519,10 +508,9 @@ Vite 8 with Tailwind 4, in the bot's own process.
   raids don't move on the site in the first release (`moveRaid` and
   `moveRaidToDay` stay in core, unexposed). The post keeps a night in Next
   Up until it ends.
-- **The schedule post** (piece 5, `/raidlead team post`, `lib/schedulePosts.ts`).
-  One per team (`Team.channelId`, `messageId`, audited as `team.post`;
-  posting again moves it and deletes the old one). Next Up (still Next Up
-  for `POST_GRACE_HOURS` after it starts) and Coming Up (`COMING_UP_MAX`
+- **The schedule post** (piece 5, `lib/schedulePosts.ts`). One per team
+  (`Team.channelId`, `messageId`), posted where officers chose (Discord
+  posts, below). Next Up (until the night ends) and Coming Up (`COMING_UP_MAX`
   nights): each night's raids, cancelled in words, and "N Raiders and M
   Trials in · K out". It names nobody, so no ghost or forgotten person can
   show, and has one Status button. Counts are `countedPlaces`: active
@@ -541,7 +529,8 @@ Vite 8 with Tailwind 4, in the bot's own process.
   posted again, since the channel stays chosen; choosing none stops it.
   The Ask to join post's message is in `Guild.joinMessage` and only in
   `AuditText` (`guild.joinPost`), and a new message alone is an edit.
-  `/raidlead team post` and `join-post` still work.
+  The bot's tests choose channels and add nights through core, as the
+  site does (`apps/bot/test/raidSetup.ts`).
 - **Call-outs** (piece 6, `callOuts.ts`). Raiders and Trials are in unless
   they call out (`CallOut`, one live row per place and night, ended rows
   kept); one call-out covers every raid that night, and it points at the

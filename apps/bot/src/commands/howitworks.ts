@@ -10,9 +10,9 @@ export const HOW_TEXT = {
   label: "-# **READY CHECK · HOW IT WORKS**",
   title: "## You're in unless you call out",
   intro:
-    "Raiders and Trials on a team are in for every raid night. A night can hold more than one raid, such as Onyxia's Lair (40) and Barrow Deeps (10), and one call-out covers every raid that night. You can call out until the night starts, and come back in if plans change.",
+    "Raiders and Trials on a team are in for every raid night. A night can hold more than one raid, such as Onyxia's Lair (40) and Barrow Deeps (10), and one call-out covers every raid that night. You can call out until the night starts, and come back in if plans change. Off-night raids are different: they're opt-in, you sign up for them, and they never count for attendance.",
   postLabel: "-# **ON THE SCHEDULE POST**",
-  post: "**Status** calls you out of Next Up, or back in. Only you see the answer, and its **Undo** switches it back. The post shows how many are in for each night and updates itself.",
+  post: "**Status** calls you out of Next Up, or back in (or signs you up, when Next Up is an off-night raid). Only you see the answer, and its **Undo** switches it back. The post shows how many are in for each night and updates itself.",
   commandsLabel: "-# **COMMANDS** · only you see the replies",
   commands: [
     "`/attendance` your coming nights; add `night:` to call out of one, or come back in",
@@ -26,7 +26,7 @@ export const HOW_TEXT = {
   freelancers: "Freelancers belong to the guild, not one team. Signing up for nights comes later.",
   alts: "Adding alts with `/profile` comes later.",
   times: "-# Times in messages already show in your own timezone. Pickers can't, so they use the one you set with `/timezone`, or else the guild's.",
-  officers: "-# Officers plan nights and raids with `/raidlead nights` and `/raidlead raid`, post the schedule with `/raidlead team post`, and fix someone's attendance with `/raidlead attendance`.",
+  officers: "-# Officers plan raid nights and off-night raids, choose where Ready Check posts, decide join requests and fix someone's attendance on the website: `/site` links to it.",
 } as const;
 
 export const data = new SlashCommandBuilder().setName("howitworks").setDescription("Privately see how Ready Check works: raid nights, calling out, and every command");

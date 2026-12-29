@@ -7,7 +7,6 @@ import type { RosterEntry } from "@ready-check/core/teams.js";
 import * as bot from "../../src/lib/approvePicker.js";
 import { rosterMessage } from "../../src/lib/rosterView.js";
 import { TEXT as JOIN_TEXT, joinPost, redrawnJoinPost } from "../../src/commands/join.js";
-import { requestText, type ListRequest } from "../../src/lib/requestsView.js";
 import { buttonLabels, payloadText } from "../../../../test/discord.js";
 
 const TEAMS = [{ id: "00000000-0000-4000-8000-000000000001", name: "Main Raid" }];
@@ -80,14 +79,9 @@ describe("words that follow the Freelancers switch", () => {
   });
 
   it("requests don't say Raider or Freelancer while Freelancers are off", () => {
-    const r = { memberId: "00000000-0000-4000-8000-000000000009", personId: "p", discordId: "950000000000000001", displayName: "Asker", commitment: "EVERY_RAID",
-      requestedAt: new Date(1_767_000_000_000), requestedAtMs: 1_767_000_000_000, note: null, post: null, isTest: false, mayDecide: true, member: null,
-      characters: [{ id: "c", firstName: "Maelis", lastName: "Hopeful", class: "DRUID", main: "Restoration", off: null }] } as ListRequest;
     setFeatures({ freelancers: false });
-    expect(requestText(r)).not.toContain("Wants to join");
     expect(payloadText(draw() as never)).not.toContain("Wants to join");
     setFeatures({ freelancers: true });
-    expect(requestText(r)).toContain("Wants to join as Raider");
     expect(payloadText(draw() as never)).toContain("Wants to join as Freelancer");
   });
 });

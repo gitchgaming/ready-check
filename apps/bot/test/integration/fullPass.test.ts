@@ -15,6 +15,7 @@ import { routeInteraction } from "../../src/interactions/router.js";
 import { joinPostsIdle, resetJoinPosts, startJoinPosts } from "../../src/lib/joinPosts.js";
 import { resetSchedulePosts, schedulePostsIdle, startSchedulePosts } from "../../src/lib/schedulePosts.js";
 import { makePerson, resetForever } from "../../../../test/forever.js";
+import { postSchedule, weeklyNight } from "../raidSetup.js";
 import { buttonId, fakeAutocomplete, fakeButton, fakeChannel, fakeChatInput, fakeClient, fakeGuild, payloadText, type FakeChannel } from "../../../../test/discord.js";
 import { FakeDirectory } from "../../../../packages/core/test/integration/access/directory.js";
 import { FakeSiteDirectory } from "../../../web/test/siteDirectory.js";
@@ -127,11 +128,9 @@ describe("the whole stack, every switch off", () => {
     expect(await prisma.teamMember.count({ where: { teamId: team.id, personId: lyra.id, endedAt: null } })).toBe(1);
 
     // A Monday night with Onyxia's Lair (40) and Barrow Deeps (10), then the schedule post.
-    await cmd("raidlead", { day: "1", time: "7:00 PM" }, OFFICER, "add", "nights");
-    const night = (await pick("raidlead", "night", OFFICER, "add", "raid")).find((c) => c.name === "Every Monday 7:00 PM")!.value;
-    expect(said(await cmd("raidlead", { instance: "ONY", night }, OFFICER, "add", "raid"))).toMatch(/Onyxia's Lair \(40\)/);
-    await cmd("raidlead", { instance: "BARROW", night }, OFFICER, "add", "raid");
-    expect(said(await cmd("raidlead", {}, OFFICER, "post", "team"))).toMatch(/^Posted Ascend's raid schedule here/);
+    // Officers do this on the site since /raidlead went.
+    await weeklyNight(directory, OFFICER, team.id, 1, 19, 0, ["ONY", "BARROW"]);
+    await postSchedule(client, OFFICER, team.id, SCHEDULE, directory);
     expect(post()).toContain("Onyxia's Lair (40) · Barrow Deeps (10)\n1 Raider and 0 Trials in");
 
     // Lyra calls out with Status, sees it on /schedule and the night's roster, and the post follows.

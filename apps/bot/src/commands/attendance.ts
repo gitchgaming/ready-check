@@ -16,10 +16,9 @@ import { featureOn } from "@ready-check/core/features.js";
 import { raidsLine } from "@ready-check/core/raidInstances.js";
 import { raidTime, zoneAbbrev } from "@ready-check/core/time.js";
 import { schedulePostState } from "@ready-check/core/raidNights.js";
-import { ATTENDANCE_REFUSALS, attendanceRefusal, myAttendance, setAttendance, setAttendanceFor, setSignUp, type AttendanceResult, type SignUpResult, type MyNight, type MyTeam } from "@ready-check/core/callOuts.js";
+import { ATTENDANCE_REFUSALS, attendanceRefusal, myAttendance, setAttendance, setSignUp, type AttendanceResult, type SignUpResult, type MyNight, type MyTeam } from "@ready-check/core/callOuts.js";
 import { personFor } from "../lib/people.js";
 import { directoryOf } from "./join.js";
-import { bothHere, officerConfirmation, officerRefusalText } from "./raidleadAttendance.js";
 
 // Piece 6: call-outs in Discord. The schedule post's Status button calls the
 // presser out of Next Up, or back in; /attendance lists their coming nights
@@ -217,19 +216,6 @@ export async function handleComponent(interaction: ButtonInteraction): Promise<v
       if (!(await nightHere(interaction.guildId, id))) return void (await interaction.reply({ content: ATT_TEXT.notHere, ...privately }));
       const result = await setSignUp(directory, actor, { raidNightId: id, on: state === "on" });
       return void (await interaction.update({ content: signUpConfirmation(result), components: [signUpUndoRow(result)], allowedMentions: { parse: [] } }));
-    }
-    if (action === "of" && id && state && (extra === "in" || extra === "out")) {
-      // An officer's Undo: state is the place, extra the state to set.
-      if (!(await bothHere(interaction.guildId, id, state))) return void (await interaction.reply({ content: ATT_TEXT.notHere, ...privately }));
-      try {
-        const result = await setAttendanceFor(directory, actor, { raidNightId: id, teamMemberId: state, out: extra === "out" });
-        const shown = await officerConfirmation(result, state);
-        return void (await interaction.update({ content: shown.content, components: shown.components.length ? shown.components : [], allowedMentions: { parse: [] } }));
-      } catch (err) {
-        const text = officerRefusalText(err);
-        if (!text) throw err;
-        return void (await interaction.reply({ content: text, ...privately }));
-      }
     }
     await interaction.reply({ content: ATT_TEXT.wentWrong, ...privately });
   } catch (err) {

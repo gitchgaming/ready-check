@@ -6,6 +6,7 @@ import { routeInteraction } from "../../src/interactions/router.js";
 import { markMembersCached, resetMembersCached } from "../../src/lib/memberDirectory.js";
 import { resetSchedulePosts, schedulePostsIdle, startSchedulePosts } from "../../src/lib/schedulePosts.js";
 import { fakeAutocomplete, fakeButton, fakeChannel, fakeChatInput, fakeClient, fakeGuild, fakeMember, fakeRole, type FakeChannel, type FakeGuild } from "../../../../test/discord.js";
+import { postSchedule, weeklyNight } from "../raidSetup.js";
 import { makeForeverTeam, makeGuild, makeGuildMember, makeGuildRole, makePerson, makeTeamMember, resetForever } from "../../../../test/forever.js";
 
 // Piece 6 in Discord: the post's Status button, /attendance and Undo, with
@@ -32,8 +33,6 @@ async function run<T>(i: T): Promise<T> {
   await routeInteraction(i as never, client as never, commands());
   return i;
 }
-const raidlead = (group: string | undefined, subcommand: string, options: Record<string, unknown> = {}) =>
-  run(fakeChatInput({ commandName: "raidlead", group, subcommand, options, ...as(OFFICER) }));
 const attendance = (options: Record<string, unknown> = {}, userId = RAIDER) => run(fakeChatInput({ commandName: "attendance", options, ...as(userId) }));
 const press = (customId: string, userId = RAIDER) => run(fakeButton(customId, as(userId)));
 type Said = { content?: string; components?: { toJSON(): { components: { custom_id: string; label: string }[] } }[] };
@@ -71,11 +70,7 @@ beforeEach(async () => {
   here = fakeChannel("400000000000000001", { guildId: SERVER });
   client = fakeClient({ guilds: [server as never], channels: [here] });
   markMembersCached(SERVER);
-  await raidlead("nights", "add", { day: "1", time: "7:00 PM" });
-  const nights = await run(fakeAutocomplete({ commandName: "raidlead", group: "raid", subcommand: "add", focused: "night", options: { night: "" }, ...as(OFFICER) }));
-  const monday = nights.responses.at(-1)!.find((c) => c.name === "Every Monday 7:00 PM")!.value;
-  await raidlead("raid", "add", { instance: "ONY", night: monday });
-  await raidlead("raid", "add", { instance: "BARROW", night: monday });
+  await weeklyNight(client, OFFICER, team.id, 1, 19, 0, ["ONY", "BARROW"]);
 });
 afterEach(() => {
   stop?.();
@@ -86,7 +81,7 @@ afterEach(() => {
 
 describe("call-outs in Discord", () => {
   it("Status on the post calls a raider out of Next Up, privately with Undo, and the post's counts follow", async () => {
-    await raidlead("team", "post");
+    await postSchedule(client, OFFICER, team.id, here.id);
     stop = startSchedulePosts(client, 0);
     expect(postText()).toContain("1 Raider and 1 Trial in");
     const status = buttons(here.sent.at(-1)!.payloads[0] as Said);

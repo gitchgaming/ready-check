@@ -4,7 +4,6 @@ import * as join from "../commands/join.js";
 import * as roster from "../commands/roster.js";
 import * as attendance from "../commands/attendance.js";
 import { handleRequest } from "./joinRequests.js";
-import { REQ_LIST_PREFIX, handleRequestsList } from "./requestsList.js";
 import { REQ_PREFIX, outcomeNotices } from "../lib/joinPosts.js";
 import { waitingNotices } from "../lib/personNotices.js";
 import { MANAGE_PREFIX } from "../lib/manageView.js";
@@ -59,20 +58,16 @@ export async function routeInteraction(
       return;
     }
 
-    // The officers' Approve and Decline, and their forms (E4).
-    if ((interaction.isMessageComponent() || interaction.isModalSubmit()) && interaction.customId.startsWith(REQ_PREFIX)) {
+    // The officers' Approve and Decline, and their forms (E4). Those from the
+    // old /raidlead requests list (marked :list:) are retired with it.
+    if ((interaction.isMessageComponent() || interaction.isModalSubmit()) && interaction.customId.startsWith(REQ_PREFIX) && !interaction.customId.includes(":list:")) {
       await handleRequest(interaction);
       return;
     }
 
-    // /raidlead requests' Previous, Next, Refresh and guild dropdown (E6.4).
-    if (interaction.isMessageComponent() && interaction.customId.startsWith(REQ_LIST_PREFIX)) {
-      await handleRequestsList(interaction);
-      return;
-    }
-
-    // The schedule post's Status button and the call-outs' Undo (piece 6).
-    if (interaction.isButton() && interaction.customId.startsWith(attendance.ATT_PREFIX)) {
+    // The schedule post's Status button and the call-outs' Undo (piece 6). An
+    // officer's Undo from /raidlead attendance (rc-att:of:) went with it.
+    if (interaction.isButton() && interaction.customId.startsWith(attendance.ATT_PREFIX) && !interaction.customId.startsWith(`${attendance.ATT_PREFIX}of:`)) {
       await attendance.handleComponent(interaction);
       return;
     }

@@ -38,8 +38,8 @@ const echo = (name: string): Command => ({
 });
 
 describe("routeInteraction: commands", () => {
-  it("registers /site, /join, /raidlead, /roster, /attendance, /schedule, /timezone, /profile and /howitworks while the views are rebuilt (D5, E3, E6.2, piece 6)", () => {
-    expect(commands.map((c) => c.data.name)).toEqual(["site", "join", "raidlead", "roster", "attendance", "schedule", "timezone", "profile", "howitworks"]);
+  it("registers /site, /join, /roster, /attendance, /schedule, /timezone, /profile and /howitworks; /raidlead went to the site", () => {
+    expect(commands.map((c) => c.data.name)).toEqual(["site", "join", "roster", "attendance", "schedule", "timezone", "profile", "howitworks"]);
   });
 
   it("sends a slash command and its autocomplete to the command", async () => {
@@ -78,6 +78,10 @@ describe("routeInteraction: components from retired views", () => {
     "teamdelete:confirm:team-1",
     "raidlead:cancel:raid-1:1",
     "raidlead:att:raid-1:u-bob:out",
+    // /raidlead's own, retired with it: the requests list, its Approve, and an officer's call-out Undo.
+    "rc-reqlist:next:00000000-0000-4000-8000-000000000001:0",
+    "rc-req:approve:00000000-0000-4000-8000-000000000001:1767000000000:list:0",
+    "rc-att:of:00000000-0000-4000-8000-000000000001:00000000-0000-4000-8000-000000000002:out",
     "something:else",
   ];
   const OLD_SELECTS = ["attendance:pub:team-1", "attendance:help:team-1", "attendance:cal:team-1:0"];

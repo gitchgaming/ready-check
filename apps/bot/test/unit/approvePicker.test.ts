@@ -133,7 +133,7 @@ describe("the message", () => {
     const teams = Array.from({ length: n }, (_, i) => team(i + 1));
     const ids = teams.map((t) => t.id);
     for (const pick of [now("TRIAL", []), now("FREE_LANCER", ids), now("FREE_LANCER", [ids[0]!]), later("RAIDER"), later("FREE_LANCER")]) {
-      const view = draw(pick, teams, { list: { page: 999 }, notice: "A notice" });
+      const view = draw(pick, teams, { notice: "A notice" });
       expect(flattenComponents(view).length).toBeLessThanOrEqual(40);
       for (const b of buttonLabels(view)) expect(b.id.length).toBeLessThanOrEqual(100);
       expect(buttonLabels(view).filter((b) => /Team \d/.test(b.label))).toHaveLength(pick.mode === "now" ? n : 0);
@@ -143,7 +143,7 @@ describe("the message", () => {
   it("the built message at 20 teams on Pick now is 40 components, Discord's limit, with the Which teams label", () => {
     const teams = Array.from({ length: 20 }, (_, i) => team(i + 1));
     expect(flattenComponents(draw(now("FREE_LANCER", teams.map((t) => t.id)), teams)).length).toBe(40);
-    // A notice and the list's mark add words, never components.
+    // A notice adds words, never components.
     const noticed = draw(now("FREE_LANCER", teams.map((t) => t.id)), teams, { notice: "Someone changed the teams. Pick again." });
     expect(flattenComponents(noticed).length).toBeLessThanOrEqual(40);
   });
@@ -174,13 +174,12 @@ describe("the message", () => {
 describe("the ids", () => {
   it("carry the pick, so every tap redraws from the id alone", () => {
     const pick = now("FREE_LANCER", [AZ[0]!, AZ[2]!]);
-    const view = draw(pick, TEAMS, { list: { page: 3 } });
+    const view = draw(pick, TEAMS);
     for (const b of buttonLabels(view)) {
       expect(b.id.startsWith("rc-req:c"), b.id).toBe(true);
       const parsed = bot.parsePickerId(b.id)!;
       expect(parsed, b.id).toBeDefined();
       expect(parsed.old).toBeUndefined();
-      expect(parsed.list).toEqual({ page: 3 });
       expect(parsed.fp).toBe(bot.fingerprint(TEAMS));
       expect(bot.decodeState(parsed.state, TEAMS)!.teams.sort()).toEqual(pick.teams.sort());
     }

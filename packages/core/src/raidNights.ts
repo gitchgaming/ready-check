@@ -708,8 +708,9 @@ export async function postedTeams(guildId?: string): Promise<string[]> {
 }
 
 /**
- * Records where a team's schedule post now is (an officer's /raidlead team
- * post, raid.manage). Returns the old post's place, which the bot deletes.
+ * Records where a team's schedule post now is, for an officer who posted it
+ * by hand (raid.manage; /raidlead team post did, and only tests do now).
+ * Returns the old post's place, which the bot deletes.
  */
 export async function recordSchedulePost(
   directory: MemberDirectory,

@@ -8,7 +8,7 @@ import { listNames } from "./words.js";
 // later: Approve's private picker on Discord, one message that redraws as
 // the officer taps. What's picked lives in every button's id, so a restart
 // never loses it:
-//   rc-req:c<tap>:<memberId>:<requestedAt ms>:<state>:<fingerprint>[:list:<page>]
+//   rc-req:c<tap>:<memberId>:<requestedAt ms>:<state>:<fingerprint>
 // <tap> is r, t or f (a place), p (Pick now), l (Decide later), 0-19 (a
 // team), ok (Approve) or x (Cancel). <state> is the place letter, the mode
 // (n for Pick now, l for Decide later; upper case once the officer chose it),
@@ -214,8 +214,6 @@ export interface PickerInput {
   commitment: "EVERY_RAID" | "WHEN_FREE";
   teams: PickerTeam[];
   pick: Pick;
-  /** From /raidlead requests: the list's page to draw again after. */
-  list?: { page: number } | undefined;
   /** A line above the boxes: a refusal, or the teams changing. */
   notice?: string | undefined;
 }
@@ -226,7 +224,7 @@ export function pickerMessage(input: PickerInput) {
   const pick = fitted(input.pick, teams);
   const state = encodeState(pick, teams);
   const fp = fingerprint(teams);
-  const id = (tap: string) => `${REQ_PREFIX}${PICKER_ID}${tap}:${input.memberId}:${input.requestedAt}:${state}:${fp}${input.list ? `:list:${input.list.page}` : ""}`;
+  const id = (tap: string) => `${REQ_PREFIX}${PICKER_ID}${tap}:${input.memberId}:${input.requestedAt}:${state}:${fp}`;
   const free = pick.place === "FREE_LANCER";
   const named = byName(teams);
   const indexOf = new Map(byId(teams).map((t, i) => [t.id, i]));
@@ -298,10 +296,10 @@ export function pickerMessage(input: PickerInput) {
   return { components: [container], flags: V2_PRIVATE, allowedMentions: NO_PINGS };
 }
 
-export type ParsedPicker = { tap: Tap; memberId: string; requestedAt: number; state: string; fp: string; list?: { page: number }; old?: true };
+export type ParsedPicker = { tap: Tap; memberId: string; requestedAt: number; state: string; fp: string; old?: true };
 
 /**
- * rc-req:c<tap>:<memberId>:<ms>:<state>:<fp>[:list:<page>], parsed strictly.
+ * rc-req:c<tap>:<memberId>:<ms>:<state>:<fp>, parsed strictly.
  * An old rc-req:b id parses with `old`, whatever its tap and state, so the
  * press redraws from the start and decides nothing.
  */
@@ -315,6 +313,5 @@ export function parsePickerId(customId: string): ParsedPicker | undefined {
   const requestedAt = Number(ms);
   const base = { tap, memberId, requestedAt, state, fp, ...(old ? { old: true as const } : {}) };
   if (rest.length === 0) return base;
-  if (rest.length === 2 && rest[0] === "list" && /^\d{1,3}$/.test(rest[1]!)) return { ...base, list: { page: Number(rest[1]) } };
   return undefined;
 }

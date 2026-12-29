@@ -4,7 +4,6 @@ import * as attendance from "./attendance.js";
 import * as ghosts from "./ghosts.js";
 import * as howitworks from "./howitworks.js";
 import * as join from "./join.js";
-import * as raidlead from "./raidlead.js";
 import * as profile from "./profile.js";
 import * as roster from "./roster.js";
 import * as schedule from "./schedule.js";
@@ -19,11 +18,11 @@ export interface Command {
 
 // Today's raid commands were removed in phase 0 of the Forever raiding rework;
 // phase 2 rebuilds them on the new model. /site (D5) links to the website,
-// /join (E3) asks to join a guild, /raidlead holds the officers'
-// commands, /roster (E6.2) shows a team's roster and /attendance (piece 6)
+// /join (E3) asks to join a guild (officers plan raids, post and decide
+// on the site, which replaced /raidlead), /roster (E6.2) shows a team's roster and /attendance (piece 6)
 // is a raider's call-outs, everywhere; /ghosts (C6) exists only on staging.
 export function commandList(env: Record<string, string | undefined> = process.env): Command[] {
-  const everywhere: Command[] = [site, join, raidlead, roster, attendance, schedule, timezone, profile, howitworks];
+  const everywhere: Command[] = [site, join, roster, attendance, schedule, timezone, profile, howitworks];
   return ghostsAllowed(env) ? [...everywhere, ghosts] : everywhere;
 }
 

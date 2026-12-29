@@ -89,7 +89,7 @@ export async function openManage(interaction: MessageComponentInteraction, teamI
  * A press on a place or a guild Freelancer row (Take off, Remove as
  * Freelancer, their forms and Undos) is answered only when that row's guild,
  * read from the records, is in the server the press came from, and a team
- * the id names is that guild's: as /raidlead requests checks (security's
+ * the id names is that guild's, as Approve and Decline check (security's
  * review of feature 4).
  */
 async function rowHere(interaction: BaseInteraction, parsed: ParsedManage): Promise<boolean> {

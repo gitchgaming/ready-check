@@ -1,14 +1,10 @@
 import {
-  ActionRowBuilder,
-  ButtonBuilder,
-  ButtonStyle,
   ContainerBuilder,
   LabelBuilder,
   MessageFlags,
   ModalBuilder,
   RadioGroupBuilder,
   RadioGroupOptionBuilder,
-  StringSelectMenuBuilder,
   TextInputStyle,
   type BaseInteraction,
   type ButtonInteraction,
@@ -23,18 +19,15 @@ import { freelancerLimitOf } from "@ready-check/core/freelancers.js";
 import { REASON_MAX } from "@ready-check/core/teams.js";
 import { directoryOf } from "../commands/join.js";
 import { personFor } from "../lib/people.js";
-import { REQ_PREFIX, TYPE_LABELS, currentPost, escapeName, forgetDrawn, noteDrawn, redrawPost, replacedPost, requestSummary } from "../lib/joinPosts.js";
+import { REQ_PREFIX, currentPost, escapeName, forgetDrawn, noteDrawn, redrawPost, replacedPost, requestSummary } from "../lib/joinPosts.js";
 import { REQ_LIST_TEXT } from "../lib/requestsView.js";
-import { drawList, stripList } from "./requestsList.js";
 import { PICKER_TEXT, applyTap, canApprove, decision, decodeState, fingerprint, parsePickerId, pickerMessage, startPick, type Pick, type PickerTeam } from "../lib/approvePicker.js";
 
 // E4: an officer's Approve and Decline on a join request's post, and their
 // forms. Every press and submit is checked again with join.decide from the
 // member cache; core takes the guild from the request and checks the rest.
-// E6.4: the same buttons on /raidlead requests carry `:list:<page>`, and so
-// do their forms: then each redraw (a stale press, a refused submit, a
-// decision) redraws that list's page instead of the post. The mark only
-// says what to redraw; every check runs the same with or without it.
+// The requests list in Discord (/raidlead requests, E6.4) went with
+// /raidlead: its old `:list:` buttons get the retired reply in the router.
 
 const NO_PINGS = { parse: [] as never[] };
 const V2_PRIVATE = MessageFlags.Ephemeral | MessageFlags.IsComponentsV2;
@@ -98,22 +91,19 @@ interface ReqRef {
   action: string;
   memberId: string;
   requestedAt: number;
-  /** From /raidlead requests: the list's page to redraw. */
-  list?: { page: number };
 }
 
-/** rc-req:<action>:<memberId>:<requestedAt ms>, then nothing or exactly `list:<page>` (1 to 3 digits). */
+/** rc-req:<action>:<memberId>:<requestedAt ms>, and nothing more. */
 function parse(customId: string): ReqRef | undefined {
   const [action, memberId, ms, ...rest] = customId.slice(REQ_PREFIX.length).split(":");
   const requestedAt = Number(ms);
   if (!action || !memberId || !ms || !/^\d+$/.test(ms) || !Number.isSafeInteger(requestedAt)) return undefined;
   if (rest.length === 0) return { action, memberId, requestedAt };
-  if (rest.length === 2 && rest[0] === "list" && /^\d{1,3}$/.test(rest[1]!)) return { action, memberId, requestedAt, list: { page: Number(rest[1]) } };
   return undefined;
 }
 
-/** The mark a form carries on, so its submit knows what to redraw. */
-const mark = (ref: ReqRef) => (ref.list ? `:list:${ref.list.page}` : "");
+/** The mark a form carries on: none since the requests list went with /raidlead. */
+const mark = (_ref: ReqRef) => "";
 
 const actorFor = async (interaction: BaseInteraction): Promise<Actor> => ({ kind: "person", person: await personFor(interaction.user) });
 
@@ -159,28 +149,12 @@ function declineForm(ref: ReqRef, name: string) {
     );
 }
 
-/** Not an officer of this request's guild: the list's sentence (as the site's), or the post's, which names the guild. */
-const notOfficer = (ref: ReqRef, guildName: string) => (ref.list ? REQ_LIST_TEXT.officersOnly : REQ_TEXT.notOfficer(escapeName(guildName)));
+/** Not an officer of this request's guild: the post's sentence, which names the guild. */
+const notOfficer = (_ref: ReqRef, guildName: string) => REQ_TEXT.notOfficer(escapeName(guildName));
 
 type Summary = NonNullable<Awaited<ReturnType<typeof requestSummary>>>;
 
-/** From the list: redraws its page as the presser (the request's own guild), then says why privately. */
-async function redrawListThen(
-  interaction: ButtonInteraction | ModalSubmitInteraction,
-  ref: ReqRef & { list: { page: number } },
-  summary: Summary,
-  text: string,
-  payload: ReturnType<typeof privately> = privately(text),
-) {
-  const list = stripList(await drawList(interaction, summary.guildId, ref.list.page));
-  if (interaction.isButton() || interaction.isFromMessage()) {
-    await interaction.update(list);
-    return void (await interaction.followUp(payload));
-  }
-  await interaction.reply(payload);
-}
-
-/** The list's line after a decision, from core's answer: "Maelis Hopeful approved as Trial on Main Raid, review <t:…:D>. We'll let them know." */
+/** The line after a decision, from core's answer: "Maelis Hopeful approved as Trial on Main Raid, review <t:…:D>. We'll let them know." */
 async function resultLine(summary: Summary, decided: { personId: string; decidedType: string | null; decidedTeamId?: string | null }, outcome: "approve" | { askAgain: boolean }): Promise<string> {
   const name = escapeName(summary.name);
   if (outcome !== "approve") return REQ_LIST_TEXT.declined(name, outcome.askAgain, summary.isTest);
@@ -211,8 +185,6 @@ function forgetPostOf(interaction: object): void {
 async function onPress(interaction: ButtonInteraction, ref: ReqRef) {
   const summary = await requestSummary(ref.memberId);
   if (!summary) return void (await interaction.reply(privately(REQ_TEXT.gone)));
-  // From the list, the request's guild must be this server's (it comes from the row, never the id).
-  if (ref.list && summary.serverId !== interaction.guildId) return void (await interaction.reply(privately(REQ_LIST_TEXT.guildGone)));
   const actor = await actorFor(interaction);
   const directory = directoryOf(interaction);
   if (!(await checkAccess(directory, actor, "join.decide", { memberId: ref.memberId }))) {
@@ -227,10 +199,6 @@ async function onPress(interaction: ButtonInteraction, ref: ReqRef) {
         : await prisma.guildMember
             .findUnique({ where: { id: ref.memberId }, select: { decidedById: true, status: true } })
             .then((row) => new AlreadyDecided(row?.decidedById ?? null, row?.status ?? summary.status));
-    if (ref.list) {
-      const text = err instanceof StaleRequest ? REQ_TEXT.refusal("replaced") : await refused(interaction, ref, err, summary.guildName);
-      return redrawListThen(interaction, { ...ref, list: ref.list }, summary, text ?? REQ_TEXT.wentWrong);
-    }
     if (err instanceof StaleRequest) {
       await interaction.update(replacedPost());
       forgetPostOf(interaction);
@@ -240,10 +208,9 @@ async function onPress(interaction: ButtonInteraction, ref: ReqRef) {
     return void (await interaction.reply(privately(text ?? REQ_TEXT.wentWrong)));
   }
   if (ref.action !== "approve") return void (await interaction.showModal(declineForm(ref, summary.name)));
-  // Option B: one private message that redraws as they tap; from the list, the list message itself.
+  // Option B: one private message that redraws as they tap.
   const teams = await liveTeams(summary.guildId);
   const picker = pickerMessage({ ...pickerBase(ref, summary, teams), pick: startPick(summary.commitment, sortedIds(teams), featureOn("freelancers")) });
-  if (ref.list) return void (await interaction.update(stripFlags(picker)));
   await interaction.reply(picker);
 }
 
@@ -251,38 +218,26 @@ async function onPress(interaction: ButtonInteraction, ref: ReqRef) {
 async function onSubmit(interaction: ModalSubmitInteraction, ref: ReqRef) {
   const summary = await requestSummary(ref.memberId);
   if (!summary) return void (await interaction.reply(privately(REQ_TEXT.gone)));
-  if (ref.list && summary.serverId !== interaction.guildId) return void (await interaction.reply(privately(REQ_LIST_TEXT.guildGone)));
   const directory = directoryOf(interaction);
   const actor = await actorFor(interaction);
-  let line: string | undefined;
   try {
     if (ref.action === "approve-form") {
       const team = field(interaction, "team");
-      const row = await approveRequest(directory, actor, {
+      await approveRequest(directory, actor, {
         memberId: ref.memberId,
         requestedAt: ref.requestedAt,
         type: field(interaction, "type"),
         ...(team && team !== NO_TEAM ? { teamId: team } : {}),
       });
-      if (ref.list) line = await resultLine(summary, row, "approve");
     } else {
-      const row = await declineRequest(directory, actor, {
+      await declineRequest(directory, actor, {
         memberId: ref.memberId,
         requestedAt: ref.requestedAt,
         reason: field(interaction, "reason"),
         askAgain: field(interaction, "askAgain"),
       });
-      if (ref.list) line = await resultLine(summary, row, { askAgain: row.mayAskAgainAt === null });
     }
   } catch (err) {
-    if (ref.list) {
-      if (err instanceof AccessDenied && err.rule !== "team-missing" && err.rule !== "team-not-in-guild") {
-        return void (await interaction.reply(privately((await refused(interaction, ref, err, summary.guildName)) ?? REQ_TEXT.wentWrong)));
-      }
-      const text = err instanceof StaleRequest ? REQ_TEXT.refusal("replaced") : await refused(interaction, ref, err, summary.guildName);
-      if (!text) throw err;
-      return redrawListThen(interaction, { ...ref, list: ref.list }, summary, text);
-    }
     if (err instanceof StaleRequest) {
       if (!interaction.isFromMessage()) return void (await interaction.reply(privately(REQ_TEXT.refusal("replaced"))));
       await interaction.update(replacedPost());
@@ -292,12 +247,6 @@ async function onSubmit(interaction: ModalSubmitInteraction, ref: ReqRef) {
     const text = await refused(interaction, ref, err, summary.guildName);
     if (text) return void (await interaction.reply(privately(text)));
     throw err;
-  }
-  // From the list: the list shows the decision in the same step, and the post redraws itself from core's announcement.
-  if (ref.list) {
-    const list = stripList(await drawList(interaction, summary.guildId, ref.list.page, line));
-    if (interaction.isFromMessage()) return void (await interaction.update(list));
-    return void (await interaction.reply({ ...list, flags: V2_PRIVATE }));
   }
   // The post shows the decision in the same step.
   const post = await currentPost(interaction.client, ref.memberId);
@@ -316,13 +265,12 @@ const liveTeams = (guildId: string): Promise<PickerTeam[]> =>
 /** A to Z, as the picker and the site list them. */
 const sortedIds = (teams: PickerTeam[]) =>
   [...teams].sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase(), "en") || (a.id < b.id ? -1 : 1)).map((t) => t.id);
-const pickerBase = (ref: { memberId: string; requestedAt: number; list?: { page: number } | undefined }, summary: Summary, teams: PickerTeam[]) => ({
+const pickerBase = (ref: { memberId: string; requestedAt: number }, summary: Summary, teams: PickerTeam[]) => ({
   memberId: ref.memberId,
   requestedAt: ref.requestedAt,
   name: summary.name,
   commitment: summary.commitment,
   teams,
-  list: ref.list,
 });
 /** An update keeps the message's own flags; only a new message sets them. */
 const stripFlags = <T extends { flags?: unknown }>(payload: T) => {
@@ -336,16 +284,15 @@ const stripFlags = <T extends { flags?: unknown }>(payload: T) => {
  * place or team redraws this message, Cancel closes it, and Approve decides.
  */
 async function onPick(interaction: ButtonInteraction, parsed: NonNullable<ReturnType<typeof parsePickerId>>) {
-  const ref: ReqRef = { action: "approve", memberId: parsed.memberId, requestedAt: parsed.requestedAt, ...(parsed.list ? { list: parsed.list } : {}) };
+  const ref: ReqRef = { action: "approve", memberId: parsed.memberId, requestedAt: parsed.requestedAt };
   const summary = await requestSummary(ref.memberId);
   if (!summary) return void (await interaction.update(stripFlags(privately(REQ_TEXT.gone))));
   if (summary.serverId !== interaction.guildId) {
-    return void (await interaction.update(stripFlags(privately(ref.list ? REQ_LIST_TEXT.guildGone : REQ_TEXT.notOfficer(escapeName(summary.guildName))))));
+    return void (await interaction.update(stripFlags(privately(REQ_TEXT.notOfficer(escapeName(summary.guildName))))));
   }
   const directory = directoryOf(interaction);
   const actor = await actorFor(interaction);
   const end = async (text: string) => {
-    if (ref.list) return redrawListThen(interaction, { ...ref, list: ref.list }, summary, text);
     await interaction.update(stripFlags(privately(text)));
   };
   if (!(await checkAccess(directory, actor, "join.decide", { memberId: ref.memberId }))) {
@@ -363,13 +310,11 @@ async function onPick(interaction: ButtonInteraction, parsed: NonNullable<Return
     // A second tap on Approve by the officer who just approved: the result line again, never "already approved".
     if (!parsed.old && parsed.tap.kind === "ok" && row?.status === "APPROVED" && actor.kind === "person" && row.decidedById === actor.person.id && summary.requestedAt.getTime() === ref.requestedAt) {
       const line = await resultLine(summary, row, "approve");
-      if (ref.list) return void (await interaction.update(stripList(await drawList(interaction, summary.guildId, ref.list.page, line))));
       return void (await interaction.update(stripFlags(privately(line))));
     }
     return end((await refused(interaction, ref, new AlreadyDecided(row?.decidedById ?? null, row?.status ?? summary.status), summary.guildName)) ?? REQ_TEXT.wentWrong);
   }
   if (parsed.tap.kind === "cancel") {
-    if (ref.list) return void (await interaction.update(stripList(await drawList(interaction, summary.guildId, ref.list.page))));
     return void (await interaction.update(stripFlags(privately(PICKER_TEXT.cancelled))));
   }
   const teams = await liveTeams(summary.guildId);
@@ -398,7 +343,6 @@ async function onPick(interaction: ButtonInteraction, parsed: NonNullable<Return
     return void (await interaction.update(stripFlags(pickerMessage({ ...pickerBase(ref, summary, fresh), pick: again, notice: text }))));
   }
   // The officer channel post redraws itself from core's announcement.
-  if (ref.list) return void (await interaction.update(stripList(await drawList(interaction, summary.guildId, ref.list.page, line))));
   await interaction.update(stripFlags(privately(line)));
 }
 
@@ -412,7 +356,7 @@ export async function handleRequest(interaction: MessageComponentInteraction | M
     if (ref.action === "approve-form" || ref.action === "decline-form") return onSubmit(interaction, ref);
   } else if (interaction.isButton() && (ref.action === "approve" || ref.action === "decline")) {
     return onPress(interaction, ref);
-  } else if (interaction.isButton() && ref.action === "approve-free" && !ref.list) {
+  } else if (interaction.isButton() && ref.action === "approve-free") {
     // Feature 3's button under the old refusal: replaced by the picker.
     return void (await interaction.reply(privately(PICKER_TEXT.replacedButton)));
   }

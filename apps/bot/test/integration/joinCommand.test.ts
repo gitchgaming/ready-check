@@ -5,7 +5,6 @@ import { resetJoinAttempts } from "@ready-check/core/joins.js";
 import type { Guild } from "@ready-check/core/generated/prisma/client.js";
 import { commandList } from "../../src/commands/index.js";
 import * as join from "../../src/commands/join.js";
-import * as raidlead from "../../src/commands/raidlead.js";
 import { RETIRED_VIEW_REPLY, routeInteraction } from "../../src/interactions/router.js";
 import { markMembersCached, resetMembersCached } from "../../src/lib/memberDirectory.js";
 import {
@@ -26,7 +25,7 @@ import {
 } from "../../../../test/discord.js";
 import { makeCharacter, makeGuild, makeGuildMember, makeGuildRole, makePerson, resetForever } from "../../../../test/forever.js";
 
-// E3's /join and /raidlead join-post, through the router and the Discord
+// E3's /join, through the router and the Discord
 // fakes, on a real database. The draft lives in custom ids, so these drive
 // the flow by pressing the components the previous reply carried, exactly
 // as Discord would, and check that every value read back is checked again.
@@ -522,58 +521,12 @@ describe("standing", () => {
   });
 });
 
-describe("/raidlead join-post", () => {
-  const post = async (userId: string, options: Record<string, unknown> = {}) => {
-    const i = withContext(fakeChatInput({ commandName: "raidlead", subcommand: "join-post", guild: server as any, userId, channel: channel as any, options }), userId);
-    await route(i);
-    return i;
-  };
-
-  it("an officer posts Ask to join in the channel, pinging nobody; its button starts a fresh private step 1", async () => {
-    const i = await post(OFFICER);
-    expect(i.replies[0]).toMatchObject({ content: `${raidlead.TEXT.posted}\n${raidlead.TEXT.noOfficerChannel}`, allowedMentions: { parse: [] } });
-    expect(i.replies[0].flags & MessageFlags.Ephemeral).toBeTruthy();
-    expect(channel.sent).toHaveLength(1);
-    const posted = channel.sent[0]!.payloads[0] as any;
-    expect(posted.allowedMentions).toEqual({ parse: [] });
-    expect(posted.flags & MessageFlags.Ephemeral).toBeFalsy();
-    const ask = button(posted, "Ask to join");
-    const pressed = await press(ask.custom_id);
-    expect(pressed.replies).toHaveLength(1);
-    expect(pressed.updates).toHaveLength(0);
-    expect(payloadText(pressed.replies[0])).toContain("Join Forever · step 1 of 2");
-    expect(pressed.replies[0].flags & MessageFlags.Ephemeral).toBeTruthy();
-  });
-
-  it("refuses a raider, a member and the cold cache, posting nothing", async () => {
-    expect((await post(RAIDER)).replies[0].content).toBe(raidlead.TEXT.notOfficer);
-    expect((await post(MEMBER)).replies[0].content).toBe(raidlead.TEXT.notOfficer);
-    resetMembersCached();
-    expect((await post(OFFICER)).replies[0].content).toBe(raidlead.TEXT.starting);
-    expect(channel.sent).toHaveLength(0);
-  });
-
-  it("a deleted guild's old button says the guild no longer exists", async () => {
-    await post(OFFICER);
-    const ask = button(channel.sent[0]!.payloads[0], "Ask to join");
-    await prisma.guild.delete({ where: { id: guild.id } });
-    expect(payloadText(last(await press(ask.custom_id)))).toContain("This guild no longer exists.");
-  });
-
-  it("a channel it can't post in gets a reply that says so", async () => {
-    channel.send = async () => {
-      throw new Error("Missing Access");
-    };
-    vi.spyOn(console, "error").mockImplementation(() => undefined);
-    expect((await post(OFFICER)).replies[0].content).toBe(raidlead.TEXT.cantPost);
-  });
-});
-
 describe("/trial is gone", () => {
   it("isn't registered anywhere, and its old buttons get the retired reply", async () => {
     for (const env of [{}, { GHOSTS_ENABLED: "1", RAILWAY_ENVIRONMENT_NAME: "staging" }]) {
       expect(commandList(env).map((c) => c.data.name)).not.toContain("trial");
-      expect(commandList(env).map((c) => c.data.name)).toEqual(expect.arrayContaining(["join", "raidlead"]));
+      expect(commandList(env).map((c) => c.data.name)).not.toContain("raidlead");
+      expect(commandList(env).map((c) => c.data.name)).toEqual(expect.arrayContaining(["join", "roster"]));
     }
     const old = withContext(fakeButton("trial:next", { userId: RAIDER, guild: server as any }), RAIDER);
     await route(old);
