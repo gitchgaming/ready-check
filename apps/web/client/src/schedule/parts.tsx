@@ -1,0 +1,57 @@
+import { useState, type ReactNode } from "react";
+import { text } from "../text.js";
+import { rangeOf, zoneName, type PageRaid } from "./api.js";
+
+// Pieces the Schedule and Night pages share: raid tiles, a night's time
+// range (never split across lines), tags and the toast.
+
+const S = text.schedule;
+
+/** Each raid's tile colour (the design spec); its size is always written on it, and its name beside it. */
+const TILE: Record<string, string> = { BARROW: "bg-teal-700", HYJAL: "bg-blue-700", ONY: "bg-orange-700" };
+
+export function RaidTile({ raid, small = false }: { raid: Pick<PageRaid, "instance" | "size">; small?: boolean }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={`inline-flex shrink-0 items-center justify-center rounded-md font-semibold text-white ${TILE[raid.instance] ?? "bg-zinc-700"} ${small ? "size-7 text-xs" : "size-10 text-sm"}`}
+    >
+      {raid.size}
+    </span>
+  );
+}
+
+/** "8:00–11:00 PM CT", kept on one line. */
+export function Range({ startsAt, endsAt, zone, withZone = true }: { startsAt: string; endsAt: string; zone: string; withZone?: boolean }) {
+  return <span className="whitespace-nowrap">{`${rangeOf(startsAt, endsAt, zone)}${withZone ? ` ${zoneName(zone)}` : ""}`}</span>;
+}
+
+export function Tag({ tone, children }: { tone: "off" | "muted" | "warn"; children: ReactNode }) {
+  const cls = tone === "off" ? "border-accent-line bg-accent-soft text-indigo-200" : tone === "warn" ? "border-amber-700 bg-warning-ground text-amber-200" : "border-line-strong text-muted";
+  return <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${cls}`}>{children}</span>;
+}
+
+/** A raid's name, with its title first when it has one ("Main group: Barrow Deeps (10)"). */
+export const raidLabel = (r: Pick<PageRaid, "name" | "title" | "size">) => (r.title ? `${r.title}: ${r.name} (${r.size})` : `${r.name} (${r.size})`);
+
+export type Toast = { words: string; tone: "done" | "problem" };
+
+export function useToast(): [Toast | undefined, (t: Toast | undefined) => void] {
+  const [toast, setToast] = useState<Toast>();
+  return [toast, setToast];
+}
+
+export function ToastLine({ toast, onClose }: { toast: Toast | undefined; onClose: () => void }) {
+  if (!toast) return null;
+  return (
+    <div
+      role={toast.tone === "problem" ? "alert" : "status"}
+      className={`fixed inset-x-4 bottom-20 z-30 mx-auto flex max-w-md items-center justify-between gap-3 rounded-xl border p-3 shadow-xl lg:bottom-6 ${toast.tone === "problem" ? "border-red-500 bg-zinc-900" : "border-line-strong bg-zinc-900"}`}
+    >
+      <span>{toast.words}</span>
+      <button type="button" onClick={onClose} className="min-h-11 rounded-md px-3 text-indigo-200 hover:bg-zinc-800">
+        {S.close}
+      </button>
+    </div>
+  );
+}

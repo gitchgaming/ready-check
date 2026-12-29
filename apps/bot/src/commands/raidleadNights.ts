@@ -72,6 +72,8 @@ export const NIGHTS_TEXT = {
     weekly_only_cancel: "That one comes from the weekly schedule, so cancel it for the week instead.",
     night_has_raids: "That night still holds raids. Move or remove them first.",
     team_removed: "That team was removed.",
+    other_kind: "Raid nights and off-night raids don't mix: an off-night raid's night moves on the site instead.",
+    overlap: "That would overlap another night of this team.",
   } satisfies Record<RaidRefusal, string>,
 } as const;
 

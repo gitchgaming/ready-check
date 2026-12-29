@@ -412,6 +412,7 @@ export function SignInFailed() {
 
 const MENU: Record<MenuPage, { to: string; label: string; icon: ReactNode }> = {
   home: { to: PAGES.home, label: text.menu.home, icon: <Icon d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z" /> },
+  schedule: { to: PAGES.schedule, label: text.menu.schedule, icon: <Icon d="M4 6h16v15H4zM4 10h16M8 3v5M16 3v5" /> },
   roster: {
     to: PAGES.roster,
     label: text.menu.roster,

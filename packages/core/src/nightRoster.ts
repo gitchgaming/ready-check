@@ -28,6 +28,9 @@ export interface RosterPerson {
   /** The main's main spec's role; Damage when it has none. */
   role: SpecRole;
   spec: string | null;
+  /** The main's off-spec (Dual Spec), if it has one. */
+  offRole: SpecRole | null;
+  offSpec: string | null;
 }
 
 export interface NightRoster {
@@ -54,6 +57,7 @@ export async function countedPlaces(teamId: string, guildId: string): Promise<Ro
   return places.map((p) => {
     const main = p.characters[0]?.character;
     const spec = main?.specs.find((s) => s.slot === "MAIN");
+    const off = main?.specs.find((s) => s.slot === "OFF");
     return {
       teamMemberId: p.id,
       type: p.type,
@@ -61,6 +65,8 @@ export async function countedPlaces(teamId: string, guildId: string): Promise<Ro
       wowClass: main?.class ?? null,
       role: spec?.role ?? "DAMAGE",
       spec: spec?.spec ?? null,
+      offRole: off?.role ?? null,
+      offSpec: off?.spec ?? null,
     };
   });
 }

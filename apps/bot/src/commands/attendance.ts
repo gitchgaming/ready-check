@@ -16,7 +16,7 @@ import { featureOn } from "@ready-check/core/features.js";
 import { raidsLine } from "@ready-check/core/raidInstances.js";
 import { raidTime, zoneAbbrev } from "@ready-check/core/time.js";
 import { schedulePostState } from "@ready-check/core/raidNights.js";
-import { ATTENDANCE_REFUSALS, attendanceRefusal, myAttendance, setAttendance, setAttendanceFor, type AttendanceResult, type MyNight, type MyTeam } from "@ready-check/core/callOuts.js";
+import { ATTENDANCE_REFUSALS, attendanceRefusal, myAttendance, setAttendance, setAttendanceFor, setSignUp, type AttendanceResult, type SignUpResult, type MyNight, type MyTeam } from "@ready-check/core/callOuts.js";
 import { personFor } from "../lib/people.js";
 import { directoryOf } from "./join.js";
 import { bothHere, officerConfirmation, officerRefusalText } from "./raidleadAttendance.js";
@@ -55,8 +55,25 @@ export const ATT_TEXT = {
   wentWrong: "Something went wrong handling that.",
   pickOut: "call out",
   pickIn: "come back in",
+  signedUp: (when: string) => `✅ You're signed up for the off-night raid on **${when}**.`,
+  signUpCancelled: (when: string) => `Your sign-up for the off-night raid on **${when}** is cancelled.`,
+  alreadySignedUp: (when: string) => `You're already signed up for **${when}**.`,
+  notSignedUp: (when: string) => `You weren't signed up for **${when}**.`,
+  optIn: "-# Off-night raids are opt-in and never count for attendance.",
   refusal: ATTENDANCE_REFUSALS,
 } as const;
+
+const signUpUndoRow = (r: SignUpResult) =>
+  new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder().setCustomId(`${ATT_PREFIX}su:${r.nightId}:${r.signedUp ? "off" : "on"}`).setLabel(ATT_TEXT.undo).setStyle(ButtonStyle.Secondary),
+  );
+
+/** The confirmation of a sign-up change, with the night as a timestamp. */
+export function signUpConfirmation(r: SignUpResult): string {
+  const when = raidTime(r.startsAt);
+  if (!r.changed) return r.signedUp ? ATT_TEXT.alreadySignedUp(when) : ATT_TEXT.notSignedUp(when);
+  return `${r.signedUp ? ATT_TEXT.signedUp(when) : ATT_TEXT.signUpCancelled(when)}\n${ATT_TEXT.optIn}`;
+}
 
 const base = new SlashCommandBuilder()
   .setName("attendance")
@@ -184,6 +201,10 @@ export async function handleComponent(interaction: ButtonInteraction): Promise<v
       const post = await schedulePostState(id);
       if (!post || post.serverId !== interaction.guildId) return void (await interaction.reply({ content: ATT_TEXT.notHere, ...privately }));
       if (!post.next) return void (await interaction.reply({ content: ATT_TEXT.nothingNext, ...privately }));
+      if (post.next.kind === "OFF_NIGHT") {
+        const result = await setSignUp(directory, actor, { raidNightId: post.next.id, on: "toggle" });
+        return void (await interaction.reply({ content: signUpConfirmation(result), components: result.changed ? [signUpUndoRow(result)] : [], ...privately }));
+      }
       const result = await setAttendance(directory, actor, { raidNightId: post.next.id, out: "toggle" });
       return void (await interaction.reply({ content: `${confirmation(result)}\n${ATT_TEXT.others}`, components: result.changed ? [undoRow(result)] : [], ...privately }));
     }
@@ -191,6 +212,11 @@ export async function handleComponent(interaction: ButtonInteraction): Promise<v
       if (!(await nightHere(interaction.guildId, id))) return void (await interaction.reply({ content: ATT_TEXT.notHere, ...privately }));
       const result = await setAttendance(directory, actor, { raidNightId: id, out: state === "out" });
       return void (await interaction.update({ content: `${confirmation(result)}\n${ATT_TEXT.others}`, components: [undoRow(result)], allowedMentions: { parse: [] } }));
+    }
+    if (action === "su" && id && (state === "on" || state === "off") && extra === undefined) {
+      if (!(await nightHere(interaction.guildId, id))) return void (await interaction.reply({ content: ATT_TEXT.notHere, ...privately }));
+      const result = await setSignUp(directory, actor, { raidNightId: id, on: state === "on" });
+      return void (await interaction.update({ content: signUpConfirmation(result), components: [signUpUndoRow(result)], allowedMentions: { parse: [] } }));
     }
     if (action === "of" && id && state && (extra === "in" || extra === "out")) {
       // An officer's Undo: state is the place, extra the state to set.

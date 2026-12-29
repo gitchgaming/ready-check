@@ -2,7 +2,7 @@ import { guildOfPath, noteOwnChange } from "./live.js";
 
 export type Person = { id: string; displayName: string };
 /** E6.1: the pages the menu offers this person, as the server works them out. */
-export type MenuPage = "home" | "roster" | "requests" | "setup";
+export type MenuPage = "home" | "schedule" | "roster" | "requests" | "setup";
 export type ClosedReason = "not_open" | "starting" | "not_allowed";
 /** The plan's three switches, as the server was started with them (all off until it says). */
 export type Features = { freelancers: boolean; multipleGuilds: boolean; multipleTeams: boolean; alts: boolean };

@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@ready-check/core/db.js";
 import type { Actor } from "@ready-check/core/accessControl.js";
-import { addOneOffNight, addWeeklyNight, addWeeklyRaid, cancelRaid, nightStart, recordSchedulePost, schedulePostState, syncTeam, POST_GRACE_HOURS } from "@ready-check/core/raidNights.js";
+import { addOneOffNight, addWeeklyNight, addWeeklyRaid, cancelRaid, nightStart, recordSchedulePost, schedulePostState, syncTeam } from "@ready-check/core/raidNights.js";
 import type { Guild, Person, Team } from "@ready-check/core/generated/prisma/client.js";
 import { makeForeverTeam, makeGuild, makeGuildMember, makeGuildRole, makePerson, makeTeamMember, resetForever } from "../../../../../test/forever.js";
 import { FakeDirectory } from "../access/directory.js";
@@ -72,9 +72,9 @@ describe("schedulePostState", () => {
   it("keeps tonight as Next Up while it runs, then moves on", async () => {
     const monday = await addWeeklyNight(directory, as(officer), { teamId: team.id, weekday: 1, hour: 19, minute: 0 });
     const tonight = new Date("2027-01-05T01:00:00Z");
-    vi.setSystemTime(new Date(tonight.getTime() + (POST_GRACE_HOURS - 1) * 3_600_000));
+    vi.setSystemTime(new Date(tonight.getTime() + (180 - 60) * 60_000));
     expect((await schedulePostState(team.id))!.next!.startsAt).toEqual(tonight);
-    vi.setSystemTime(new Date(tonight.getTime() + (POST_GRACE_HOURS + 1) * 3_600_000));
+    vi.setSystemTime(new Date(tonight.getTime() + (180 + 1) * 60_000));
     await syncTeam(team.id);
     const s = (await schedulePostState(team.id))!;
     expect(s.next!.startsAt).toEqual(new Date("2027-01-12T01:00:00Z"));

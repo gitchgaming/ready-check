@@ -124,6 +124,7 @@ model Guild {
   raidNights      RaidNight[]
   raids           Raid[]
   callOuts        CallOut[]
+  signUps         SignUp[]
 
   @@unique([serverId, name])
 }
@@ -231,6 +232,7 @@ model Team {
   raidNights       RaidNight[]
   raids            Raid[]
   callOuts         CallOut[]
+  signUps          SignUp[]
 
   // Live teams' names are unique per guild ignoring capitals, even in a race.
   @@unique([guildId, nameKey], map: "team_name_key", where: raw("\"removedAt\" IS NULL"))
@@ -300,6 +302,7 @@ model TeamMember {
   endedBy    Person?           @relation("endedBy", fields: [endedById], references: [id])
   characters RosterCharacter[]
   callOuts   CallOut[]
+  signUps    SignUp[]
 
   // The target of RosterCharacter's same-person link.
   @@unique([id, teamId, personId])
@@ -617,6 +620,9 @@ model TeamNight {
   weekday   Int
   hour      Int
   minute    Int
+  // How long the night runs, 30 to 720 minutes in 15-minute steps (rule
+  // team_night_length); its dated nights copy it.
+  lengthMinutes Int     @default(180)
   createdAt DateTime  @default(now())
   removedAt DateTime?
   // Goes up in every write to the row (core only).
@@ -673,7 +679,17 @@ model RaidNight {
   teamNightId   String?            @db.Uuid
   date          DateTime           @db.Date
   startsAt      DateTime
+  // MANDATORY nights count for attendance (everyone is in unless they call
+  // out); OFF_NIGHT ones are opt-in (sign-ups) and never count. A weekly
+  // night's dated nights are always MANDATORY (rule raid_night_kind).
+  kind          NightKind          @default(MANDATORY)
+  // Copied from the weekly night, or set by hand (rule raid_night_length).
+  lengthMinutes Int                @default(180)
   weekStart     DateTime
+  // Set when an officer moved the night by hand: the sync and a timezone
+  // change leave its moment alone, and movedFrom keeps where it was first.
+  editedAt      DateTime?
+  movedFrom     DateTime?
   createdAt     DateTime           @default(now())
   cancelledAt   DateTime?
   removedAt     DateTime?
@@ -687,6 +703,7 @@ model RaidNight {
   // The targets of Raid's same-team and same-week links.
   inWeek Raid[]     @relation("raidWeek")
   callOuts CallOut[]
+  signUps  SignUp[]
 
   @@unique([teamNightId, date])
   @@unique([teamId, startsAt], map: "raid_night_live_key", where: raw("\"removedAt\" IS NULL"))
@@ -764,4 +781,32 @@ model RetiredPost {
   channelId String
   messageId String
   createdAt DateTime @default(now())
+}
+
+enum NightKind {
+  MANDATORY
+  OFF_NIGHT
+}
+
+// A sign-up for an off-night raid's night: opt-in, so only those who sign up
+// are expected, and it never counts for attendance. One live row per place
+// and night; ended rows are kept. Points at the place, like a call-out.
+model SignUp {
+  id           String    @id @default(uuid()) @db.Uuid
+  guildId      String    @db.Uuid
+  teamId       String    @db.Uuid
+  raidNightId  String    @db.Uuid
+  teamMemberId String    @db.Uuid
+  personId     String    @db.Uuid
+  createdAt    DateTime  @default(now())
+  endedAt      DateTime?
+
+  guild Guild      @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  team  Team       @relation(fields: [teamId, guildId], references: [id, guildId], onDelete: Cascade)
+  night RaidNight  @relation(fields: [raidNightId, teamId], references: [id, teamId], onDelete: Cascade)
+  place TeamMember @relation(fields: [teamMemberId, teamId, personId], references: [id, teamId, personId], onDelete: Cascade)
+
+  @@unique([raidNightId, teamMemberId], map: "sign_up_live_key", where: raw("\"endedAt\" IS NULL"))
+  @@index([raidNightId])
+  @@index([personId])
 }

@@ -50,6 +50,19 @@ export const ROUTE_ACTIONS: Readonly<Record<string, RouteAction>> = Object.freez
   "POST /api/nights/:teamNightId/raids": "raid.manage",
   "PATCH /api/raids/:teamRaidId": "raid.manage",
   "DELETE /api/raids/:teamRaidId": "raid.manage",
+  "PATCH /api/nights/:teamNightId": "raid.manage",
+  "GET /api/teams/:teamId/schedule": "night.view",
+  "POST /api/teams/:teamId/raids": "raid.manage",
+  "GET /api/raid-nights/:raidNightId": "night.view",
+  "PATCH /api/raid-nights/:raidNightId": "raid.manage",
+  "POST /api/raid-nights/:raidNightId/cancel": "raid.manage",
+  "POST /api/raid-nights/:raidNightId/restore": "raid.manage",
+  "DELETE /api/raid-nights/:raidNightId": "raid.removeOneOff",
+  "PUT /api/raid-nights/:raidNightId/me": "signup.own",
+  "PUT /api/raid-nights/:raidNightId/people/:teamMemberId": "attendance.manage",
+  "POST /api/dated-raids/:raidId/cancel": "raid.manage",
+  "POST /api/dated-raids/:raidId/restore": "raid.manage",
+  "DELETE /api/dated-raids/:raidId": "raid.removeOneOff",
   // E6.3: the requests page.
   "GET /api/guilds/:guildId/requests": "join.decide",
   "POST /api/requests/:memberId/approve": "join.decide",
@@ -84,7 +97,7 @@ export const ROUTE_ACTIONS: Readonly<Record<string, RouteAction>> = Object.freez
 export type RouteAction = Action | "public" | "session";
 
 /** The site's pages; the client's own list (client/src/pages.ts) must match. */
-export const PAGE_PATHS = ["/", "/setup", "/roster", "/requests", "/signin-failed"] as const;
+export const PAGE_PATHS = ["/", "/setup", "/roster", "/requests", "/schedule", "/night", "/signin-failed"] as const;
 
 /** What guarded routes check against: set once by createSite, never by a request. */
 export type SiteContext = {

@@ -59,7 +59,7 @@ export const text = {
   },
   // D5: the guild setup page.
   // E6.1: the menu on every signed-in page.
-  menu: { label: "Pages", home: "Home", roster: "Roster", requests: "Requests", requestsWaiting: (n: number) => `Requests (${n})`, waitingSuffix: (n: number) => ` (${n})`, setup: "Setup" },
+  menu: { label: "Pages", home: "Home", schedule: "Schedule", roster: "Roster", requests: "Requests", requestsWaiting: (n: number) => `Requests (${n})`, waitingSuffix: (n: number) => ` (${n})`, setup: "Setup" },
   // E6.3: the requests page (join.decide: officers and guild leaders).
   requests: {
     title: "Requests",
@@ -491,6 +491,14 @@ export const text = {
           return "That was removed meanwhile.";
         case "team_removed":
           return "That team was removed.";
+        case "other_kind":
+          return "Raid nights and off-night raids don't mix. Move an off-night raid by changing its night's day or time.";
+        case "overlap":
+          return "That would overlap another night of this team.";
+        case "started":
+          return "That night has already started, so it can't change.";
+        case "other_week":
+          return "That's in another lockout week. A raid night can only move within its week.";
         default:
           return "That didn't work. Try again.";
       }
@@ -643,6 +651,214 @@ export const text = {
   signInFailedTitle: "Sign-in didn't finish",
   tryAgain: "Try again",
   backHome: "Back to the front page",
+  // The Schedule page: a team's coming lockout weeks, its weekly raid nights, and Add raid.
+  schedule: {
+    title: "Schedule",
+    close: "Close",
+    guildLabel: "Guild",
+    teamLabel: "Team",
+    noTeams: "This guild has no teams yet. Add one in Setup.",
+    noAccess: "Only officers, and the team's own raiders, can see its schedule.",
+    teamGone: "That team isn't there any more.",
+    intro: (zoneLong: string, zone: string) => `Raid nights count for attendance. Off-night raids are opt-in and never do. Times are ${zoneLong} (${zone}).`,
+    addRaid: "+ Add raid",
+    tabs: { label: "Schedule views", coming: "Coming weeks", weekly: "Weekly" },
+    views: { label: "Show as", list: "List", calendar: "Calendar" },
+    legend: { label: "Key", raidNight: "Raid night: everyone is in unless they call out", offNight: "Off-night raid: opt-in, never counts" },
+    weekHeading: (date: string, reset: string) => `Week of ${date} · resets ${reset}`,
+    thisWeek: "This week",
+    noNights: "No raids this week.",
+    offNightTag: "Off-night raid · opt-in",
+    cancelledTag: "Cancelled",
+    movedFrom: (day: string) => `Moved from ${day}`,
+    started: "Started",
+    counts: (inCount: number, out: number) => `${inCount} in · ${out} called out`,
+    signedUp: (n: number) => `${n} signed up`,
+    noRaids: "No raids planned, so nobody is expected.",
+    openNight: "Open night",
+    nightMenu: (when: string) => `Night options for ${when}`,
+    raidMenu: (name: string) => `Options for ${name}`,
+    menu: {
+      addToNight: "Add a raid to this night",
+      cancelNight: "Cancel night",
+      restoreNight: "Restore night",
+      removeOffNight: "Remove off-night raid",
+      editOffNight: "Edit date and time",
+      cancelRaid: "Cancel",
+      restoreRaid: "Restore",
+      removeRaid: "Remove off-night raid",
+      removeOneOff: "Remove",
+    },
+    mine: { in: "You're in", out: "You called out", signedUp: "You're signed up", notSignedUp: "Not signed up", callOut: "Call out", imIn: "I'm in", signUp: "Sign up", cancelSignUp: "Cancel sign-up" },
+    done: {
+      added: (name: string, day: string) => `${name} added on ${day}`,
+      cancelled: "Cancelled",
+      restored: "Restored",
+      removed: "Removed",
+      moved: (day: string) => `Moved to ${day}`,
+      saved: "Saved",
+    },
+    // Add raid's two steps.
+    add: {
+      title: "Add raid",
+      stepOf: (n: number) => `Step ${n} of 2`,
+      kindQuestion: "What kind of raid?",
+      mandatory: "Mandatory",
+      mandatoryWhat: "Everyone is in unless they call out.",
+      mandatoryCounts: "Counts for attendance",
+      offNight: "Off-night",
+      offNightWhat: "Opt-in: raiders sign up, and you pick the lineup from them.",
+      offNightCounts: "Never counts for attendance",
+      continue: "Continue",
+      back: "Back",
+      cancel: "Cancel",
+      raidLabel: "Raid",
+      dateLabel: "Date",
+      startsLabel: (zone: string) => `Starts (${zone})`,
+      lengthLabel: "Length",
+      endsAt: (clock: string, zone: string) => `Ends at ${clock} ${zone}`,
+      titleLabel: "Title (optional)",
+      titleHint: "Up to 40 characters, like Main group.",
+      noteMandatory: "On a raid night this raid joins it for that week. On any other date it becomes its own raid night that week.",
+      noteOffNight: "It's its own night, at its own time and length. Raiders sign up for it; it never counts for attendance.",
+      noteJoin: (when: string) => `Added to the raid night on ${when}, at its time and length.`,
+      submitMandatory: "Add mandatory raid",
+      submitOffNight: "Add off-night raid",
+      pickRaid: "Pick a raid first.",
+    },
+    weekly: {
+      intro: (next: string) => `Changes apply from the next night that hasn't started (${next}). To change a single week, use Coming weeks.`,
+      introNone: "Changes apply from the next night that hasn't started. To change a single week, use Coming weeks.",
+      addNight: "+ Add a raid night",
+      none: "No weekly raid nights yet.",
+      every: (day: string) => `Every ${day}`,
+      raidCount: (n: number) => `${n === 1 ? "1 raid" : `${n} raids`} · counts for attendance`,
+      startsLabel: (zone: string) => `Starts at (${zone})`,
+      lengthLabel: "Lasts",
+      addRaid: (day: string) => `+ Add a raid to every ${day}`,
+      remove: "Remove night",
+      removeRaid: "Remove",
+      pickRaid: "Pick a raid",
+      add: "Add",
+      footer: (reset: string) => `Lockouts reset ${reset}. Off-night raids aren't weekly: add each one with Add raid.`,
+      setupLink: "Add or remove weekly nights and raids in Setup",
+    },
+    length: (minutes: number) => {
+      const h = Math.floor(minutes / 60);
+      const m = minutes % 60;
+      return m === 0 ? `${h} hour${h === 1 ? "" : "s"}` : `${h}½ hours`;
+    },
+    refusal: (code: string): string => {
+      switch (code) {
+        case "other_kind":
+          return "Raid nights and off-night raids don't mix. Move an off-night raid by changing its night's day or time.";
+        case "overlap":
+          return "There's already a raid night then. Move its raids one at a time instead.";
+        case "started":
+          return "That night has already started, so it can't change.";
+        case "other_week":
+          return "That's in another lockout week. A night can only move within its week.";
+        case "night_taken":
+          return "There's already a night at that time.";
+        case "too_many_raids":
+          return "A night can hold at most 6 raids.";
+        case "night_cancelled":
+          return "That night is cancelled. Restore it first.";
+        case "same_night":
+          return "That raid is already on that night.";
+        case "weekly_only_cancel":
+          return "That one comes from the weekly schedule, so cancel it for the week instead.";
+        case "night_has_raids":
+          return "That night still holds raids. Move or cancel them first.";
+        case "not_found":
+          return "That isn't there any more.";
+        case "team_removed":
+          return "That team was removed.";
+        case "off_night":
+          return "That's an off-night raid: sign up for it instead of calling out.";
+        case "mandatory":
+          return "That's a raid night: everyone is in unless they call out.";
+        case "not_on_team":
+          return "They're not a Raider or Trial on this team.";
+        case "cancelled":
+          return "That night is cancelled.";
+        case "no_raids":
+          return "That night has no raids planned, so nobody is expected.";
+        case "busy":
+          return "That's a lot of changes at once. Wait a moment and try again.";
+        case "unreachable":
+          return "Couldn't reach Ready Check. Check your connection and try again.";
+        case "bad_input":
+          return "That didn't make sense. Check the date, time and raid.";
+        default:
+          return "That didn't work. Try again.";
+      }
+    },
+  },
+  // The Night page: one night's raids and who's coming.
+  night: {
+    eyebrow: (team: string) => `Night · ${team}`,
+    back: "Back to schedule",
+    gone: "That night isn't there any more.",
+    noAccess: "Only officers, and the team's own raiders, can see this night.",
+    changeDay: "Change day or time",
+    editOffNight: "Edit date and time",
+    cancelNight: "Cancel night",
+    restoreNight: "Restore night",
+    removeOffNight: "Remove off-night raid",
+    raidsLabel: "Raids this night",
+    raidsHeading: "Raids",
+    noRaids: "No raids planned, so nobody is expected.",
+    lineupLater: "Lineup: not built yet",
+    raidMenu: (name: string) => `Options for ${name}`,
+    cancelRaid: "Cancel this week",
+    restoreRaid: "Restore",
+    who: "Who's coming",
+    whoOff: "Who signed up",
+    bar: (inCount: number, out: number) => `${inCount} in · ${out} called out`,
+    barOff: (up: number, of: number) => `${up} signed up of ${of}`,
+    roles: (tanks: number, healers: number, damage: number) =>
+      `${tanks} Tank${tanks === 1 ? "" : "s"} · ${healers} Healer${healers === 1 ? "" : "s"} · ${damage} Damage`,
+    rule: "Everyone is in unless they call out.",
+    ruleOff: "Off-night raids are opt-in: only those who sign up are in, with no spot limit, and it never counts for attendance.",
+    filters: { label: "Show", everyone: "Everyone", in: "In", out: "Called out", signedUp: "Signed up", notSignedUp: "Not signed up" },
+    filterCount: (label: string, n: number) => `${label} (${n})`,
+    group: { TANK: "Tanks", HEALER: "Healers", DAMAGE: "Damage" },
+    role: { TANK: "Tank", HEALER: "Healer", DAMAGE: "Damage" },
+    roleLine: (role: string, off: string | null, offSpec: string | null) => (off ? `${role} · off-spec ${off}${offSpec ? ` (${offSpec})` : ""}` : role),
+    noMain: "No main on this team",
+    calledOut: (when: string) => `Called out ${when}`,
+    signedUpAt: (when: string) => `Signed up ${when}`,
+    notSignedUp: "Not signed up",
+    place: { RAIDER: "Raider", TRIAL: "Trial" },
+    detail: (cls: string, spec: string | null, place: string) => [cls, spec, place].filter(Boolean).join(" · "),
+    nobody: "Nobody here.",
+    stateLabel: (name: string) => `${name}'s attendance`,
+    signUpLabel: (name: string) => `${name}'s sign-up`,
+    you: "You",
+    states: { in: "In", out: "Out", up: "Signed up", notUp: "Not signed up" },
+    mine: { in: "You're in", out: "You called out", up: "You're signed up", notUp: "You're not signed up", callOut: "Call out", imIn: "I'm in", signUp: "Sign up", cancelSignUp: "Cancel sign-up" },
+    dialog: {
+      title: "Change day or time",
+      titleOff: "Edit date and time",
+      dayLabel: "Day",
+      dayHint: "Only days in this lockout week.",
+      dayHintOff: "Any coming day.",
+      startsLabel: (zone: string) => `Starts (${zone})`,
+      lengthLabel: "Length",
+      becomes: (day: string, range: string, zone: string) => `Becomes ${day} · ${range} ${zone}`,
+      thisWeek: "This is for this week only: every raid and lineup moves with the night, and the weekly night is unchanged.",
+      carry: "Call-outs carry over. Raiders who can make the new day can switch to I'm in.",
+      nobody: "Nobody is messaged. The schedule post and this page show where it moved from.",
+      told: "Everyone who signed up is told the new date and time in Discord, and their sign-ups stay.",
+      cancel: "Cancel",
+      save: "Save change",
+    },
+    done: { saved: "Saved", moved: "Night moved", cancelled: "Cancelled", restored: "Restored", removed: "Removed" },
+    classes: {
+      DRUID: "Druid", HUNTER: "Hunter", MAGE: "Mage", PALADIN: "Paladin", PRIEST: "Priest", ROGUE: "Rogue", SHAMAN: "Shaman", WARLOCK: "Warlock", WARRIOR: "Warrior",
+    } as Record<string, string>,
+  },
   signInFailed: {
     cancelled: "You chose Cancel on Discord's screen, so you're not signed in.",
     expired: "That sign-in took too long or was started in another browser. Please try again.",

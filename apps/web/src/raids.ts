@@ -92,7 +92,7 @@ export function raidRoutes(app: Hono): void {
       const body = await bodyOf(c);
       if (!body) return c.json({ error: "bad_request" }, 400);
       const { directory, actor } = ctx(c);
-      const night = await addWeeklyNight(directory, actor, { teamId: idParam(c, "teamId"), weekday: body.weekday, hour: body.hour, minute: body.minute });
+      const night = await addWeeklyNight(directory, actor, { teamId: idParam(c, "teamId"), weekday: body.weekday, hour: body.hour, minute: body.minute, lengthMinutes: body.lengthMinutes });
       return c.json({ night: { id: night.id } }, 201);
     }),
     { target: targets.team },

@@ -8,11 +8,11 @@ import type { Tx } from "./audit.js";
 // The contract is /mnt/project-files/rework/e6-5-manage-people-contract.md.
 
 /** The kinds a notice can be: the change's action, or an Undo of it. */
-export const NOTICE_KINDS = ["roster.add", "roster.end", "freelancer.end", "roster.type", "member.remove", "undone"] as const;
+export const NOTICE_KINDS = ["roster.add", "roster.end", "freelancer.end", "roster.type", "member.remove", "undone", "raid.night.move"] as const;
 export type NoticeKind = (typeof NOTICE_KINDS)[number];
 
 /** The announcements whose changes may have written a notice. */
-export const NOTICE_ACTIONS = ["roster.add", "roster.end", "freelancer.end", "roster.type", "member.remove", "roster.restore", "roster.undoAdd", "roster.typeUndo", "freelancer.restore"] as const;
+export const NOTICE_ACTIONS = ["roster.add", "roster.end", "freelancer.end", "roster.type", "member.remove", "roster.restore", "roster.undoAdd", "roster.typeUndo", "freelancer.restore", "raid.night.move"] as const;
 
 /**
  * Inside an Undo's transaction: cancels the change's notices not yet sent,
@@ -35,6 +35,9 @@ export interface NoticeToSend {
   teamName?: string;
   type?: "RAIDER" | "TRIAL";
   reason?: string;
+  /** An off-night raid's night that moved: where it was and where it is now. */
+  from?: Date;
+  to?: Date;
 }
 
 async function draw(rows: { id: string; kind: string; auditLogId: string; person: { discordId: string; isTest: boolean; forgottenAt: Date | null }; guild: { name: string } }[]): Promise<NoticeToSend[]> {
@@ -50,7 +53,7 @@ async function draw(rows: { id: string; kind: string; auditLogId: string; person
     if (r.person.isTest || r.person.forgottenAt) continue;
     const log = byId.get(r.auditLogId);
     if (!log || !(NOTICE_KINDS as readonly string[]).includes(r.kind)) continue;
-    const change = (log.change ?? {}) as { type?: string };
+    const change = (log.change ?? {}) as { type?: string; before?: { startsAt?: string }; after?: { startsAt?: string } };
     out.push({
       id: r.id,
       kind: r.kind as NoticeKind,
@@ -58,6 +61,9 @@ async function draw(rows: { id: string; kind: string; auditLogId: string; person
       guildName: r.guild.name,
       ...(log.teamId && teams.has(log.teamId) ? { teamName: teams.get(log.teamId)! } : {}),
       ...(change.type === "RAIDER" || change.type === "TRIAL" ? { type: change.type } : {}),
+      ...(r.kind === "raid.night.move" && change.before?.startsAt && change.after?.startsAt
+        ? { from: new Date(change.before.startsAt), to: new Date(change.after.startsAt) }
+        : {}),
       ...(r.kind !== "undone" && log.texts[0] ? { reason: log.texts[0].text } : {}),
     });
   }

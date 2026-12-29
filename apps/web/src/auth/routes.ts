@@ -182,7 +182,7 @@ export function authRoutes(
 }
 
 /**
- * E6.1: the menu's pages for someone let in. Home and Setup for everyone
+ * E6.1: the menu's pages for someone let in (Schedule where raid.view passes). Home and Setup for everyone
  * (site.enter means an officer, guild leader or server owner of a listed
  * server, and Setup shows each what they may see); Roster where roster.view
  * passes for a guild in a listed server, and E6.3's Requests where
@@ -193,14 +193,16 @@ async function menuPages(c: Context, found: SignedIn): Promise<{ pages: MenuPage
   const actor = actorFor(found);
   const guilds = await prisma.guild.findMany({ where: { serverId: { in: [...allowedServerIds] } }, select: { id: true } });
   let roster = false;
+  let schedule = false;
   const deciding: string[] = [];
   for (const g of guilds) {
     roster ||= await checkAccess(directory, actor, "roster.view", { guildId: g.id });
+    schedule ||= await checkAccess(directory, actor, "raid.view", { guildId: g.id });
     if (await checkAccess(directory, actor, "join.decide", { guildId: g.id })) deciding.push(g.id);
   }
   const waiting = deciding.length ? await prisma.guildMember.count({ where: { guildId: { in: deciding }, status: "PENDING" } }) : 0;
-  const pages: MenuPage[] = ["home", ...(roster ? (["roster"] as const) : []), ...(deciding.length ? (["requests"] as const) : []), "setup"];
+  const pages: MenuPage[] = ["home", ...(schedule ? (["schedule"] as const) : []), ...(roster ? (["roster"] as const) : []), ...(deciding.length ? (["requests"] as const) : []), "setup"];
   return { pages, waiting };
 }
 
-export type MenuPage = "home" | "roster" | "requests" | "setup";
+export type MenuPage = "home" | "schedule" | "roster" | "requests" | "setup";

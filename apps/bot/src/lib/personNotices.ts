@@ -23,6 +23,7 @@ export const NOTICE_TEXT = {
   removed: (guild: string) => `You were removed from **${guild}**.`,
   reason: (reason: string) => `Reason: ${reason}`,
   undone: "That change was undone.",
+  nightMoved: (team: string, from: number, to: number) => `The off-night raid you signed up for with **${team}** moved from <t:${from}:F> to <t:${to}:F>.`,
   place: { RAIDER: "Raider", TRIAL: "Trial" } as const,
 };
 
@@ -42,6 +43,8 @@ export function noticeText(n: NoticeToSend): string | null {
       return `${NOTICE_TEXT.removed(escapeName(n.guildName))}${reason}`;
     case "undone":
       return NOTICE_TEXT.undone;
+    case "raid.night.move":
+      return n.teamName && n.from && n.to ? NOTICE_TEXT.nightMoved(escapeName(n.teamName), Math.floor(n.from.getTime() / 1000), Math.floor(n.to.getTime() / 1000)) : null;
   }
 }
 

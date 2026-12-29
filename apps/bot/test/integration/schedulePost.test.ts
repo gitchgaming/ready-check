@@ -100,7 +100,7 @@ describe("/raidlead team post", () => {
     const post = text(here);
     const tonight = Math.floor(new Date("2027-01-05T01:00:00Z").getTime() / 1000);
     expect(post).toContain("## Main Raid: raid schedule\n### Next up\n");
-    expect(post).toContain(`**<t:${tonight}:F>** (<t:${tonight}:R>)\nOnyxia's Lair (40)\n3 Raiders and 1 Trial in`);
+    expect(post).toContain(`**<t:${tonight}:F> to <t:${tonight + 3 * 3600}:t>** (<t:${tonight}:R>)\nOnyxia's Lair (40)\n3 Raiders and 1 Trial in`);
     expect(post).toContain("### Coming up\n- <t:");
     expect(post).toMatch(/Hyjal Summit \(20\) · 4 in/);
     expect(here.sent.at(-1)!.payloads[0]).toMatchObject({ allowedMentions: { parse: [] } });

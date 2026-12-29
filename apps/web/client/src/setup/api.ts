@@ -49,12 +49,12 @@ export type TeamDone = (saved: SavedTeam) => Toast;
 
 // The wizard's raid steps: a team's weekly nights and their raids.
 export type WeeklyRaid = { id: string; instance: string; kind: string; size: number; title: string | null; name: string };
-export type WeeklyNight = { id: string; weekday: number; hour: number; minute: number; raids: WeeklyRaid[] };
+export type WeeklyNight = { id: string; weekday: number; hour: number; minute: number; lengthMinutes: number; raids: WeeklyRaid[] };
 export type RaidChoice = { code: string; name: string; size: number };
 export type WeeklyNights = { teamId: string; timezone: string; nights: WeeklyNight[]; instances: RaidChoice[] };
 
 export const getNights = (teamId: string) => fetchApi<WeeklyNights>(`/api/teams/${teamId}/nights`);
-export const addNightCall = (teamId: string, night: { weekday: number; hour: number; minute: number }) =>
+export const addNightCall = (teamId: string, night: { weekday: number; hour: number; minute: number; lengthMinutes?: number }) =>
   sendApi<{ night: { id: string } }>("POST", `/api/teams/${teamId}/nights`, night);
 export const removeNightCall = (nightId: string) => sendApi<{ ok: true }>("DELETE", `/api/nights/${nightId}`);
 export const addRaidCall = (nightId: string, instance: string) =>

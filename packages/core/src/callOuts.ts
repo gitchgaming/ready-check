@@ -21,6 +21,8 @@ export const ATTENDANCE_REFUSALS = {
   no_raids: "That night has no raids planned, so nobody is expected.",
   not_on_team: "You're not a Raider or Trial on that team, so there's nothing to call out of.",
   team_removed: "That team has been removed.",
+  off_night: "That's an off-night raid: it's opt-in, so sign up for it instead of calling out.",
+  mandatory: "That's a raid night: you're in unless you call out, so there's nothing to sign up for.",
 } as const;
 export type AttendanceRefusalCode = keyof typeof ATTENDANCE_REFUSALS;
 
@@ -107,6 +109,8 @@ async function change(
     if (rows.length === 0) throw new AttendanceRefused("not_found");
     const night = await tx.raidNight.findUniqueOrThrow({ where: { id }, include: { raids: { where: { removedAt: null, cancelledAt: null } } } });
     if (night.removedAt) throw new AttendanceRefused("not_found");
+    // Call-outs belong to raid nights; off-night raids are signed up for.
+    if (night.kind !== "MANDATORY") throw new AttendanceRefused("off_night");
     const place = await placeOf(tx, team.id, who.personId);
     if (!place || (who.teamMemberId && place.id !== who.teamMemberId)) throw new AttendanceRefused("not_on_team");
     const live = await tx.callOut.findFirst({ where: { raidNightId: id, teamMemberId: place.id, endedAt: null } });
@@ -124,6 +128,87 @@ async function change(
     }
     await tx.callOut.update({ where: { id: live!.id }, data: { endedAt: new Date() } });
     return { result: result(true), entry: { action: "attendance.in", guildId: team.guildId, teamId: team.id, subjectIds: [who.personId], targetIds: [id, live!.id], change: by } };
+  });
+}
+
+export interface SignUpResult {
+  nightId: string;
+  teamId: string;
+  teamName: string;
+  startsAt: Date;
+  signedUp: boolean;
+  /** False when they were already in that state (no audit row). */
+  changed: boolean;
+}
+
+/**
+ * Signs the actor up for an off-night raid (on true) or cancels it (false).
+ * Off-night raids are opt-in and never count for attendance: the lineup's
+ * pool is who signed up, with no spot limit. A Raider or Trial of the team
+ * signs up for themselves (signup.own) until the night starts; a cancelled
+ * night or one with no raids can't be signed up for, but a sign-up can
+ * always be cancelled before it starts.
+ */
+export async function setSignUp(directory: MemberDirectory, actor: Actor, input: { raidNightId: unknown; on: boolean | "toggle" }): Promise<SignUpResult> {
+  const id = asUuid(input.raidNightId);
+  const found = await prisma.raidNight.findUnique({ where: { id }, select: { teamId: true } });
+  if (!found) throw new AttendanceRefused("not_found");
+  const person = actingPerson(actor);
+  await authorize(directory, actor, "signup.own", { teamId: found.teamId });
+  if (!person) throw new AttendanceRefused("not_on_team");
+  return changeSignUp(actor, id, found.teamId, { personId: person.id }, input.on === "toggle" ? "toggle" : input.on === true, false);
+}
+
+/**
+ * An officer signs someone up for an off-night raid or takes them off
+ * (attendance.manage on its team), even after it starts: they're fixing
+ * the record. The audit row names the officer as actor and the person as
+ * subject.
+ */
+export async function setSignUpFor(directory: MemberDirectory, actor: Actor, input: { raidNightId: unknown; teamMemberId: unknown; on: boolean }): Promise<SignUpResult> {
+  const id = asUuid(input.raidNightId);
+  const found = await prisma.raidNight.findUnique({ where: { id }, select: { teamId: true } });
+  if (!found) throw new AttendanceRefused("not_found");
+  const teamMemberId = asUuid(input.teamMemberId);
+  await authorize(directory, actor, "attendance.manage", { teamId: found.teamId, teamMemberId });
+  const place = await prisma.teamMember.findUnique({ where: { id: teamMemberId }, select: { personId: true, teamId: true } });
+  if (!place || place.teamId !== found.teamId) throw new AttendanceRefused("not_on_team");
+  return changeSignUp(actor, id, found.teamId, { personId: place.personId, teamMemberId }, input.on === true, true);
+}
+
+async function changeSignUp(
+  actor: Actor,
+  id: string,
+  teamId: string,
+  who: { personId: string; teamMemberId?: string },
+  wanted: boolean | "toggle",
+  byOfficer: boolean,
+): Promise<SignUpResult> {
+  const person = { id: who.personId };
+  return audited(actor, async (tx) => {
+    const team = await lockTeamShare(tx, teamId);
+    await lockPersonCharacters(tx, person.id);
+    const rows = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "RaidNight" WHERE "id" = ${id}::uuid FOR SHARE`;
+    if (rows.length === 0) throw new AttendanceRefused("not_found");
+    const night = await tx.raidNight.findUniqueOrThrow({ where: { id }, include: { raids: { where: { removedAt: null, cancelledAt: null } } } });
+    if (night.removedAt) throw new AttendanceRefused("not_found");
+    if (night.kind !== "OFF_NIGHT") throw new AttendanceRefused("mandatory");
+    const place = await placeOf(tx, team.id, person.id);
+    if (!place || (who.teamMemberId && place.id !== who.teamMemberId)) throw new AttendanceRefused("not_on_team");
+    const live = await tx.signUp.findFirst({ where: { raidNightId: id, teamMemberId: place.id, endedAt: null } });
+    const on = wanted === "toggle" ? !live : wanted;
+    const result = (changed: boolean): SignUpResult => ({ nightId: id, teamId: team.id, teamName: team.name, startsAt: night.startsAt, signedUp: on, changed });
+    if (Boolean(live) === on) throw new NothingToChange(result(false));
+    if (!byOfficer && night.startsAt <= new Date()) throw new AttendanceRefused("started");
+    if (on && night.cancelledAt) throw new AttendanceRefused("cancelled");
+    if (on && night.raids.length === 0) throw new AttendanceRefused("no_raids");
+    const by = byOfficer ? { byOfficer: true } : undefined;
+    if (on) {
+      const row = await tx.signUp.create({ data: { guildId: team.guildId, teamId: team.id, raidNightId: id, teamMemberId: place.id, personId: person.id } });
+      return { result: result(true), entry: { action: "signup.on", guildId: team.guildId, teamId: team.id, subjectIds: [person.id], targetIds: [id, row.id], change: by } };
+    }
+    await tx.signUp.update({ where: { id: live!.id }, data: { endedAt: new Date() } });
+    return { result: result(true), entry: { action: "signup.off", guildId: team.guildId, teamId: team.id, subjectIds: [person.id], targetIds: [id, live!.id], change: by } };
   });
 }
 
@@ -174,7 +259,8 @@ export async function myAttendance(directory: MemberDirectory, actor: Actor, inp
       continue;
     }
     const nights = await prisma.raidNight.findMany({
-      where: { teamId: place.teamId, removedAt: null, startsAt: { gt: now } },
+      // Attendance is raid nights only: off-night raids are opt-in.
+      where: { teamId: place.teamId, removedAt: null, kind: "MANDATORY", startsAt: { gt: now } },
       orderBy: [{ startsAt: "asc" }, { id: "asc" }],
       take: MY_NIGHTS_MAX,
       include: {

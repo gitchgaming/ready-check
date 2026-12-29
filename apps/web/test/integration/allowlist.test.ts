@@ -209,8 +209,8 @@ describe("GET /api/home", () => {
 
   it("names the menu's pages in the session: Roster only where roster.view passes (E6.1)", async () => {
     const pages = async (who: keyof typeof people) => (await get(site(), "/api/session", await cookieFor(people[who]))).body.pages;
-    expect(await pages("officer")).toEqual(["home", "roster", "requests", "setup"]);
-    expect(await pages("leader")).toEqual(["home", "roster", "requests", "setup"]);
+    expect(await pages("officer")).toEqual(["home", "schedule", "roster", "requests", "setup"]);
+    expect(await pages("leader")).toEqual(["home", "schedule", "roster", "requests", "setup"]);
     expect(await pages("owner")).toEqual(["home", "setup"]);
   });
 

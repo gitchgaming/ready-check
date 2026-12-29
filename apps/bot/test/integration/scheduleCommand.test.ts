@@ -124,6 +124,8 @@ describe("a night's roster at its biggest", () => {
       wowClass: classes[i % classes.length]!,
       role: i < 5 ? ("TANK" as const) : i < 13 ? ("HEALER" as const) : ("DAMAGE" as const),
       spec: null,
+      offRole: null,
+      offSpec: null,
     }));
     const text = rosterText({
       nightId: "n", teamId: "t", teamName: "Abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwx", timezone: "UTC", startsAt: NOW, weekly: true, cancelled: false,

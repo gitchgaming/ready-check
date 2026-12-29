@@ -3,6 +3,8 @@ import { Home, Layout, SignInFailed, secondaryClass } from "./App.js";
 import { PAGES } from "./pages.js";
 import { RequestsPage } from "./requests/RequestsPage.js";
 import { RosterPage } from "./roster/RosterPage.js";
+import { NightPage } from "./schedule/NightPage.js";
+import { SchedulePage } from "./schedule/SchedulePage.js";
 import { SetupPage } from "./setup/SetupPage.js";
 import { text } from "./text.js";
 
@@ -27,6 +29,8 @@ export type WizardStep = (typeof WIZARD_STEPS)[number];
 export type SetupSearch = { guild?: string; step?: WizardStep; team?: string };
 export type RosterSearch = { guild?: string; team?: string };
 export type RequestsSearch = { guild?: string };
+export type ScheduleSearch = { guild?: string; team?: string; tab?: "weekly"; view?: "calendar" };
+export type NightSearch = { id?: string };
 const isId = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v);
 
 const routeTree = root.addChildren([
@@ -58,6 +62,24 @@ const routeTree = root.addChildren([
     component: RequestsPage,
     // E6.3: the picked guild; anything else is dropped.
     validateSearch: (search: Record<string, unknown>): RequestsSearch => (isId(search.guild) ? { guild: search.guild } : {}),
+  }),
+  createRoute({
+    getParentRoute: () => root,
+    path: PAGES.schedule,
+    component: SchedulePage,
+    // The picked guild and team, the Weekly tab and the calendar view; anything else is dropped.
+    validateSearch: (search: Record<string, unknown>): ScheduleSearch => ({
+      ...(isId(search.guild) ? { guild: search.guild } : {}),
+      ...(isId(search.team) ? { team: search.team } : {}),
+      ...(search.tab === "weekly" ? { tab: "weekly" as const } : {}),
+      ...(search.view === "calendar" ? { view: "calendar" as const } : {}),
+    }),
+  }),
+  createRoute({
+    getParentRoute: () => root,
+    path: PAGES.night,
+    component: NightPage,
+    validateSearch: (search: Record<string, unknown>): NightSearch => (isId(search.id) ? { id: search.id } : {}),
   }),
   createRoute({ getParentRoute: () => root, path: PAGES.signInFailed, component: SignInFailed }),
 ]);

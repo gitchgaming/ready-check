@@ -111,6 +111,13 @@ Vite 8 with Tailwind 4, in the bot's own process.
   requests, then optional Discord posts, raid nights and raids, then a summary; each step
   is the one-page setup's own part (`InWizard` drops their boxes and
   numbers), and `/setup` without a step is still that one page.
+  `schedule.ts` is the Schedule and Night pages' API (`client/src/schedule/`,
+  words in `text.schedule` and `text.night`): `GET /api/teams/:teamId/schedule`
+  and `GET /api/raid-nights/:raidNightId` (core's `schedulePage.ts`, behind
+  `night.view`), Add raid (`POST /api/teams/:teamId/raids`), Change day or
+  time (`PATCH /api/raid-nights/:id`), cancel, restore and remove, a weekly
+  night's time and length (`PATCH /api/nights/:id`), and call-outs and
+  sign-ups (`PUT …/me`, `PUT …/people/:teamMemberId`).
   `/api/session` names the menu's pages (`pages`: home, roster where
   `roster.view` passes, requests where `join.decide` does, setup) and the
   number `waiting` in those guilds, which every signed-in page shows
@@ -495,6 +502,23 @@ Vite 8 with Tailwind 4, in the bot's own process.
   would land on another night of its team, leave its lockout week, or start
   in the past (`NightsWontMove`). `raid.view`, `raid.manage` and
   `raid.removeOneOff` (agent refused) are officers'.
+- **Raid nights and off-night raids** (`raid-kinds-build-notes.md`). A
+  `RaidNight` is `MANDATORY` (counts for attendance; everyone is in unless
+  they call out) or `OFF_NIGHT` (opt-in `SignUp`s, no spot limit, never
+  counted); one with a weekly night is always mandatory (rule
+  `raid_night_kind`). Call-outs are refused on off-nights and sign-ups on
+  raid nights. Nights have a `lengthMinutes` (30 to 720 in 15-minute steps,
+  default 180; the site offers 1 to 6 hours), copied by the sync and kept
+  on a night edited by hand; a night past midnight belongs to its start's
+  day and week. `addRaid` joins that moment's night of the same kind or
+  makes one. `moveNight` (Change day or time) moves a whole night: a raid
+  night within its lockout week, no messages, `movedFrom` shown as "Moved
+  from"; an off-night raid to any coming day, its sign-ups DMed
+  (`raid.night.move` notice). It sets `editedAt`, so the sync and a
+  timezone change leave it alone; a weekly night keeps its `date`. Single
+  raids don't move on the site in the first release (`moveRaid` and
+  `moveRaidToDay` stay in core, unexposed). The post keeps a night in Next
+  Up until it ends.
 - **The schedule post** (piece 5, `/raidlead team post`, `lib/schedulePosts.ts`).
   One per team (`Team.channelId`, `messageId`, audited as `team.post`;
   posting again moves it and deletes the old one). Next Up (still Next Up

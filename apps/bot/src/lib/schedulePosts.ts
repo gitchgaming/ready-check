@@ -22,11 +22,15 @@ export const POST_TEXT = {
   nothing: "No raid nights coming up yet. Officers add them with /raidlead nights add.",
   noRaids: "No raids planned",
   cancelled: "Cancelled",
-  oneOff: "one-off",
+  offNight: "Off-night raid · opt-in",
+  movedFrom: (at: string) => `Moved from ${at}`,
+  when: (start: string, end: string) => `${start} to ${end}`,
+  signedUp: (n: number) => (n === 1 ? "1 signed up" : `${n} signed up`),
   inLine: (raiders: number, trials: number, out: number) =>
     raiders + trials + out === 0 ? "Nobody on the team yet." : `${plural(raiders, "Raider")} and ${plural(trials, "Trial")} in${out ? ` · ${out} out` : ""}`,
   inShort: (n: number, out: number) => `${n} in${out ? `, ${out} out` : ""}`,
-  footer: "-# Raiders and Trials are in unless they call out. Status calls you out of Next Up, or back in; /attendance covers every night, and /howitworks explains the rest.",
+  footer:
+    "-# Raid nights count for attendance: Raiders and Trials are in unless they call out. Off-night raids are opt-in and never do. Status calls you out of Next Up or back in, or signs you up for an off-night raid; /attendance covers every raid night, and /howitworks explains the rest.",
   status: "Status",
   removed: (team: string) => `## ${team}: raid schedule\nThis team was removed, so this schedule no longer updates.`,
 } as const;
@@ -37,6 +41,12 @@ function raidsLine(n: PostNight): string {
   if (n.cancelled) return `**${POST_TEXT.cancelled}**`;
   if (n.raids.length === 0) return POST_TEXT.noRaids;
   return raidNames(n.raids).map(({ raid: r, label }) => (r.cancelled ? `~~${label}~~ (${POST_TEXT.cancelled.toLowerCase()})` : label)).join(" · ");
+}
+
+/** A night's tags after its time: an off-night raid says so; a raid night an officer moved says where from. */
+function tags(n: PostNight): string {
+  if (n.kind === "OFF_NIGHT") return ` · ${POST_TEXT.offNight}`;
+  return n.movedFrom ? ` · ${POST_TEXT.movedFrom(raidTime(n.movedFrom))}` : "";
 }
 
 /** The post's text: every time a Discord timestamp, every state in words, nothing that pings. */
@@ -50,15 +60,15 @@ export function drawSchedulePost(s: SchedulePostState): { content: string; compo
   if (!s.next) lines.push(POST_TEXT.nothing);
   else {
     const n = s.next;
-    lines.push(POST_TEXT.nextUp, `**${raidTime(n.startsAt)}** (${discordTime(n.startsAt, "R")})${n.weekly ? "" : ` · ${POST_TEXT.oneOff}`}`, raidsLine(n));
+    lines.push(POST_TEXT.nextUp, `**${POST_TEXT.when(raidTime(n.startsAt), discordTime(n.endsAt, "t"))}** (${discordTime(n.startsAt, "R")})${tags(n)}`, raidsLine(n));
     // A night with no raids says only "No raids planned" (its raids line).
-    if (nightExpectsPeople(n)) lines.push(POST_TEXT.inLine(s.raiders - n.raidersOut, s.trials - n.trialsOut, outOf(n)));
+    if (nightExpectsPeople(n)) lines.push(n.kind === "OFF_NIGHT" ? POST_TEXT.signedUp(n.signedUp) : POST_TEXT.inLine(s.raiders - n.raidersOut, s.trials - n.trialsOut, outOf(n)));
   }
   if (s.coming.length) {
     lines.push(POST_TEXT.comingUp);
     for (const n of s.coming) {
-      const count = nightExpectsPeople(n) ? ` · ${POST_TEXT.inShort(people - outOf(n), outOf(n))}` : "";
-      lines.push(`- ${raidTime(n.startsAt)}${n.weekly ? "" : ` (${POST_TEXT.oneOff})`} · ${raidsLine(n)}${count}`);
+      const count = !nightExpectsPeople(n) ? "" : ` · ${n.kind === "OFF_NIGHT" ? POST_TEXT.signedUp(n.signedUp) : POST_TEXT.inShort(people - outOf(n), outOf(n))}`;
+      lines.push(`- ${POST_TEXT.when(raidTime(n.startsAt), discordTime(n.endsAt, "t"))}${tags(n)} · ${raidsLine(n)}${count}`);
     }
   }
   lines.push(POST_TEXT.footer);

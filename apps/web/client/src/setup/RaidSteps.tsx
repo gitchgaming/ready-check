@@ -16,6 +16,7 @@ import {
   type WeeklyRaid,
 } from "./api.js";
 import { Step } from "./parts.js";
+import { LENGTH_DEFAULT, LENGTHS } from "../schedule/api.js";
 
 // The wizard's optional raid steps: a team's weekly nights (a day and a time
 // in the guild's timezone, named on every time shown), then the raids on
@@ -68,6 +69,7 @@ export function NightsStep({ data, settle, onToast }: { data: WeeklyNights; sett
   const zone = zoneShort(data.timezone);
   const [weekday, setWeekday] = useState(3);
   const [time, setTime] = useState(40); // 8:00 PM
+  const [length, setLength] = useState(LENGTH_DEFAULT);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
 
@@ -78,7 +80,7 @@ export function NightsStep({ data, settle, onToast }: { data: WeeklyNights; sett
     setBusy(true);
     setProblem(undefined);
     onToast(undefined);
-    const result = await addNightCall(data.teamId, { weekday, hour, minute });
+    const result = await addNightCall(data.teamId, { weekday, hour, minute, lengthMinutes: length });
     setBusy(false);
     if (await sendChange(result, settle, setProblem)) onToast({ message: W.nightAdded(nightName({ weekday, hour, minute }, zone)) });
   };
@@ -98,7 +100,7 @@ export function NightsStep({ data, settle, onToast }: { data: WeeklyNights; sett
           {data.nights.map((night) => (
             <li key={night.id} className="flex flex-wrap items-center gap-3 p-3">
               <span className="grow font-medium">{nightName(night, zone)}</span>
-              <span className="text-sm text-muted">{W.raidCount(night.raids.length)}</span>
+              <span className="text-sm text-muted">{`${text.schedule.length(night.lengthMinutes)} · ${W.raidCount(night.raids.length)}`}</span>
               <button type="button" className={dangerClass} onClick={() => void remove(night)} aria-label={W.removeNight(nightName(night, zone))}>
                 {W.remove}
               </button>
@@ -123,6 +125,16 @@ export function NightsStep({ data, settle, onToast }: { data: WeeklyNights; sett
             {TIMES.map((t, i) => (
               <option key={i} value={i}>
                 {clock(t.hour, t.minute)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1 text-sm font-medium text-zinc-300">
+          {text.schedule.add.lengthLabel}
+          <select className={inputClass} value={length} onChange={(e) => setLength(Number(e.target.value))}>
+            {LENGTHS.map((m) => (
+              <option key={m} value={m}>
+                {text.schedule.length(m)}
               </option>
             ))}
           </select>
