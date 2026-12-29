@@ -268,9 +268,9 @@ Vite 8 with Tailwind 4, in the bot's own process.
   ones with one main. A Trial's `reviewBy` is 28 days by default (rule
   `team_member_review`), and nothing happens when it passes. Type changes
   update the place in place. Ended places keep `endedById` and an
-  `endReason`; reasons people type go in `AuditText`. Locks always go team
-  row first (FOR SHARE to place or change, FOR UPDATE to remove or
-  restore), then people in sorted order. `removeFromGuild` reads
+  `endReason`; reasons people type go in `AuditText`. Locks always go guild
+  row first, then the team (FOR SHARE to place or change, FOR UPDATE to
+  remove or restore), then people in sorted order. `removeFromGuild` reads
   membership from the guild's records (someone who left Discord can be
   removed), and refuses themselves, the server owner, anyone holding a
   mapped role and anyone of the remover's standing or higher; it never

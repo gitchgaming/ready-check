@@ -11,10 +11,11 @@ import type { Character, CharacterSpec, Team, TeamMember, TeamMemberType } from 
 // E2 of phase 1: teams, places on them and their rosters. Officers create,
 // rename, remove and restore teams; place approved members as Raider, Trial
 // or Freelancer; choose their roster characters with one main; and remove
-// people from the guild. Locks always go team row first (FOR SHARE to add
-// or change a place, FOR UPDATE to remove or restore a team), then people
-// (E1's per-person lock, in sorted order when there are several), so nobody
-// lands on a team while it's being removed. The contract is
+// people from the guild. Locks always go guild row first, then teams (FOR
+// SHARE to add or change a place, FOR UPDATE to remove or restore a team,
+// in sorted order when there are several), then people (E1's per-person
+// lock, in sorted order), so nobody lands on a team while it's being
+// removed and no two changes deadlock. The contract is
 // /mnt/project-files/rework/e2-teams-rosters-contract.md.
 
 /** A Trial's default review date: this many days after they become a Trial. */
