@@ -157,6 +157,8 @@ export const AGENT_REFUSED: readonly Action[] = [
   "team.remove",
   // Who freelances for the whole guild (feature 3).
   "freelancer.manage",
+  // Who's on a team, and Undo of it, stays with a person (feature 4).
+  "roster.manage",
   // Asking to join, or taking it back, is a person's own choice (E3).
   "join.request",
   "join.withdraw",

@@ -271,10 +271,10 @@ describe("the agent", () => {
 
   it("loses access the moment its officer loses the role", async () => {
     const agent: Actor = { kind: "agent", officer: world.people.officer };
-    const target = targetFor(world, "roster.manage", "officer");
-    expect(await checkAccess(world.directory, agent, "roster.manage", target)).toBe(true);
+    const target = targetFor(world, "team.manage", "officer");
+    expect(await checkAccess(world.directory, agent, "team.manage", target)).toBe(true);
     world.directory.removeRole(SERVER, world.people.officer.discordId, ROLE.aOfficer);
-    expect(await checkAccess(world.directory, agent, "roster.manage", target)).toBe(false);
+    expect(await checkAccess(world.directory, agent, "team.manage", target)).toBe(false);
   });
 });
 

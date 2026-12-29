@@ -25,6 +25,12 @@ export interface AuditEntry {
   /** Change fields raiders must not see. */
   hiddenFields?: string[];
   texts?: { kind: string; text: string; hidden?: boolean }[];
+  /**
+   * People to tell about this change (feature 4): one PersonNotice each,
+   * pointing at this row, made in the same transaction. A ghost gets none.
+   * kind defaults to the action.
+   */
+  notify?: { personId: string; kind?: string }[];
 }
 
 function actorColumns(actor: Actor) {
@@ -38,8 +44,8 @@ function actorColumns(actor: Actor) {
  * for a change made as part of another (E3: the character a join request
  * makes). Only withAudit's own entry is announced.
  */
-export async function writeAudit(tx: Tx, actor: Actor, e: AuditEntry): Promise<void> {
-  await tx.auditLog.create({
+export async function writeAudit(tx: Tx, actor: Actor, e: AuditEntry): Promise<string> {
+  const row = await tx.auditLog.create({
     data: {
       ...actorColumns(actor),
       action: e.action,
@@ -54,7 +60,15 @@ export async function writeAudit(tx: Tx, actor: Actor, e: AuditEntry): Promise<v
         ? { create: e.texts.map((t) => ({ kind: t.kind, text: t.text, hidden: t.hidden ?? false })) }
         : undefined,
     },
+    select: { id: true },
   });
+  if (e.notify?.length && e.guildId) {
+    const real = await tx.person.findMany({ where: { id: { in: e.notify.map((n) => n.personId) }, isTest: false }, select: { id: true } });
+    const ok = new Set(real.map((r) => r.id));
+    const data = e.notify.filter((n) => ok.has(n.personId)).map((n) => ({ personId: n.personId, guildId: e.guildId!, kind: n.kind ?? e.action, auditLogId: row.id }));
+    if (data.length) await tx.personNotice.createMany({ data });
+  }
+  return row.id;
 }
 
 /**

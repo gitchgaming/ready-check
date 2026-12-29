@@ -439,13 +439,13 @@ async function forgetGhosts(actor: Actor, input: { guildId: string; teamId?: str
         where: { personId: { in: ids }, teamMember: { person: { isTest: true } }, endedAt: null },
         data: { endedAt: now },
       });
-      await tx.teamMember.updateMany({ where: { ...mine, endedAt: null }, data: { endedAt: now, endedById: actingPerson(actor), endReason: "REMOVED_FROM_GUILD" } });
+      await tx.teamMember.updateMany({ where: { ...mine, endedAt: null }, data: { endedAt: now, endedById: actingPerson(actor), endReason: "REMOVED_FROM_GUILD", version: { increment: 1 } } });
       await tx.guildFreelancerTeam.updateMany({
         where: { freelancer: { ...mine, endedAt: null }, endedAt: null },
         data: { endedAt: now, endedById: actingPerson(actor), endReason: "FREELANCER_ENDED" },
       });
       await tx.guildFreelancer.updateMany({ where: { ...mine, endedAt: null }, data: { endedAt: now, endedById: actingPerson(actor), endReason: "FORGOTTEN", version: { increment: 1 } } });
-      await tx.guildMember.updateMany({ where: { ...mine, leftAt: null }, data: { status: "LEFT", leftAt: now } });
+      await tx.guildMember.updateMany({ where: { ...mine, leftAt: null }, data: { status: "LEFT", leftAt: now, version: { increment: 1 } } });
       // Gone from every guild, so their names are free everywhere.
       await tx.characterNameClaim.deleteMany({ where: { character: { personId: { in: ids }, person: { isTest: true } } } });
       for (const id of ids) {

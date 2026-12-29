@@ -2,6 +2,7 @@ import { prisma } from "./db.js";
 import { authorize, type Actor, type MemberDirectory } from "./accessControl.js";
 import type { Tx } from "./audit.js";
 import { lockPersonCharacters } from "./characters.js";
+import { undoNoticesInTx } from "./notices.js";
 import { actorPersonId, audited, cleanReason, InvalidPlaceType, NotApprovedMember, NothingToChange, TeamRemoved } from "./teams.js";
 import type { GuildFreelancer, PlaceEndReason } from "./generated/prisma/client.js";
 
@@ -198,6 +199,7 @@ export async function endFreelancer(directory: MemberDirectory, actor: Actor, gu
         subjectIds: [row.personId],
         targetIds: [id],
         texts: reason ? [{ kind: "reason", text: reason }] : undefined,
+        notify: [{ personId: row.personId }],
       },
     };
   });
@@ -208,7 +210,7 @@ export async function endFreelancer(directory: MemberDirectory, actor: Actor, gu
  * Refused if they freelance again since, or are no longer an approved
  * member; access is checked in the row's own guild.
  */
-export async function restoreFreelancer(directory: MemberDirectory, actor: Actor, guildFreelancerId: string): Promise<GuildFreelancer> {
+export async function restoreFreelancer(directory: MemberDirectory, actor: Actor, guildFreelancerId: string, version?: number): Promise<GuildFreelancer> {
   const id = asUuid(guildFreelancerId);
   await authorize(directory, actor, "freelancer.manage", { guildFreelancerId: id });
   const by = actorPersonId(actor);
@@ -224,16 +226,28 @@ export async function restoreFreelancer(directory: MemberDirectory, actor: Actor
           SELECT "id" FROM "Team" WHERE "id" = ANY(${lastTeams}::uuid[]) AND "removedAt" IS NULL ORDER BY "id" FOR SHARE`).map((t) => t.id)
       : [];
     await lockPersonCharacters(tx, ended.personId);
+    // An Undo button carries the ended row's version, and works for a day after Remove as Freelancer (feature 4).
+    const again = await tx.guildFreelancer.findUniqueOrThrow({ where: { id } });
+    if (version !== undefined && (again.version !== version || !again.endedAt)) throw new StaleFreelancer();
+    const now = new Date();
+    const original = await tx.auditLog.findFirst({ where: { action: "freelancer.end", targetIds: { has: id } }, orderBy: { at: "desc" }, select: { id: true, at: true } });
+    if (version !== undefined && (!original || now.getTime() - original.at.getTime() > 24 * 3_600_000)) throw new FreelancerUndoExpired();
     await checkApproved(tx, ended.guildId, ended.personId);
     const current = await activeFreelancer(tx, ended.guildId, ended.personId);
     if (current) throw new AlreadyFreelancer(current.id);
-    const now = new Date();
+    const tell = original ? await undoNoticesInTx(tx, original.id) : false;
     const created = await tx.guildFreelancer.create({ data: { guildId: ended.guildId, personId: ended.personId, addedById: by, addedAt: now, limitSetAt: now } });
     // A limit comes back as it was, with its live teams only, and stays a limit with none: never widened.
     const row = ended.limited ? await writeLimitInTx(tx, created, { limited: true, teamIds: live }, by, now) : created;
     return {
       result: row,
-      entry: { action: "freelancer.restore", guildId: ended.guildId, subjectIds: [ended.personId], targetIds: [row.id, id] },
+      entry: {
+        action: "freelancer.restore",
+        guildId: ended.guildId,
+        subjectIds: [ended.personId],
+        targetIds: [row.id, id],
+        ...(tell ? { notify: [{ personId: ended.personId, kind: "undone" }] } : {}),
+      },
     };
   });
 }
@@ -259,6 +273,14 @@ export async function freelancerLimitOf(guildId: string, personId: string): Prom
 // slice 6's "Can sign up for", with Undo.
 
 /** The Freelancer place changed since the picker was drawn (its version). */
+/** Undo of Remove as Freelancer a day later (feature 4): the same words as a place's. */
+export class FreelancerUndoExpired extends Error {
+  constructor() {
+    super("It's too late to undo this. Make the change by hand.");
+    this.name = "FreelancerUndoExpired";
+  }
+}
+
 export class StaleFreelancer extends Error {
   constructor() {
     super("Someone changed their teams. Here they are now.");
