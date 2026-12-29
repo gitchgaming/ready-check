@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma } from "@ready-check/core/db.js";
 import { createTeam, getRoster, listTeams, renameTeam, TeamNameTaken, TeamRemoved, type RosterEntry, type TeamSummary } from "@ready-check/core/teams.js";
 import type { Target } from "@ready-check/core/accessControl.js";
-import { AccessDenied } from "@ready-check/core/accessControl.js";
+import { AccessDenied, checkAccess } from "@ready-check/core/accessControl.js";
 import { freelancersWithNoTeam, pickTeamsRefusal, setFreelancerTeams, type FreelancerWithNoTeam } from "@ready-check/core/freelancers.js";
 import { InvalidGuildInput } from "@ready-check/core/guilds.js";
 import { actorFor, guardedRoute, signedIn, siteContext, siteReason } from "./access.js";
@@ -27,7 +27,8 @@ async function teamTarget(c: Context): Promise<Target> {
 }
 
 export type TeamsResponse = { guild: { id: string; name: string }; teams: TeamSummary[] };
-export type RosterResponse = { team: TeamSummary & { guildId: string }; roster: RosterEntry[] };
+/** canManage: roster.manage passes, so rows open the player page and Add player shows; raiders get neither. */
+export type RosterResponse = { team: TeamSummary & { guildId: string }; roster: RosterEntry[]; canManage: boolean };
 /** Freelancers with no team to sign up for, named from the member cache (never stored names beyond the person's own). */
 export type NoTeamResponse = {
   freelancers: (Omit<FreelancerWithNoTeam, "discordId" | "personId" | "displayName"> & { member: { displayName: string; username: string } | null })[];
@@ -123,7 +124,8 @@ export function rosterRoutes(app: Hono): void {
       }
       const summary = (await listTeams(directory, actor, team.guildId)).find((t) => t.id === teamId);
       if (!summary) return c.json({ error: "team_removed" }, 404);
-      const body: RosterResponse = { team: { ...summary, guildId: team.guildId }, roster };
+      const canManage = await checkAccess(directory, actor, "roster.manage", { teamId });
+      const body: RosterResponse = { team: { ...summary, guildId: team.guildId }, roster, canManage };
       return c.json(body);
     },
     { target: teamTarget },

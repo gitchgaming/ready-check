@@ -1,3 +1,4 @@
+import type { PageNight } from "../schedule/api.js";
 import { fetchApi, fetchApiOrMissing, type ApiResult } from "../session.js";
 import { noteOwnChange } from "../live.js";
 
@@ -15,6 +16,7 @@ export type RosterCharacter = {
   main: string | null;
   off: string | null;
   mainRole: SpecRole | null;
+  offRole: SpecRole | null;
   isMain: boolean;
 };
 export type RosterPlace = {
@@ -40,7 +42,7 @@ export type RosterPlace = {
 export type TeamCounts = { raiders: number; trials: number; freelancers: number };
 export type TeamSummary = { id: string; name: string; counts: TeamCounts };
 export type TeamsData = { guild: { id: string; name: string }; teams: TeamSummary[] };
-export type RosterData = { team: TeamSummary & { guildId: string }; roster: RosterPlace[] };
+export type RosterData = { team: TeamSummary & { guildId: string }; roster: RosterPlace[]; canManage: boolean };
 export type Missing = { status: "notFound" };
 
 export const getTeams = (guildId: string): Promise<ApiResult<TeamsData>> => fetchApi<TeamsData>(`/api/guilds/${encodeURIComponent(guildId)}/teams`);
@@ -150,3 +152,26 @@ export const getRemoval = (guildId: string, personId: string): Promise<ApiResult
   fetchApi<RemovalPreview>(`/api/guilds/${encodeURIComponent(guildId)}/members/${encodeURIComponent(personId)}/removal`);
 export const removeMember = (guildId: string, personId: string, body: { version: number; fingerprint: string; reason?: string }) =>
   postChange(guildId, `/api/guilds/${encodeURIComponent(guildId)}/members/${encodeURIComponent(personId)}/remove`, body);
+
+// The player page (officers): GET /api/places/:teamMemberId/player.
+export type PlayerSpec = { spec: string; role: SpecRole };
+export type PlayerData = {
+  teamMemberId: string;
+  version: number;
+  type: "RAIDER" | "TRIAL" | "FREE_LANCER";
+  ended: boolean;
+  addedAt: string;
+  reviewBy: string | null;
+  team: { id: string; name: string };
+  guild: { id: string; name: string; timezone: string };
+  personId: string;
+  displayName: string;
+  joinedAt: string | null;
+  character: { id: string; firstName: string; lastName: string; class: string; main: PlayerSpec | null; off: PlayerSpec | null } | null;
+  note: { text: string; updatedAt: string } | null;
+  nights: PageNight[];
+  can: { manage: boolean; note: boolean; attendance: boolean };
+  member: { displayName: string; username: string } | null;
+};
+
+export const getPlayer = (id: string): Promise<ApiResult<PlayerData> | { status: "notFound" }> => fetchApiOrMissing<PlayerData>(`/api/places/${encodeURIComponent(id)}/player`);

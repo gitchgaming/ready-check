@@ -4,7 +4,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { PAGES } from "../apps/web/client/src/pages.js";
-import { PEOPLE, ROLE_NAME, SERVER, discord, reset, signInAs, type Who } from "./helpers.js";
+import { PEOPLE, ROLE_NAME, SERVER, discord, requestItems, reset, signInAs, type Who } from "./helpers.js";
 
 type State = {
   name: string;
@@ -24,7 +24,7 @@ const states = (guild: string): State[] => [
   { name: "sign-in failed", path: "/signin-failed?reason=cancelled", ready: "Sign-in didn't finish" },
   { name: "sign-in failed, unknown reason", path: "/signin-failed", ready: "Sign-in didn't finish" },
   { name: "not found", path: "/no-such-page", ready: "There's no page here" },
-  { name: "officer home", who: "officer", path: "/", ready: "Test Guild" },
+  { name: "officer home", who: "officer", path: "/", ready: "Needs you" },
   { name: "owner home", who: "owner", path: "/", ready: "Test Guild" },
   { name: "leader setup", who: "leader", path: `/setup?guild=${guild}`, ready: "Guild setup" },
   { name: "owner setup, no guild picked", who: "owner", path: "/setup", ready: "Guild setup" },
@@ -34,7 +34,11 @@ const states = (guild: string): State[] => [
   { name: "leader wizard, done", who: "leader", path: `/setup?guild=${guild}&step=done`, ready: "Guild Leader roles" },
   // E6.1: the roster page, on the seed's full Main Raid and its Trials.
   { name: "roster, signed out", path: "/roster", ready: "Sign in with Discord" },
-  { name: "officer roster, Main Raid", who: "officer", path: "/roster", ready: "Raiders (34)" },
+  { name: "officer roster, Main Raid", who: "officer", path: "/roster", ready: "Showing Everyone · 39" },
+  // The spec's player page (a gone place, without an id), My character and Settings.
+  { name: "officer player, gone", who: "officer", path: "/player", ready: "That player isn't on this roster any more." },
+  { name: "officer my character", who: "officer", path: "/me", ready: "Your character on the roster, and your coming nights." },
+  { name: "leader settings", who: "leader", path: "/settings", ready: "Discord posts" },
   { name: "owner roster, officers only", who: "owner", path: "/roster", ready: "Rosters are for officers for now." },
   // E6.3: the requests page, its queue and both panels.
   { name: "officer schedule", who: "officer", path: "/schedule", ready: "+ Add raid" },
@@ -50,6 +54,7 @@ const states = (guild: string): State[] => [
     path: "/requests",
     ready: "6 waiting to join",
     after: async (page) => {
+      await requestItems(page).first().click();
       await page.getByRole("button", { name: /^Approve / }).first().click();
       await expect(page.getByRole("group", { name: /^Approve / })).toBeVisible();
     },
@@ -60,6 +65,7 @@ const states = (guild: string): State[] => [
     path: "/requests",
     ready: "6 waiting to join",
     after: async (page) => {
+      await requestItems(page).first().click();
       await page.getByRole("button", { name: /^Decline / }).first().click();
       await expect(page.getByRole("group", { name: /^Decline / })).toBeVisible();
     },
@@ -130,7 +136,7 @@ const states = (guild: string): State[] => [
     name: "live updates paused",
     who: "officer",
     path: "/",
-    ready: "Test Guild",
+    ready: "Needs you",
     // The stream can never connect, so after 10 s the paused bar shows.
     route: async (page) => {
       await page.route("**/api/events", (r) => r.abort());
@@ -143,7 +149,7 @@ const states = (guild: string): State[] => [
     name: "signed out by a change",
     who: "officer",
     path: "/",
-    ready: "Test Guild",
+    ready: "Needs you",
     after: async (page) => {
       await discord(page.context().request, new URL(page.url()).origin, {
         op: "removeMember",

@@ -1,13 +1,14 @@
+import type { PageNight } from "./schedule/api.js";
 import { guildOfPath, noteOwnChange } from "./live.js";
 
 export type Person = { id: string; displayName: string };
 /** E6.1: the pages the menu offers this person, as the server works them out. */
-export type MenuPage = "home" | "schedule" | "roster" | "requests" | "setup";
+export type MenuPage = "home" | "schedule" | "roster" | "requests" | "setup" | "me";
 export type ClosedReason = "not_open" | "starting" | "not_allowed";
-/** The plan's three switches, as the server was started with them (all off until it says). */
-export type Features = { freelancers: boolean; multipleGuilds: boolean; multipleTeams: boolean; alts: boolean };
+/** The plan's switches, as the server was started with them (all off until it says). */
+export type Features = { freelancers: boolean; multipleGuilds: boolean; multipleTeams: boolean; alts: boolean; raidersOnSite: boolean };
 
-let shown: Features = { freelancers: false, multipleGuilds: false, multipleTeams: false, alts: false };
+let shown: Features = { freelancers: false, multipleGuilds: false, multipleTeams: false, alts: false, raidersOnSite: false };
 /** The switches from the last open session: pages hide what's switched off. */
 export const siteFeatures = (): Features => shown;
 
@@ -16,7 +17,7 @@ export type SessionState =
   | { status: "signedOut"; ended: boolean }
   | { status: "unreachable" }
   | { status: "busy"; retryAfter: number }
-  | { status: "open"; person: Person; pages: MenuPage[]; waiting: number }
+  | { status: "open"; person: Person; pages: MenuPage[]; waiting: number; pill: string | null }
   | { status: "closed"; person: Person; reason: ClosedReason; inAllowedServer: boolean };
 
 /** Seconds from a 429's Retry-After, at least 1 and at most 5 minutes. */
@@ -48,11 +49,12 @@ export async function fetchSession(): Promise<SessionState> {
     inAllowedServer?: boolean;
     pages?: MenuPage[];
     waiting?: number;
+    pill?: string | null;
     features?: Partial<Features>;
   };
   if (!body.signedIn || !body.person) return { status: "signedOut", ended: body.ended === true };
-  if (body.access === "open") shown = { freelancers: body.features?.freelancers === true, multipleGuilds: body.features?.multipleGuilds === true, multipleTeams: body.features?.multipleTeams === true, alts: body.features?.alts === true };
-  if (body.access === "open") return { status: "open", person: body.person, pages: body.pages ?? ["home"], waiting: body.waiting ?? 0 };
+  if (body.access === "open") shown = { freelancers: body.features?.freelancers === true, multipleGuilds: body.features?.multipleGuilds === true, multipleTeams: body.features?.multipleTeams === true, alts: body.features?.alts === true, raidersOnSite: body.features?.raidersOnSite === true };
+  if (body.access === "open") return { status: "open", person: body.person, pages: body.pages ?? ["home"], waiting: body.waiting ?? 0, pill: body.pill ?? null };
   return {
     status: "closed",
     person: body.person,
@@ -76,7 +78,18 @@ export type HomeGuild = {
   freelancersWithNoTeam?: number;
   hasTeams?: boolean;
 };
-export type HomeData = { guilds: HomeGuild[]; ownedServersWithoutGuild: { id: string; name: string | null }[] };
+export type HomeWarning = "no_officer_channel" | "officer_channel_perms" | "join_post_hidden" | "join_post_perms" | "schedule_post_perms";
+/** Home's own view: their team's next night, their own next four, and for officers what needs them. */
+export type HomeToday = {
+  guild: { id: string; name: string };
+  team: { id: string; name: string } | null;
+  timezone: string;
+  onTeam: boolean;
+  next: PageNight | null;
+  mine: PageNight[];
+  needs: { waiting: number; trialsDue: number; freelancersWithNoTeam: number; warnings: HomeWarning[] } | null;
+};
+export type HomeData = { guilds: HomeGuild[]; ownedServersWithoutGuild: { id: string; name: string | null }[]; today: HomeToday | null };
 
 export type ApiResult<T> =
   | { status: "ok"; data: T }

@@ -42,3 +42,43 @@ export async function apiGet(page: Page, path: string): Promise<{ status: number
     return { status: res.status, body };
   }, path);
 }
+
+/** A page's link in the menu: a tab or the side menu, or in More on a phone. */
+export async function menuLink(page: Page, name: string | RegExp) {
+  const nav = page.getByRole("navigation", { name: "Pages" });
+  await expect(nav.getByRole("link", { name: "Home" })).toBeVisible();
+  const link = nav.getByRole("link", { name });
+  if ((await link.count()) === 0) {
+    const more = nav.getByRole("button", { name: /^More/ });
+    if ((await more.count()) > 0 && (await more.getAttribute("aria-expanded")) !== "true") await more.click();
+  }
+  return link;
+}
+
+/** The waiting requests' list, oldest first. */
+export const requestItems = (page: Page) => page.getByRole("navigation", { name: "Waiting requests" }).getByRole("button");
+
+/** On a phone, goes from an open request back to the list (from 1024 px the list is always there). */
+export async function backToList(page: Page) {
+  const back = page.getByRole("button", { name: "Requests", exact: true });
+  if (await back.isVisible()) await back.click();
+}
+
+/** Opens a waiting request from the list (on a phone, the only way to it) and gives its card. */
+export async function openRequest(page: Page, index = 0) {
+  await requestItems(page).nth(index).click();
+  return page.getByRole("article");
+}
+
+/** A roster tile, by its word ("Trials"), with its count in its name ("5 Trials"). */
+export const tile = (page: Page, word: string) => page.getByRole("group", { name: "Show" }).getByRole("button", { name: new RegExp(`^\\d+ ?${word}$`) });
+
+/** Opens the first player on the roster as shown, and gives their name. */
+export async function openPlayer(page: Page, group: "Tanks" | "Healers" | "Damage" = "Damage") {
+  const list = page.getByRole("list", { name: new RegExp(`^${group} · `) });
+  const row = list.getByRole("link").first();
+  const name = (await row.locator("span.font-semibold").first().textContent())!;
+  await row.click();
+  await expect(page.getByRole("heading", { name, level: 2 })).toBeVisible();
+  return name;
+}

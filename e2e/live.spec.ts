@@ -29,12 +29,11 @@ async function neverShows(locator: Locator, ms: number): Promise<void> {
 
 const LIVE = 2_000; // the exit criterion: within 2 seconds, with no reload
 
-test("a role the leader maps shows on the officer's home within 2 seconds, with no reload", async ({ browser, request, baseURL, contextOptions }) => {
+test("a role the leader maps shows on the officer's Settings within 2 seconds, with no reload", async ({ browser, request, baseURL, contextOptions }) => {
   const { guildIds } = await reset(request, baseURL!);
   const leader = await pageFor(browser, "leader", `/setup?guild=${guildIds.main}`, contextOptions);
-  const officer = await pageFor(browser, "officer", "/", contextOptions);
-  const officerRoles = officer.getByRole("region", { name: "Test Guild" }).getByRole("list").nth(1);
-  await expect(officerRoles.getByRole("listitem")).toHaveText([ROLE_NAME.officer]);
+  const officer = await pageFor(browser, "officer", "/settings", contextOptions);
+  await expect(officer.getByText(`@${ROLE_NAME.officer}`, { exact: true })).toBeVisible();
   // Mark the officer's document: a reload would lose it.
   await officer.evaluate(() => ((globalThis as unknown as { __kept: boolean }).__kept = true));
 
@@ -45,7 +44,7 @@ test("a role the leader maps shows on the officer's home within 2 seconds, with 
   await expect(leader.getByText(`Mapped ${ROLE_NAME.council}.`)).toBeVisible();
   const mappedAt = Date.now();
 
-  await expect(officerRoles.getByRole("listitem")).toHaveText([ROLE_NAME.officer, ROLE_NAME.council], { timeout: LIVE });
+  await expect(officer.getByText(`@${ROLE_NAME.officer}, @${ROLE_NAME.council}`, { exact: true })).toBeVisible({ timeout: LIVE });
   expect(Date.now() - mappedAt).toBeLessThan(LIVE);
   await expect(officer.getByText("Updated just now")).toBeVisible();
   expect(await officer.evaluate(() => (globalThis as unknown as { __kept?: boolean }).__kept)).toBe(true);
@@ -59,7 +58,7 @@ test("the second guild's leader hears nothing of the first guild's change", asyn
   const { guildIds } = await reset(request, baseURL!);
   const leader = await pageFor(browser, "leader", `/setup?guild=${guildIds.main}`, contextOptions);
   const other = await pageFor(browser, "secondLeader", "/", contextOptions);
-  await expect(other.getByRole("heading", { name: "Second Guild" })).toBeVisible();
+  await expect(other.getByText(/^Second Guild/).filter({ visible: true }).first()).toBeVisible();
   const requests: string[] = [];
   other.on("request", (r) => {
     if (r.url().includes("/api/")) requests.push(new URL(r.url()).pathname);
@@ -81,7 +80,7 @@ test("the second guild's leader hears nothing of the first guild's change", asyn
 test("a Discord role the officer loses closes their page within 2 seconds", async ({ browser, request, baseURL, contextOptions }) => {
   await reset(request, baseURL!);
   const officer = await pageFor(browser, "officer", "/", contextOptions);
-  await expect(officer.getByRole("heading", { name: "Test Guild" })).toBeVisible();
+  await expect(officer.getByRole("heading", { name: /^Good (morning|afternoon|evening), / })).toBeVisible();
 
   const removedAt = Date.now();
   await discord(request, baseURL!, { op: "removeRole", serverId: SERVER.main, discordId: PEOPLE.officer.discordId, roleId: ROLE.officer });
@@ -89,7 +88,7 @@ test("a Discord role the officer loses closes their page within 2 seconds", asyn
   // The watcher ends their sessions too, so the page says they were signed out.
   await expect(officer.getByText("You've been signed out. Sign in again to continue.")).toBeVisible({ timeout: LIVE });
   expect(Date.now() - removedAt).toBeLessThan(LIVE);
-  await expect(officer.getByRole("heading", { name: "Test Guild" })).toHaveCount(0);
+  await expect(officer.getByRole("heading", { name: /^Good (morning|afternoon|evening), / })).toHaveCount(0);
   expect((await apiGet(officer, "/api/home")).status).toBe(401);
   // Signing in again gets them only the closed page.
   await signInAs(officer, "officer", "/");

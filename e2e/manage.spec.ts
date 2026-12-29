@@ -1,14 +1,16 @@
-// Feature 4, slice 1 on the site: Add, Take off, Remove as Freelancer and Undo, at both sizes.
+// Feature 4 on the site, from the spec's Roster: Add player on the roster,
+// and the player page's Place, Take off and Remove from guild, with Undo, at
+// both sizes. The Freelancers' fold keeps its Manage.
 import { expect, test } from "@playwright/test";
-import { reset, signInAs } from "./helpers.js";
+import { openPlayer, reset, signInAs, tile } from "./helpers.js";
 
-test("Add someone to Alt Raid as a Trial, then Undo", async ({ page, request, baseURL }) => {
+test("Add player to Alt Raid as a Trial, then Undo", async ({ page, request, baseURL }) => {
   await reset(request, baseURL!);
   await signInAs(page, "officer", "/roster");
   await page.getByLabel("Team").selectOption({ label: "Alt Raid (9)" });
-  await expect(page.getByText("8 Raiders · 1 Trial · 4 guild Freelancers")).toBeVisible();
-  await page.getByRole("button", { name: "Add someone" }).click();
-  const form = page.getByRole("form", { name: "Add someone to Alt Raid" });
+  await expect(tile(page, "Trials")).toHaveAccessibleName("1 Trials");
+  await page.getByRole("button", { name: "Add player" }).click();
+  const form = page.getByRole("form", { name: "Add a player to Alt Raid" });
   const who = form.getByRole("combobox", { name: "Who" });
   await who.click();
   // Who can be picked comes first; those whose only character is a main elsewhere are listed after, greyed out.
@@ -17,28 +19,68 @@ test("Add someone to Alt Raid as a Trial, then Undo", async ({ page, request, ba
   await form.getByRole("button", { name: /^Add / }).click();
   const line = page.getByRole("status").filter({ hasText: /added to Alt Raid as a Trial just now/ });
   await expect(line).toBeVisible();
-  await expect(page.getByText("8 Raiders · 2 Trials · ")).toBeVisible();
+  await expect(tile(page, "Trials")).toHaveAccessibleName("2 Trials");
   await line.getByRole("button", { name: "Undo" }).click();
   await expect(line.getByText("Undone.")).toBeVisible();
-  await expect(page.getByText("8 Raiders · 1 Trial · ")).toBeVisible();
+  await expect(tile(page, "Trials")).toHaveAccessibleName("1 Trials");
 });
 
-test("Take off with a reason from Manage, then Undo puts them back", async ({ page, request, baseURL }) => {
+test("a row opens the player page, with Roster still current in the menu and a way back", async ({ page, request, baseURL }) => {
+  await reset(request, baseURL!);
+  await signInAs(page, "officer", "/roster");
+  const name = await openPlayer(page);
+  await expect(page.getByRole("navigation", { name: "Pages" }).getByRole("link", { name: "Roster" })).toHaveAttribute("aria-current", "page");
+  for (const card of [/^Place on /, "Coming nights", "Character", "Officer note", "Leave the roster"]) {
+    await expect(page.getByRole("heading", { name: card, level: 3 })).toBeVisible();
+  }
+  await page.getByRole("link", { name: "Roster", exact: true }).first().click();
+  await expect(page.getByRole("heading", { name: "Roster", level: 2 })).toBeVisible();
+  expect(name.length).toBeGreaterThan(0);
+});
+
+test("Place: make a Raider a Trial, then Undo", async ({ page, request, baseURL }) => {
   await reset(request, baseURL!);
   await signInAs(page, "officer", "/roster");
   await page.getByLabel("Team").selectOption({ label: "Alt Raid (9)" });
-  const raiders = page.getByRole("list", { name: "Raiders (8)" });
-  await raiders.getByRole("button", { name: /^Manage / }).first().click();
-  const form = page.getByRole("form", { name: /^Manage / });
+  await tile(page, "Raiders").click();
+  const name = await openPlayer(page);
+  await page.getByRole("radio", { name: "Trial" }).click();
+  const line = page.getByRole("status").filter({ hasText: `${name} is now a Trial.` });
+  await expect(line).toBeVisible();
+  await expect(page.getByText(/^Up for review on /)).toBeVisible();
+  await line.getByRole("button", { name: "Undo" }).click();
+  await expect(line.getByText("Undone.")).toBeVisible();
+  await expect(page.getByRole("radio", { name: "Raider" })).toBeChecked();
+});
+
+test("the officer note saves, and only officers see it", async ({ page, request, baseURL }) => {
+  await reset(request, baseURL!);
+  await signInAs(page, "officer", "/roster");
+  await openPlayer(page);
+  await page.getByRole("button", { name: "Edit note" }).click();
+  await page.getByRole("textbox", { name: "Officer note" }).fill("Strong on Barrow Deeps");
+  await page.getByRole("button", { name: "Save note" }).click();
+  await expect(page.getByText(/^Note saved/)).toBeVisible();
+  await expect(page.getByText("Strong on Barrow Deeps")).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("Strong on Barrow Deeps")).toBeVisible();
+});
+
+test("Take off with a reason, then Undo puts them back", async ({ page, request, baseURL }) => {
+  await reset(request, baseURL!);
+  await signInAs(page, "officer", "/roster");
+  await page.getByLabel("Team").selectOption({ label: "Alt Raid (9)" });
+  await tile(page, "Raiders").click();
+  await openPlayer(page);
+  await page.getByRole("button", { name: "Take off Alt Raid" }).click();
+  const form = page.getByRole("form", { name: /^Take .* off$/ });
   await form.getByLabel("Reason (optional)").fill("Benched for now");
   await expect(form.getByText("They'll see it.")).toBeVisible();
   await form.getByRole("button", { name: /^Take .* off$/ }).click();
   const line = page.getByRole("status").filter({ hasText: /taken off just now/ });
   await expect(line).toBeVisible();
-  await expect(page.getByText("7 Raiders · 1 Trial · ")).toBeVisible();
   await line.getByRole("button", { name: "Undo" }).click();
   await expect(line.getByText("Undone.")).toBeVisible();
-  await expect(page.getByText("8 Raiders · 1 Trial · ")).toBeVisible();
 });
 
 test("Remove as Freelancer says it's for every team, and Undo brings them back", async ({ page, request, baseURL }) => {
@@ -58,27 +100,12 @@ test("Remove as Freelancer says it's for every team, and Undo brings them back",
   await expect(page.locator("summary", { hasText: "Freelancers (6)" })).toBeVisible();
 });
 
-test("Make a Raider a Trial from Manage, then Undo", async ({ page, request, baseURL }) => {
-  await reset(request, baseURL!);
-  await signInAs(page, "officer", "/roster");
-  await page.getByLabel("Team").selectOption({ label: "Alt Raid (9)" });
-  const raiders = page.getByRole("list", { name: "Raiders (8)" });
-  await raiders.getByRole("button", { name: /^Manage / }).first().click();
-  await page.getByRole("button", { name: /^Make .* a Trial$/ }).click();
-  const line = page.getByRole("status").filter({ hasText: /is now a Trial just now/ });
-  await expect(line).toBeVisible();
-  await expect(page.getByText("7 Raiders · 2 Trials · ")).toBeVisible();
-  await line.getByRole("button", { name: "Undo" }).click();
-  await expect(line.getByText("Undone.")).toBeVisible();
-  await expect(page.getByText("8 Raiders · 1 Trial · ")).toBeVisible();
-});
-
 test("Remove from guild lists what it ends first, then removes them", async ({ page, request, baseURL }) => {
   await reset(request, baseURL!);
   await signInAs(page, "officer", "/roster");
   await page.getByLabel("Team").selectOption({ label: "Alt Raid (9)" });
-  const raiders = page.getByRole("list", { name: "Raiders (8)" });
-  await raiders.getByRole("button", { name: /^Manage / }).first().click();
+  await tile(page, "Raiders").click();
+  await openPlayer(page);
   await page.getByRole("button", { name: "Remove from guild" }).click();
   const form = page.getByRole("form", { name: /from the guild$/ });
   await expect(form.getByText(/^Ends their place.* on .*Alt Raid/)).toBeVisible();
@@ -86,5 +113,4 @@ test("Remove from guild lists what it ends first, then removes them", async ({ p
   await form.getByLabel("Reason (optional)").fill("Moved on");
   await form.getByRole("button", { name: /from the guild$/ }).click();
   await expect(page.getByRole("status").filter({ hasText: /removed from .* just now/ })).toBeVisible();
-  await expect(page.getByText("7 Raiders · 1 Trial · ")).toBeVisible();
 });

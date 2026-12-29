@@ -46,9 +46,12 @@ afterEach(() => setFeatures());
 
 describe("reading the switches", () => {
   it("is off when a variable is missing or unreadable, and on for 1 or true", () => {
-    expect(readFeatures({})).toEqual({ freelancers: false, multipleGuilds: false, multipleTeams: false, alts: false });
-    expect(readFeatures({ FEATURE_FREELANCERS: "yes", FEATURE_MULTIPLE_GUILDS: "0", FEATURE_MULTIPLE_TEAMS: "", FEATURE_ALTS: "no" })).toEqual({ freelancers: false, multipleGuilds: false, multipleTeams: false, alts: false });
-    expect(readFeatures({ FEATURE_FREELANCERS: "1", FEATURE_MULTIPLE_GUILDS: "TRUE", FEATURE_MULTIPLE_TEAMS: "true", FEATURE_ALTS: "1" })).toEqual({ freelancers: true, multipleGuilds: true, multipleTeams: true, alts: true });
+    expect(readFeatures({})).toEqual({ freelancers: false, multipleGuilds: false, multipleTeams: false, alts: false, raidersOnSite: false });
+    expect(readFeatures({ FEATURE_FREELANCERS: "yes", FEATURE_MULTIPLE_GUILDS: "0", FEATURE_MULTIPLE_TEAMS: "", FEATURE_ALTS: "no" })).toEqual({ freelancers: false, multipleGuilds: false, multipleTeams: false, alts: false, raidersOnSite: false });
+    expect(readFeatures({ FEATURE_FREELANCERS: "1", FEATURE_MULTIPLE_GUILDS: "TRUE", FEATURE_MULTIPLE_TEAMS: "true", FEATURE_ALTS: "1" })).toEqual({ freelancers: true, multipleGuilds: true, multipleTeams: true, alts: true, raidersOnSite: false });
+    // Raiders on the site: on only where asked, and never in production.
+    expect(readFeatures({ FEATURE_RAIDERS_ON_SITE: "1" }).raidersOnSite).toBe(true);
+    expect(readFeatures({ FEATURE_RAIDERS_ON_SITE: "1", RAILWAY_ENVIRONMENT_NAME: "production" }).raidersOnSite).toBe(false);
   });
 });
 

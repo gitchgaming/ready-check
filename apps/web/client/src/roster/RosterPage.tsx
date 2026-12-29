@@ -6,18 +6,18 @@ import { UpdatedJustNow } from "../LiveUpdates.js";
 import { PAGES } from "../pages.js";
 import { fetchHome, siteFeatures, type ApiResult, type Person } from "../session.js";
 import { text } from "../text.js";
-import { getRoster, getTeams, type PlaceType, type RosterData, type RosterPlace, type TeamsData } from "./api.js";
+import { getRoster, getTeams, type RosterData, type RosterPlace, type TeamsData } from "./api.js";
+import { ROLE_STYLE, RoleBadge, type SpecRole } from "../components/RoleBadge.js";
 import { getRequests } from "../requests/api.js";
 import { NoTeamFreelancers } from "./NoTeamFreelancers.js";
 import { AddPanel, MakeFreelancerPanel, ManageRow, UndoLine, type LastChange } from "./Manage.js";
-import { alsoOnLine, altLine, limitedLine, rolesLine, summaryLine, trialWeek } from "./wording.js";
+import { alsoOnLine, altLine, limitedLine, trialWeek } from "./wording.js";
 
 // E6.1: a team's roster, for officers (roster.view) until E10. The guild and
 // team live in the address bar; live updates refetch through the guild's
 // query keys (["guild", id, …]), so the picked team and focus stay put.
 
 const T = text.roster;
-const GROUPS: PlaceType[] = ["RAIDER", "TRIAL", "FREE_LANCER"];
 const selectClass = "min-h-11 rounded-md border border-line-strong bg-zinc-900 px-3 text-zinc-100";
 
 export function RosterPage() {
@@ -157,68 +157,164 @@ function TeamGone({ guildId, firstTeamId }: { guildId: string; firstTeamId: stri
   );
 }
 
+type Tile = "everyone" | "raiders" | "trials" | "tanks" | "healers" | "damage";
+const TILES: Tile[] = ["everyone", "raiders", "trials", "tanks", "healers", "damage"];
+const ROLES: SpecRole[] = ["TANK", "HEALER", "DAMAGE"];
+const roleOf = (p: RosterPlace): SpecRole => mainOf(p)?.mainRole ?? "DAMAGE";
+const TILE_TEST: Record<Tile, (p: RosterPlace) => boolean> = {
+  everyone: () => true,
+  raiders: (p) => p.type === "RAIDER",
+  trials: (p) => p.type === "TRIAL",
+  tanks: (p) => roleOf(p) === "TANK",
+  healers: (p) => roleOf(p) === "HEALER",
+  damage: (p) => roleOf(p) === "DAMAGE",
+};
+const reviewDate = (iso: string) => new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" }).format(new Date(iso));
+
 function TeamRoster({ guildId, guildName, teamId, control }: { guildId: string; guildName: string; teamId: string; control: GateControl }) {
   const [last, setLast] = useState<LastChange | null>(null);
+  const [tile, setTile] = useState<Tile>("everyone");
+  const [query, setQuery] = useState("");
+  const searchId = useId();
   const roster = useQuery({ queryKey: ["guild", guildId, "roster", teamId], queryFn: () => getRoster(teamId) });
   useGateOn(roster.data, control, true);
   const result = roster.data;
   if (!result) return <Loading />;
   if (result.status === "notFound" || (result.status === "closed" && result.reason === "not_allowed")) return <p className="text-zinc-300">{T.teamGone}</p>;
   if (result.status !== "ok") return result.status === "unreachable" || result.status === "busy" ? <Unreachable /> : <Loading />;
-  const { team, roster: places }: RosterData = result.data;
-  const now = new Date();
+  const { team, roster: places, canManage }: RosterData = result.data;
   const firstNames = places.map((p) => mainOf(p)?.firstName).filter((n): n is string => n !== undefined);
   const sharedFirstNames = new Set(firstNames.filter((n, i) => firstNames.indexOf(n) !== i));
-  // Roles count the team's own places; the guild's Freelancers aren't on it (feature 3).
-  const placed = places.filter((p) => !p.freelancer);
+  // The team's own places; the guild's Freelancers aren't on it (feature 3) and sit in their fold.
+  const placed = places.filter((p) => !p.freelancer && p.type !== "FREE_LANCER");
+  const freelancers = places.filter((p) => p.freelancer || p.type === "FREE_LANCER");
+  const needle = query.trim().toLocaleLowerCase();
+  const matches = (p: RosterPlace) => !needle || nameOf(p).toLocaleLowerCase().includes(needle) || p.displayName.toLocaleLowerCase().includes(needle);
+  const shown = placed.filter(TILE_TEST[tile]).filter(matches);
+  const tileLabel = T.tiles[tile];
   return (
     <section className="flex flex-col gap-4" aria-labelledby={`team-${team.id}`}>
-      <h3 id={`team-${team.id}`} className="text-xl font-semibold">
-        {team.name}
-      </h3>
-      <p className="text-zinc-300">{summaryLine(siteFeatures().freelancers ? team.counts : { ...team.counts, freelancers: 0 }, team.name)}</p>
-      {placed.length > 0 && <p className="text-zinc-300">{rolesLine(placed.map((p) => mainOf(p)?.mainRole ?? null))}</p>}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <h3 id={`team-${team.id}`} className="text-lg font-semibold">
+          {team.name}
+        </h3>
+        {canManage && <AddPanel primary guildId={guildId} teamId={team.id} teamName={team.name} onChange={setLast} />}
+      </div>
       {last && <UndoLine key={`${last.kind}-${last.at}`} guildId={guildId} change={last} onDone={() => undefined} />}
-      <AddPanel guildId={guildId} teamId={team.id} teamName={team.name} onChange={setLast} />
-      {GROUPS.map((type) => {
-        // Trials with a review due first: they're what an officer opens that group for.
-        const group = places.filter((p) => p.type === type).sort((a, b) => Number(b.reviewDue) - Number(a.reviewDue));
-        if (group.length === 0) return null;
-        const headingId = `group-${team.id}-${type}`;
-        const items = group.map((place) => (
-          <Place key={place.teamMemberId ?? `f-${place.personId}`} place={place} now={now} sharedFirstNames={sharedFirstNames}>
-            <ManageRow guildId={guildId} guildName={guildName} place={place} name={nameOf(place)} onChange={setLast} />
-          </Place>
-        ));
-        if (type === "FREE_LANCER") {
-          // While Freelancers are switched off, the roster shows none of them.
-          if (!siteFeatures().freelancers) return null;
-          // Feature 3: the guild's Freelancers, last and folded, with their count in the heading.
+      <div role="group" aria-label={T.tiles.label} className="grid grid-cols-3 gap-2 lg:grid-cols-6">
+        {TILES.map((t) => {
+          const n = placed.filter(TILE_TEST[t]).length;
+          const on = tile === t;
           return (
-            <details key={type} className="flex flex-col gap-2">
-              <summary id={headingId} className="flex min-h-11 cursor-pointer items-center text-lg font-semibold">
-                {T.freelancersHeading(group.length)}
-              </summary>
-              <p className="text-sm text-zinc-300">{T.freelancersLine}</p>
-              <MakeFreelancerPanel guildId={guildId} onChange={setLast} />
-              <ul className="gap-x-8 lg:columns-2" aria-labelledby={headingId}>
-                {items}
-              </ul>
-            </details>
+            <button
+              key={t}
+              type="button"
+              aria-pressed={on}
+              onClick={() => setTile(on ? "everyone" : t)}
+              className={`flex min-h-16 flex-col items-start justify-center rounded-xl border px-3 py-2 text-left ${on ? "border-accent-line bg-accent-soft" : "border-line bg-surface hover:bg-zinc-900"}`}
+            >
+              <span className="text-2xl font-semibold">{n}</span>{" "}
+              <span className="text-[13px] text-muted">{T.tiles[t]}</span>
+            </button>
           );
-        }
-        return (
-          <section key={type} className="flex flex-col gap-2" aria-labelledby={headingId}>
-            <h4 id={headingId} className="text-lg font-semibold">
-              {`${T.group[type]} (${group.length})`}
-            </h4>
-            <ul className="gap-x-8 lg:columns-2" aria-labelledby={headingId}>
-              {items}
-            </ul>
-          </section>
-        );
-      })}
+        })}
+      </div>
+      <div className="flex flex-col gap-1">
+        <label htmlFor={searchId} className="text-sm font-medium text-zinc-300">
+          {T.search}
+        </label>
+        <input id={searchId} type="search" className="min-h-11 rounded-md border border-line-strong bg-zinc-900 px-3 text-base text-zinc-100" value={query} onChange={(e) => setQuery(e.target.value)} autoComplete="off" />
+      </div>
+      <h4 className="text-[15px] font-semibold" aria-live="polite">
+        {T.showing(tileLabel, shown.length)}
+      </h4>
+      {!placed.length && <p className="rounded-xl border border-dashed border-line-strong p-5 text-center text-muted">{T.empty(team.name)}</p>}
+      {placed.length !== 0 && !shown.length && <p className="text-muted">{T.noMatch}</p>}
+      {shown.length !== 0 && (
+        <div className="flex flex-col gap-3">
+          {ROLES.map((role) => {
+            const group = shown.filter((p) => roleOf(p) === role).sort((a, b) => nameOf(a).localeCompare(nameOf(b), "en"));
+            if (group.length === 0) return null;
+            const headingId = `role-${team.id}-${role}`;
+            return (
+              <section key={role} aria-labelledby={headingId} className="flex flex-col gap-1">
+                <p id={headingId} className={`flex items-center gap-2 border-t pt-2 text-xs font-semibold uppercase tracking-wide ${ROLE_STYLE[role].divider}`}>
+                  {`${T.roleGroup[role]} · ${group.length}`}
+                </p>
+                <ul className="flex flex-col gap-1" aria-labelledby={headingId}>
+                  {group.map((place) => (
+                    <RosterRow key={place.teamMemberId ?? place.personId} place={place} canManage={canManage} sharedFirstNames={sharedFirstNames} />
+                  ))}
+                </ul>
+              </section>
+            );
+          })}
+        </div>
+      )}
+      {siteFeatures().freelancers && freelancers.length > 0 && (
+        // Feature 3: the guild's Freelancers, last and folded, with their count in the heading.
+        <details className="flex flex-col gap-2">
+          <summary id={`group-${team.id}-free`} className="flex min-h-11 cursor-pointer items-center text-lg font-semibold">
+            {T.freelancersHeading(freelancers.length)}
+          </summary>
+          <p className="text-sm text-zinc-300">{T.freelancersLine}</p>
+          {canManage && <MakeFreelancerPanel guildId={guildId} onChange={setLast} />}
+          <ul className="gap-x-8 lg:columns-2" aria-labelledby={`group-${team.id}-free`}>
+            {freelancers.map((place) => (
+              <Place key={place.teamMemberId ?? `f-${place.personId}`} place={place} now={new Date()} sharedFirstNames={sharedFirstNames}>
+                {canManage && <ManageRow guildId={guildId} guildName={guildName} place={place} name={nameOf(place)} onChange={setLast} />}
+              </Place>
+            ))}
+          </ul>
+        </details>
+      )}
     </section>
+  );
+}
+
+/** One person: a link to their player page for officers (no Manage buttons on rows), plain for everyone else. */
+function RosterRow({ place, canManage, sharedFirstNames }: { place: RosterPlace; canManage: boolean; sharedFirstNames: Set<string> }) {
+  const main = mainOf(place);
+  const name = nameOf(place);
+  const alts = siteFeatures().alts && main ? place.characters.filter((c) => c !== main) : [];
+  const off = main?.offRole ?? null;
+  const inner = (
+    <>
+      <RoleBadge role={roleOf(place)} off={off && off !== roleOf(place) ? off : null} />
+      <span className="flex min-w-0 grow flex-col lg:flex-row lg:items-center lg:gap-4">
+        <span className="truncate font-semibold lg:w-56 lg:shrink-0">{name}</span>
+        <span className="truncate text-sm text-muted lg:grow">
+          {[main ? T.className[main.class] : T.noCharacter, main?.main, text.manage.place[place.type as "RAIDER" | "TRIAL"]].filter(Boolean).join(" · ")}
+        </span>
+        {alts.map((alt) => (
+          <span key={alt.id} className="truncate text-sm text-muted">
+            {altLine(alt, main!, { className: T.className[alt.class], fullMain: sharedFirstNames.has(main!.firstName) })}
+          </span>
+        ))}
+      </span>
+      {place.type === "TRIAL" && place.reviewBy && (
+        <span className={`shrink-0 rounded-full border px-2 py-0.5 text-xs font-medium ${place.reviewDue ? "border-amber-500 bg-warning-ground text-amber-200" : "border-amber-700 text-amber-200"}`}>
+          {place.reviewDue ? T.reviewDue : T.reviewOn(reviewDate(place.reviewBy))}
+        </span>
+      )}
+      {canManage && (
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" className="shrink-0 text-muted" aria-hidden="true">
+          <path d="m9 6 6 6-6 6" />
+        </svg>
+      )}
+    </>
+  );
+  const row = `flex min-h-14 items-center gap-3 rounded-lg px-2 py-2 ${ROLE_STYLE[roleOf(place)].row}`;
+  return (
+    <li>
+      {canManage && place.teamMemberId ? (
+        <Link to={PAGES.player} search={{ id: place.teamMemberId }} className={`${row} hover:bg-zinc-900`}>
+          {inner}
+        </Link>
+      ) : (
+        <div className={row}>{inner}</div>
+      )}
+    </li>
   );
 }
 

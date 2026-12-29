@@ -120,7 +120,8 @@ export async function liveSessions(sessionIds: readonly string[], now: Date = ne
  */
 export async function sessionAlive(sessionId: string, now: Date = new Date()): Promise<boolean> {
   const session = await prisma.session.findUnique({ where: { id: sessionId }, include: { person: true } });
-  if (!session) return false;
+  // A person deleted under a live stream (the browser tests' reset) reads as ended.
+  if (!session?.person) return false;
   if (now >= session.expiresAt || now.getTime() >= session.createdAt.getTime() + SESSION_MAX_MS) return false;
   return !session.person.forgottenAt && !session.person.isTest;
 }

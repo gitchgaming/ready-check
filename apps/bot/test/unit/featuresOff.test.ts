@@ -40,9 +40,9 @@ describe("with Freelancers off", () => {
       version: 1, displayName: "x", alsoOn: [], limitedTo: null, addedAt: new Date("2026-12-01T00:00:00Z"), reviewBy: null, reviewDue: false,
     };
     const raider: RosterEntry = { ...base, teamMemberId: "tm-1", guildFreelancerId: null, personId: "p-1", type: "RAIDER", freelancer: false,
-      characters: [{ id: "c-1", firstName: "Raelyn", lastName: "Brightsong", class: "PALADIN", main: "Holy", off: null, mainRole: "HEALER", isMain: true }] };
+      characters: [{ id: "c-1", firstName: "Raelyn", lastName: "Brightsong", class: "PALADIN", main: "Holy", off: null, mainRole: "HEALER", offRole: null, isMain: true }] };
     const freelancer: RosterEntry = { ...base, teamMemberId: null, guildFreelancerId: "gf-2", personId: "p-2", type: "FREE_LANCER", freelancer: true,
-      characters: [{ id: "c-2", firstName: "Niamh", lastName: "Oakleaf", class: "MAGE", main: "Frost", off: null, mainRole: "DAMAGE", isMain: false }] };
+      characters: [{ id: "c-2", firstName: "Niamh", lastName: "Oakleaf", class: "MAGE", main: "Frost", off: null, mainRole: "DAMAGE", offRole: null, isMain: false }] };
     const team = { id: "00000000-0000-4000-8000-000000000001", name: "Main Raid", guildName: "Ascend", counts: { raiders: 1, trials: 0, freelancers: 1 } };
     setFeatures({ freelancers: false });
     const off = payloadText(rosterMessage(team, [raider, freelancer], 0, new Date(), [], ["Brena Hopeful"]) as never);
@@ -91,8 +91,8 @@ describe("with alts off", () => {
     const entry: RosterEntry = { version: 1, displayName: "x", alsoOn: [], limitedTo: null, addedAt: new Date("2026-12-01T00:00:00Z"), reviewBy: null, reviewDue: false,
       teamMemberId: "tm-1", guildFreelancerId: null, personId: "p-1", type: "RAIDER", freelancer: false,
       characters: [
-        { id: "c-1", firstName: "Raelyn", lastName: "Brightsong", class: "PALADIN", main: "Holy", off: null, mainRole: "HEALER", isMain: true },
-        { id: "c-3", firstName: "Shieldy", lastName: "Shieldheart", class: "WARRIOR", main: "Protection", off: null, mainRole: "TANK", isMain: false },
+        { id: "c-1", firstName: "Raelyn", lastName: "Brightsong", class: "PALADIN", main: "Holy", off: null, mainRole: "HEALER", offRole: null, isMain: true },
+        { id: "c-3", firstName: "Shieldy", lastName: "Shieldheart", class: "WARRIOR", main: "Protection", off: null, mainRole: "TANK", offRole: null, isMain: false },
       ] };
     const team = { id: "00000000-0000-4000-8000-000000000001", name: "Main Raid", guildName: "Ascend", counts: { raiders: 1, trials: 0, freelancers: 0 } };
     setFeatures({ alts: false });

@@ -6,6 +6,9 @@ import { RosterPage } from "./roster/RosterPage.js";
 import { NightPage } from "./schedule/NightPage.js";
 import { SchedulePage } from "./schedule/SchedulePage.js";
 import { SetupPage } from "./setup/SetupPage.js";
+import { SettingsPage } from "./setup/Settings.js";
+import { MePage } from "./me/MePage.js";
+import { PlayerPage } from "./roster/PlayerPage.js";
 import { text } from "./text.js";
 
 // The pages, on their paths (PAGES, which the server's PAGE_PATHS matches).
@@ -26,11 +29,13 @@ const root = createRootRoute({ component: Outlet, notFoundComponent: NotFound })
 
 export const WIZARD_STEPS = ["guild", "roles", "team", "joins", "posts", "nights", "raids", "done"] as const;
 export type WizardStep = (typeof WIZARD_STEPS)[number];
+export type SettingsSearch = { guild?: string };
 export type SetupSearch = { guild?: string; step?: WizardStep; team?: string };
 export type RosterSearch = { guild?: string; team?: string };
 export type RequestsSearch = { guild?: string };
 export type ScheduleSearch = { guild?: string; team?: string; tab?: "weekly"; view?: "calendar" };
 export type NightSearch = { id?: string };
+export type PlayerSearch = { id?: string };
 const isId = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v);
 
 const routeTree = root.addChildren([
@@ -80,6 +85,20 @@ const routeTree = root.addChildren([
     path: PAGES.night,
     component: NightPage,
     validateSearch: (search: Record<string, unknown>): NightSearch => (isId(search.id) ? { id: search.id } : {}),
+  }),
+  createRoute({
+    getParentRoute: () => root,
+    path: PAGES.player,
+    component: PlayerPage,
+    // A place on a team (its TeamMember id); anything else is dropped.
+    validateSearch: (search: Record<string, unknown>): PlayerSearch => (isId(search.id) ? { id: search.id } : {}),
+  }),
+  createRoute({ getParentRoute: () => root, path: PAGES.me, component: MePage }),
+  createRoute({
+    getParentRoute: () => root,
+    path: PAGES.settings,
+    component: SettingsPage,
+    validateSearch: (search: Record<string, unknown>): SettingsSearch => (isId(search.guild) ? { guild: search.guild } : {}),
   }),
   createRoute({ getParentRoute: () => root, path: PAGES.signInFailed, component: SignInFailed }),
 ]);

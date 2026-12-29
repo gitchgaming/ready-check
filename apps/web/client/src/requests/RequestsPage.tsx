@@ -109,6 +109,8 @@ function GuildRequests({ guildId, control }: { guildId: string; control: GateCon
   const query = useQuery({ queryKey: ["guild", guildId, "requests"], queryFn: () => getRequests(guildId) });
   useGateOn(query.data, control, true);
   const [kept, setKept] = useState<Map<string, Kept>>(new Map());
+  // The request open on the right (from 1024 px), or full page on a phone; none means the first, and a phone shows the list.
+  const [picked, setPicked] = useState<string | null>(null);
   const keep = (card: RequestCard, done?: string) => setKept((m) => new Map(m).set(card.memberId, { card, ...(done ? { done } : {}) }));
   const release = (memberId: string) =>
     setKept((m) => {
@@ -136,6 +138,8 @@ function GuildRequests({ guildId, control }: { guildId: string; control: GateCon
     (a, b) => a.requestedAtMs - b.requestedAtMs || a.memberId.localeCompare(b.memberId),
   );
 
+  const detail = cards.find((c) => c.memberId === picked) ?? cards[0];
+  const k = detail && kept.get(detail.memberId);
   return (
     <section className="flex flex-col gap-4" aria-labelledby={`requests-${guildId}`}>
       <h3 id={`requests-${guildId}`} className="text-xl font-semibold">
@@ -145,36 +149,70 @@ function GuildRequests({ guildId, control }: { guildId: string; control: GateCon
       {!data.officerChannelSet && (
         <p className="text-zinc-300">
           {T.noOfficerChannel}{" "}
-          <Link to={PAGES.setup} search={{ guild: guildId }} className="text-indigo-300 underline">
+          <Link to={PAGES.setup} search={{ guild: guildId, step: "joins" }} className="text-indigo-300 underline">
             {T.setupLink}
           </Link>
           .
         </p>
       )}
-      {cards.length > 0 && (
-        <ul className="flex flex-col gap-4">
-          {cards.map((card) => {
-            const k = kept.get(card.memberId);
-            return (
-              <li key={card.memberId}>
-                {k?.done ? (
-                  <DoneLine text={k.done} onClose={() => release(card.memberId)} />
-                ) : (
-                  <Card
-                    guildId={guildId}
-                    timezone={data.guild.timezone}
-                    card={card}
-                    gone={!live.has(card.memberId)}
-                    hold={() => keep(card)}
-                    release={() => release(card.memberId)}
-                    done={(line) => keep(card, line)}
-                    control={control}
-                  />
-                )}
-              </li>
-            );
-          })}
-        </ul>
+      {cards.length === 0 ? (
+        <div className="flex flex-col items-start gap-3 rounded-xl border border-line bg-surface p-6">
+          <p className="text-lg font-semibold">{T.empty}</p>
+          <p className="text-sm text-muted">{T.emptyHint}</p>
+          <Link to={PAGES.setup} search={{ guild: guildId, step: "posts" }} className={secondaryClass}>
+            {T.emptyLink}
+          </Link>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[380px_minmax(0,1fr)] lg:items-start">
+          {/* The list: always beside the request from 1024 px; on a phone, until one is picked. */}
+          <nav aria-label={T.listLabel} className={picked ? "hidden lg:block" : ""}>
+            <ul className="flex flex-col overflow-hidden rounded-xl border border-line bg-surface">
+              {cards.map((card) => {
+                const main = card.characters[0];
+                const on = detail?.memberId === card.memberId;
+                return (
+                  <li key={card.memberId} className="border-t border-line first:border-t-0">
+                    <button
+                      type="button"
+                      aria-current={on ? "true" : undefined}
+                      onClick={() => setPicked(card.memberId)}
+                      className={`flex min-h-14 w-full flex-col items-start gap-0.5 px-4 py-3 text-left hover:bg-zinc-800 ${on ? "lg:bg-zinc-800" : ""}`}
+                    >
+                      <span className="font-semibold">{main ? fullName(main) : card.displayName}</span>
+                      <span className="text-sm text-muted">
+                        {[main ? R.className[main.class] : null, siteFeatures().freelancers ? T.listWants[card.commitment] : null, ago(card.requestedAtMs, Date.now())].filter(Boolean).join(" · ")}
+                        {kept.get(card.memberId)?.done ? ` · ${T.decidedMark}` : ""}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </nav>
+          {detail && (
+            <div className={picked ? "flex flex-col gap-3" : "hidden flex-col gap-3 lg:flex"}>
+              <button type="button" className="inline-flex min-h-11 items-center gap-1 self-start text-sm font-medium text-indigo-300 lg:hidden" onClick={() => setPicked(null)}>
+                <span aria-hidden="true">‹</span> {T.backToList}
+              </button>
+              {k?.done ? (
+                <DoneLine text={k.done} onClose={() => (release(detail.memberId), setPicked(null))} />
+              ) : (
+                <Card
+                  key={detail.memberId}
+                  guildId={guildId}
+                  timezone={data.guild.timezone}
+                  card={detail}
+                  gone={!live.has(detail.memberId)}
+                  hold={() => keep(detail)}
+                  release={() => release(detail.memberId)}
+                  done={(line) => keep(detail, line)}
+                  control={control}
+                />
+              )}
+            </div>
+          )}
+        </div>
       )}
     </section>
   );
@@ -221,6 +259,9 @@ const when = (ms: number, timeZone: string) =>
   new Date(ms).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZoneName: "short", timeZone });
 
 type Panel = "approve" | "decline" | null;
+
+/** A Trial approved today is up for review in 28 days ("Jan 26"), in the guild's timezone, as core sets it. */
+const reviewDay = (timeZone: string) => new Date(Date.now() + 28 * 86_400_000).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone });
 
 function Card({
   guildId,
@@ -303,7 +344,7 @@ function Card({
         <p className="text-zinc-300">{T.ownRequest}</p>
       ) : (
         <>
-          <div className="flex flex-wrap gap-2">
+          <div className="sticky bottom-16 z-20 -mx-3 flex flex-wrap gap-2 border-t border-line bg-surface p-3 sm:-mx-4 sm:px-4 lg:static lg:mx-0 lg:border-0 lg:p-0">
             <button
               ref={approveButton}
               type="button"
@@ -476,7 +517,9 @@ function ApprovePanel({
           ? T.anyTeamLine
           : T.someTeamsLine(shownTeams.map(nameOf))
     : !(current.mode === "later") && shownTeams[0]
-      ? T.joinsLine(nameOf(shownTeams[0]), T.place[current.place])
+      ? current.place === "TRIAL"
+        ? T.joinsTrialLine(nameOf(shownTeams[0]), reviewDay(timezone))
+        : T.joinsLine(nameOf(shownTeams[0]), T.place[current.place])
       : (current.mode === "later")
         ? T.tbdLine
         : T.pickATeam;

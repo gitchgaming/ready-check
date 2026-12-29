@@ -1,3 +1,4 @@
+import { featureOn } from "./features.js";
 import { prisma } from "./db.js";
 
 // Who may do what in the Forever model (C2): one set of rules for the bot,
@@ -77,6 +78,9 @@ type Rule =
   // The site's allowlist (D4): the owner, or an officer or guild leader of a
   // guild, in a server the site lists (AccessOptions.allowedServerIds).
   | "siteAllowlist"
+  // Officers and above, or, while raiders are on the site (the switch), any
+  // approved member of the guild: what raiders see read-only.
+  | "officerOrSiteMember"
   | "serverOwner";
 
 /** Every action and who may do it. An action missing from here is refused. */
@@ -91,8 +95,9 @@ export const ACTION_RULES = {
   // E3: posting a Join button in a channel (the site's Discord posts); writes nothing.
   "join.post": { atLeast: "OFFICER" },
   "guild.view": { atLeast: "MEMBER" },
-  // E6: officers only until E10 opens rosters to members on the site and in Discord at once.
-  "roster.view": { atLeast: "OFFICER" },
+  // E6: officers, and the guild's members while raiders are on the site (E10's
+  // read-only view; officer-only fields are left out by core, never hidden).
+  "roster.view": "officerOrSiteMember",
   "signup.own": "teamMember",
   "audit.viewGuild": "auditGuild",
   "join.decide": { atLeast: "OFFICER" },
@@ -373,6 +378,12 @@ async function refuse(
     const guild = await prisma.guild.findUniqueOrThrow({ where: { id: guildId } });
     return guild.membersSeeAuditLog ? undefined : "audit-officers-only";
   }
+  if (rule === "officerOrSiteMember") {
+    if (rank(standing) >= rank("OFFICER")) return undefined;
+    if (!featureOn("raidersOnSite")) return "officers-only";
+    return rank(standing) >= rank("MEMBER") ? undefined : "not-member";
+  }
+
   if (rule === "teamMember" || rule === "teamMemberOrOfficer") {
     if (target.teamId === undefined) return "no-team";
     if (rule === "teamMemberOrOfficer" && rank(standing) >= rank("OFFICER")) return undefined;
@@ -410,6 +421,8 @@ async function refuseSite(
     for (const guild of guilds) {
       const { standing } = await guildStanding(directory, actor, guild.id, options);
       if (rank(standing) >= rank("OFFICER")) return undefined;
+      // Raiders on the site (staging only for now): any approved member.
+      if (featureOn("raidersOnSite") && rank(standing) >= rank("MEMBER")) return undefined;
     }
   }
   return cold ? "cache-not-ready" : "not-allowed";

@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { setFeatures } from "@ready-check/core/features.js";
 import { AccessDenied, authorize, checkAccess, type Actor, type Target } from "@ready-check/core/accessControl.js";
 import { makeGuild, makeGuildRole, makePerson } from "../../../../../test/forever.js";
 import { asPerson } from "./expectations.js";
@@ -167,5 +168,36 @@ describe("guild.viewSetup", () => {
     expect(await view("leader", fresh.id)).toBe("below-officer");
     await makeGuildRole(fresh, world.people.owner, { roleId: ROLE.aLeader, level: "GUILD_LEADER" });
     expect(await view("leader", fresh.id)).toBe("allowed");
+  });
+});
+
+// Raiders on the site (staging only, until the security review): with the
+// switch on, approved members get in and may read the roster; nothing else
+// changes. Off, they're refused as before.
+describe("raiders on the site", () => {
+  afterEach(() => setFeatures());
+  const roster = (persona: Persona) => ruleFor(asPerson(world, persona), "roster.view", { teamId: world.teamA1.id });
+
+  it("off: a member is refused site.enter and roster.view", async () => {
+    setFeatures({ raidersOnSite: false });
+    expect(await enter("member", [SERVER])).toBe("not-allowed");
+    expect(await roster("teamMember")).toBe("officers-only");
+  });
+
+  it("on: an approved member gets in and reads the roster; visitors, pending and outsiders don't", async () => {
+    setFeatures({ raidersOnSite: true });
+    for (const persona of ["member", "teamMember"] as Persona[]) {
+      expect(await enter(persona, [SERVER]), persona).toBe("allowed");
+      expect(await roster(persona), persona).toBe("allowed");
+    }
+    for (const persona of ["visitor", "pending", "outsider", "declined", "left"] as Persona[]) {
+      expect(await enter(persona, [SERVER]), persona).not.toBe("allowed");
+      expect(await roster(persona), persona).not.toBe("allowed");
+    }
+    // Officers' own actions stay theirs.
+    for (const action of ["roster.manage", "note.view", "join.decide", "attendance.manage", "audit.viewGuild"]) {
+      const outcome = await ruleFor(asPerson(world, "teamMember"), action, { teamId: world.teamA1.id, guildId: world.guildA.id });
+      expect(outcome, action).not.toBe("allowed");
+    }
   });
 });

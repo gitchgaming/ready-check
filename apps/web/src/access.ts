@@ -59,6 +59,12 @@ export const ROUTE_ACTIONS: Readonly<Record<string, RouteAction>> = Object.freez
   "POST /api/raid-nights/:raidNightId/restore": "raid.manage",
   "DELETE /api/raid-nights/:raidNightId": "raid.removeOneOff",
   "PUT /api/raid-nights/:raidNightId/me": "signup.own",
+  // The My character page: the person's own characters and nights.
+  // The player page (officers): one place, and the officer note on their main.
+  "GET /api/places/:teamMemberId/player": "roster.manage",
+  "PUT /api/places/:teamMemberId/note": "note.write",
+  "GET /api/me": "character.manageOwn",
+  "PATCH /api/characters/:characterId": "character.manageOwn",
   "PUT /api/raid-nights/:raidNightId/people/:teamMemberId": "attendance.manage",
   "POST /api/dated-raids/:raidId/cancel": "raid.manage",
   "POST /api/dated-raids/:raidId/restore": "raid.manage",
@@ -97,7 +103,7 @@ export const ROUTE_ACTIONS: Readonly<Record<string, RouteAction>> = Object.freez
 export type RouteAction = Action | "public" | "session";
 
 /** The site's pages; the client's own list (client/src/pages.ts) must match. */
-export const PAGE_PATHS = ["/", "/setup", "/roster", "/requests", "/schedule", "/night", "/signin-failed"] as const;
+export const PAGE_PATHS = ["/", "/setup", "/settings", "/roster", "/player", "/requests", "/schedule", "/night", "/me", "/signin-failed"] as const;
 
 /** What guarded routes check against: set once by createSite, never by a request. */
 export type SiteContext = {
@@ -230,6 +236,8 @@ export function guardedRoute(
   app.on(method, path, async (c, next) => {
     const found = await currentSession(c);
     if (!found || found === "ended") return c.json({ error: "signed_out" }, 401);
+    // Set first, so a target may name the signed-in person (GET /api/me's own data).
+    c.set(SIGNED_IN_KEY as never, found as never);
     if (action !== "session") {
       let reason = await refusal(c, found, "site.enter", {});
       if (!reason && action !== "site.enter") {
@@ -238,7 +246,6 @@ export function guardedRoute(
       }
       if (reason) return c.json({ error: "not_allowed", reason }, 403);
     }
-    c.set(SIGNED_IN_KEY as never, found as never);
     return handler(c, next);
   });
 }

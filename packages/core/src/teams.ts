@@ -512,6 +512,8 @@ export interface RosterCharacterEntry {
   off: string | null;
   /** The main spec's role (E6.1's role counts). */
   mainRole: CharacterSpec["role"] | null;
+  /** The off-spec's role, for its small badge. */
+  offRole: CharacterSpec["role"] | null;
   isMain: boolean;
 }
 
@@ -550,6 +552,7 @@ const characterEntry = (c: WithSpecs, isMain: boolean): RosterCharacterEntry => 
   main: spec(c.specs, "MAIN"),
   off: spec(c.specs, "OFF"),
   mainRole: c.specs.find((s) => s.slot === "MAIN")?.role ?? null,
+  offRole: c.specs.find((s) => s.slot === "OFF")?.role ?? null,
   isMain,
 });
 

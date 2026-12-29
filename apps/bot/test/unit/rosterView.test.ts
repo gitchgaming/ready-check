@@ -22,8 +22,8 @@ const person = (i: number, alts = 1): RosterEntry => ({
   reviewBy: null,
   reviewDue: false,
   characters: [
-    { id: `c-${i}`, firstName: `Name${String(i).padStart(3, "0")}`, lastName: "Longsurname", class: "PALADIN", main: "Protection", off: "Holy", mainRole: "TANK", isMain: true },
-    ...Array.from({ length: alts }, (_, a) => ({ id: `c-${i}-${a}`, firstName: `Alt${a}`, lastName: "Longersurname", class: "MAGE" as const, main: "Frost", off: null, mainRole: "DAMAGE" as const, isMain: false })),
+    { id: `c-${i}`, firstName: `Name${String(i).padStart(3, "0")}`, lastName: "Longsurname", class: "PALADIN", main: "Protection", off: "Holy", mainRole: "TANK", offRole: "HEALER", isMain: true },
+    ...Array.from({ length: alts }, (_, a) => ({ id: `c-${i}-${a}`, firstName: `Alt${a}`, lastName: "Longersurname", class: "MAGE" as const, main: "Frost", off: null, mainRole: "DAMAGE" as const, offRole: null, isMain: false })),
   ],
 });
 

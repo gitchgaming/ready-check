@@ -63,11 +63,11 @@ export interface SchedulePage {
   weeks: ScheduleWeek[];
 }
 
-const RAID_ORDER = [{ size: "desc" as const }, { instance: "asc" as const }, { weekly: { createdAt: "asc" as const } }, { createdAt: "asc" as const }, { id: "asc" as const }];
+export const RAID_ORDER = [{ size: "desc" as const }, { instance: "asc" as const }, { weekly: { createdAt: "asc" as const } }, { createdAt: "asc" as const }, { id: "asc" as const }];
 
 const INSTANCES = INSTANCE_CODES.map((code) => ({ code, name: RAID_INSTANCES[code].name, size: RAID_INSTANCES[code].size })).sort((a, b) => a.size - b.size);
 
-function shapeRaids(raids: { id: string; instance: string; size: number; title: string | null; teamRaidId: string | null; cancelledAt: Date | null }[], nightCancelled: boolean): PageRaid[] {
+export function shapeRaids(raids: { id: string; instance: string; size: number; title: string | null; teamRaidId: string | null; cancelledAt: Date | null }[], nightCancelled: boolean): PageRaid[] {
   return raidNames(raids).map(({ raid: r, name }) => ({
     id: r.id,
     instance: r.instance,
@@ -78,6 +78,61 @@ function shapeRaids(raids: { id: string; instance: string; size: number; title: 
     weekly: r.teamRaidId !== null,
     cancelled: r.cancelledAt !== null || nightCancelled,
   }));
+}
+
+/** A dated night as the pages draw it, with someone's own state when placeId is theirs. */
+export type NightRow = {
+  id: string;
+  kind: NightKind;
+  startsAt: Date;
+  lengthMinutes: number;
+  movedFrom: Date | null;
+  teamNightId: string | null;
+  cancelledAt: Date | null;
+  raids: Parameters<typeof shapeRaids>[0];
+  callOuts: { teamMemberId: string }[];
+  signUps: { teamMemberId: string }[];
+};
+
+/** The include that reads a NightRow's raids, call-outs and sign-ups. */
+export const NIGHT_INCLUDE = {
+  raids: { where: { removedAt: null }, orderBy: RAID_ORDER },
+  callOuts: { where: { endedAt: null }, select: { teamMemberId: true } },
+  signUps: { where: { endedAt: null }, select: { teamMemberId: true } },
+} as const;
+
+export function pageNight(n: NightRow, counted: Set<string>, placeId: string | null, now: Date): PageNight {
+  const out = n.callOuts.filter((c) => counted.has(c.teamMemberId)).length;
+  return {
+    id: n.id,
+    kind: n.kind,
+    startsAt: n.startsAt,
+    endsAt: endsAt(n),
+    lengthMinutes: n.lengthMinutes,
+    movedFrom: n.movedFrom,
+    weekly: n.teamNightId !== null,
+    cancelled: n.cancelledAt !== null,
+    started: n.startsAt <= now,
+    raids: shapeRaids(n.raids, n.cancelledAt !== null),
+    counts: { in: n.kind === "MANDATORY" ? counted.size - out : 0, out: n.kind === "MANDATORY" ? out : 0, signedUp: n.signUps.filter((u) => counted.has(u.teamMemberId)).length },
+    mine: placeId ? { out: n.callOuts.some((c) => c.teamMemberId === placeId), signedUp: n.signUps.some((u) => u.teamMemberId === placeId) } : null,
+  };
+}
+
+/** A place's coming nights (not yet ended), soonest first, with their own state on each. */
+export async function comingNightsFor(place: { id: string; teamId: string }, guildId: string, take: number, now = new Date()): Promise<PageNight[]> {
+  const [nights, people] = await Promise.all([
+    prisma.raidNight.findMany({
+      // Started nights stay until they end at most 12 hours later.
+      where: { teamId: place.teamId, removedAt: null, startsAt: { gt: new Date(now.getTime() - 12 * 3600_000) } },
+      orderBy: [{ startsAt: "asc" }, { id: "asc" }],
+      take: take + 4,
+      include: NIGHT_INCLUDE,
+    }),
+    countedPlaces(place.teamId, guildId),
+  ]);
+  const counted = new Set(people.map((p) => p.teamMemberId));
+  return nights.filter((n) => endsAt(n) > now).slice(0, take).map((n) => pageNight(n, counted, place.id, now));
 }
 
 /** The team's Schedule page: its weekly nights and the coming lockout weeks (this one first). */
@@ -99,11 +154,7 @@ export async function schedulePage(directory: MemberDirectory, actor: Actor, tea
     prisma.raidNight.findMany({
       where: { teamId, removedAt: null, weekStart: { gte: from, lt: until } },
       orderBy: [{ startsAt: "asc" }, { id: "asc" }],
-      include: {
-        raids: { where: { removedAt: null }, orderBy: RAID_ORDER },
-        callOuts: { where: { endedAt: null }, select: { teamMemberId: true } },
-        signUps: { where: { endedAt: null }, select: { teamMemberId: true } },
-      },
+      include: NIGHT_INCLUDE,
     }),
     countedPlaces(teamId, team.guildId),
     person ? prisma.teamMember.findFirst({ where: { teamId, personId: person.id, endedAt: null, type: { in: ["RAIDER", "TRIAL"] } }, select: { id: true } }) : null,
@@ -113,23 +164,7 @@ export async function schedulePage(directory: MemberDirectory, actor: Actor, tea
   const counted = new Set(people.map((p) => p.teamMemberId));
   const byWeek = new Map<number, PageNight[]>();
   for (let i = 0; i < WEEKS_AHEAD; i++) byWeek.set(DateTime.fromJSDate(from).plus({ weeks: i }).toMillis(), []);
-  for (const n of nights) {
-    const out = n.callOuts.filter((c) => counted.has(c.teamMemberId)).length;
-    byWeek.get(n.weekStart.getTime())?.push({
-      id: n.id,
-      kind: n.kind,
-      startsAt: n.startsAt,
-      endsAt: endsAt(n),
-      lengthMinutes: n.lengthMinutes,
-      movedFrom: n.movedFrom,
-      weekly: n.teamNightId !== null,
-      cancelled: n.cancelledAt !== null,
-      started: n.startsAt <= now,
-      raids: shapeRaids(n.raids, n.cancelledAt !== null),
-      counts: { in: n.kind === "MANDATORY" ? counted.size - out : 0, out: n.kind === "MANDATORY" ? out : 0, signedUp: n.signUps.filter((u) => counted.has(u.teamMemberId)).length },
-      mine: place ? { out: n.callOuts.some((c) => c.teamMemberId === place.id), signedUp: n.signUps.some((u) => u.teamMemberId === place.id) } : null,
-    });
-  }
+  for (const n of nights) byWeek.get(n.weekStart.getTime())?.push(pageNight(n, counted, place?.id ?? null, now));
   return {
     teamId,
     teamName: team.name,

@@ -1,16 +1,15 @@
 // QA: a team removed just before Approve is
 // pressed, before any live update reaches the page.
 import { expect, test } from "@playwright/test";
-import { discord, reset, signInAs } from "./helpers.js";
+import { discord, reset, signInAs, openRequest } from "./helpers.js";
 
-const cards = (page: import("@playwright/test").Page) => page.getByRole("article");
 
 test("QA: a team removed just before Approve, with no live update yet: nothing is sent, the picks reset", async ({ page, request, baseURL }) => {
   // No stream, so only the submit's own check can notice.
   await page.route("**/api/events", (r) => r.abort());
   await reset(request, baseURL!);
   await signInAs(page, "officer", "/requests");
-  const card = cards(page).first();
+  const card = (await openRequest(page));
   await card.getByRole("button", { name: /^Approve / }).click();
   await card.getByRole("group", { name: "Place" }).getByRole("radio", { name: "Freelancer" }).check();
   const teams = card.getByRole("group", { name: "Teams" });
@@ -32,7 +31,7 @@ test("QA: a Trial's team removed just before Approve: not approved with Team to 
   await page.route("**/api/events", (r) => r.abort());
   await reset(request, baseURL!);
   await signInAs(page, "officer", "/requests");
-  const card = cards(page).first();
+  const card = (await openRequest(page));
   await card.getByRole("button", { name: /^Approve / }).click();
   await card.getByRole("group", { name: "Place" }).getByRole("radio", { name: "Trial" }).check();
   await card.getByRole("radio", { name: "Pick now" }).check();

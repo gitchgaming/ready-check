@@ -2,7 +2,7 @@
 // Freelancers, alts and two teams (as staging has): nothing breaks, and the
 // pages show no Freelancer, no main to choose and no Add a team.
 import { expect, test } from "@playwright/test";
-import { apiGet, discord, reset, signInAs } from "./helpers.js";
+import { apiGet, discord, openRequest, reset, signInAs, tile } from "./helpers.js";
 
 test.beforeEach(async ({ request, baseURL }) => {
   await reset(request, baseURL!);
@@ -12,10 +12,10 @@ test.beforeEach(async ({ request, baseURL }) => {
 test("the roster shows no Freelancers, and setup offers no second team", async ({ page }) => {
   await signInAs(page, "officer", "/roster");
   await expect(page.getByRole("heading", { name: "Main Raid", level: 3 })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Trials (5)" })).toBeVisible();
+  await expect(tile(page, "Trials")).toHaveAccessibleName("5 Trials");
   await expect(page.getByText(/Freelancer/)).toHaveCount(0);
   const session = await apiGet(page, "/api/session");
-  expect((session.body as { features: unknown }).features).toEqual({ freelancers: false, multipleGuilds: false, multipleTeams: false, alts: false });
+  expect((session.body as { features: unknown }).features).toEqual({ freelancers: false, multipleGuilds: false, multipleTeams: false, alts: false, raidersOnSite: false });
 
   await page.goto("/setup");
   await expect(page.getByRole("heading", { name: "5. Teams" })).toBeVisible();
@@ -25,7 +25,7 @@ test("the roster shows no Freelancers, and setup offers no second team", async (
 
 test("Approve offers Raider and Trial only, and approving as a Trial works", async ({ page }) => {
   await signInAs(page, "officer", "/requests");
-  const card = page.getByRole("article").first();
+  const card = await openRequest(page);
   await card.getByRole("button", { name: /^Approve / }).click();
   const place = card.getByRole("group", { name: "Place" });
   await expect(place.getByRole("radio")).toHaveCount(2);
@@ -37,10 +37,10 @@ test("Approve offers Raider and Trial only, and approving as a Trial works", asy
   await expect(page.getByText(/approved/i).first()).toBeVisible();
 });
 
-test("Add someone takes their oldest free character, with no main to choose", async ({ page }) => {
+test("Add player takes their oldest free character, with no main to choose", async ({ page }) => {
   await signInAs(page, "officer", "/roster");
-  await page.getByRole("button", { name: "Add someone" }).click();
-  const form = page.getByRole("form", { name: "Add someone to Main Raid" });
+  await page.getByRole("button", { name: "Add player" }).click();
+  const form = page.getByRole("form", { name: "Add a player to Main Raid" });
   await form.getByRole("combobox", { name: "Who" }).click();
   await form.getByRole("option", { disabled: false }).first().click();
   await expect(form.getByText(/^Main: /)).toBeVisible();
@@ -50,7 +50,7 @@ test("Add someone takes their oldest free character, with no main to choose", as
 
 test("no page mentions Freelancers or alts: requests, the roster and auto-approve", async ({ page }) => {
   await signInAs(page, "officer", "/requests");
-  await expect(page.getByRole("article").first()).toBeVisible();
+  await expect(await openRequest(page)).toBeVisible();
   await expect(page.getByText(/Wants to join as|Freelancer/)).toHaveCount(0);
 
   await page.goto("/roster");

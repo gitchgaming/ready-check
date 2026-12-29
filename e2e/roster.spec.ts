@@ -1,6 +1,6 @@
 // E6.1: the roster page and the page menu, at both sizes, against E5's seed.
 import { expect, test } from "@playwright/test";
-import { apiGet, discord, reset, signInAs } from "./helpers.js";
+import { apiGet, discord, menuLink, reset, signInAs, tile } from "./helpers.js";
 
 test("the menu opens Roster on Main Raid, a team can be picked, and a reload keeps it", async ({ page, request, baseURL }) => {
   await reset(request, baseURL!);
@@ -10,13 +10,14 @@ test("the menu opens Roster on Main Raid, a team can be picked, and a reload kee
   await menu.getByRole("link", { name: "Roster" }).click();
   await expect(menu.getByRole("link", { name: "Roster" })).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("heading", { name: "Main Raid", level: 3 })).toBeVisible();
-  await expect(page.getByText("34 Raiders · 5 Trials · 6 guild Freelancers")).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Trials (5)" })).toBeVisible();
+  await expect(tile(page, "Raiders")).toHaveAccessibleName("34 Raiders");
+  await expect(tile(page, "Trials")).toHaveAccessibleName("5 Trials");
   await expect(page.getByText("Review due").first()).toBeVisible();
 
   await page.getByLabel("Team").selectOption({ label: "Alt Raid (9)" });
   await expect(page).toHaveURL(/team=/);
-  await expect(page.getByText("8 Raiders · 1 Trial · 4 guild Freelancers")).toBeVisible();
+  await expect(tile(page, "Raiders")).toHaveAccessibleName("8 Raiders");
+  await expect(tile(page, "Trials")).toHaveAccessibleName("1 Trials");
   await page.reload();
   await expect(page.getByRole("heading", { name: "Alt Raid", level: 3 })).toBeVisible();
 });
@@ -25,10 +26,10 @@ test("a place added elsewhere shows by itself, without moving focus", async ({ p
   await reset(request, baseURL!);
   await signInAs(page, "officer", "/roster");
   await page.getByLabel("Team").selectOption({ label: "Alt Raid (9)" });
-  await expect(page.getByText("8 Raiders · 1 Trial · 4 guild Freelancers")).toBeVisible();
+  await expect(tile(page, "Raiders")).toHaveAccessibleName("8 Raiders");
   await page.getByLabel("Team").focus();
   await discord(request, baseURL!, { op: "placeOnAltRaid" });
-  await expect(page.getByText("9 Raiders · 1 Trial · 4 guild Freelancers")).toBeVisible({ timeout: 4000 });
+  await expect(tile(page, "Raiders")).toHaveAccessibleName("9 Raiders", { timeout: 4000 });
   await expect(page.getByLabel("Team")).toBeFocused();
 });
 
@@ -51,9 +52,8 @@ test("the guild's Freelancers are last on every team, folded, and open to show w
 test("the owner who's no officer has no Roster in the menu, and the page says why", async ({ page, request, baseURL }) => {
   await reset(request, baseURL!);
   await signInAs(page, "owner");
-  const menu = page.getByRole("navigation", { name: "Pages" });
-  await expect(menu.getByRole("link", { name: "Setup" })).toBeVisible();
-  await expect(menu.getByRole("link", { name: "Roster" })).toHaveCount(0);
+  await expect(await menuLink(page, "Settings")).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Pages" }).getByRole("link", { name: "Roster" })).toHaveCount(0);
   await page.goto("/roster");
   await expect(page.getByText("Rosters are for officers for now.")).toBeVisible();
 });
@@ -78,4 +78,23 @@ test("the roster leads to the requests page when anyone is waiting", async ({ pa
   await expect(page.getByText("6 waiting to join")).toBeVisible();
   await page.getByRole("link", { name: "Review requests" }).click();
   await expect(page.getByRole("heading", { name: "6 waiting to join", level: 3 })).toBeVisible();
+});
+
+// The spec's Roster: the tiles are filters, and pressing the picked one again goes back to Everyone.
+test("the tiles filter the list, search narrows it, and the header says what it shows", async ({ page, request, baseURL }) => {
+  await reset(request, baseURL!);
+  await signInAs(page, "officer", "/roster");
+  await expect(tile(page, "Everyone")).toHaveAttribute("aria-pressed", "true");
+  await tile(page, "Trials").click();
+  await expect(tile(page, "Trials")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("heading", { name: "Showing Trials · 5" })).toBeVisible();
+  await tile(page, "Trials").click();
+  await expect(tile(page, "Everyone")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("heading", { name: "Showing Everyone · 39" })).toBeVisible();
+  await page.getByLabel("Search by name").fill("zzzz");
+  await expect(page.getByText("No one matches.")).toBeVisible();
+  // No Manage buttons: each row is one link to the player page.
+  await page.getByLabel("Search by name").fill("");
+  await expect(page.getByRole("button", { name: /^Manage / })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Add player" })).toBeVisible();
 });

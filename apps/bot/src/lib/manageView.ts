@@ -28,7 +28,7 @@ export const MANAGE_TEXT = {
   title: (team: string) => `## Manage ${team}`,
   pickPerson: "Pick someone to manage",
   add: "Add someone",
-  addHeading: (team: string) => `## Add someone to ${team}`,
+  addHeading: (team: string) => `## Add a player to ${team}`,
   pickToAdd: "Pick who to add",
   noCandidates: "Everyone approved is on this team already.",
   cantBeAdded: (names: string[]) => `Can't be added, as every character of theirs is the main on another team: ${names.join(", ")}`,

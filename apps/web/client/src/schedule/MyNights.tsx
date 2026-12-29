@@ -1,0 +1,58 @@
+import { Link } from "@tanstack/react-router";
+import { secondaryClass } from "../App.js";
+import { PAGES } from "../pages.js";
+import { text } from "../text.js";
+import type { Saving } from "../me/api.js";
+import { dayOf, mineCall, type PageNight } from "./api.js";
+import { Range, Tag, raidLabel } from "./parts.js";
+
+// Someone's own coming nights as rows, each with their state and a toggle:
+// In or Called out on a raid night, Signed up or not on an off-night raid.
+// Home's "Your next nights" and My character's "Your nights" use it.
+
+const N = text.night;
+const S = text.schedule;
+const M = text.me;
+
+export type Toggled = { words: string; undo: Saving };
+
+/** Flips their state on a night; answers the toast's words and how to put it back, or null when it was refused. */
+export async function toggleMine(night: PageNight) {
+  const off = night.kind === "OFF_NIGHT";
+  const before = off ? { signedUp: night.mine?.signedUp ?? false } : { out: night.mine?.out ?? false };
+  const after = off ? { signedUp: !before.signedUp } : { out: !before.out };
+  const sent = await mineCall(night.id, after);
+  if (sent.status !== "ok") return null;
+  const words = off ? (after.signedUp ? N.mine.up : N.mine.notUp) : after.out ? N.mine.out : N.mine.in;
+  const done: Toggled = { words, undo: async () => void (await mineCall(night.id, before)) };
+  return done;
+}
+
+export function MyNightRow({ night, zone, onToggle }: { night: PageNight; zone: string; onToggle: (night: PageNight) => void }) {
+  const off = night.kind === "OFF_NIGHT";
+  const mine = night.mine ?? { out: false, signedUp: false };
+  const state = off ? (mine.signedUp ? M.states.up : M.states.notUp) : mine.out ? M.states.out : M.states.in;
+  const tone = off ? (mine.signedUp ? "text-green-300" : "text-muted") : mine.out ? "text-amber-200" : "text-green-300";
+  const action = off ? (mine.signedUp ? N.mine.cancelSignUp : N.mine.signUp) : mine.out ? N.mine.imIn : N.mine.callOut;
+  const canChange = !night.cancelled && !night.started && night.raids.length > 0;
+  return (
+    <li className="flex flex-wrap items-center gap-3 border-t border-line py-3 first:border-t-0">
+      <div className="flex min-w-0 grow flex-col gap-0.5">
+        <Link to={PAGES.night} search={{ id: night.id }} className="font-semibold text-zinc-100 underline-offset-4 hover:underline">
+          {dayOf(night.startsAt, zone)} · <Range startsAt={night.startsAt} endsAt={night.endsAt} zone={zone} />
+        </Link>
+        <span className="flex flex-wrap items-center gap-2 text-sm text-muted">
+          {off && <Tag tone="off">{S.offNightTag}</Tag>}
+          {night.cancelled && <Tag tone="warn">{S.cancelledTag}</Tag>}
+          <span>{night.raids.length ? night.raids.map(raidLabel).join(" · ") : M.noRaids}</span>
+        </span>
+      </div>
+      <span className={`text-sm font-semibold ${tone}`}>{state}</span>
+      {canChange && (
+        <button type="button" className={`${secondaryClass} min-h-11`} onClick={() => onToggle(night)}>
+          {action}
+        </button>
+      )}
+    </li>
+  );
+}

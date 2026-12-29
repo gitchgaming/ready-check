@@ -89,7 +89,7 @@ describe("GET /api/session", () => {
 
   it.each(["officer", "leader", "owner"] as const)("is open for the %s", async (who) => {
     const { body } = await get(site(), "/api/session", await cookieFor(people[who]));
-    expect(body).toEqual({ signedIn: true, person: { id: people[who].id, displayName: people[who].displayName }, access: "open", features: { freelancers: true, multipleGuilds: true, multipleTeams: true, alts: true }, pages: expect.any(Array), waiting: expect.any(Number) });
+    expect(body).toEqual({ signedIn: true, person: { id: people[who].id, displayName: people[who].displayName }, access: "open", features: { freelancers: true, multipleGuilds: true, multipleTeams: true, alts: true, raidersOnSite: false }, pages: expect.any(Array), waiting: expect.any(Number), pill: expect.any(String) });
   });
 
   it.each(["member", "stranger"] as const)("is closed, not open yet, for a %s", async (who) => {
@@ -176,7 +176,9 @@ describe("GET /api/home", () => {
     const guilds = byId(body.guilds as { id: string; officerRoles: { id: string }[]; leaderRoles: { id: string }[] }[]).map(
       (g) => ({ ...g, officerRoles: byId(g.officerRoles), leaderRoles: byId(g.leaderRoles) }),
     );
-    return { ...body, guilds, ownedServersWithoutGuild: byId(body.ownedServersWithoutGuild as { id: string }[]) };
+    // Home's own view (`today`) has its own tests.
+    const { today: _today, ...rest } = body;
+    return { ...rest, guilds, ownedServersWithoutGuild: byId(body.ownedServersWithoutGuild as { id: string }[]) };
   };
 
   it.each(["officer", "leader"] as const)("shows the %s their guild, with role names", async (who) => {
@@ -209,9 +211,9 @@ describe("GET /api/home", () => {
 
   it("names the menu's pages in the session: Roster only where roster.view passes (E6.1)", async () => {
     const pages = async (who: keyof typeof people) => (await get(site(), "/api/session", await cookieFor(people[who]))).body.pages;
-    expect(await pages("officer")).toEqual(["home", "schedule", "roster", "requests", "setup"]);
-    expect(await pages("leader")).toEqual(["home", "schedule", "roster", "requests", "setup"]);
-    expect(await pages("owner")).toEqual(["home", "setup"]);
+    expect(await pages("officer")).toEqual(["home", "schedule", "roster", "requests", "setup", "me"]);
+    expect(await pages("leader")).toEqual(["home", "schedule", "roster", "requests", "setup", "me"]);
+    expect(await pages("owner")).toEqual(["home", "setup", "me"]);
   });
 
   it("lets the owner of only a new server in, to see it", async () => {

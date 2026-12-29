@@ -121,13 +121,13 @@ function candidateNote(c: AddCandidate): string | undefined {
 }
 
 /** Add someone: a search by character name, Place, Main (when there's a choice), and Keep freelancing for a guild Freelancer. */
-export function AddPanel({ guildId, teamId, teamName, onChange }: { guildId: string; teamId: string; teamName: string; onChange: (c: LastChange) => void }) {
+export function AddPanel({ guildId, teamId, teamName, onChange, primary = false }: { guildId: string; teamId: string; teamName: string; onChange: (c: LastChange) => void; primary?: boolean }) {
   const [open, setOpen] = useState(false);
   const panelId = useId();
   return (
     <div className="flex flex-col gap-2">
       <div>
-        <button type="button" className={secondaryClass} aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(!open)}>
+        <button type="button" className={primary ? buttonClass : secondaryClass} aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(!open)}>
           {T.add}
         </button>
       </div>
@@ -372,7 +372,7 @@ function ChangeType({ guildId, place, name, onChange }: { guildId: string; place
  * list's version and fingerprint: if it changed, nothing happens and the
  * new list shows with Remove again.
  */
-function RemoveFromGuild({ guildId, guildName, personId, name, onChange }: { guildId: string; guildName: string; personId: string; name: string; onChange: (c: LastChange) => void }) {
+export function RemoveFromGuild({ guildId, guildName, personId, name, onChange }: { guildId: string; guildName: string; personId: string; name: string; onChange: (c: LastChange) => void }) {
   const preview = useQuery({ queryKey: ["guild", guildId, "removal", personId], queryFn: () => getRemoval(guildId, personId) });
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");

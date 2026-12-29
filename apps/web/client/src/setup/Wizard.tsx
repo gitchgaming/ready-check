@@ -282,19 +282,21 @@ function Stepper({
   );
 }
 
-/** Done: everything set up, each with a way back to its step. */
-function Summary({
+/** Done: everything set up, each with a way back to its step. Settings shows the rows without the posts, which have their own card there. */
+export function Summary({
   data,
   teams,
   weekly,
   zone,
   onEdit,
+  settings = false,
 }: {
   data: GuildSetup;
   teams: TeamSummary[];
   weekly: WeeklyNights | undefined;
   zone: string;
   onEdit: (s: WizardStep) => void;
+  settings?: boolean;
 }) {
   const roleNames = (roles: GuildSetup["mappings"]["leader"]) => roles.map((r) => (r.name ? `@${r.name}` : text.setup.deletedRole)).join(", ");
   const nights = weekly?.nights ?? [];
@@ -310,8 +312,8 @@ function Summary({
       step: "joins",
       empty: !data.settings.channel,
     },
-    ...data.posts.teams.map((t) => ({ label: W.summary.schedulePost(t.name), value: W.summary.channelValue(t.channel?.name ?? null), step: "posts" as const, empty: !t.channel })),
-    { label: W.summary.joinPost, value: W.summary.channelValue(data.posts.join.channel?.name ?? null), step: "posts", empty: !data.posts.join.channel },
+    ...(settings ? [] : data.posts.teams).map((t) => ({ label: W.summary.schedulePost(t.name), value: W.summary.channelValue(t.channel?.name ?? null), step: "posts" as const, empty: !t.channel })),
+    ...(settings ? [] : [{ label: W.summary.joinPost, value: W.summary.channelValue(data.posts.join.channel?.name ?? null), step: "posts" as const, empty: !data.posts.join.channel }]),
     { label: W.summary.nights, value: nights.map((n) => nightName(n, zone)).join("; ") || W.noneYet, step: "nights", empty: !nights.length },
     { label: W.summary.raids, value: raids.join("; ") || W.noneYet, step: "raids", empty: !raids.length },
   ];
@@ -330,12 +332,14 @@ function Summary({
           </div>
         ))}
       </dl>
+      {!settings && (
       <Step title={W.whatsNext}>
         <ul className="list-disc pl-5 text-zinc-300">
           <li>{W.nextJoinPost}</li>
           <li>{W.nextRaids}</li>
         </ul>
       </Step>
+      )}
     </>
   );
 }

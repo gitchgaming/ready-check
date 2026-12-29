@@ -56,14 +56,14 @@ test("setReady false makes a server's people wait, and true lets them in again",
   await expect(page.getByText("Ready Check is starting up. Try again in a minute.")).toBeVisible();
   await discord(request, baseURL!, { op: "setReady", serverId: SERVER.main, ready: true });
   // A page waiting on a cold cache hears the warm-up and opens by itself.
-  await expect(page.getByRole("heading", { name: GUILD.main.name })).toBeVisible({ timeout: 2_000 });
+  await expect(page.getByRole("heading", { name: "Needs you" })).toBeVisible({ timeout: 2_000 });
 });
 
 test("addRole lets a raider in", async ({ page, request, baseURL }) => {
   await reset(request, baseURL!);
   await discord(request, baseURL!, { op: "addRole", serverId: SERVER.main, discordId: PEOPLE.raider.discordId, roleId: ROLE.officer });
   await signInAs(page, "raider");
-  await expect(page.getByRole("heading", { name: GUILD.main.name })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Needs you" })).toBeVisible();
 });
 
 test.describe("the hook itself", () => {

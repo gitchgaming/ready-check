@@ -119,8 +119,21 @@ Vite 8 with Tailwind 4, in the bot's own process.
   time (`PATCH /api/raid-nights/:id`), cancel, restore and remove, a weekly
   night's time and length (`PATCH /api/nights/:id`), and call-outs and
   sign-ups (`PUT …/me`, `PUT …/people/:teamMemberId`).
-  `/api/session` names the menu's pages (`pages`: home, roster where
-  `roster.view` passes, requests where `join.decide` does, setup) and the
+  `players.ts` is the player page's API (`client/src/roster/PlayerPage.tsx`,
+  words in `text.player`): `GET /api/places/:teamMemberId/player` (core's
+  `players.ts`, `roster.manage`, so officers only) and the officer note,
+  `PUT …/note` (`note.write`; the text only in `AuditText`). `me.ts` is My
+  character (`client/src/me/`, `text.me`): `GET /api/me` (core's `mePage.ts`,
+  their own characters, specs and nights) and `PATCH /api/characters/:id`
+  (rename, Main spec and Off-spec). `/api/home` also answers `today` (Home's
+  greeting team, next night, their next four, and for officers Needs you:
+  waiting, Trials due, Freelancers with no team, setup warnings; counts only),
+  drawn by `client/src/home/Today.tsx`. `/settings` (`setup/Settings.tsx`,
+  `text.settings`) is the wizard's Done rows with Edit, then the Discord
+  posts card; the menu's Settings goes there.
+  `/api/session` names the menu's pages (`pages`: home, schedule, roster where
+  `roster.view` passes, requests where `join.decide` does, setup, me), the
+  top bar's `pill` ("Guild · Team") and the
   number `waiting` in those guilds, which every signed-in page shows
   (`Menu` in `App.tsx`, refetched live under the `["menu"]` key). `events.ts`
   is live updates (D6): `GET /api/events`, a server-sent event stream, and
@@ -617,6 +630,16 @@ Vite 8 with Tailwind 4, in the bot's own process.
   Postgres notifications arrive with a second replica or a service split. When
   streams grow, batch first the per-person checks a server event runs
   (`site.enter` and `guild.viewSetup`, one at a time per batch today).
+- **Raiders on the site** (`FEATURE_RAIDERS_ON_SITE`, the switch
+  `raidersOnSite`; forced off when `RAILWAY_ENVIRONMENT_NAME` is
+  production, until the full security review passes). On, `site.enter`
+  also lets in approved members and `roster.view` is `officerOrSiteMember`:
+  raiders read what officers read and change only their own (call-outs,
+  sign-ups, My character). The server holds back everything officers-only:
+  officer notes, join notes, decline reasons, waiting requests, Trials'
+  review dates (`getRoster` shows them only where `roster.manage` passes)
+  and the player page; `raidersOnSite.test.ts` reads every raider-visible
+  route's raw answer for them. Lineups show only once published.
 - **Forget me** happens only on request (`Person.forgottenAt`), never on a
   timer.
 - **Ghost test raiders** (C6, core's `ghosts.ts`) are staging-only test

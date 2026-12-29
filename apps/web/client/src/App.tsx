@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
+import { Today } from "./home/Today.js";
 import { LiveUpdates, UpdatedJustNow } from "./LiveUpdates.js";
 import { PAGES } from "./pages.js";
 import {
@@ -121,7 +122,7 @@ export function Gate({
       );
   if (session.status === "open")
     return (
-      <Shell person={session.person} pages={session.pages} waiting={session.waiting} wide={wide} focus={focus}>
+      <Shell person={session.person} pages={session.pages} waiting={session.waiting} pill={session.pill} wide={wide} focus={focus}>
         {content}
       </Shell>
     );
@@ -297,8 +298,10 @@ function OfficerHome({ person, busy, onSignedOut, onClosed }: { person: Person; 
       </p>
     );
   } else if (home.status === "ok") {
-    const { guilds, ownedServersWithoutGuild } = home.data;
-    body = (
+    const { guilds, ownedServersWithoutGuild, today } = home.data;
+    body = today ? (
+      <Today person={person} today={today} />
+    ) : (
       <>
         {guilds.length > 0 ? (
           <p className="text-zinc-300">{text.nextPages}</p>
@@ -419,12 +422,21 @@ const MENU: Record<MenuPage, { to: string; label: string; icon: ReactNode }> = {
     icon: <Icon d="M16 19v-1a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v1M9.5 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7M21 19v-1a4 4 0 0 0-3-3.9M16 3.1a3.5 3.5 0 0 1 0 6.8" />,
   },
   requests: { to: PAGES.requests, label: text.menu.requests, icon: <Icon d="M3 13h5l1.5 3h5L16 13h5M5 5h14l2 8v6H3v-6z" /> },
+  me: { to: PAGES.me, label: text.menu.me, icon: <Icon d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1" /> },
   setup: {
-    to: PAGES.setup,
+    to: PAGES.settings,
     label: text.menu.setup,
     icon: <Icon d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3.1 14H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 10 3.1V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.9h.1a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1" />,
   },
 };
+
+/** The menu page a path belongs to: a player is on the roster, a night on the schedule, setup in Settings. */
+function sectionOf(path: string): MenuPage | undefined {
+  if (path === PAGES.player) return "roster";
+  if (path === PAGES.night) return "schedule";
+  if (path === PAGES.setup) return "setup";
+  return (Object.keys(MENU) as MenuPage[]).find((p) => MENU[p].to === path);
+}
 
 /** A 24 px line icon; it never stands alone, its label is beside it. */
 function Icon({ d }: { d: string }) {
@@ -460,6 +472,7 @@ function Shell({
   person,
   pages,
   waiting: first = 0,
+  pill = null,
   wide,
   focus,
   children,
@@ -467,6 +480,7 @@ function Shell({
   person: Person;
   pages: MenuPage[];
   waiting?: number;
+  pill?: string | null;
   wide: boolean;
   focus: boolean;
   children: ReactNode;
@@ -481,6 +495,12 @@ function Shell({
           <img src="/icon.svg" alt="" width={32} height={32} className="rounded-md" />
           <h1 className="text-lg font-bold">{text.appName}</h1>
         </Link>
+        {pill && (
+          <span className="ml-3 hidden items-center gap-2 rounded-full border border-line px-3 py-1 text-sm text-zinc-300 lg:inline-flex">
+            <span className="h-2 w-2 rounded-full bg-green-500" aria-hidden="true" />
+            {pill}
+          </span>
+        )}
         <span className="grow" />
         <Account name={person.displayName} />
       </header>
@@ -488,8 +508,8 @@ function Shell({
         {menu && (
           <nav aria-label={text.menu.label} className="hidden w-62 shrink-0 border-r border-line p-4 lg:block">
             <ul className="flex flex-col gap-1">
-              {pages.map((page) => {
-                const current = path === MENU[page].to;
+              {SIDE_ORDER.filter((p) => pages.includes(p)).map((page) => {
+                const current = sectionOf(path) === page;
                 return (
                   <li key={page}>
                     <Link
@@ -518,36 +538,103 @@ function Shell({
           {children}
         </main>
       </div>
-      {menu && (
-        <nav aria-label={text.menu.label} className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-bar pb-[env(safe-area-inset-bottom)] lg:hidden">
-          <ul className="flex">
-            {pages.map((page) => {
-              const current = path === MENU[page].to;
+      {menu && <TabBar pages={pages} path={path} waiting={waiting} />}
+    </div>
+  );
+}
+
+const SIDE_ORDER: MenuPage[] = ["home", "schedule", "roster", "requests", "setup", "me"];
+/** The phone tab bar's own tabs; the rest go in More. */
+const TABS: MenuPage[] = ["home", "schedule", "roster"];
+
+function WaitingPill({ waiting, small }: { waiting: number; small?: boolean }) {
+  return (
+    <span className={`rounded-full bg-accent font-semibold text-white ${small ? "px-1.5 text-[11px] leading-4" : "px-2 text-xs leading-5"}`} aria-hidden="true">
+      {waiting}
+    </span>
+  );
+}
+
+/**
+ * Below 1024 px: Home, Schedule and Roster as tabs, and More, a sheet with
+ * the rest (Requests with its count, Settings, My character) and Sign out.
+ * More carries the waiting count too, so it's never missed.
+ */
+function TabBar({ pages, path, waiting }: { pages: MenuPage[]; path: string; waiting: number }) {
+  const [more, setMore] = useState(false);
+  const rest = SIDE_ORDER.filter((p) => pages.includes(p) && !TABS.includes(p));
+  const inMore = rest.some((p) => sectionOf(path) === p);
+  const showWaiting = rest.includes("requests") && waiting > 0;
+  const tab = (page: MenuPage) => {
+    const current = sectionOf(path) === page;
+    return (
+      <li key={page} className="flex-1">
+        <Link to={MENU[page].to} aria-current={current ? "page" : undefined} className={`flex h-16 flex-col items-center justify-center gap-1 text-xs font-medium ${current ? "text-white" : "text-muted"}`}>
+          {MENU[page].icon}
+          <span className={current ? "underline decoration-2 underline-offset-4" : ""}>{MENU[page].label}</span>
+        </Link>
+      </li>
+    );
+  };
+  return (
+    <nav aria-label={text.menu.label} className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-bar pb-[env(safe-area-inset-bottom)] lg:hidden">
+      {more && (
+        <div className="absolute inset-x-0 bottom-full border-t border-line bg-surface p-4 shadow-xl" id="more-sheet">
+          <ul className="flex flex-col gap-1">
+            {rest.map((page) => {
+              const current = sectionOf(path) === page;
               return (
-                <li key={page} className="flex-1">
+                <li key={page}>
                   <Link
                     to={MENU[page].to}
                     aria-current={current ? "page" : undefined}
-                    className={`relative flex h-16 flex-col items-center justify-center gap-1 text-xs font-medium ${current ? "text-white" : "text-muted"}`}
+                    onClick={() => setMore(false)}
+                    className={`flex min-h-12 items-center gap-3 rounded-[10px] px-3 font-medium ${current ? "bg-accent-soft text-white" : "text-zinc-200"}`}
                   >
                     {MENU[page].icon}
-                    <span className={current ? "underline decoration-2 underline-offset-4" : ""}>
+                    <span className="grow">
                       {MENU[page].label}
                       {page === "requests" && waiting > 0 && <span className="sr-only">{text.menu.waitingSuffix(waiting)}</span>}
                     </span>
-                    {page === "requests" && waiting > 0 && (
-                      <span className="absolute top-2 left-1/2 ml-2 rounded-full bg-accent px-1.5 text-[11px] leading-4 font-semibold text-white" aria-hidden="true">
-                        {waiting}
-                      </span>
-                    )}
+                    {page === "requests" && waiting > 0 && <WaitingPill waiting={waiting} />}
                   </Link>
                 </li>
               );
             })}
+            <li>
+              <form method="post" action="/auth/signout">
+                <button type="submit" className="flex min-h-12 w-full items-center rounded-[10px] px-3 text-left font-medium text-zinc-200">
+                  {text.signOut}
+                </button>
+              </form>
+            </li>
           </ul>
-        </nav>
+        </div>
       )}
-    </div>
+      <ul className="flex">
+        {TABS.filter((p) => pages.includes(p)).map(tab)}
+        <li className="flex-1">
+          <button
+            type="button"
+            aria-expanded={more}
+            aria-controls="more-sheet"
+            onClick={() => setMore((m) => !m)}
+            className={`relative flex h-16 w-full flex-col items-center justify-center gap-1 text-xs font-medium ${more || inMore ? "text-white" : "text-muted"}`}
+          >
+            <Icon d="M5 12h.01M12 12h.01M19 12h.01" />
+            <span className={inMore ? "underline decoration-2 underline-offset-4" : ""}>
+              {text.menu.more}
+              {showWaiting && <span className="sr-only">{text.menu.waitingSuffix(waiting)}</span>}
+            </span>
+            {showWaiting && (
+              <span className="absolute top-2 left-1/2 ml-2">
+                <WaitingPill waiting={waiting} small />
+              </span>
+            )}
+          </button>
+        </li>
+      </ul>
+    </nav>
   );
 }
 
@@ -572,7 +659,10 @@ function Account({ name }: { name: string }) {
         </span>
       </button>
       {open && (
-        <div className="absolute right-0 z-30 mt-2 w-72 rounded-xl border border-line bg-surface p-4 shadow-xl">
+        <div className="absolute right-0 z-30 mt-2 flex w-72 flex-col gap-3 rounded-xl border border-line bg-surface p-4 shadow-xl">
+          <Link to={PAGES.me} className="flex min-h-11 items-center rounded-[10px] px-2 font-medium text-zinc-100 hover:bg-zinc-900" onClick={() => setOpen(false)}>
+            {text.menu.me}
+          </Link>
           <SignedInBar name={name} />
         </div>
       )}

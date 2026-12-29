@@ -15,7 +15,7 @@ const NONE = "none";
 const needs = (channel: SetupChannel) => channel.missing.map((p) => text.setup.permission[p]).join(", ");
 
 /** The channel's problems and warnings, in words. */
-function ChannelNotes({ channel, posted, join }: { channel: SetupChannel | null; posted: boolean; join: boolean }) {
+export function ChannelNotes({ channel, posted, join }: { channel: SetupChannel | null; posted: boolean; join: boolean }) {
   if (!channel) return null;
   if (channel.name === null) return <p className="text-amber-200">{P.gone}</p>;
   if (channel.missing.length) return <p className="text-amber-200">{P.missing(needs(channel))}</p>;

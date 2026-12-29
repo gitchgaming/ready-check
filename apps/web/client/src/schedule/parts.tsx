@@ -34,7 +34,7 @@ export function Tag({ tone, children }: { tone: "off" | "muted" | "warn"; childr
 /** A raid's name, with its title first when it has one ("Main group: Barrow Deeps (10)"). */
 export const raidLabel = (r: Pick<PageRaid, "name" | "title" | "size">) => (r.title ? `${r.title}: ${r.name} (${r.size})` : `${r.name} (${r.size})`);
 
-export type Toast = { words: string; tone: "done" | "problem" };
+export type Toast = { words: string; tone: "done" | "problem"; undo?: () => void };
 
 export function useToast(): [Toast | undefined, (t: Toast | undefined) => void] {
   const [toast, setToast] = useState<Toast>();
@@ -48,7 +48,12 @@ export function ToastLine({ toast, onClose }: { toast: Toast | undefined; onClos
       role={toast.tone === "problem" ? "alert" : "status"}
       className={`fixed inset-x-4 bottom-20 z-30 mx-auto flex max-w-md items-center justify-between gap-3 rounded-xl border p-3 shadow-xl lg:bottom-6 ${toast.tone === "problem" ? "border-red-500 bg-zinc-900" : "border-line-strong bg-zinc-900"}`}
     >
-      <span>{toast.words}</span>
+      <span className="grow">{toast.words}</span>
+      {toast.undo && (
+        <button type="button" onClick={toast.undo} className="min-h-11 rounded-md px-3 font-semibold text-indigo-200 hover:bg-zinc-800">
+          {S.undo}
+        </button>
+      )}
       <button type="button" onClick={onClose} className="min-h-11 rounded-md px-3 text-indigo-200 hover:bg-zinc-800">
         {S.close}
       </button>

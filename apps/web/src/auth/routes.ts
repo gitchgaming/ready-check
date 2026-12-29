@@ -182,27 +182,66 @@ export function authRoutes(
 }
 
 /**
- * E6.1: the menu's pages for someone let in (Schedule where raid.view passes). Home and Setup for everyone
- * (site.enter means an officer, guild leader or server owner of a listed
- * server, and Setup shows each what they may see); Roster where roster.view
- * passes for a guild in a listed server, and E6.3's Requests where
- * join.decide does, with the number waiting across those guilds.
+ * The menu's pages for someone let in: Home and My character for everyone;
+ * Schedule where raid.view passes or they have a place on a team; Roster
+ * where roster.view passes for a guild in a listed server; Requests where
+ * join.decide does, with the number waiting across those guilds; Settings
+ * (the setup page) where guild.viewSetup does, or for the owner of a listed
+ * server, who sets the guild up there. Raiders (the switch) see Home,
+ * Schedule, Roster and My character.
  */
-async function menuPages(c: Context, found: SignedIn): Promise<{ pages: MenuPage[]; waiting: number }> {
+async function menuPages(c: Context, found: SignedIn): Promise<{ pages: MenuPage[]; waiting: number; pill: string | null }> {
   const { directory, allowedServerIds } = siteContext(c);
   const actor = actorFor(found);
   const guilds = await prisma.guild.findMany({ where: { serverId: { in: [...allowedServerIds] } }, select: { id: true } });
   let roster = false;
   let schedule = false;
+  let setup = allowedServerIds.some((id) => directory.ready(id) && directory.ownerId(id) === found.discordId);
   const deciding: string[] = [];
   for (const g of guilds) {
     roster ||= await checkAccess(directory, actor, "roster.view", { guildId: g.id });
     schedule ||= await checkAccess(directory, actor, "raid.view", { guildId: g.id });
+    setup ||= await checkAccess(directory, actor, "guild.viewSetup", { guildId: g.id });
     if (await checkAccess(directory, actor, "join.decide", { guildId: g.id })) deciding.push(g.id);
   }
+  if (!schedule && guilds.length > 0) {
+    // A raider's own team's schedule (night.view).
+    const places = await prisma.teamMember.findMany({ where: { personId: found.person.id, endedAt: null, team: { removedAt: null, guildId: { in: guilds.map((g) => g.id) } } }, select: { teamId: true } });
+    for (const p of places) schedule ||= await checkAccess(directory, actor, "night.view", { teamId: p.teamId });
+  }
   const waiting = deciding.length ? await prisma.guildMember.count({ where: { guildId: { in: deciding }, status: "PENDING" } }) : 0;
-  const pages: MenuPage[] = ["home", ...(schedule ? (["schedule"] as const) : []), ...(roster ? (["roster"] as const) : []), ...(deciding.length ? (["requests"] as const) : []), "setup"];
-  return { pages, waiting };
+  const pill = await pillFor(c, found, guilds.map((g) => g.id));
+  const pages: MenuPage[] = [
+    "home",
+    ...(schedule ? (["schedule"] as const) : []),
+    ...(roster ? (["roster"] as const) : []),
+    ...(deciding.length ? (["requests"] as const) : []),
+    ...(setup ? (["setup"] as const) : []),
+    "me",
+  ];
+  return { pages, waiting, pill };
 }
 
-export type MenuPage = "home" | "schedule" | "roster" | "requests" | "setup";
+/**
+ * The top bar's pill, "Ascend · Main Raid": the guild they're on a team in
+ * (else the first they may see the setup of), and that team (else its first).
+ */
+async function pillFor(c: Context, found: SignedIn, guildIds: string[]): Promise<string | null> {
+  if (guildIds.length === 0) return null;
+  const { directory } = siteContext(c);
+  const actor = actorFor(found);
+  const place = await prisma.teamMember.findFirst({
+    where: { personId: found.person.id, endedAt: null, team: { removedAt: null, guildId: { in: guildIds } } },
+    orderBy: { addedAt: "asc" },
+    include: { team: { include: { guild: { select: { name: true } } } } },
+  });
+  if (place) return `${place.team.guild.name} · ${place.team.name}`;
+  for (const id of guildIds) {
+    if (!(await checkAccess(directory, actor, "guild.viewSetup", { guildId: id }))) continue;
+    const guild = await prisma.guild.findUniqueOrThrow({ where: { id }, include: { teams: { where: { removedAt: null }, orderBy: { createdAt: "asc" }, take: 1 } } });
+    return guild.teams[0] ? `${guild.name} · ${guild.teams[0].name}` : guild.name;
+  }
+  return null;
+}
+
+export type MenuPage = "home" | "schedule" | "roster" | "requests" | "setup" | "me";

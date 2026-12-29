@@ -224,8 +224,11 @@ export function eventRoutes(
     }
   }
 
-  const mayView = (actor: Actor, guildId: string) =>
-    checkAccess(site.directory, actor, "guild.viewSetup", { guildId }, { allowedServerIds: site.allowedServerIds });
+  // Officers and the server's owner (guild.viewSetup), and the guild's members
+  // where they may see its roster (raiders on the site): ids only, either way.
+  const mayView = async (actor: Actor, guildId: string) =>
+    (await checkAccess(site.directory, actor, "guild.viewSetup", { guildId }, { allowedServerIds: site.allowedServerIds })) ||
+    (await checkAccess(site.directory, actor, "roster.view", { guildId }, { allowedServerIds: site.allowedServerIds }));
 
   /** Sends now if the stream hasn't had a change message within throttleMs; otherwise merges it into one sent at the window's end. */
   function queue(stream: Stream, message: ChangeMessage) {
