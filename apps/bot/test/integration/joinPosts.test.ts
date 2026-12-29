@@ -401,7 +401,7 @@ describe("Approve and Decline", () => {
   it("approves onto a team from the picker; the post redraws and they get a DM", async () => {
     await setup();
     await ask();
-    const { button, view } = await approveVia(["Raider", "Main Raid"]);
+    const { button, view } = await approveVia(["Raider"]); // the only team stays selected from the start
     expect(JSON.stringify(button.replies[0])).toContain("Team to be decided");
     expect(payloadText(view)).toContain("Zul Ky approved as Raider on Main Raid");
     expect(payloadText(latest())).toContain(`**Approved** by <@${OFFICER}> · Raider on Main Raid`);
@@ -429,7 +429,11 @@ describe("Approve and Decline", () => {
     await ask();
     const before = post().payloads.length;
     const button = await press("approve");
-    const tap = fakeButton(buttonId(button.replies[0] as never, "Main Raid"), base(OFFICER));
+    // The only team starts selected; Team to be decided, then the team again.
+    const tbd = fakeButton(buttonId(button.replies[0] as never, "Team to be decided"), base(OFFICER));
+    await handleRequest(tbd);
+    expect(buttonLabels(tbd.updates[0] as never).map((b) => b.label)).toContain("✓ Team to be decided");
+    const tap = fakeButton(buttonId(tbd.updates[0] as never, "Main Raid"), base(OFFICER));
     await handleRequest(tap);
     expect(buttonLabels(tap.updates[0] as never).map((b) => b.label)).toContain("✓ Main Raid");
     expect(payloadText(tap.updates[0] as never)).toContain("Joins Main Raid as a Trial.");

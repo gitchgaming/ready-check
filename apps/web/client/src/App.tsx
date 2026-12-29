@@ -26,7 +26,7 @@ import { text, type SignInFailureReason } from "./text.js";
 export function Layout({ children, top = false, wide = false }: { children: ReactNode; top?: boolean; wide?: boolean }) {
   // wide (E6.1's roster): the phone column, widening from about 1024 px.
   return (
-    <main className={`mx-auto flex min-h-dvh ${wide ? "max-w-md lg:max-w-5xl" : "max-w-md"} flex-col gap-6 px-6 py-12 ${top ? "" : "justify-center"}`}>
+    <main className={`mx-auto flex min-h-dvh ${wide ? "max-w-md lg:max-w-5xl" : "max-w-md"} flex-col gap-6 px-4 py-12 sm:px-6 ${top ? "" : "justify-center"}`}>
       <header className="flex items-center gap-3">
         <img src="/icon.svg" alt="" width={48} height={48} className="rounded-lg" />
         <h1 className="text-3xl font-semibold">{text.appName}</h1>

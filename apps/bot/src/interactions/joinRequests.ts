@@ -351,7 +351,13 @@ async function onPick(interaction: ButtonInteraction, parsed: NonNullable<Return
   }
   if (summary.status !== "PENDING" || summary.requestedAt.getTime() !== ref.requestedAt) {
     if (summary.status === "PENDING") return end(REQ_TEXT.refusal("replaced"));
-    const row = await prisma.guildMember.findUnique({ where: { id: ref.memberId }, select: { decidedById: true, status: true } });
+    const row = await prisma.guildMember.findUnique({ where: { id: ref.memberId }, select: { decidedById: true, status: true, personId: true, decidedType: true, decidedTeamId: true } });
+    // A second tap on Approve by the officer who just approved: the result line again, never "already approved".
+    if (parsed.tap.kind === "ok" && row?.status === "APPROVED" && actor.kind === "person" && row.decidedById === actor.person.id && summary.requestedAt.getTime() === ref.requestedAt) {
+      const line = await resultLine(summary, row, "approve");
+      if (ref.list) return void (await interaction.update(stripList(await drawList(interaction, summary.guildId, ref.list.page, line))));
+      return void (await interaction.update(stripFlags(privately(line))));
+    }
     return end((await refused(interaction, ref, new AlreadyDecided(row?.decidedById ?? null, row?.status ?? summary.status), summary.guildName)) ?? REQ_TEXT.wentWrong);
   }
   if (parsed.tap.kind === "cancel") {

@@ -386,7 +386,8 @@ describe("deciding from the list", () => {
       expect(b.id).toMatch(/^rc-req:b[a-z0-9]+:.*:list:\d+$/);
       expect(b.id.length).toBeLessThanOrEqual(100);
     }
-    const onTeam = latest(await press(buttonId(picker, "Main Raid")));
+    const undecided = latest(await press(buttonId(picker, "Team to be decided")));
+    const onTeam = latest(await press(buttonId(undecided, "Main Raid")));
     const done = await press(buttonId(onTeam, "Approve"));
     await settle();
     const drawn = latest(done);

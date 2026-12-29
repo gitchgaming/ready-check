@@ -131,7 +131,10 @@ export function applyTap(pick: Pick, tap: Tap, teams: PickerTeam[]): Pick {
   if (tap.kind === "tbd") return pickTeam(pick, null, ids);
   if (tap.kind === "team") {
     const team = byId(teams)[tap.index];
-    return team ? pickTeam(pick, team.id, ids) : pick;
+    if (!team) return pick;
+    // A Raider or Trial's selected team, tapped again, goes back to Team to be decided (the owner's "none selected").
+    if (pick.place !== "FREE_LANCER" && pick.teams[0] === team.id) return pickTeam(pick, null, ids);
+    return pickTeam(pick, team.id, ids);
   }
   return pick;
 }

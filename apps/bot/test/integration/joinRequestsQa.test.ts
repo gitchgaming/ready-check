@@ -503,6 +503,24 @@ describe("QA: the outcome", () => {
     expect(payloadText(latest())).toContain("Trial · team to be decided");
   });
 
+  it("a double tap on Approve shows the result line again, not already approved", async () => {
+    setup();
+    await ask();
+    let view = await picker();
+    view = await tap(view, "Team to be decided");
+    const approveId = buttonId(view, "Approve");
+    const first = fakeButton(approveId, base(OFFICER));
+    await handleRequest(first);
+    await settle();
+    const second = fakeButton(approveId, base(OFFICER));
+    await handleRequest(second);
+    await settle();
+    const firstLine = payloadText(first.updates[0] as never);
+    expect(firstLine).toContain("approved as Trial");
+    expect(payloadText(second.updates[0] as never)).toBe(firstLine);
+    expect(dmsOf(client).get(ASKER)).toHaveLength(1);
+  });
+
   it("sends one DM per decision, even when the sweep redraws the post", async () => {
     setup();
     await ask();

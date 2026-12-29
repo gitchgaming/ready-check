@@ -32,7 +32,7 @@ export const text = {
   viewRoster: "View roster",
   /** The team limit: limited Freelancers whose chosen teams were all removed, so they show on no roster. */
   freelancersWithNoTeam: (n: number) =>
-    `Warning: ${n === 1 ? "1 Freelancer can't" : `${n} Freelancers can't`} sign up for any team, because their chosen teams were removed.`,
+    `Warning: ${n === 1 ? "1 Freelancer can't" : `${n} Freelancers can't`} sign up for any team, because their chosen teams were removed. They don't show on any roster for now. Nothing needs doing yet: placing them again comes with the Manage people update.`,
   // The page for everyone the allowlist doesn't let in yet (D4).
   closedTitle: "Ready Check isn't open yet",
   // Phase 2 brings commands back: change this line then, or it goes stale.
@@ -87,6 +87,7 @@ export const text = {
     joinsLine: (team: string, place: string) => `Joins ${team} as a ${place}.`,
     noTeamsLine: "This guild has no teams yet. They can sign up for any team you add.",
     lastTeam: "At least one team stays selected.",
+    teamsChanged: "The guild's teams changed, so the picks were reset.",
     reasonLabel: "Reason",
     reasonHint: "They'll see it.",
     reasonCount: (n: number, max: number) => `${n} of ${max}`,

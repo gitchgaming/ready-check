@@ -159,6 +159,18 @@ describe("the ids", () => {
     expect(after.teams).toEqual([team(3).id]);
   });
 
+  it("a Raider or Trial's selected team, tapped again, goes back to Team to be decided; a Freelancer's toggles", () => {
+    const tapOn = (pick: bot.Pick, label: string) => {
+      const parsed = bot.parsePickerId(buttonLabels(draw(pick)).find((b) => b.label.replace("✓ ", "") === label)!.id)!;
+      return bot.applyTap(bot.decodeState(parsed.state, TEAMS)!, parsed.tap, TEAMS);
+    };
+    const main = TEAMS.find((t) => t.name === "Main Raid")!.id;
+    expect(tapOn({ place: "TRIAL", teams: [main] }, "Main Raid")).toEqual({ place: "TRIAL", teams: [] });
+    expect(tapOn({ place: "RAIDER", teams: [main] }, "Main Raid")).toEqual({ place: "RAIDER", teams: [] });
+    expect(tapOn({ place: "RAIDER", teams: [] }, "Main Raid")).toEqual({ place: "RAIDER", teams: [main] });
+    expect(tapOn({ place: "FREE_LANCER", teams: [...AZ] }, "Main Raid").teams.sort()).toEqual(AZ.filter((id) => id !== main).sort());
+  });
+
   it("the teams changing changes the fingerprint", () => {
     expect(bot.fingerprint([...TEAMS, team(4)])).not.toBe(bot.fingerprint(TEAMS));
     expect(bot.fingerprint([...TEAMS].reverse())).toBe(bot.fingerprint(TEAMS));

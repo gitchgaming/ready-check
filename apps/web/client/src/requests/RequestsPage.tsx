@@ -262,7 +262,7 @@ function Card({
   };
 
   return (
-    <article className="flex flex-col gap-2 rounded-lg border border-zinc-700 p-4" aria-labelledby={headingId}>
+    <article className="flex flex-col gap-2 rounded-lg border border-zinc-700 p-3 sm:p-4" aria-labelledby={headingId}>
       <h4 id={headingId} className="text-lg font-semibold">
         {main ? `${fullName(main)} · ${R.className[main.class]}` : card.displayName}
       </h4>
@@ -393,9 +393,9 @@ function SubmitRow({ busy, refusal, final, submitLabel, onCancel }: { busy: bool
 
 /** A box in option B's rows: a native radio or checkbox, drawn as a 44 px chip; blue with a check mark when selected. */
 const chipClass =
-  "relative flex min-h-11 cursor-pointer items-center gap-2 rounded-full border border-zinc-600 bg-zinc-900 px-4 text-zinc-200 has-checked:border-indigo-400 has-checked:bg-indigo-950 has-checked:text-indigo-50 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-indigo-300";
+  "relative flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border border-zinc-600 bg-zinc-900 px-3 text-zinc-200 has-checked:border-indigo-400 has-checked:bg-indigo-950 has-checked:text-indigo-50 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-indigo-300";
 
-function Chip({ type, name, checked, onChange, label, describedBy, inputRef }: {
+function Chip({ type, name, checked, onChange, label, describedBy, inputRef, dim = false }: {
   type: "radio" | "checkbox";
   name: string;
   checked: boolean;
@@ -403,11 +403,13 @@ function Chip({ type, name, checked, onChange, label, describedBy, inputRef }: {
   label: string;
   describedBy?: string | undefined;
   inputRef?: Ref<HTMLInputElement> | undefined;
+  /** A Freelancer's last selected team, which stays selected: dimmed slightly, as on Discord. */
+  dim?: boolean;
 }) {
   return (
-    <label className={chipClass}>
+    <label className={dim ? `${chipClass} opacity-75` : chipClass}>
       <input ref={inputRef} className="absolute inset-0 m-0 size-full cursor-pointer appearance-none rounded-full opacity-0" type={type} name={name} checked={checked} onChange={onChange} aria-describedby={describedBy} />
-      <span aria-hidden="true">{checked ? "✓" : ""}</span>
+      {checked && <span aria-hidden="true">✓</span>}
       {label}
     </label>
   );
@@ -437,11 +439,27 @@ function ApprovePanel({
   const answer = teams.data;
   const loaded = answer?.status === "ok";
   // Option B: the guild's live teams, A to Z.
-  const list = answer?.status === "ok" ? [...answer.data.teams].sort((x, y) => x.name.localeCompare(y.name, "en", { sensitivity: "base" })) : [];
+  const live = answer?.status === "ok" ? [...answer.data.teams].sort((x, y) => x.name.localeCompare(y.name, "en", { sensitivity: "base" })) : [];
+  const liveKey = live.map((t) => t.id).sort().join(",");
+  // The teams as the panel drew them. If the guild's teams change while it's open, the picks reset and
+  // say so, as on Discord: an unchecked team removed meanwhile must never turn a limit into "any team".
+  const [drawn, setDrawn] = useState<{ key: string; teams: typeof live } | null>(null);
+  const [pick, setPick] = useState<Pick | null>(null);
+  const [notice, setNotice] = useState<string>();
+  useEffect(() => {
+    if (!loaded) return;
+    if (drawn === null) return setDrawn({ key: liveKey, teams: live });
+    if (drawn.key !== liveKey) {
+      setDrawn({ key: liveKey, teams: live });
+      setPick(null);
+      setNotice(T.teamsChanged);
+    }
+    // Only when the live teams change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded, liveKey, drawn === null]);
+  const list = drawn?.teams ?? live;
   const ids = list.map((t) => t.id);
   const nameOf = (id: string) => list.find((t) => t.id === id)?.name ?? "";
-  const [pick, setPick] = useState<Pick | null>(null);
-  // The starting point once the teams are known; what's picked is kept while they refetch.
   const current: Pick = pick ?? startPick(card.commitment, ids);
   const shownTeams = current.teams.filter((id) => ids.includes(id));
   const [busy, setBusy] = useState(false);
@@ -467,9 +485,18 @@ function ApprovePanel({
       : T.tbdLine;
 
   const submit = async () => {
-    // An empty or failed team list never sends "all": wait for it.
-    if (!loaded) return;
+    // An empty or failed team list never sends "all", and teams that changed since they were drawn send nothing.
+    if (!loaded || drawn === null || drawn.key !== liveKey) return;
     setBusy(true);
+    // Check the teams once more before sending, in case a live update hasn't arrived yet.
+    const fresh = await teams.refetch();
+    const freshKey = fresh.data?.status === "ok" ? fresh.data.data.teams.map((t) => t.id).sort().join(",") : null;
+    if (freshKey !== drawn.key) {
+      setBusy(false);
+      // The effect resets the picks when the new list renders; a failed fetch sends nothing either.
+      if (freshKey === null) setRefusal({ text: T.teamsChanged, final: false });
+      return;
+    }
     const result = await approve(guildId, card, current.place, free ? { teams: teamsToSend({ shown: ids, checked: shownTeams }) } : { teamId: shownTeams[0] ?? null });
     setBusy(false);
     if (result.status === "signedOut") return control.signedOut();
@@ -482,6 +509,7 @@ function ApprovePanel({
     if (result.status === "refused" && result.code === "team_removed") {
       // Back to the starting point with the teams as they are now.
       setPick(null);
+      setDrawn(null);
       void queries.invalidateQueries({ queryKey: ["guild", guildId, "teams"] });
     }
     const words = refusalText(result) ?? T.refusal("bad_request");
@@ -499,13 +527,14 @@ function ApprovePanel({
       >
         <fieldset className="flex flex-col gap-2">
           <legend className="mb-2 text-sm text-zinc-300">{T.placeLabel}</legend>
-          <div className="flex flex-wrap gap-2">
-            {(["RAIDER", "TRIAL", "FREE_LANCER"] as const).map((t, i) => (
+          {/* All three fit one row at 360px: a wrapped Freelancer box is what sank the class boxes. */}
+          <div className="flex flex-wrap gap-1.5">
+            {(["RAIDER", "TRIAL", "FREE_LANCER"] as const).map((t) => (
               <Chip
                 key={t}
                 type="radio"
                 name={placeName}
-                inputRef={i === 0 ? firstChip : undefined}
+                inputRef={current.place === t ? firstChip : undefined}
                 checked={current.place === t}
                 onChange={() => setPick(setPlace(current, t, ids))}
                 label={T.place[t]}
@@ -527,6 +556,7 @@ function ApprovePanel({
                   onChange={() => setPick(pickTeam(current, t.id, ids))}
                   label={t.name}
                   describedBy={free && shownTeams.length === 1 && shownTeams[0] === t.id ? hintId : undefined}
+                  dim={free && shownTeams.length === 1 && shownTeams[0] === t.id}
                 />
               ))}
             </div>
@@ -536,6 +566,11 @@ function ApprovePanel({
               </p>
             )}
           </fieldset>
+        )}
+        {notice && (
+          <p role="status" className="text-amber-200">
+            {notice}
+          </p>
         )}
         {loaded ? (
           <p id={lineId} className="text-indigo-200" aria-live="polite">

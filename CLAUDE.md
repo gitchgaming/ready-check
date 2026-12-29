@@ -365,7 +365,7 @@ Vite 8 with Tailwind 4, in the bot's own process.
   updates (from the list, the list message itself); its state lives in the
   ids, `rc-req:b<tap>:<memberId>:<ms>:<place><hex mask>:<fingerprint>[:list:<page>]`,
   the mask over the live teams sorted by id and the fingerprint 6 hex of
-  their ids' SHA-256, so changed teams reset the picks. Every tap reruns
+  their ids' SHA-256, so changed teams reset the picks (the site does the same: teams that change while the panel is open reset it with the same notice, and it rechecks the teams just before sending, so a limit never becomes `"all"`). On Discord a Raider or Trial's selected team tapped again is Team to be decided (the site's radios can't be unticked, so it has its own chip), and a second Approve tap by the officer who approved shows the result line again. Every tap reruns
   every check. Up to 20 teams fit Discord's 40 components; above that,
   teams are chosen on the site. The post changes only from core's
   announcement; `rc-req:approve-free:` (old posts) says it was replaced.
