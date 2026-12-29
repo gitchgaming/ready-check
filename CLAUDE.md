@@ -88,6 +88,10 @@ Vite 8 with Tailwind 4, in the bot's own process.
   call E4's core functions, so the post redraw and the DM follow as from
   Discord; refusals are core's `DECISION_REFUSALS` codes, worded the same
   on both doors (`text.requests.refusal`, the bot's `REQ_TEXT.refusal`).
+  `manage.ts` is feature 4's Add, Take off, Make and Remove a Freelancer
+  and their Undos (`client/src/roster/Manage.tsx`, words in
+  `text.manage`), behind `roster.manage` and `freelancer.manage`, with
+  `GET …/undo` answering whether an Undo would still work (core's dry run).
   `/api/session` names the menu's pages (`pages`: home, roster where
   `roster.view` passes, requests where `join.decide` does, setup) and the
   number `waiting` in those guilds, which every signed-in page shows
@@ -122,7 +126,10 @@ Vite 8 with Tailwind 4, in the bot's own process.
   `rc-reqlist:<prev|next|refresh|guild>:<guildId>:<page>`, and its Approve
   and Decline are E4's ids marked `:list:<page>`, so their forms redraw
   the list instead of the post)
-  and `/roster` (`roster.ts`, E6.2: a team's roster privately for
+  and `/roster` (`roster.ts`, E6.2, with feature 4's Manage button: a private
+  message, `interactions/manage.ts` drawn by `lib/manageView.ts`, ids
+  `rc-mg:<action>:<id>:<version or page>[:<state>]`, parsed strictly; the
+  site's words, a test checks; a team's roster privately for
   officers, drawn by `lib/rosterView.ts` in the site's words and order,
   paged by text length; Previous, Next, Refresh and a team dropdown,
   `rc-roster:<prev|next|refresh|team>:<teamId>:<page>`, rerun core on every
@@ -152,6 +159,10 @@ Vite 8 with Tailwind 4, in the bot's own process.
   `markOutcomeSeen`, and the bot post's system-job helpers
   `requestForPost` and friends), `siteAccess.ts`
   (`endSessionsIfRefused`),
+  `places.ts` (feature 4: `restorePlace`, `undoAdd`, `addCandidates`,
+  `undoCheck`, `PLACE_REFUSALS`/`placeRefusal`), `notices.ts` (feature 4's
+  `PersonNotice`s, written by `AuditEntry.notify`; the bot's
+  `lib/personNotices.ts` sends them),
   `specs.ts` (each class's specs and their roles), `emojis.ts`
   (loads application emojis by name) and `time.ts` (Discord timestamps,
   time parsing, zone names; kept for phase 2).
@@ -376,6 +387,23 @@ Vite 8 with Tailwind 4, in the bot's own process.
   check; the guild comes from the request's row and must be the
   interaction's server, and the list's result line comes only from
   core's answer.
+- **Add and Take off, with Undo** (feature 4 slice 1,
+  `/mnt/project-files/rework/e6-5-manage-people-contract.md`). `TeamMember`,
+  `GuildFreelancer` and `GuildMember` carry an integer `version` that every
+  write bumps in the same update; Undo and Take off buttons carry it, and a
+  mismatch is `StalePlace` ("Their place changed since."). `addToTeam`'s
+  main defaults to their oldest free live character, alts are optional, and
+  `alsoFreelances: false` ends a guild Freelancer place (`NOW_ON_TEAM`,
+  `endedFreelancerId` in the audit entry). `restorePlace` restores only a
+  `REMOVED_FROM_TEAM` place; `undoAdd` ends it `ADD_UNDONE` (never restored)
+  and brings back a guild place the Add ended, live teams only. Undos work
+  for 24 hours from the change's audit row. Locks: guild row FOR SHARE,
+  teams sorted FOR SHARE, the person, then rows. `roster.manage` is in
+  `AGENT_REFUSED`. Officers' changes write a `PersonNotice` (no text; the
+  words are drawn when sent) for Add, Take off and Remove as Freelancer; an
+  Undo cancels an unsent one and says "That change was undone." only if they
+  heard; the bot DMs them in order (claimed first, so never twice), and a
+  failed DM rides on their next private reply. A ghost gets none.
 - **Characters** (E1, `characters.ts`). Every Forever character has a first
   and a last name, 2 to 12 letters each from `NAME_LETTERS` (A–Z, Latin-1
   and Latin Extended-A letters, minus look-alikes), stored as the game

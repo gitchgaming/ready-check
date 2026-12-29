@@ -153,6 +153,80 @@ export const text = {
     starting: "Ready Check is starting up. Try again in a minute.",
     unreachable: "Couldn't reach Ready Check. Try again.",
   },
+  // Feature 4, slice 1: Add, Take off, Make and Remove a Freelancer, and Undo, on the roster page.
+  manage: {
+    manage: "Manage",
+    manageFor: (name: string) => `Manage ${name}`,
+    add: "Add someone",
+    addHeading: (team: string) => `Add someone to ${team}`,
+    personLabel: "Who",
+    personPlaceholder: "Search by character name",
+    noCandidates: "Everyone approved is on this team already.",
+    onlyCharacterMain: (team: string) => `Their only character is the main on ${team}`,
+    everyCharacterMain: "Every character of theirs is the main on another team",
+    placeLabel: "Place",
+    place: { RAIDER: "Raider", TRIAL: "Trial" } as const,
+    mainLabel: "Main",
+    mainIs: (character: string) => `Main: ${character}`,
+    alsoCharacters: (names: string[] | string) => `Also ${Array.isArray(names) ? names.join(", ") : names}`,
+    mainElsewhere: (character: string, team: string) => `${character} is the main on ${team}, so it isn't listed.`,
+    keepFreelancing: "Keep freelancing for other teams",
+    keepFreelancingLine: "On: they stay in every team's Freelancers too.",
+    addButton: (name: string) => `Add ${name}`,
+    takeOff: "Take off",
+    takeOffButton: (name: string) => `Take ${name} off`,
+    reasonLabel: "Reason (optional)",
+    theyllSeeIt: "They'll see it.",
+    removeFreelancer: "Remove as Freelancer",
+    removeFreelancerLine: (guild: string) => `Ends their Freelancer place for every team in ${guild}.`,
+    makeFreelancer: "Make someone a Freelancer",
+    makeFreelancerButton: (name: string) => `Make ${name} a Freelancer`,
+    noFreelancerCandidates: "Everyone approved is a Freelancer already.",
+    saving: "Saving…",
+    cancel: "Cancel",
+    close: "Close",
+    undo: "Undo",
+    undoing: "Undoing…",
+    undone: "Undone.",
+    loading: "Loading…",
+    unreachable: "Couldn't reach Ready Check. Try again.",
+    ago: (minutes: number) => (minutes < 1 ? "just now" : minutes < 60 ? `${minutes} minute${minutes === 1 ? "" : "s"} ago` : `${Math.floor(minutes / 60)} hour${Math.floor(minutes / 60) === 1 ? "" : "s"} ago`),
+    added: (name: string, team: string, place: string) => `${name} added to ${team} as a ${place}`,
+    takenOff: (name: string) => `${name} taken off`,
+    madeFreelancer: (name: string) => `${name} made a Freelancer`,
+    removedFreelancer: (name: string) => `${name} removed as Freelancer`,
+    /** Core's PLACE_REFUSALS, worded as the bot words them (lib/manageText.ts). */
+    refusal: (code: string, team?: string, character?: string): string => {
+      switch (code) {
+        case "stale":
+          return "Their place changed since. Here it is now.";
+        case "too_late":
+          return "It's too late to undo this. Make the change by hand.";
+        case "placed_again":
+          return `Can't undo: they've been placed on ${team ?? "that team"} again.`;
+        case "team_removed":
+          return team ? `Can't undo: ${team} was removed.` : "That team was removed.";
+        case "not_member":
+          return "Can't undo: they're no longer in the guild.";
+        case "no_free_main":
+          return `Can't undo: ${character ?? "their main"} is now the main on ${team ?? "another team"}, and they have no other character to use.`;
+        case "no_character":
+          return "Can't undo: they have no character left to use.";
+        case "freelancer_again":
+          return "Can't undo: they're a Freelancer again already.";
+        case "not_undoable":
+          return "That change can't be undone.";
+        case "already_on_team":
+          return "They're on this team already.";
+        case "main_elsewhere":
+          return team ? `That character is the main on ${team} now. Pick another.` : "That character is the main on another team now. Pick another.";
+        case "place_ended":
+          return "They're no longer on this team.";
+        default:
+          return "That didn't work. Refresh and try again.";
+      }
+    },
+  },
   // E6.1: the roster page (officers until E10).
   roster: {
     title: "Roster",

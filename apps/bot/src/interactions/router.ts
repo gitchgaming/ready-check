@@ -5,6 +5,9 @@ import * as roster from "../commands/roster.js";
 import { handleRequest } from "./joinRequests.js";
 import { REQ_LIST_PREFIX, handleRequestsList } from "./requestsList.js";
 import { REQ_PREFIX, outcomeNotices } from "../lib/joinPosts.js";
+import { waitingNotices } from "../lib/personNotices.js";
+import { MANAGE_PREFIX } from "../lib/manageView.js";
+import { handleManage } from "./manage.js";
 import { actingFooter } from "../lib/people.js";
 import { actingAs } from "../lib/actingAs.js";
 import { prisma } from "@ready-check/core/db.js";
@@ -68,6 +71,10 @@ export async function routeInteraction(
     }
 
     // /roster's Previous, Next, Refresh and team dropdown (E6.2).
+    if ((interaction.isMessageComponent() || interaction.isModalSubmit()) && interaction.customId.startsWith(MANAGE_PREFIX)) {
+      await handleManage(interaction);
+      return;
+    }
     if (interaction.isMessageComponent() && interaction.customId.startsWith(roster.ROSTER_PREFIX)) {
       await roster.handleComponent(interaction);
       return;
@@ -103,8 +110,16 @@ async function carryOutcomes(interaction: Interaction): Promise<void> {
   // Staging: while acting as a ghost, the ghost's outcomes, so one account sees what a newcomer is told.
   const ghostId = actingAs(interaction.user.id);
   const ghost = ghostId ? await prisma.person.findUnique({ where: { id: ghostId }, select: { discordId: true } }) : null;
-  const notices = await outcomeNotices(ghost?.discordId ?? interaction.user.id).catch(() => undefined);
-  if (!notices) return;
+  const who = ghost?.discordId ?? interaction.user.id;
+  // Join outcomes, then feature 4's changes to their place whose DM failed.
+  const parts = (await Promise.all([outcomeNotices(who).catch(() => undefined), waitingNotices(who).catch(() => undefined)])).filter((n) => n !== undefined);
+  if (parts.length === 0) return;
+  const notices = {
+    boxes: parts.flatMap((p) => p.boxes),
+    delivered: async () => {
+      for (const p of parts) await p.delivered();
+    },
+  };
   const original = interaction.reply.bind(interaction) as (payload: unknown) => Promise<unknown>;
   let carried = false;
   (interaction as { reply: unknown }).reply = async (payload: unknown) => {

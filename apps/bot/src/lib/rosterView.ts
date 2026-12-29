@@ -15,6 +15,7 @@ const DAY = 86_400_000;
 const NO_PINGS = { parse: [] as const };
 
 export const ROSTER_TEXT = {
+  manage: "Manage",
   officersOnly: "Rosters are for officers for now. Ask an officer.",
   starting: "Ready Check is starting up. Try again in a minute.",
   teamGone: "That team isn't here any more.",
@@ -194,7 +195,15 @@ export type RosterAction = "prev" | "next" | "refresh" | "team";
 export const rosterId = (action: RosterAction, teamId: string, page: number) => `${ROSTER_PREFIX}${action}:${teamId}:${page}`;
 
 /** A page of the roster as a private Components V2 message, with Previous, Next and Refresh. */
-export function rosterMessage(team: RosterTeam, entries: RosterEntry[], requestedPage: number, now: Date, teams: { id: string; label: string }[] = [], noTeam: string[] = []) {
+export function rosterMessage(
+  team: RosterTeam,
+  entries: RosterEntry[],
+  requestedPage: number,
+  now: Date,
+  teams: { id: string; label: string }[] = [],
+  noTeam: string[] = [],
+  options: { manage?: boolean } = {},
+) {
   const pages = rosterPages(team, entries, now, noTeam);
   const page = Math.min(Math.max(0, Math.trunc(requestedPage) || 0), pages.length - 1);
   const stamp = Math.floor(now.getTime() / 1000);
@@ -207,6 +216,8 @@ export function rosterMessage(team: RosterTeam, entries: RosterEntry[], requeste
         new ButtonBuilder().setCustomId(rosterId("prev", team.id, page)).setLabel(ROSTER_TEXT.previous).setStyle(ButtonStyle.Secondary).setDisabled(page === 0),
         new ButtonBuilder().setCustomId(rosterId("next", team.id, page)).setLabel(ROSTER_TEXT.next).setStyle(ButtonStyle.Secondary).setDisabled(page >= pages.length - 1),
         new ButtonBuilder().setCustomId(rosterId("refresh", team.id, page)).setLabel(ROSTER_TEXT.refresh).setStyle(ButtonStyle.Secondary),
+        // Feature 4: Add, Take off and Undo, in a private message of its own, for those who may change the roster.
+        ...(options.manage ? [new ButtonBuilder().setCustomId(`rc-mg:open:${team.id}:0`).setLabel(ROSTER_TEXT.manage).setStyle(ButtonStyle.Primary)] : []),
       ),
     );
   // With several teams the person may see, a dropdown at the top switches team (each pick checks access again).

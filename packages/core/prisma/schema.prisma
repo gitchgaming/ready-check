@@ -57,6 +57,7 @@ model Person {
   addedFreelancerTeams GuildFreelancerTeam[] @relation("freelancerTeamAddedBy")
   endedFreelancerTeams GuildFreelancerTeam[] @relation("freelancerTeamEndedBy")
   mappedRoles          GuildRole[]
+  notices              PersonNotice[]
 }
 
 // One signed-in browser. Only a hash of the session id is stored.
@@ -112,6 +113,7 @@ model Guild {
   freelancerTeams GuildFreelancerTeam[]
   characterNotes  GuildCharacterNote[]
   nameClaims      CharacterNameClaim[]
+  notices         PersonNotice[]
 
   @@unique([serverId, name])
 }
@@ -179,6 +181,9 @@ model GuildMember {
   outcomeUnseen        Boolean          @default(false)
   // E4: after a decline, when they may ask again (null: any time).
   mayAskAgainAt        DateTime?
+  // Goes up in the same update as every change to this row (core only,
+  // never @updatedAt), so a stale press is refused (feature 4).
+  version              Int              @default(1)
 
   guild     Guild   @relation(fields: [guildId], references: [id], onDelete: Cascade)
   person    Person  @relation("member", fields: [personId], references: [id])
@@ -231,6 +236,8 @@ enum PlaceEndReason {
   FREELANCER_ENDED
   NOW_ON_TEAM
   FORGOTTEN
+  // The Undo of an Add (feature 4): history only, never restored.
+  ADD_UNDONE
 }
 
 // FREE_LANCER is kept for history: a Freelancer belongs to the guild
@@ -265,6 +272,9 @@ model TeamMember {
   endedAt    DateTime?
   endedById  String?         @db.Uuid
   endReason  PlaceEndReason?
+  // Goes up in the same update as every change to this place or its roster
+  // characters (core only, never @updatedAt), so a stale Undo is refused.
+  version    Int             @default(1)
 
   team       Team              @relation(fields: [teamId], references: [id], onDelete: Cascade)
   person     Person            @relation("member", fields: [personId], references: [id])
@@ -537,5 +547,31 @@ model AuditText {
 
   auditLog AuditLog @relation(fields: [auditLogId], references: [id])
 
+  @@index([auditLogId])
+}
+
+// A message to a person about a change an officer made (feature 4): sent as a
+// DM right away, or else on their next private reply. It holds no text: the
+// words are drawn from the audit row when it's sent. A ghost never gets one.
+model PersonNotice {
+  id          String    @id @default(uuid()) @db.Uuid
+  personId    String    @db.Uuid
+  guildId     String    @db.Uuid
+  // The change's audit action (roster.add, roster.end, freelancer.end) or
+  // "undone".
+  kind        String
+  auditLogId  String    @db.Uuid
+  createdAt   DateTime  @default(now())
+  // Delivered, by DM or on their next reply.
+  sentAt      DateTime?
+  // When the DM failed, so it waits for their next reply.
+  dmFailedAt  DateTime?
+  // An Undo before it was sent: never sent.
+  cancelledAt DateTime?
+
+  person Person @relation(fields: [personId], references: [id])
+  guild  Guild  @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  @@index([personId, sentAt])
   @@index([auditLogId])
 }

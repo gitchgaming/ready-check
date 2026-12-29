@@ -394,7 +394,7 @@ export async function requestToJoin(directory: MemberDirectory, actor: Actor, in
       };
       // The membership row first, so a new character claims its name here too.
       const row = existing
-        ? await tx.guildMember.update({ where: { id: existing.id }, data: fresh })
+        ? await tx.guildMember.update({ where: { id: existing.id }, data: { ...fresh, version: { increment: 1 } } })
         : await tx.guildMember.create({ data: { guildId: guild.id, personId, ...fresh } });
       if (character) await createCharacterInTx(tx, actor, personId, character);
       else await claimNamesInGuild(tx, personId, guild.id);
@@ -429,7 +429,7 @@ export async function withdrawRequest(directory: MemberDirectory, actor: Actor, 
       if (row?.status !== "PENDING") throw new NotPending();
       const updated = await tx.guildMember.update({
         where: { id: row.id },
-        data: { status: "WITHDRAWN", decidedAt: new Date(), decidedById: null },
+        data: { status: "WITHDRAWN", decidedAt: new Date(), decidedById: null, version: { increment: 1 } },
       });
       await releaseNamesInGuild(tx, personId, guildId);
       return updated;
@@ -623,7 +623,7 @@ export async function approveRequest(directory: MemberDirectory, actor: Actor, i
       const now = new Date();
       const updated = await tx.guildMember.update({
         where: { id: row.id },
-        data: { status: "APPROVED", decidedById: by, decidedAt: now, decidedType: type, decidedTeamId: teamId ?? null, outcomeUnseen: true },
+        data: { status: "APPROVED", decidedById: by, decidedAt: now, decidedType: type, decidedTeamId: teamId ?? null, outcomeUnseen: true, version: { increment: 1 } },
       });
       if (teamId) {
         const characters = await tx.character.findMany({
@@ -680,6 +680,7 @@ export async function declineRequest(directory: MemberDirectory, actor: Actor, i
         where: { id: row.id },
         data: {
           status: "DECLINED",
+          version: { increment: 1 },
           decidedById: by,
           decidedAt: now,
           decidedType: null,

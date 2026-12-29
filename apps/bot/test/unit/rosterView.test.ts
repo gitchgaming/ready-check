@@ -11,6 +11,7 @@ const team = { id: "00000000-0000-4000-8000-000000000001", name: "Main Raid", gu
 const person = (i: number, alts = 1): RosterEntry => ({
   teamMemberId: `tm-${i}`,
   guildFreelancerId: null,
+  version: 1,
   personId: `p-${i}`,
   displayName: `Person ${i}`,
   type: "RAIDER",

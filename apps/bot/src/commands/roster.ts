@@ -101,7 +101,8 @@ async function draw(interaction: BaseInteraction, teamId: string | null, page: n
     const noTeam = (await checkAccess(directory, actor, "freelancer.manage", { guildId: row.guildId }))
       ? (await freelancersWithNoTeam(directory, actor, row.guildId)).map((f) => f.character ?? f.displayName)
       : [];
-    return rosterMessage(team, entries, page, new Date(), visible.teams.map((t) => ({ id: t.id, label: t.label })), noTeam);
+    const manage = await checkAccess(directory, actor, "roster.manage", { teamId: picked.id });
+    return rosterMessage(team, entries, page, new Date(), visible.teams.map((t) => ({ id: t.id, label: t.label })), noTeam, { manage });
   } catch (err) {
     if (err instanceof TeamRemoved) return rosterNotice(ROSTER_TEXT.teamGone);
     const why = refusalOf(err);

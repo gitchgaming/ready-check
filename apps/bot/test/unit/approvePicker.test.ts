@@ -140,9 +140,19 @@ describe("the message", () => {
     }
   });
 
-  it("the built message at 20 teams on Pick now is 39 components", () => {
+  it("the built message at 20 teams on Pick now is 40 components, Discord's limit, with the Which teams label", () => {
     const teams = Array.from({ length: 20 }, (_, i) => team(i + 1));
-    expect(flattenComponents(draw(now("FREE_LANCER", teams.map((t) => t.id)), teams)).length).toBe(39);
+    expect(flattenComponents(draw(now("FREE_LANCER", teams.map((t) => t.id)), teams)).length).toBe(40);
+    // A notice and the list's mark add words, never components.
+    const noticed = draw(now("FREE_LANCER", teams.map((t) => t.id)), teams, { notice: "Someone changed the teams. Pick again." });
+    expect(flattenComponents(noticed).length).toBeLessThanOrEqual(40);
+  });
+
+  it("labels the team boxes under Pick now: Which teams for a Freelancer, Which team for a Raider or Trial, and none under Decide later", () => {
+    const teams = [team(1), team(2)];
+    expect(payloadText(draw(now("FREE_LANCER", teams.map((t) => t.id)), teams))).toContain("-# Which teams");
+    expect(payloadText(draw(now("RAIDER", [teams[0]!.id]), teams))).toContain("-# Which team\n");
+    expect(payloadText(draw(bot.startPick("EVERY_RAID", teams.map((t) => t.id)), teams))).not.toContain("Which team");
   });
 
   it("above 20 teams: no team boxes, approve on the site; a Freelancer on Pick now is any team, on Decide later waits", () => {
