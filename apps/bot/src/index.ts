@@ -6,6 +6,7 @@ import { backupConfig, dailyKeys, runBackup } from "./lib/backup.js";
 import { loadAppEmojis } from "@ready-check/core/emojis.js";
 import { ensureOneTeams, featureLines } from "@ready-check/core/featureChecks.js";
 import { syncAll as syncRaidNights } from "@ready-check/core/raidNights.js";
+import { startSchedulePosts } from "./lib/schedulePosts.js";
 import { assertNoGhostsOutsideStaging } from "@ready-check/core/ghosts.js";
 import { pruneExpiredSessions } from "@ready-check/core/sessions.js";
 import { describeGuild, describeGuilds } from "./lib/guilds.js";
@@ -59,6 +60,8 @@ announceServerChanges(client, { allowedServerIds, isWarm: membersCached });
 // Join requests reach their guild's officer channel, and decisions the person (E4).
 startJoinPosts(client);
 startPersonNotices(client);
+// Piece 5: each team's schedule post, redrawn on changes in its guild.
+startSchedulePosts(client);
 const RAID_SYNC_INTERVAL_MS = 60 * 60 * 1000;
 startRaidSync();
 

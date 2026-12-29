@@ -7,7 +7,7 @@ import {
   type SlashCommandSubcommandsOnlyBuilder,
 } from "discord.js";
 import { prisma } from "@ready-check/core/db.js";
-import { AccessDenied, type Actor } from "@ready-check/core/accessControl.js";
+import { AccessDenied, authorize, type Actor } from "@ready-check/core/accessControl.js";
 import { featureOn } from "@ready-check/core/features.js";
 import { parseTime, raidTime, discordTime, zoneAbbrev } from "@ready-check/core/time.js";
 import { INSTANCE_CODES, RAID_INSTANCES, RAID_SIZES, raidLabel } from "@ready-check/core/raidInstances.js";
@@ -24,13 +24,16 @@ import {
   removeOneOffRaid,
   removeWeeklyNight,
   removeWeeklyRaid,
+  recordSchedulePost,
   restoreNight,
+  schedulePostState,
   restoreRaid,
   teamSchedule,
   type RaidRefusal,
   type TeamSchedule,
 } from "@ready-check/core/raidNights.js";
 import { personFor } from "../lib/people.js";
+import { drawSchedulePost, rememberPosted } from "../lib/schedulePosts.js";
 import { directoryOf } from "./join.js";
 
 // Piece 4: /raidlead nights, /raidlead raid and /raidlead weeks, the
@@ -49,6 +52,8 @@ export const NIGHTS_TEXT = {
   starting: "Ready Check is starting up. Try again in a minute.",
   badTime: "That time didn't make sense. Try 7:30 PM or 19:30.",
   wentWrong: "Something went wrong handling that.",
+  cantPost: "I can't post in this channel. Check my permissions here, or use another channel.",
+  posted: (team: string) => `Posted ${team}'s raid schedule here. It updates itself when nights, raids or the roster change.`,
   noRaids: "No raids planned",
   cancelled: "Cancelled",
   moved: "moved here this week",
@@ -179,6 +184,12 @@ export function addNightCommands(builder: SlashCommandSubcommandsOnlyBuilder): S
             .addStringOption((o) => o.setName("raid").setDescription("Which raid").setRequired(true).setAutocomplete(true)),
         ),
     )
+    .addSubcommandGroup((g) =>
+      g
+        .setName("team")
+        .setDescription("A team's schedule")
+        .addSubcommand((s) => teamOption(s.setName("post").setDescription("Post the team's raid schedule in this channel (moves it if it's posted elsewhere)"))),
+    )
     .addSubcommand((s) => teamOption(s.setName("weeks").setDescription("See a team's coming weeks of raid nights, privately")));
 }
 
@@ -235,6 +246,7 @@ export async function autocomplete(interaction: AutocompleteInteraction): Promis
   const sub = interaction.options.getSubcommand(false);
   const focused = interaction.options.getFocused(true);
   if (!group && sub !== "weeks") return false;
+  if (group === "team" && focused.name !== "team") return false;
   const typed = String(focused.value).toLowerCase();
   const teams = await serverTeams(interaction.guildId);
   const several = teams.length > 1;
@@ -331,7 +343,7 @@ const split = (raw: string | null): { kind: "w" | "d"; id: string } | undefined 
 export async function execute(interaction: ChatInputCommandInteraction): Promise<boolean> {
   const group = interaction.options.getSubcommandGroup(false);
   const sub = interaction.options.getSubcommand(false);
-  if (group !== "nights" && group !== "raid" && sub !== "weeks") return false;
+  if (group !== "nights" && group !== "raid" && group !== "team" && sub !== "weeks") return false;
   const actor: Actor = { kind: "person", person: await personFor(interaction.user) };
   const directory = directoryOf(interaction);
   try {
@@ -373,6 +385,7 @@ async function run(
   };
   try {
     if (sub === "weeks") return weeksText(await teamSchedule(directory, actor, (await forTeam()).id));
+    if (group === "team" && sub === "post") return await postSchedule(interaction, actor, directory, await forTeam());
     if (group === "nights" && sub === "add") {
       const team = await forTeam();
       const { hour, minute } = time();
@@ -454,6 +467,36 @@ async function run(
 
 class Notice extends Error {}
 
+/** Posts the team's schedule here, then records it (raid.manage); an older post elsewhere is deleted. */
+async function postSchedule(interaction: ChatInputCommandInteraction, actor: Actor, directory: ReturnType<typeof directoryOf>, team: ServerTeam): Promise<string> {
+  // Checked before anything is posted, so a raider can't make the bot post.
+  await authorize(directory, actor, "raid.manage", { teamId: team.id });
+  const channel = interaction.channel;
+  if (!channel || !("send" in channel) || typeof channel.send !== "function") return NIGHTS_TEXT.cantPost;
+  const state = await schedulePostState(team.id);
+  if (!state) return NIGHTS_TEXT.refusal.team_removed;
+  const payload = drawSchedulePost(state);
+  const sent = await channel.send(payload).catch((err: unknown) => {
+    console.error("Schedule post: couldn't post:", err instanceof Error ? err.name : typeof err);
+    return null;
+  });
+  if (!sent) return NIGHTS_TEXT.cantPost;
+  let old: { channelId: string | null; messageId: string | null };
+  try {
+    old = await recordSchedulePost(directory, actor, { teamId: team.id, channelId: channel.id, messageId: sent.id });
+  } catch (err) {
+    await sent.delete().catch(() => undefined);
+    throw err;
+  }
+  rememberPosted(team.id, sent.id, payload.content);
+  if (old.channelId && old.messageId && old.messageId !== sent.id) {
+    const before = (await interaction.client.channels.fetch(old.channelId).catch(() => null)) as { messages?: { fetch(id: string): Promise<{ delete(): Promise<unknown> }> } } | null;
+    const message = await before?.messages?.fetch(old.messageId).catch(() => undefined);
+    await message?.delete().catch(() => undefined);
+  }
+  return NIGHTS_TEXT.posted(team.name);
+}
+
 // ---------------------------------------------------------------- the private list
 
 /** The coming weeks as message text: every time a Discord timestamp, every state in words. */
@@ -464,14 +507,14 @@ export function weeksText(s: TeamSchedule): string {
     const zone = zoneAbbrev(new Date(), s.timezone);
     lines.push(
       `**Every week** (${zone}): ` +
-        s.weeklyNights.map((w) => `${weeklyLabel(w).replace("Every ", "")}${w.raids.length ? ` (${w.raids.map(raidLabel).join(", ")})` : ""}`).join(" · "),
+        s.weeklyNights.map((w) => `${weeklyLabel(w).replace("Every ", "")}${w.raids.length ? `: ${w.raids.map(raidLabel).join(", ")}` : ""}`).join(" · "),
     );
   }
   for (const week of s.weeks) {
     lines.push(`### Lockout week from ${discordTime(week.weekStart, "D")}`);
     if (week.nights.length === 0) lines.push(`-# ${NIGHTS_TEXT.noNights}`);
     for (const n of week.nights) {
-      const raids = n.raids.map((r) => `${raidLabel(r)}${r.cancelled && !n.cancelled ? ` (${NIGHTS_TEXT.cancelled.toLowerCase()})` : ""}${r.moved ? ` (${NIGHTS_TEXT.moved})` : ""}`);
+      const raids = n.raids.map((r) => `${raidLabel(r)}${r.cancelled && !n.cancelled ? `, ${NIGHTS_TEXT.cancelled.toLowerCase()}` : ""}${r.moved ? `, ${NIGHTS_TEXT.moved}` : ""}`);
       const what = n.cancelled ? `**${NIGHTS_TEXT.cancelled}**` : raids.length ? raids.join(" · ") : NIGHTS_TEXT.noRaids;
       lines.push(`- ${raidTime(n.startsAt)}${n.weekly ? "" : " (one-off)"} · ${what}`);
     }

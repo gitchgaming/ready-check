@@ -554,3 +554,107 @@ export async function syncAll(now = new Date()): Promise<{ nights: number; raids
 }
 
 export { isoDate };
+
+// ---------------------------------------------------------------- the schedule post (piece 5)
+
+/** A night stays "next up" until this long after it starts (v0.7.0's grace), so tonight's raid shows while it runs. */
+export const POST_GRACE_HOURS = 3;
+/** How many nights Coming Up lists after Next Up. */
+export const COMING_UP_MAX = 6;
+
+export interface PostNight {
+  id: string;
+  startsAt: Date;
+  weekly: boolean;
+  cancelled: boolean;
+  raids: { instance: string; size: number; cancelled: boolean }[];
+}
+
+export interface SchedulePostState {
+  teamId: string;
+  teamName: string;
+  guildName: string;
+  serverId: string;
+  channelId: string | null;
+  messageId: string | null;
+  /** The team's Raiders and Trials (nobody has called out yet: call-outs come in piece 6). */
+  raiders: number;
+  trials: number;
+  next: PostNight | undefined;
+  coming: PostNight[];
+}
+
+/**
+ * A team's schedule post as it stands now, for the bot to draw (system job
+ * schedule.post: it reads one team, never people's names). Undefined for a
+ * team that's gone or removed. Raiders and Trials count only live, approved,
+ * unforgotten people with an active place.
+ */
+export async function schedulePostState(teamId: string, now = new Date()): Promise<SchedulePostState | undefined> {
+  const team = await prisma.team.findUnique({ where: { id: teamId }, include: { guild: { select: { name: true, serverId: true } } } });
+  if (!team || team.removedAt) return undefined;
+  const placed = await prisma.teamMember.groupBy({
+    by: ["type"],
+    where: { teamId, endedAt: null, person: { forgottenAt: null, guildMembers: { some: { guildId: team.guildId, status: "APPROVED" } } } },
+    _count: { _all: true },
+  });
+  const count = (t: string) => placed.find((p) => p.type === t)?._count._all ?? 0;
+  const nights = await prisma.raidNight.findMany({
+    where: { teamId, removedAt: null, startsAt: { gt: new Date(now.getTime() - POST_GRACE_HOURS * 3_600_000) } },
+    orderBy: [{ startsAt: "asc" }, { id: "asc" }],
+    take: COMING_UP_MAX + 1,
+    include: { raids: { where: { removedAt: null }, orderBy: [{ size: "desc" }, { instance: "asc" }, { id: "asc" }] } },
+  });
+  const shaped: PostNight[] = nights.map((n) => ({
+    id: n.id,
+    startsAt: n.startsAt,
+    weekly: n.teamNightId !== null,
+    cancelled: n.cancelledAt !== null,
+    raids: n.raids.map((r) => ({ instance: r.instance, size: r.size, cancelled: r.cancelledAt !== null })),
+  }));
+  return {
+    teamId,
+    teamName: team.name,
+    guildName: team.guild.name,
+    serverId: team.guild.serverId,
+    channelId: team.channelId,
+    messageId: team.messageId,
+    raiders: count("RAIDER"),
+    trials: count("TRIAL"),
+    next: shaped[0],
+    coming: shaped.slice(1),
+  };
+}
+
+/** Whether a night expects anyone: it isn't cancelled and holds a raid that isn't. A night with no raids expects nobody. */
+export const nightExpectsPeople = (n: PostNight): boolean => !n.cancelled && n.raids.some((r) => !r.cancelled);
+
+/** Live teams with a schedule post, for the bot's redraws. */
+export async function postedTeams(guildId?: string): Promise<string[]> {
+  const teams = await prisma.team.findMany({ where: { removedAt: null, messageId: { not: null }, ...(guildId ? { guildId } : {}) }, select: { id: true } });
+  return teams.map((t) => t.id);
+}
+
+/**
+ * Records where a team's schedule post now is (an officer's /raidlead team
+ * post, raid.manage). Returns the old post's place, which the bot deletes.
+ */
+export async function recordSchedulePost(
+  directory: MemberDirectory,
+  actor: Actor,
+  input: { teamId: unknown; channelId: string; messageId: string },
+): Promise<{ channelId: string | null; messageId: string | null }> {
+  const teamId = asUuid(input.teamId);
+  await authorize(directory, actor, "raid.manage", { teamId });
+  return audited(actor, async (tx) => {
+    const team = await lockTeamShare(tx, teamId);
+    const old = { channelId: team.channelId, messageId: team.messageId };
+    await tx.team.update({ where: { id: teamId }, data: { channelId: input.channelId, messageId: input.messageId } });
+    return { result: old, entry: { action: "team.post", guildId: team.guildId, teamId, targetIds: [teamId] } };
+  });
+}
+
+/** Forgets a post that's gone from Discord (deleted by hand), so redraws stop trying. Only if it's still that message. */
+export async function forgetSchedulePost(teamId: string, messageId: string): Promise<void> {
+  await prisma.team.updateMany({ where: { id: teamId, messageId }, data: { channelId: null, messageId: null } });
+}

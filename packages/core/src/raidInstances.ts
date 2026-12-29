@@ -22,8 +22,8 @@ export type RaidSize = (typeof RAID_SIZES)[number];
 export const isInstance = (raw: unknown): raw is RaidInstance => typeof raw === "string" && raw in RAID_INSTANCES;
 export const isRaidSize = (raw: unknown): raw is RaidSize => typeof raw === "number" && (RAID_SIZES as readonly number[]).includes(raw);
 
-/** "Onyxia's Lair 40": how both doors name a raid. */
+/** "Onyxia's Lair (40)": how both doors name a raid, so the size never reads as part of the name. */
 export function raidLabel(raid: { instance: string; size: number }): string {
   const name = isInstance(raid.instance) ? RAID_INSTANCES[raid.instance] : raid.instance;
-  return `${name} ${raid.size}`;
+  return `${name} (${raid.size})`;
 }
