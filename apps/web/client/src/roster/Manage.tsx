@@ -7,14 +7,18 @@ import { siteFeatures } from "../session.js";
 import { text } from "../text.js";
 import {
   addPlace,
+  changePlaceType,
   checkFreelancerUndo,
   checkPlaceUndo,
   getCandidates,
   getFreelancerCandidates,
+  getRemoval,
   makeFreelancer,
   removeFreelancer,
+  removeMember,
   takeOff,
   undoAddPlace,
+  undoChangeType,
   undoRemoveFreelancer,
   undoTakeOff,
   type AddCandidate,
@@ -34,9 +38,11 @@ const panelClass = "flex flex-col gap-3 rounded-lg border border-zinc-700 bg-zin
 
 /** The last change on this page, for its Undo line. */
 export type LastChange =
-  | { kind: "add" | "takeOff"; line: string; teamMemberId: string; version: number; at: string }
+  | { kind: "add" | "takeOff" | "type"; line: string; teamMemberId: string; version: number; at: string }
   | { kind: "removeFreelancer"; line: string; guildFreelancerId: string; version: number; at: string }
-  | { kind: "makeFreelancer"; line: string; at: string };
+  // No Undo: making a Freelancer has its own Remove, and removing from the guild can't be undone.
+  | { kind: "makeFreelancer"; line: string; at: string }
+  | { kind: "removeMember"; line: string; at: string };
 
 const refusalText = (r: PlaceRefusal) => T.refusal(r.code, r.team, r.character);
 const fullName = (c: { firstName: string; lastName: string }) => `${c.firstName} ${c.lastName}`;
@@ -56,23 +62,25 @@ export function UndoLine({ guildId, change, onDone }: { guildId: string; change:
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [answer, setAnswer] = useState<string | null>(null);
-  const key = change.kind === "makeFreelancer" ? null : change.kind === "removeFreelancer" ? change.guildFreelancerId : change.teamMemberId;
+  const noUndo = change.kind === "makeFreelancer" || change.kind === "removeMember";
+  const key = change.kind === "makeFreelancer" || change.kind === "removeMember" ? null : change.kind === "removeFreelancer" ? change.guildFreelancerId : change.teamMemberId;
   const check = useQuery({
     queryKey: ["guild", guildId, "undo", change.kind, key, "version" in change ? change.version : 0],
     queryFn: () =>
       change.kind === "removeFreelancer"
         ? checkFreelancerUndo(change.guildFreelancerId, change.version)
-        : change.kind === "makeFreelancer"
+        : change.kind === "makeFreelancer" || change.kind === "removeMember"
           ? Promise.resolve(null)
-          : checkPlaceUndo(change.teamMemberId, change.kind === "add" ? "add" : "restore", change.version),
-    enabled: change.kind !== "makeFreelancer" && answer === null,
+          : checkPlaceUndo(change.teamMemberId, change.kind === "add" ? "add" : change.kind === "type" ? "type" : "restore", change.version),
+    enabled: !noUndo && answer === null,
   });
   const undo = async () => {
-    if (change.kind === "makeFreelancer") return;
+    if (change.kind === "makeFreelancer" || change.kind === "removeMember") return;
     setBusy(true);
     let result: ChangeResult;
     if (change.kind === "removeFreelancer") result = await undoRemoveFreelancer(guildId, change.guildFreelancerId, change.version);
     else if (change.kind === "add") result = await undoAddPlace(guildId, change.teamMemberId, change.version);
+    else if (change.kind === "type") result = await undoChangeType(guildId, change.teamMemberId, change.version);
     else result = await undoTakeOff(guildId, change.teamMemberId, change.version);
     setBusy(false);
     setAnswer(result.status === "ok" ? T.undone : result.status === "refused" ? refusalText(result.refusal) : T.unreachable);
@@ -308,6 +316,114 @@ export function ManageRow({ guildId, guildName, place, name, onChange }: { guild
             <div className="flex flex-wrap gap-2">
               <button type="submit" className={dangerClass} disabled={busy} aria-describedby={asFreelancer ? lineId : undefined}>
                 {busy ? T.saving : asFreelancer ? T.removeFreelancer : T.takeOffButton(name)}
+              </button>
+              <button type="button" className={secondaryClass} onClick={() => setOpen(false)}>
+                {T.cancel}
+              </button>
+            </div>
+          </form>
+        )}
+        {open && !asFreelancer && place.teamMemberId && (place.type === "RAIDER" || place.type === "TRIAL") && (
+          <ChangeType guildId={guildId} place={place} name={name} onChange={(c) => (onChange(c), setOpen(false))} />
+        )}
+        {open && <RemoveFromGuild guildId={guildId} guildName={guildName} personId={place.personId} name={name} onChange={(c) => (onChange(c), setOpen(false))} />}
+      </div>
+    </div>
+  );
+}
+
+/** Slice 2: one button for the type they aren't now; Undo follows on the page's line. */
+function ChangeType({ guildId, place, name, onChange }: { guildId: string; place: RosterPlace; name: string; onChange: (c: LastChange) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const lineId = useId();
+  const queryClient = useQueryClient();
+  const to = place.type === "RAIDER" ? "TRIAL" : "RAIDER";
+  const change = async () => {
+    setBusy(true);
+    setRefusal(null);
+    const result = await changePlaceType(guildId, place.teamMemberId!, place.version, to);
+    setBusy(false);
+    if (result.status === "ok") {
+      onChange({ kind: "type", line: T.changedType(name, T.place[to]), teamMemberId: result.change.id, version: result.change.version, at: result.change.at });
+      return;
+    }
+    setRefusal(result.status === "refused" ? refusalText(result.refusal) : T.unreachable);
+    await queryClient.invalidateQueries({ queryKey: ["guild", guildId] });
+  };
+  return (
+    <div className={`${panelClass} mt-2`}>
+      <p id={lineId} className="text-sm text-zinc-400">
+        {T.typeLine(T.place[to])}
+      </p>
+      {refusal && <Refusal>{refusal}</Refusal>}
+      <div>
+        <button type="button" className={secondaryClass} disabled={busy} aria-describedby={lineId} onClick={() => void change()}>
+          {busy ? T.saving : T.makeType(name, T.place[to])}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Slice 3: offered only when core would allow it (the preview says so).
+ * Lists what it ends, takes an optional reason, and Remove sends back the
+ * list's version and fingerprint: if it changed, nothing happens and the
+ * new list shows with Remove again.
+ */
+function RemoveFromGuild({ guildId, guildName, personId, name, onChange }: { guildId: string; guildName: string; personId: string; name: string; onChange: (c: LastChange) => void }) {
+  const preview = useQuery({ queryKey: ["guild", guildId, "removal", personId], queryFn: () => getRemoval(guildId, personId) });
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const panelId = useId();
+  const reasonId = useId();
+  const seeId = useId();
+  const endsId = useId();
+  const data = preview.data?.status === "ok" ? preview.data.data : null;
+  // Not offered where core would refuse (the contract's top rule), nor while loading.
+  if (!data || !data.ok) return null;
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setRefusal(null);
+    const result = await removeMember(guildId, personId, { version: data.version, fingerprint: data.fingerprint, ...(reason.trim() ? { reason: reason.trim() } : {}) });
+    setBusy(false);
+    if (result.status === "ok") {
+      onChange({ kind: "removeMember", line: T.removed(name, guildName), at: new Date().toISOString() });
+      return;
+    }
+    setRefusal(result.status === "refused" ? refusalText(result.refusal) : T.unreachable);
+    await preview.refetch();
+  };
+  return (
+    <div className="mt-2 flex flex-col gap-2">
+      <div>
+        <button type="button" className={secondaryClass} aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(!open)}>
+          {T.removeFromGuild}
+        </button>
+      </div>
+      <div id={panelId}>
+        {open && (
+          <form className={panelClass} onSubmit={(e) => void submit(e)} aria-label={T.removeButton(name)}>
+            <p id={endsId} className="text-zinc-200">
+              {T.removalEnds(data.teams, data.freelancer)} {data.pending ? T.removalPending : ""} {T.removalNoUndo}
+            </p>
+            <div className="flex flex-col gap-1">
+              <label htmlFor={reasonId} className="text-sm text-zinc-300">
+                {T.reasonLabel}
+              </label>
+              <textarea id={reasonId} className={fieldClass} rows={2} maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)} aria-describedby={seeId} />
+              <p id={seeId} className="text-sm text-zinc-400">
+                {T.theyllSeeIt}
+              </p>
+            </div>
+            {refusal && <Refusal>{refusal}</Refusal>}
+            <div className="flex flex-wrap gap-2">
+              <button type="submit" className={dangerClass} disabled={busy} aria-describedby={endsId}>
+                {busy ? T.saving : T.removeButton(name)}
               </button>
               <button type="button" className={secondaryClass} onClick={() => setOpen(false)}>
                 {T.cancel}

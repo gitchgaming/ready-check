@@ -38,8 +38,8 @@ const echo = (name: string): Command => ({
 });
 
 describe("routeInteraction: commands", () => {
-  it("registers /site, /join, /raidlead, /roster, /attendance, /schedule and /timezone while the views are rebuilt (D5, E3, E6.2, piece 6)", () => {
-    expect(commands.map((c) => c.data.name)).toEqual(["site", "join", "raidlead", "roster", "attendance", "schedule", "timezone"]);
+  it("registers /site, /join, /raidlead, /roster, /attendance, /schedule, /timezone and /profile while the views are rebuilt (D5, E3, E6.2, piece 6)", () => {
+    expect(commands.map((c) => c.data.name)).toEqual(["site", "join", "raidlead", "roster", "attendance", "schedule", "timezone", "profile"]);
   });
 
   it("sends a slash command and its autocomplete to the command", async () => {

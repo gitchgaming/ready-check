@@ -106,7 +106,7 @@ export const TEXT = {
     [`## You're in ${guild} as a ${type}.`, `Say hi in the server${featureOn("alts") ? ", and add your alts with /profile (coming soon)" : ""}.`].join("\n"),
   // While alts are switched off, there's nothing to add: no alts line.
   get sent() {
-    return ["## Request sent", "An officer will review it. You'll get a DM from Ready Check when it's decided.", ...(featureOn("alts") ? ["-# Add alts with /profile (coming soon)."] : [])].join("\n");
+    return ["## Request sent", "An officer will review it. You'll get a DM from Ready Check when it's decided.", (featureOn("alts") ? "-# Add alts with /profile (coming soon)." : "-# Got a detail wrong? Fix it with /profile.")].join("\n");
   },
 } as const;
 

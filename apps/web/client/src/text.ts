@@ -7,6 +7,9 @@ export function listNames(names: string[] | string): string {
   return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }
 
+/** "Main Raid", "Main Raid and Alt Raid", "A, B and C". */
+const listAnd = (items: string[]): string => (items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
+
 export const text = {
   appName: "Ready Check",
   tagline: "Raid rosters and attendance for your guild.",
@@ -197,6 +200,20 @@ export const text = {
     takenOff: (name: string) => `${name} taken off`,
     madeFreelancer: (name: string) => `${name} made a Freelancer`,
     removedFreelancer: (name: string) => `${name} removed as Freelancer`,
+    // Slice 2: Change between Raider and Trial.
+    makeType: (name: string, place: string) => `Make ${name} a ${place}`,
+    typeLine: (place: string) => (place === "Trial" ? "A new Trial's review date is 4 weeks from today." : "They keep their characters and this place."),
+    changedType: (name: string, place: string) => `${name} is now a ${place}`,
+    // Slice 3: Remove from the guild.
+    removeFromGuild: "Remove from guild",
+    removeButton: (name: string) => `Remove ${name} from the guild`,
+    removalEnds: (teams: string[], freelancer: boolean) => {
+      const parts = [teams.length ? `their place${teams.length === 1 ? "" : "s"} on ${listAnd(teams)}` : null, freelancer ? "their Freelancer place" : null].filter(Boolean);
+      return parts.length ? `Ends ${listAnd(parts as string[])}.` : "They have no places to end.";
+    },
+    removalPending: "Their join request ends too.",
+    removalNoUndo: "This can't be undone. They can ask to join again.",
+    removed: (name: string, guild: string) => `${name} removed from ${guild}`,
     /** Core's PLACE_REFUSALS, worded as the bot words them (lib/manageText.ts). */
     refusal: (code: string, team?: string, character?: string): string => {
       switch (code) {
@@ -226,6 +243,16 @@ export const text = {
           return "They're no longer on this team.";
         case "feature_off":
           return "Freelancers aren't switched on yet.";
+        case "remove_self":
+          return "You can't remove yourself.";
+        case "remove_owner":
+          return "The server owner can't be removed.";
+        case "remove_holds_role":
+          return "They hold an officer or guild leader role. Take the role away in Discord first.";
+        case "remove_standing":
+          return "Only someone above them can remove them.";
+        case "removal_changed":
+          return "What this would end changed since. Here it is now.";
         default:
           return "That didn't work. Refresh and try again.";
       }

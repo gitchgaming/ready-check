@@ -738,7 +738,7 @@ export async function markOutcomeSeen(directory: MemberDirectory, actor: Actor, 
   const guildId = asUuid(guildIdRaw);
   const personId = actingPersonId(actor);
   await authorize(directory, actor, "membership.viewOwn", { guildId, personId });
-  await prisma.guildMember.updateMany({ where: { guildId, personId, outcomeUnseen: true }, data: { outcomeUnseen: false } });
+  await prisma.guildMember.updateMany({ where: { guildId, personId, outcomeUnseen: true }, data: { outcomeUnseen: false, version: { increment: 1 } } });
 }
 
 // ------------------------------------------------------------- the bot's post (join.notify)
@@ -890,7 +890,7 @@ export async function requestForPost(memberIdRaw: unknown): Promise<RequestForPo
 export async function recordRequestPost(memberId: string, requestedAt: Date, channelId: string, messageId: string): Promise<boolean> {
   const { count } = await prisma.guildMember.updateMany({
     where: { id: memberId, requestedAt, requestMessageId: null },
-    data: { requestChannelId: channelId, requestMessageId: messageId },
+    data: { requestChannelId: channelId, requestMessageId: messageId, version: { increment: 1 } },
   });
   return count === 1;
 }
@@ -899,13 +899,13 @@ export async function recordRequestPost(memberId: string, requestedAt: Date, cha
 export async function forgetRequestPost(memberId: string, messageId: string): Promise<void> {
   await prisma.guildMember.updateMany({
     where: { id: memberId, requestMessageId: messageId },
-    data: { requestChannelId: null, requestMessageId: null },
+    data: { requestChannelId: null, requestMessageId: null, version: { increment: 1 } },
   });
 }
 
 /** Marks an outcome delivered (the DM went, or a reply carried it), only for the request decided at decidedAt. */
 export async function outcomeDelivered(memberId: string, decidedAt: Date): Promise<void> {
-  await prisma.guildMember.updateMany({ where: { id: memberId, decidedAt, outcomeUnseen: true }, data: { outcomeUnseen: false } });
+  await prisma.guildMember.updateMany({ where: { id: memberId, decidedAt, outcomeUnseen: true }, data: { outcomeUnseen: false, version: { increment: 1 } } });
 }
 
 /** The person's outcomes still waiting for a reply to carry them (one indexed read). */

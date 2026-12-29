@@ -93,7 +93,7 @@ export const getCandidates = (teamId: string): Promise<ApiResult<{ people: AddCa
   fetchApi<{ people: AddCandidate[] }>(`/api/teams/${encodeURIComponent(teamId)}/candidates`);
 export const getFreelancerCandidates = (guildId: string): Promise<ApiResult<{ people: FreelancerCandidate[] }>> =>
   fetchApi<{ people: FreelancerCandidate[] }>(`/api/guilds/${encodeURIComponent(guildId)}/freelancers/candidates`);
-export const checkPlaceUndo = (teamMemberId: string, kind: "restore" | "add", version: number): Promise<ApiResult<UndoCheck>> =>
+export const checkPlaceUndo = (teamMemberId: string, kind: "restore" | "add" | "type", version: number): Promise<ApiResult<UndoCheck>> =>
   fetchApi<UndoCheck>(`/api/places/${encodeURIComponent(teamMemberId)}/undo?kind=${kind}&version=${version}`);
 export const checkFreelancerUndo = (guildFreelancerId: string, version: number): Promise<ApiResult<UndoCheck>> =>
   fetchApi<UndoCheck>(`/api/freelancers/${encodeURIComponent(guildFreelancerId)}/undo?version=${version}`);
@@ -134,3 +134,19 @@ export const removeFreelancer = (guildId: string, guildFreelancerId: string, ver
   postChange(guildId, `/api/freelancers/${encodeURIComponent(guildFreelancerId)}/end`, { version, ...(reason ? { reason } : {}) });
 export const undoRemoveFreelancer = (guildId: string, guildFreelancerId: string, version: number) =>
   postChange(guildId, `/api/freelancers/${encodeURIComponent(guildFreelancerId)}/restore`, { version });
+
+// Slice 2: Raider to Trial or back, and its Undo.
+export const changePlaceType = (guildId: string, teamMemberId: string, version: number, type: "RAIDER" | "TRIAL") =>
+  postChange(guildId, `/api/places/${encodeURIComponent(teamMemberId)}/type`, { version, type });
+export const undoChangeType = (guildId: string, teamMemberId: string, version: number) =>
+  postChange(guildId, `/api/places/${encodeURIComponent(teamMemberId)}/undo-type`, { version });
+
+// Slice 3: Remove from the guild, what it would end first.
+export type RemoveRefusalReason = "self" | "not-member" | "owner" | "holds-role" | "standing";
+export type RemovalPreview =
+  | { ok: true; teams: string[]; freelancer: boolean; pending: boolean; version: number; fingerprint: string }
+  | { ok: false; refusal: RemoveRefusalReason };
+export const getRemoval = (guildId: string, personId: string): Promise<ApiResult<RemovalPreview>> =>
+  fetchApi<RemovalPreview>(`/api/guilds/${encodeURIComponent(guildId)}/members/${encodeURIComponent(personId)}/removal`);
+export const removeMember = (guildId: string, personId: string, body: { version: number; fingerprint: string; reason?: string }) =>
+  postChange(guildId, `/api/guilds/${encodeURIComponent(guildId)}/members/${encodeURIComponent(personId)}/remove`, body);

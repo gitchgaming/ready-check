@@ -90,6 +90,16 @@ export const MANAGE_TEXT = {
         return "They're no longer on this team.";
       case "feature_off":
         return "Freelancers aren't switched on yet.";
+      case "remove_self":
+        return "You can't remove yourself.";
+      case "remove_owner":
+        return "The server owner can't be removed.";
+      case "remove_holds_role":
+        return "They hold an officer or guild leader role. Take the role away in Discord first.";
+      case "remove_standing":
+        return "Only someone above them can remove them.";
+      case "removal_changed":
+        return "What this would end changed since. Here it is now.";
       default:
         return "That didn't work. Refresh and try again.";
     }

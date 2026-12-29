@@ -55,6 +55,12 @@ export const ROUTE_ACTIONS: Readonly<Record<string, RouteAction>> = Object.freez
   "POST /api/places/:teamMemberId/restore": "roster.manage",
   "POST /api/places/:teamMemberId/undo-add": "roster.manage",
   "GET /api/places/:teamMemberId/undo": "roster.manage",
+  // Slice 2: Change between Raider and Trial, and its Undo.
+  "POST /api/places/:teamMemberId/type": "roster.manage",
+  "POST /api/places/:teamMemberId/undo-type": "roster.manage",
+  // Slice 3: Remove from the guild, what it would end first.
+  "GET /api/guilds/:guildId/members/:personId/removal": "member.remove",
+  "POST /api/guilds/:guildId/members/:personId/remove": "member.remove",
   "GET /api/guilds/:guildId/freelancers/candidates": "freelancer.manage",
   "POST /api/guilds/:guildId/freelancers": "freelancer.manage",
   "POST /api/freelancers/:guildFreelancerId/end": "freelancer.manage",

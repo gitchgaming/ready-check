@@ -6,7 +6,8 @@ import { contactableIds } from "./ghostGuard.js";
 import { escapeName, escapeNote } from "./joinPosts.js";
 
 // Feature 4: telling a person about a change an officer made to their place
-// (Add, Take off, Remove as Freelancer, and an Undo of any). Core writes a
+// (Add, Take off, Remove as Freelancer, Change type, Remove from the guild,
+// and an Undo of any). Core writes a
 // PersonNotice with the change; this sends it by DM right away, one at a
 // time, or else puts it on their next private reply (the router's
 // carryOutcomes). Words are drawn here, at send time, with every name and
@@ -18,6 +19,8 @@ export const NOTICE_TEXT = {
   added: (team: string, place: string) => `You're on **${team}** as a ${place}.`,
   takenOff: (team: string) => `You were taken off **${team}**.`,
   noLongerFreelancer: (guild: string) => `You're no longer a Freelancer in **${guild}**.`,
+  nowType: (place: string, team: string) => `You're now a ${place} on **${team}**.`,
+  removed: (guild: string) => `You were removed from **${guild}**.`,
   reason: (reason: string) => `Reason: ${reason}`,
   undone: "That change was undone.",
   place: { RAIDER: "Raider", TRIAL: "Trial" } as const,
@@ -33,6 +36,10 @@ export function noticeText(n: NoticeToSend): string | null {
       return n.teamName ? `${NOTICE_TEXT.takenOff(escapeName(n.teamName))}${reason}` : null;
     case "freelancer.end":
       return `${NOTICE_TEXT.noLongerFreelancer(escapeName(n.guildName))}${reason}`;
+    case "roster.type":
+      return n.teamName && n.type ? NOTICE_TEXT.nowType(NOTICE_TEXT.place[n.type], escapeName(n.teamName)) : null;
+    case "member.remove":
+      return `${NOTICE_TEXT.removed(escapeName(n.guildName))}${reason}`;
     case "undone":
       return NOTICE_TEXT.undone;
   }

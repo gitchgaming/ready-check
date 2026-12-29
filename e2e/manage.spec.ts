@@ -57,3 +57,34 @@ test("Remove as Freelancer says it's for every team, and Undo brings them back",
   await expect(line.getByText("Undone.")).toBeVisible();
   await expect(page.locator("summary", { hasText: "Freelancers (6)" })).toBeVisible();
 });
+
+test("Make a Raider a Trial from Manage, then Undo", async ({ page, request, baseURL }) => {
+  await reset(request, baseURL!);
+  await signInAs(page, "officer", "/roster");
+  await page.getByLabel("Team").selectOption({ label: "Alt Raid (9)" });
+  const raiders = page.getByRole("list", { name: "Raiders (8)" });
+  await raiders.getByRole("button", { name: /^Manage / }).first().click();
+  await page.getByRole("button", { name: /^Make .* a Trial$/ }).click();
+  const line = page.getByRole("status").filter({ hasText: /is now a Trial just now/ });
+  await expect(line).toBeVisible();
+  await expect(page.getByText("7 Raiders · 2 Trials · ")).toBeVisible();
+  await line.getByRole("button", { name: "Undo" }).click();
+  await expect(line.getByText("Undone.")).toBeVisible();
+  await expect(page.getByText("8 Raiders · 1 Trial · ")).toBeVisible();
+});
+
+test("Remove from guild lists what it ends first, then removes them", async ({ page, request, baseURL }) => {
+  await reset(request, baseURL!);
+  await signInAs(page, "officer", "/roster");
+  await page.getByLabel("Team").selectOption({ label: "Alt Raid (9)" });
+  const raiders = page.getByRole("list", { name: "Raiders (8)" });
+  await raiders.getByRole("button", { name: /^Manage / }).first().click();
+  await page.getByRole("button", { name: "Remove from guild" }).click();
+  const form = page.getByRole("form", { name: /from the guild$/ });
+  await expect(form.getByText(/^Ends their place.* on .*Alt Raid/)).toBeVisible();
+  await expect(form.getByText(/This can't be undone/)).toBeVisible();
+  await form.getByLabel("Reason (optional)").fill("Moved on");
+  await form.getByRole("button", { name: /from the guild$/ }).click();
+  await expect(page.getByRole("status").filter({ hasText: /removed from .* just now/ })).toBeVisible();
+  await expect(page.getByText("7 Raiders · 1 Trial · ")).toBeVisible();
+});

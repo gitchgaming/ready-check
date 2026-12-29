@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { DateTime } from "luxon";
 import { FeatureOff, featureOn } from "./features.js";
 import { prisma } from "./db.js";
@@ -870,7 +871,9 @@ async function anyMainTeam(tx: Tx, guildId: string, personId: string): Promise<s
 
 /** The place, its team (locked FOR SHARE) and the person's lock, in that order, refusing ended places and removed teams. */
 async function lockPlace(tx: Tx, teamMemberId: string): Promise<{ place: TeamMember; team: Team }> {
-  const first = await tx.teamMember.findUniqueOrThrow({ where: { id: teamMemberId } });
+  const first = await tx.teamMember.findUniqueOrThrow({ where: { id: teamMemberId }, include: { team: { select: { guildId: true } } } });
+  // Guild row first, then the team, then the person (feature 4's lock order).
+  await lockGuildShare(tx, first.team.guildId);
   const team = await lockTeam(tx, first.teamId, "share");
   await lockPersonCharacters(tx, first.personId);
   const place = await tx.teamMember.findUniqueOrThrow({ where: { id: teamMemberId } });
@@ -885,13 +888,14 @@ export async function changeType(
   actor: Actor,
   teamMemberId: string,
   rawType: unknown,
-  options: { reviewBy?: Date } = {},
+  options: { reviewBy?: Date; version?: number } = {},
 ): Promise<TeamMember> {
   const id = asUuid(teamMemberId);
   await authorize(directory, actor, "roster.manage", { teamMemberId: id });
   const type = cleanType(rawType);
   return audited(actor, async (tx) => {
     const { place, team } = await lockPlace(tx, id);
+    if (options.version !== undefined && place.version !== options.version) throw new StalePlace();
     if (place.type === type) throw new NothingToChange(place);
     if (type !== "TRIAL" && options.reviewBy) throw new NotATrial();
     const now = new Date();
@@ -905,7 +909,9 @@ export async function changeType(
         teamId: team.id,
         subjectIds: [place.personId],
         targetIds: [id],
-        change: { before: place.type, after: type, reviewBy: reviewBy?.toISOString() ?? null },
+        // reviewByBefore lets the Undo put the old review date back (feature 4, slice 2).
+        change: { before: place.type, after: type, reviewBy: reviewBy?.toISOString() ?? null, reviewByBefore: place.reviewBy?.toISOString() ?? null, type },
+        notify: [{ personId: place.personId }],
       },
     };
   });
@@ -1031,26 +1037,16 @@ export async function endPlace(directory: MemberDirectory, actor: Actor, teamMem
 export async function removeFromGuild(
   directory: MemberDirectory,
   actor: Actor,
-  input: { guildId: string; personId: string; reason?: unknown },
+  input: { guildId: string; personId: string; reason?: unknown; version?: number; fingerprint?: string },
 ): Promise<void> {
   const guildId = asUuid(input.guildId);
   const personId = asUuid(input.personId);
   await authorize(directory, actor, "member.remove", { guildId, personId });
   const reason = cleanReason(input.reason);
   const by = actorPersonId(actor);
-  if (by === personId) throw new CannotRemove("self");
-  // Membership comes from the guild's own records, so someone who left Discord can still be removed.
-  const row = await prisma.guildMember.findUnique({ where: { guildId_personId: { guildId, personId } } });
-  if (row?.status !== "APPROVED" && row?.status !== "PENDING") throw new CannotRemove("not-member");
-
-  const guild = await prisma.guild.findUniqueOrThrow({ where: { id: guildId }, include: { roles: true } });
-  const target = await prisma.person.findUniqueOrThrow({ where: { id: personId } });
-  if (directory.ownerId(guild.serverId) === target.discordId) throw new CannotRemove("owner");
-  const held = new Set(directory.roles(guild.serverId, target.discordId));
-  if (guild.roles.some((r) => held.has(r.roleId))) throw new CannotRemove("holds-role");
-  const mine = await guildStanding(directory, actor, guildId);
-  const theirs = await guildStanding(directory, { kind: "person", person: target }, guildId);
-  if (STANDINGS.indexOf(theirs.standing) >= STANDINGS.indexOf(mine.standing)) throw new CannotRemove("standing");
+  const refusal = await removalBlock(directory, actor, guildId, personId);
+  if (refusal) throw new CannotRemove(refusal);
+  const teamIds = (await prisma.teamMember.findMany({ where: { personId, endedAt: null, team: { guildId } }, select: { teamId: true } })).map((t) => t.teamId);
 
   await withAudit(
     actor,
@@ -1061,14 +1057,22 @@ export async function removeFromGuild(
       targetIds: [personId],
       change: { places },
       texts: reason ? [{ kind: "reason", text: reason }] : undefined,
+      notify: [{ personId }],
     }),
     async (tx) => {
+      // Guild row, then the teams in sorted order, then the person, then the rows (feature 4's lock order).
+      await lockGuildShare(tx, guildId);
+      for (const t of [...new Set(teamIds)].sort()) await tx.$queryRaw`SELECT "id" FROM "Team" WHERE "id" = ${t}::uuid FOR SHARE`;
       await lockPersonCharacters(tx, personId);
       const member = await tx.guildMember.findUnique({ where: { guildId_personId: { guildId, personId } } });
       if (member?.status !== "APPROVED" && member?.status !== "PENDING") throw new CannotRemove("not-member");
+      if (input.version !== undefined && member.version !== input.version) throw new StalePlace();
       const now = new Date();
       const where = { personId, endedAt: null, team: { guildId } };
-      const places = await tx.teamMember.findMany({ where, select: { id: true } });
+      const places = await tx.teamMember.findMany({ where, select: { id: true, teamId: true } });
+      // A place on a team not locked above (added since the read) means the list changed: stop, as a stale press would.
+      if (places.some((p) => !teamIds.includes(p.teamId))) throw new RemovalChanged();
+      if (input.fingerprint !== undefined && (await removalFingerprint(tx, guildId, personId, member.version)) !== input.fingerprint) throw new RemovalChanged();
       await tx.rosterCharacter.updateMany({ where: { teamMemberId: { in: places.map((p) => p.id) }, endedAt: null }, data: { endedAt: now } });
       await tx.teamMember.updateMany({ where: { id: { in: places.map((p) => p.id) } }, data: { endedAt: now, endedById: by, endReason: "REMOVED_FROM_GUILD", version: { increment: 1 } } });
       // Their guild Freelancer place ends too (feature 3).
@@ -1082,4 +1086,65 @@ export async function removeFromGuild(
       return places.length;
     },
   );
+}
+
+/** What Remove from the guild would end changed since it was shown: nothing was done; show the new list. */
+export class RemovalChanged extends Error {
+  constructor() {
+    super("What this would end changed since. Here it is now.");
+    this.name = "RemovalChanged";
+  }
+}
+
+/** Why removeFromGuild would refuse, checked the same way, or undefined (the doors use it to leave the action out). */
+export async function removalBlock(directory: MemberDirectory, actor: Actor, guildId: string, personId: string): Promise<RemoveRefusal | undefined> {
+  if (actorPersonId(actor) === personId) return "self";
+  // Membership comes from the guild's own records, so someone who left Discord can still be removed.
+  const row = await prisma.guildMember.findUnique({ where: { guildId_personId: { guildId, personId } } });
+  if (row?.status !== "APPROVED" && row?.status !== "PENDING") return "not-member";
+  const guild = await prisma.guild.findUniqueOrThrow({ where: { id: guildId }, include: { roles: true } });
+  const target = await prisma.person.findUniqueOrThrow({ where: { id: personId } });
+  if (directory.ownerId(guild.serverId) === target.discordId) return "owner";
+  const held = new Set(directory.roles(guild.serverId, target.discordId));
+  if (guild.roles.some((r) => held.has(r.roleId))) return "holds-role";
+  const mine = await guildStanding(directory, actor, guildId);
+  const theirs = await guildStanding(directory, { kind: "person", person: target }, guildId);
+  if (STANDINGS.indexOf(theirs.standing) >= STANDINGS.indexOf(mine.standing)) return "standing";
+  return undefined;
+}
+
+async function removalFingerprint(tx: Tx | typeof prisma, guildId: string, personId: string, version: number): Promise<string> {
+  const places = await tx.teamMember.findMany({ where: { personId, endedAt: null, team: { guildId } }, select: { id: true, version: true } });
+  const freelancer = await tx.guildFreelancer.findFirst({ where: { guildId, personId, endedAt: null }, select: { id: true, version: true } });
+  const parts = [`m${version}`, ...places.map((p) => `${p.id}.${p.version}`).sort(), freelancer ? `f${freelancer.id}.${freelancer.version}` : "f-"];
+  return createHash("sha256").update(parts.join("|")).digest("hex").slice(0, 16);
+}
+
+export type RemovalPreview =
+  | { ok: true; teams: string[]; freelancer: boolean; pending: boolean; version: number; fingerprint: string }
+  | { ok: false; refusal: RemoveRefusal };
+
+/**
+ * What Remove from the guild would end, for its confirmation: the teams
+ * (A to Z) and whether they're a guild Freelancer, with the membership's
+ * version and a fingerprint of the list, which Confirm sends back; or why
+ * it would be refused (member.remove).
+ */
+export async function removalPreview(directory: MemberDirectory, actor: Actor, input: { guildId: string; personId: string }): Promise<RemovalPreview> {
+  const guildId = asUuid(input.guildId);
+  const personId = asUuid(input.personId);
+  await authorize(directory, actor, "member.remove", { guildId, personId });
+  const refusal = await removalBlock(directory, actor, guildId, personId);
+  if (refusal) return { ok: false, refusal };
+  const member = await prisma.guildMember.findUniqueOrThrow({ where: { guildId_personId: { guildId, personId } } });
+  const places = await prisma.teamMember.findMany({ where: { personId, endedAt: null, team: { guildId } }, select: { team: { select: { name: true } } } });
+  const freelancer = await prisma.guildFreelancer.findFirst({ where: { guildId, personId, endedAt: null }, select: { id: true } });
+  return {
+    ok: true,
+    teams: places.map((p) => p.team.name).sort((a, b) => a.localeCompare(b)),
+    freelancer: freelancer !== null,
+    pending: member.status === "PENDING",
+    version: member.version,
+    fingerprint: await removalFingerprint(prisma, guildId, personId, member.version),
+  };
 }

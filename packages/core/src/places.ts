@@ -8,6 +8,7 @@ import { undoNoticesInTx } from "./notices.js";
 import {
   actorPersonId,
   AlreadyOnTeam,
+  CannotRemove,
   InvalidPlaceType,
   InvalidReason,
   InvalidReviewDate,
@@ -18,6 +19,7 @@ import {
   NotATrial,
   pickRestoredMain,
   PlaceEnded,
+  RemovalChanged,
   StalePlace,
   TeamRemoved,
 } from "./teams.js";
@@ -96,6 +98,12 @@ export const PLACE_REFUSALS = [
   "bad_request",
   // The plan's switches: making or bringing back a Freelancer while they're switched off.
   "feature_off",
+  // Slice 3: Remove from the guild (removalBlock's reasons, and a list that changed).
+  "remove_self",
+  "remove_owner",
+  "remove_holds_role",
+  "remove_standing",
+  "removal_changed",
 ] as const;
 export type PlaceRefusalCode = (typeof PLACE_REFUSALS)[number];
 export interface PlaceRefusal {
@@ -116,6 +124,8 @@ export function placeRefusal(err: unknown): PlaceRefusal | null {
   if (err instanceof MainElsewhere) return { code: "main_elsewhere", ...(err.teamName ? { team: err.teamName } : {}) };
   if (err instanceof PlaceEnded) return { code: "place_ended" };
   if (err instanceof FeatureOff) return { code: "feature_off" };
+  if (err instanceof RemovalChanged) return { code: "removal_changed" };
+  if (err instanceof CannotRemove) return { code: err.reason === "not-member" ? "not_member" : err.reason === "self" ? "remove_self" : err.reason === "owner" ? "remove_owner" : err.reason === "holds-role" ? "remove_holds_role" : "remove_standing" };
   if (err instanceof InvalidRoster || err instanceof InvalidPlaceType || err instanceof NotATrial || err instanceof InvalidReviewDate || err instanceof InvalidReason) {
     return { code: "bad_request" };
   }
@@ -338,16 +348,63 @@ export async function addCandidates(directory: MemberDirectory, actor: Actor, te
     });
 }
 
+/**
+ * The Undo of Change type (slice 2): puts the place's type and review date
+ * back as they were before its last change, while its version is still the
+ * one the change left and within UNDO_HOURS. Only the latest change can be
+ * undone; a newer one bumps the version, so its button goes stale.
+ */
+export async function undoChangeType(directory: MemberDirectory, actor: Actor, teamMemberId: string, version: number, options: { dryRun?: boolean } = {}): Promise<TeamMember> {
+  const id = asUuid(teamMemberId);
+  await authorize(directory, actor, "roster.manage", { teamMemberId: id });
+  const first = await prisma.teamMember.findUnique({ where: { id }, include: { team: true } });
+  if (!first) throw new CannotUndo("not_undoable");
+  const guildId = first.team.guildId;
+  const original = await changeRow(prisma, "roster.type", id, new Date());
+  const change = (original.change ?? {}) as { before?: string; after?: string; reviewByBefore?: string | null };
+  if ((change.before !== "RAIDER" && change.before !== "TRIAL") || (change.after !== "RAIDER" && change.after !== "TRIAL")) throw new CannotUndo("not_undoable");
+  const before = change.before;
+  return withAudit(
+    actor,
+    (r: { place: TeamMember; tell: boolean }) => ({
+      action: "roster.typeUndo",
+      guildId,
+      teamId: first.teamId,
+      subjectIds: [first.personId],
+      targetIds: [id],
+      change: { undoOf: original.id, before: change.after, after: before },
+      ...(r.tell ? { notify: [{ personId: first.personId, kind: "undone" }] } : {}),
+    }),
+    async (tx) => {
+      await lockGuildShare(tx, guildId);
+      const live = await lockTeamsShare(tx, [first.teamId]);
+      await lockPersonCharacters(tx, first.personId);
+      const place = await tx.teamMember.findUniqueOrThrow({ where: { id } });
+      if (place.version !== version) throw new StalePlace();
+      if (place.endedAt) throw new PlaceEnded();
+      if (!live.has(first.teamId)) throw new CannotUndo("team_removed", first.team.name);
+      if (place.type !== change.after) throw new StalePlace();
+      if (Date.now() - original.at.getTime() > UNDO_HOURS * 3_600_000) throw new UndoExpired();
+      const reviewBy = before === "TRIAL" ? (change.reviewByBefore ? new Date(change.reviewByBefore) : null) : null;
+      const restored = await tx.teamMember.update({ where: { id }, data: { type: before, reviewBy, version: { increment: 1 } } });
+      if (options.dryRun) throw new DryRun();
+      const tell = await undoNoticesInTx(tx, original.id);
+      return { place: restored, tell };
+    },
+  ).then((r) => r.place);
+}
+
 /** Whether an Undo would work now, every check under its locks, changing nothing: true, or the refusal it would give. */
 export async function undoCheck(
   directory: MemberDirectory,
   actor: Actor,
-  input: { kind: "restore" | "add"; teamMemberId: string; version: number } | { kind: "freelancer"; guildFreelancerId: string; version: number },
+  input: { kind: "restore" | "add" | "type"; teamMemberId: string; version: number } | { kind: "freelancer"; guildFreelancerId: string; version: number },
 ): Promise<true | PlaceRefusal> {
   try {
     if (input.kind === "freelancer") return await wouldWork(() => restoreFreelancer(directory, actor, input.guildFreelancerId, input.version, { dryRun: true }));
     const { teamMemberId, version } = input;
     if (input.kind === "restore") return await wouldWork(() => restorePlace(directory, actor, teamMemberId, version, { dryRun: true }));
+    if (input.kind === "type") return await wouldWork(() => undoChangeType(directory, actor, teamMemberId, version, { dryRun: true }));
     return await wouldWork(() => undoAdd(directory, actor, teamMemberId, version, { dryRun: true }));
   } catch (err) {
     const refusal = placeRefusal(err);
