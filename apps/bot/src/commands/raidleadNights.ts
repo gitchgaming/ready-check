@@ -195,7 +195,7 @@ export function addNightCommands(builder: SlashCommandSubcommandsOnlyBuilder): S
 
 // ---------------------------------------------------------------- this server's teams
 
-interface ServerTeam {
+export interface ServerTeam {
   id: string;
   name: string;
   guildId: string;
@@ -203,7 +203,7 @@ interface ServerTeam {
 }
 
 /** This server's live teams, oldest guild and team first. */
-async function serverTeams(serverId: string | null): Promise<ServerTeam[]> {
+export async function serverTeams(serverId: string | null): Promise<ServerTeam[]> {
   if (!serverId) return [];
   const teams = await prisma.team.findMany({
     where: { removedAt: null, guild: { serverId } },
@@ -214,7 +214,7 @@ async function serverTeams(serverId: string | null): Promise<ServerTeam[]> {
 }
 
 /** The team a command is about: the picked one, or the server's one team. Several and none picked: the oldest (only before the switch). */
-async function pickTeam(interaction: ChatInputCommandInteraction | AutocompleteInteraction): Promise<ServerTeam | "none" | "pick"> {
+export async function pickTeam(interaction: ChatInputCommandInteraction | AutocompleteInteraction): Promise<ServerTeam | "none" | "pick"> {
   const teams = await serverTeams(interaction.guildId);
   if (teams.length === 0) return "none";
   const picked = featureOn("multipleTeams") ? (interaction.options.get("team")?.value as string | undefined) : undefined;
@@ -226,7 +226,7 @@ async function pickTeam(interaction: ChatInputCommandInteraction | AutocompleteI
 // ---------------------------------------------------------------- labels (pickers are plain text: guild time)
 
 const local = (at: Date, tz: string) => DateTime.fromJSDate(at).setZone(tz).setLocale("en-US");
-const nightLabel = (at: Date, tz: string) => `${local(at, tz).toFormat("ccc, LLL d · h:mm a")} ${zoneAbbrev(at, tz)}`;
+export const nightLabel = (at: Date, tz: string) => `${local(at, tz).toFormat("ccc, LLL d · h:mm a")} ${zoneAbbrev(at, tz)}`;
 const weeklyLabel = (w: { weekday: number; hour: number; minute: number }) =>
   `Every ${DAYS[w.weekday - 1]} ${DateTime.fromObject({ hour: w.hour, minute: w.minute }).setLocale("en-US").toFormat("h:mm a")}`;
 const clip = (s: string) => (s.length > 100 ? `${s.slice(0, 99)}…` : s);

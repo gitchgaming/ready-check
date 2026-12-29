@@ -6,6 +6,7 @@ import { cleanParagraph } from "@ready-check/core/guilds.js";
 import { JOIN_POST_MESSAGE_MAX, directoryOf, joinPost, serverGuilds, autocomplete as guildAutocomplete } from "./join.js";
 import { executeRequests } from "../interactions/requestsList.js";
 import * as nights from "./raidleadNights.js";
+import * as officerAttendance from "./raidleadAttendance.js";
 
 // /raidlead (E3): the officers' commands, together so a server can hide them
 // from raiders in its Integrations settings. For now one: join-post, which
@@ -26,7 +27,7 @@ export const TEXT = {
   badMessage: `Your message can be at most ${JOIN_POST_MESSAGE_MAX} characters, with no hidden characters. Nothing was posted.`,
 } as const;
 
-export const data = nights.addNightCommands(new SlashCommandBuilder()
+export const data = officerAttendance.addAttendanceCommand(nights.addNightCommands(new SlashCommandBuilder()
   .setName("raidlead")
   .setDescription("Officers' commands")
   .setDMPermission(false)
@@ -47,9 +48,10 @@ export const data = nights.addNightCommands(new SlashCommandBuilder()
       .setName("requests")
       .setDescription("See and decide this guild's join requests")
       .addStringOption((o) => o.setName("guild").setDescription("Which guild (only needed when this server has several)").setAutocomplete(true)),
-  ));
+  )));
 
 export async function autocomplete(interaction: AutocompleteInteraction): Promise<void> {
+  if (await officerAttendance.autocomplete(interaction)) return;
   if (await nights.autocomplete(interaction)) return;
   await guildAutocomplete(interaction);
 }
@@ -59,6 +61,7 @@ const reply = (interaction: ChatInputCommandInteraction, content: string) =>
 
 export async function execute(interaction: ChatInputCommandInteraction, _client?: Client): Promise<void> {
   if (interaction.options.getSubcommand(false) === "requests") return executeRequests(interaction);
+  if (await officerAttendance.execute(interaction)) return;
   if (await nights.execute(interaction)) return;
   const serverId = interaction.guildId;
   const guilds = serverId ? await serverGuilds(serverId) : [];

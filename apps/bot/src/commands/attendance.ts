@@ -16,9 +16,10 @@ import { featureOn } from "@ready-check/core/features.js";
 import { raidLabel } from "@ready-check/core/raidInstances.js";
 import { raidTime, zoneAbbrev } from "@ready-check/core/time.js";
 import { schedulePostState } from "@ready-check/core/raidNights.js";
-import { ATTENDANCE_REFUSALS, attendanceRefusal, myAttendance, setAttendance, type AttendanceResult, type MyNight, type MyTeam } from "@ready-check/core/callOuts.js";
+import { ATTENDANCE_REFUSALS, attendanceRefusal, myAttendance, setAttendance, setAttendanceFor, type AttendanceResult, type MyNight, type MyTeam } from "@ready-check/core/callOuts.js";
 import { personFor } from "../lib/people.js";
 import { directoryOf } from "./join.js";
+import { bothHere, officerConfirmation, officerRefusalText } from "./raidleadAttendance.js";
 
 // Piece 6: call-outs in Discord. The schedule post's Status button calls the
 // presser out of Next Up, or back in; /attendance lists their coming nights
@@ -118,7 +119,8 @@ export async function autocomplete(interaction: AutocompleteInteraction): Promis
   const focused = interaction.options.getFocused(true);
   const typed = String(focused.value).toLowerCase();
   if (!interaction.guildId) return void (await interaction.respond([]));
-  const teams = await myAttendance(directoryOf(interaction), await actorOf(interaction), { serverId: interaction.guildId, teamId: focused.name === "night" ? teamFilter(interaction) : undefined });
+  const person = await personFor(interaction.user);
+  const teams = await myAttendance(directoryOf(interaction), { kind: "person", person }, { serverId: interaction.guildId, teamId: focused.name === "night" ? teamFilter(interaction) : undefined });
   if (focused.name === "team") {
     const choices = featureOn("multipleTeams") ? teams.map((t) => ({ name: clip(t.teamName), value: t.teamId })) : [];
     return void (await interaction.respond(choices.filter((c) => c.name.toLowerCase().includes(typed)).slice(0, 25)));
@@ -130,7 +132,7 @@ export async function autocomplete(interaction: AutocompleteInteraction): Promis
       .filter((n) => expects(n) || n.out)
       .map((n) => {
         const raids = n.raids.filter((r) => !r.cancelled).map(raidLabel).join(", ");
-        const name = `${several ? `${t.teamName} · ` : ""}${nightLabel(n.startsAt, t.timezone)}${raids ? ` · ${raids}` : ""} — ${n.out ? ATT_TEXT.pickIn : ATT_TEXT.pickOut}`;
+        const name = `${several ? `${t.teamName} · ` : ""}${nightLabel(n.startsAt, person.timezone ?? t.timezone)}${raids ? ` · ${raids}` : ""} — ${n.out ? ATT_TEXT.pickIn : ATT_TEXT.pickOut}`;
         return { name: clip(name), value: n.id, at: n.startsAt.getTime() };
       }),
   );
@@ -173,7 +175,8 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
 
 /** The post's Status button and every Undo. */
 export async function handleComponent(interaction: ButtonInteraction): Promise<void> {
-  const [, action, id, state, extra] = interaction.customId.split(":");
+  const [, action, id, state, extra, more] = interaction.customId.split(":");
+  if (more !== undefined) return void (await interaction.reply({ content: ATT_TEXT.wentWrong, ...privately }));
   try {
     const actor = await actorOf(interaction);
     const directory = directoryOf(interaction);
@@ -188,6 +191,19 @@ export async function handleComponent(interaction: ButtonInteraction): Promise<v
       if (!(await nightHere(interaction.guildId, id))) return void (await interaction.reply({ content: ATT_TEXT.notHere, ...privately }));
       const result = await setAttendance(directory, actor, { raidNightId: id, out: state === "out" });
       return void (await interaction.update({ content: `${confirmation(result)}\n${ATT_TEXT.others}`, components: [undoRow(result)], allowedMentions: { parse: [] } }));
+    }
+    if (action === "of" && id && state && (extra === "in" || extra === "out")) {
+      // An officer's Undo: state is the place, extra the state to set.
+      if (!(await bothHere(interaction.guildId, id, state))) return void (await interaction.reply({ content: ATT_TEXT.notHere, ...privately }));
+      try {
+        const result = await setAttendanceFor(directory, actor, { raidNightId: id, teamMemberId: state, out: extra === "out" });
+        const shown = await officerConfirmation(result, state);
+        return void (await interaction.update({ content: shown.content, components: shown.components.length ? shown.components : [], allowedMentions: { parse: [] } }));
+      } catch (err) {
+        const text = officerRefusalText(err);
+        if (!text) throw err;
+        return void (await interaction.reply({ content: text, ...privately }));
+      }
     }
     await interaction.reply({ content: ATT_TEXT.wentWrong, ...privately });
   } catch (err) {

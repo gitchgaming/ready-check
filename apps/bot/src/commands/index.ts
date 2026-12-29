@@ -5,6 +5,8 @@ import * as ghosts from "./ghosts.js";
 import * as join from "./join.js";
 import * as raidlead from "./raidlead.js";
 import * as roster from "./roster.js";
+import * as schedule from "./schedule.js";
+import * as timezone from "./timezone.js";
 import * as site from "./site.js";
 
 export interface Command {
@@ -19,7 +21,7 @@ export interface Command {
 // commands, /roster (E6.2) shows a team's roster and /attendance (piece 6)
 // is a raider's call-outs, everywhere; /ghosts (C6) exists only on staging.
 export function commandList(env: Record<string, string | undefined> = process.env): Command[] {
-  const everywhere: Command[] = [site, join, raidlead, roster, attendance];
+  const everywhere: Command[] = [site, join, raidlead, roster, attendance, schedule, timezone];
   return ghostsAllowed(env) ? [...everywhere, ghosts] : everywhere;
 }
 

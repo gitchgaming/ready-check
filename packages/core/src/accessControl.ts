@@ -65,6 +65,9 @@ type Rule =
   | { atLeast: Standing }
   | "visitor"
   | "teamMember"
+  // Officers and above, or someone with an active place on the team (piece 6:
+  // a night's roster is for that guild's team only, never the whole server).
+  | "teamMemberOrOfficer"
   | "auditGuild"
   | "leaderOrServerOwner"
   // Officer and above, or the owner of the guild's server: read-only views
@@ -106,6 +109,11 @@ export const ACTION_RULES = {
   "raid.manage": { atLeast: "OFFICER" },
   // Removing a one-off raid can't be restored, so it's its own action (refused to the agent).
   "raid.removeOneOff": { atLeast: "OFFICER" },
+  // Piece 6: a team's schedule and a night's roster (who's in by class and
+  // role, who called out), for the team's own people and officers.
+  "night.view": "teamMemberOrOfficer",
+  // Piece 6: an officer calling someone out of a night, or back in.
+  "attendance.manage": { atLeast: "OFFICER" },
   "note.view": { atLeast: "OFFICER" },
   "note.write": { atLeast: "OFFICER" },
   // Staging only (ghosts.ts checks ghostsAllowed first): ghost test raiders.
@@ -168,8 +176,10 @@ export const AGENT_REFUSED: readonly Action[] = [
   "freelancer.manage",
   // Who's on a team, and Undo of it, stays with a person (feature 4).
   "roster.manage",
-  // Calling out of a night, or coming back in, is a person's own choice (piece 6).
+  // Calling out of a night, or coming back in, is a person's own choice (piece 6),
+  // and an officer doing it for them stays with a person.
   "signup.own",
+  "attendance.manage",
   // Asking to join, or taking it back, is a person's own choice (E3).
   "join.request",
   "join.withdraw",
@@ -363,8 +373,9 @@ async function refuse(
     const guild = await prisma.guild.findUniqueOrThrow({ where: { id: guildId } });
     return guild.membersSeeAuditLog ? undefined : "audit-officers-only";
   }
-  if (rule === "teamMember") {
+  if (rule === "teamMember" || rule === "teamMemberOrOfficer") {
     if (target.teamId === undefined) return "no-team";
+    if (rule === "teamMemberOrOfficer" && rank(standing) >= rank("OFFICER")) return undefined;
     if (rank(standing) < rank("MEMBER")) return "not-member";
     const onTeam = await prisma.teamMember.findFirst({
       where: { teamId: target.teamId, personId: person.id, endedAt: null },

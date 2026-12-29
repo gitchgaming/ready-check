@@ -66,29 +66,64 @@ export async function setAttendance(directory: MemberDirectory, actor: Actor, in
   const person = actingPerson(actor);
   await authorize(directory, actor, "signup.own", { teamId: found.teamId });
   if (!person) throw new AttendanceRefused("not_on_team");
+  return change(actor, id, found.teamId, { personId: person.id }, input.out, false);
+}
+
+/**
+ * An officer calls someone out of a night, or back in (attendance.manage on
+ * the night's team). The place must be an active Raider or Trial place on
+ * that team. Unlike a raider, an officer can still change a night that has
+ * started (they're fixing the record); a cancelled night or one with no
+ * raids still can't be called out of. The audit row names the officer as
+ * actor and the person as subject.
+ */
+export async function setAttendanceFor(
+  directory: MemberDirectory,
+  actor: Actor,
+  input: { raidNightId: unknown; teamMemberId: unknown; out: boolean },
+): Promise<AttendanceResult> {
+  const id = asUuid(input.raidNightId);
+  const found = await prisma.raidNight.findUnique({ where: { id }, select: { teamId: true } });
+  if (!found) throw new AttendanceRefused("not_found");
+  const teamMemberId = asUuid(input.teamMemberId);
+  await authorize(directory, actor, "attendance.manage", { teamId: found.teamId, teamMemberId });
+  const place = await prisma.teamMember.findUnique({ where: { id: teamMemberId }, select: { personId: true, teamId: true } });
+  if (!place || place.teamId !== found.teamId) throw new AttendanceRefused("not_on_team");
+  return change(actor, id, found.teamId, { personId: place.personId, teamMemberId }, input.out === true, true);
+}
+
+async function change(
+  actor: Actor,
+  id: string,
+  teamId: string,
+  who: { personId: string; teamMemberId?: string },
+  wanted: boolean | "toggle",
+  byOfficer: boolean,
+): Promise<AttendanceResult> {
   return audited(actor, async (tx) => {
-    const team = await lockTeamShare(tx, found.teamId);
-    await lockPersonCharacters(tx, person.id);
+    const team = await lockTeamShare(tx, teamId);
+    await lockPersonCharacters(tx, who.personId);
     const rows = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "RaidNight" WHERE "id" = ${id}::uuid FOR SHARE`;
     if (rows.length === 0) throw new AttendanceRefused("not_found");
     const night = await tx.raidNight.findUniqueOrThrow({ where: { id }, include: { raids: { where: { removedAt: null, cancelledAt: null } } } });
     if (night.removedAt) throw new AttendanceRefused("not_found");
-    const place = await placeOf(tx, team.id, person.id);
-    if (!place) throw new AttendanceRefused("not_on_team");
+    const place = await placeOf(tx, team.id, who.personId);
+    if (!place || (who.teamMemberId && place.id !== who.teamMemberId)) throw new AttendanceRefused("not_on_team");
     const live = await tx.callOut.findFirst({ where: { raidNightId: id, teamMemberId: place.id, endedAt: null } });
-    const out = input.out === "toggle" ? !live : input.out === true;
+    const out = wanted === "toggle" ? !live : wanted;
     const result = (changed: boolean): AttendanceResult => ({ nightId: id, teamId: team.id, teamName: team.name, startsAt: night.startsAt, out, changed });
     if (Boolean(live) === out) throw new NothingToChange(result(false));
-    if (night.startsAt <= new Date()) throw new AttendanceRefused("started");
-    // Coming back in is always allowed before the night starts; calling out needs something to miss.
+    if (!byOfficer && night.startsAt <= new Date()) throw new AttendanceRefused("started");
+    // Coming back in is always allowed; calling out needs something to miss.
     if (out && night.cancelledAt) throw new AttendanceRefused("cancelled");
     if (out && night.raids.length === 0) throw new AttendanceRefused("no_raids");
+    const by = byOfficer ? { byOfficer: true } : undefined;
     if (out) {
-      const row = await tx.callOut.create({ data: { guildId: team.guildId, teamId: team.id, raidNightId: id, teamMemberId: place.id, personId: person.id } });
-      return { result: result(true), entry: { action: "attendance.out", guildId: team.guildId, teamId: team.id, subjectIds: [person.id], targetIds: [id, row.id] } };
+      const row = await tx.callOut.create({ data: { guildId: team.guildId, teamId: team.id, raidNightId: id, teamMemberId: place.id, personId: who.personId } });
+      return { result: result(true), entry: { action: "attendance.out", guildId: team.guildId, teamId: team.id, subjectIds: [who.personId], targetIds: [id, row.id], change: by } };
     }
     await tx.callOut.update({ where: { id: live!.id }, data: { endedAt: new Date() } });
-    return { result: result(true), entry: { action: "attendance.in", guildId: team.guildId, teamId: team.id, subjectIds: [person.id], targetIds: [id, live!.id] } };
+    return { result: result(true), entry: { action: "attendance.in", guildId: team.guildId, teamId: team.id, subjectIds: [who.personId], targetIds: [id, live!.id], change: by } };
   });
 }
 
