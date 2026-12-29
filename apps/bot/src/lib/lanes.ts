@@ -152,3 +152,35 @@ async function copyByTemplate(
     }
   }
 }
+
+/**
+ * Staging only: empties staging's database (and the branch lane's copy) once
+ * for each new value of WIPE_STAGING_DATA, so the owner can try setting up from
+ * nothing. The value is remembered as the staging database's comment, so a
+ * restart or a later deploy with the same value never wipes again. Refuses
+ * anywhere but a Railway environment named "staging" with lanes on. Returns a
+ * note for the boot log, or null when there's nothing to do.
+ */
+export async function wipeStagingOnce(stagingUrl: string, env: NodeJS.ProcessEnv = process.env): Promise<string | null> {
+  const nonce = env.WIPE_STAGING_DATA?.trim();
+  if (!nonce) return null;
+  if (!lanesEnabled(env) || env.RAILWAY_ENVIRONMENT_NAME !== "staging") {
+    throw new Error("WIPE_STAGING_DATA is set outside staging. Unset it: only staging's data may be wiped.");
+  }
+  const staging = databaseName(stagingUrl);
+  const branch = databaseName(branchDatabaseUrl(stagingUrl));
+  const mark = `wiped:${nonce}`;
+  const id = pg.escapeIdentifier;
+  return withClient(maintenanceUrl(stagingUrl), async (server) => {
+    const { rows } = await server.query<{ comment: string | null }>(
+      "SELECT shobj_description(oid, 'pg_database') AS comment FROM pg_database WHERE datname = $1",
+      [staging],
+    );
+    if (rows[0]?.comment === mark) return null;
+    await server.query(`DROP DATABASE IF EXISTS ${id(branch)} WITH (FORCE)`);
+    await server.query(`DROP DATABASE IF EXISTS ${id(staging)} WITH (FORCE)`);
+    await server.query(`CREATE DATABASE ${id(staging)}`);
+    await server.query(`COMMENT ON DATABASE ${id(staging)} IS ${pg.escapeLiteral(mark)}`);
+    return `wiped ${staging} and ${branch} (WIPE_STAGING_DATA=${nonce}); they start empty`;
+  });
+}

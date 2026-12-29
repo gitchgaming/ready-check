@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { branchDatabaseUrl, prepareBranchDb } from "../../src/lib/lanes.js";
+import { branchDatabaseUrl, prepareBranchDb, wipeStagingOnce } from "../../src/lib/lanes.js";
 import { FILE_DB_PREFIX, TEMPLATE_DB, databaseUrl, dropDatabase, withServer } from "../../../../test/testDatabase.js";
 
 // A "staging" database of this test's own, copied from the migrated template,
@@ -124,5 +124,36 @@ describe("prepareBranchDb", () => {
     } finally {
       await lingering.end();
     }
+  });
+});
+
+describe("wipeStagingOnce", () => {
+  const env = (nonce?: string, name = "staging") => ({ DEPLOY_LANES: "1", RAILWAY_ENVIRONMENT_NAME: name, WIPE_STAGING_DATA: nonce });
+  const tables = async (url: string) =>
+    (await query<{ n: string }>(url, "SELECT count(*)::text AS n FROM pg_tables WHERE schemaname = 'public'"))[0]!.n;
+
+  it("does nothing without a value", async () => {
+    expect(await wipeStagingOnce(stagingUrl, env())).toBeNull();
+    expect(await teams(stagingUrl)).toEqual(["Staging Team"]);
+  });
+
+  it("refuses outside staging, wiping nothing", async () => {
+    await expect(wipeStagingOnce(stagingUrl, env("a", "production"))).rejects.toThrow(/outside staging/);
+    await expect(wipeStagingOnce(stagingUrl, { ...env("a"), DEPLOY_LANES: undefined })).rejects.toThrow(/outside staging/);
+    expect(await teams(stagingUrl)).toEqual(["Staging Team"]);
+  });
+
+  it("empties staging's database and the branch copy once per value", async () => {
+    await prepareBranchDb(stagingUrl, MIGRATIONS, "dep-1");
+    expect(await wipeStagingOnce(stagingUrl, env("first"))).toMatch(/wiped/);
+    expect(await tables(stagingUrl)).toBe("0");
+    expect(await withServer(async (s) => (await s.query("SELECT 1 FROM pg_database WHERE datname = $1", [`${staging}_branch`])).rowCount)).toBe(0);
+
+    // Set up again; the same value never wipes twice, a new one does.
+    await query(stagingUrl, "CREATE TABLE kept (x int)");
+    expect(await wipeStagingOnce(stagingUrl, env("first"))).toBeNull();
+    expect(await tables(stagingUrl)).toBe("1");
+    expect(await wipeStagingOnce(stagingUrl, env("second"))).toMatch(/wiped/);
+    expect(await tables(stagingUrl)).toBe("0");
   });
 });

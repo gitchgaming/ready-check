@@ -174,6 +174,18 @@ test data. Production doesn't set `DEPLOY_LANES` and always uses its
 Migrations don't roll back. Before rolling back past a release that added a
 migration, check that the older code works with the newer schema.
 
+### Starting staging from nothing
+
+To try setting up a guild from scratch, set `WIPE_STAGING_DATA` on staging's
+`ready-check` service to a new value (a date will do) and deploy either lane.
+At boot, before anything else, `prepare-db` drops staging's database and the
+branch lane's copy and creates staging's empty (`wipeStagingOnce` in
+`apps/bot/src/lib/lanes.ts`); migrations then build it up again. The value is
+kept as the database's comment, so a restart or later deploy with the same
+value never wipes again; leave it set or remove it. It refuses to start
+anywhere but staging with lanes on. Earlier backups stay in staging's bucket.
+Discord isn't touched: old bot posts stay in the test server's channels.
+
 ### Ghost test raiders (staging only)
 
 Ghosts are pretend players for trying views at full size (C6,

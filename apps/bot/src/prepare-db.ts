@@ -5,6 +5,7 @@ import {
   lanesEnabled,
   prepareBranchDb,
   readDeployInfo,
+  wipeStagingOnce,
 } from "./lib/lanes.js";
 import { redactUrl } from "./lib/postgres.js";
 
@@ -21,6 +22,9 @@ async function main() {
     process.stdout.write(url);
     return;
   }
+
+  const wiped = await wipeStagingOnce(url);
+  if (wiped) console.error(`Staging: ${wiped}`);
 
   const info = readDeployInfo();
   const label = deployLabel(process.env, info);
