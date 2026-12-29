@@ -114,6 +114,10 @@ model Guild {
   characterNotes  GuildCharacterNote[]
   nameClaims      CharacterNameClaim[]
   notices         PersonNotice[]
+  teamNights      TeamNight[]
+  teamRaids       TeamRaid[]
+  raidNights      RaidNight[]
+  raids           Raid[]
 
   @@unique([serverId, name])
 }
@@ -214,6 +218,10 @@ model Team {
   members          TeamMember[]
   rosterCharacters RosterCharacter[]
   freelancerTeams  GuildFreelancerTeam[]
+  weeklyNights     TeamNight[]
+  weeklyRaids      TeamRaid[]
+  raidNights       RaidNight[]
+  raids            Raid[]
 
   // Live teams' names are unique per guild ignoring capitals, even in a race.
   @@unique([guildId, nameKey], map: "team_name_key", where: raw("\"removedAt\" IS NULL"))
@@ -574,4 +582,131 @@ model PersonNotice {
 
   @@index([personId, sentAt])
   @@index([auditLogId])
+}
+
+// ---------------------------------------------------------------- raid nights (piece 4)
+// The contract is /mnt/project-files/rework/raid-nights-contract.md. Who made,
+// cancelled or removed a row is in the audit log, not here.
+
+// Why a night or raid was removed, so history needs no free text.
+// Rule raid_removed_reason: removedReason is set exactly when removedAt is.
+enum RaidRemovedReason {
+  // An officer removed a one-off.
+  REMOVED
+  // Its weekly night or weekly raid was removed before it started.
+  WEEKLY_REMOVED
+}
+
+// A team's weekly night: a weekday and a time in the guild's timezone.
+// Rule team_night_time: weekday is 1–7 (1 = Monday), hour 0–23, minute 0–59.
+model TeamNight {
+  id        String    @id @default(uuid()) @db.Uuid
+  guildId   String    @db.Uuid
+  teamId    String    @db.Uuid
+  weekday   Int
+  hour      Int
+  minute    Int
+  createdAt DateTime  @default(now())
+  removedAt DateTime?
+  // Goes up in every write to the row (core only).
+  version   Int       @default(1)
+
+  guild  Guild       @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  team   Team        @relation(fields: [teamId, guildId], references: [id, guildId], onDelete: Cascade)
+  raids  TeamRaid[]
+  nights RaidNight[]
+
+  @@unique([teamId, weekday, hour, minute], map: "team_night_live_key", where: raw("\"removedAt\" IS NULL"))
+  @@unique([id, teamId])
+  @@index([teamId])
+}
+
+// A weekly raid: one instance at one size that runs on a weekly night by default.
+// instance is a code from core's raidInstances.ts (no enum, so a new
+// instance needs no migration). Rule raid_size: size is 10, 20 or 40.
+model TeamRaid {
+  id          String    @id @default(uuid()) @db.Uuid
+  guildId     String    @db.Uuid
+  teamId      String    @db.Uuid
+  teamNightId String    @db.Uuid
+  instance    String
+  size        Int
+  createdAt   DateTime  @default(now())
+  removedAt   DateTime?
+  version     Int       @default(1)
+
+  guild Guild     @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  team  Team      @relation(fields: [teamId, guildId], references: [id, guildId], onDelete: Cascade)
+  // Same team: a weekly raid's default night is one of its own team's.
+  night TeamNight @relation(fields: [teamNightId, teamId], references: [id, teamId], onDelete: Cascade)
+  raids Raid[]
+
+  @@unique([id, teamId])
+  @@index([teamId])
+  @@index([teamNightId])
+}
+
+// A dated night a team raids. teamNightId null means a one-off. date is the
+// local calendar date in the guild's timezone; startsAt is the moment.
+// weekStart is the weekly reset at or before startsAt (the lockout week),
+// set when the night is made.
+// The sync makes each weekly night's date once, ever: (teamNightId, date) is
+// unique over every row, removed ones included.
+model RaidNight {
+  id            String             @id @default(uuid()) @db.Uuid
+  guildId       String             @db.Uuid
+  teamId        String             @db.Uuid
+  teamNightId   String?            @db.Uuid
+  date          DateTime           @db.Date
+  startsAt      DateTime
+  weekStart     DateTime
+  createdAt     DateTime           @default(now())
+  cancelledAt   DateTime?
+  removedAt     DateTime?
+  removedReason RaidRemovedReason?
+  version       Int                @default(1)
+
+  guild  Guild      @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  team   Team       @relation(fields: [teamId, guildId], references: [id, guildId], onDelete: Cascade)
+  weekly TeamNight? @relation(fields: [teamNightId, teamId], references: [id, teamId], onDelete: Cascade)
+  raids  Raid[]     @relation("raidNight")
+  // The targets of Raid's same-team and same-week links.
+  inWeek Raid[]     @relation("raidWeek")
+
+  @@unique([teamNightId, date])
+  @@unique([teamId, startsAt], map: "raid_night_live_key", where: raw("\"removedAt\" IS NULL"))
+  @@unique([id, teamId])
+  @@unique([id, weekStart])
+  @@index([teamId, startsAt])
+}
+
+// One raid on a dated night. teamRaidId null means a one-off. The sync makes
+// each weekly raid once a lockout week, ever: (teamRaidId, weekStart) is
+// unique over every row. A raid can only move to a night of its own team in
+// its own lockout week: (raidNightId, teamId) and (raidNightId, weekStart)
+// both point at the night. Rule raid_size: size is 10, 20 or 40.
+model Raid {
+  id            String             @id @default(uuid()) @db.Uuid
+  guildId       String             @db.Uuid
+  teamId        String             @db.Uuid
+  raidNightId   String             @db.Uuid
+  teamRaidId    String?            @db.Uuid
+  instance      String
+  size          Int
+  weekStart     DateTime
+  createdAt     DateTime           @default(now())
+  cancelledAt   DateTime?
+  removedAt     DateTime?
+  removedReason RaidRemovedReason?
+  version       Int                @default(1)
+
+  guild  Guild     @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  team   Team      @relation(fields: [teamId, guildId], references: [id, guildId], onDelete: Cascade)
+  night  RaidNight @relation("raidNight", fields: [raidNightId, teamId], references: [id, teamId], onDelete: Cascade)
+  week   RaidNight @relation("raidWeek", fields: [raidNightId, weekStart], references: [id, weekStart], onDelete: Cascade)
+  weekly TeamRaid? @relation(fields: [teamRaidId, teamId], references: [id, teamId], onDelete: Cascade)
+
+  @@unique([teamRaidId, weekStart])
+  @@index([raidNightId])
+  @@index([teamId, weekStart])
 }
