@@ -459,6 +459,7 @@ function ApprovePanel({
   const free = current.place === "FREE_LANCER";
   const laterName = useId();
   const blockedId = useId();
+  const whichId = useId();
   const firstTeam = useRef<HTMLInputElement>(null);
   // Pick now or Decide later shows only when the guild has teams; the boxes only under Pick now.
   const showChoice = loaded && showsTeamChoice(ids);
@@ -547,6 +548,8 @@ function ApprovePanel({
               <Chip type="radio" name={laterName} checked={(current.mode === "later")} onChange={() => setPick(setMode(current, "later", ids))} label={T.decideLater} />
             </div>
             {showBoxes && (
+            <div role="group" aria-labelledby={whichId} className="mt-2 flex flex-col gap-2 border-l-2 border-zinc-700 pl-3">
+            <p id={whichId} className="text-sm text-zinc-400">{free ? T.whichTeams : T.whichTeam}</p>
             <div className="flex flex-wrap gap-2">
               {list.map((t, i) => (
                 <Chip
@@ -562,11 +565,12 @@ function ApprovePanel({
                 />
               ))}
             </div>
-            )}
-            {showBoxes && free && shownTeams.length === 1 && (
+            {free && shownTeams.length === 1 && (
               <p id={hintId} className="text-sm text-zinc-400">
                 {T.lastTeam}
               </p>
+            )}
+            </div>
             )}
           </fieldset>
         )}

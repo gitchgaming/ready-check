@@ -83,6 +83,9 @@ export const text = {
     /** Pick now or Decide later, the same two for every place. Change the words here only. */
     pickNow: "Pick now",
     decideLater: "Decide later",
+    /** Over the team boxes under Pick now, so they read as part of it. */
+    whichTeam: "Which team",
+    whichTeams: "Which teams",
     tbdLine: "Welcome in the guild now. The officers pick a team soon.",
     freelancerLaterLine: "Welcome in the guild now. They can't sign up for a team until an officer picks their teams.",
     pickATeam: "Pick a team, or choose Decide later.",
