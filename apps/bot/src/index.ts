@@ -15,6 +15,7 @@ import { readReleaseInfo, releaseLabel } from "./lib/release.js";
 import { ensureMembersCached, markMembersCached, membersCached, siteDirectory } from "./lib/memberDirectory.js";
 import { announceServerChanges } from "./lib/serverChanges.js";
 import { startJoinPosts, sweepJoinPosts } from "./lib/joinPosts.js";
+import { queueNotices, startPersonNotices } from "./lib/personNotices.js";
 import { siteUrl } from "@ready-check/web/config.js";
 import { allowedServerIdsFromEnv, logUnhandledRejections, startSite } from "@ready-check/web/start.js";
 
@@ -46,6 +47,7 @@ watchSiteAccess(client, { directory, allowedServerIds, endSessions: deleteSessio
 announceServerChanges(client, { allowedServerIds, isWarm: membersCached });
 // Join requests reach their guild's officer channel, and decisions the person (E4).
 startJoinPosts(client);
+startPersonNotices(client);
 // On a deploy, open pages are told the site is restarting (so they
 // reconnect calmly) before the process ends; never more than 3 seconds.
 process.once("SIGTERM", () => {
@@ -102,6 +104,8 @@ client.once(Events.ClientReady, async (readyClient) => {
       console.error(`Join post sweep failed: ${err instanceof Error ? err.name : typeof err}`),
     );
   }
+  // Changes to people's places whose DM a restart cut off (feature 4).
+  void queueNotices(readyClient);
   const logGuilds = () => console.log(describeGuilds(readyClient.guilds.cache.values()));
   logGuilds();
   setInterval(logGuilds, GUILD_LOG_INTERVAL_MS);

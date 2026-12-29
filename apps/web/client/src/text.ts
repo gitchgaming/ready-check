@@ -168,7 +168,7 @@ export const text = {
     place: { RAIDER: "Raider", TRIAL: "Trial" } as const,
     mainLabel: "Main",
     mainIs: (character: string) => `Main: ${character}`,
-    alsoCharacters: (names: string[]) => `Also ${names.join(", ")}`,
+    alsoCharacters: (names: string[] | string) => `Also ${Array.isArray(names) ? names.join(", ") : names}`,
     mainElsewhere: (character: string, team: string) => `${character} is the main on ${team}, so it isn't listed.`,
     keepFreelancing: "Keep freelancing for other teams",
     keepFreelancingLine: "On: they stay in every team's Freelancers too.",

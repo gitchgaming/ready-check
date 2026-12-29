@@ -105,6 +105,13 @@ export class MainElsewhere extends Error {
   }
 }
 
+/** A button's version no longer matches the place (feature 4): the view redraws from now. */
+export class StalePlace extends Error {
+  constructor() {
+    super("Their place changed since. Here it is now.");
+    this.name = "StalePlace";
+  }
+}
 export class InvalidReason extends Error {
   constructor() {
     super(`A reason is at most ${REASON_MAX} characters, with no hidden characters.`);
@@ -936,7 +943,7 @@ export async function setRosterCharacters(
 }
 
 /** Ends a place on a team, keeping it as history. Ending an ended place does nothing. */
-export async function endPlace(directory: MemberDirectory, actor: Actor, teamMemberId: string, options: { reason?: unknown } = {}): Promise<void> {
+export async function endPlace(directory: MemberDirectory, actor: Actor, teamMemberId: string, options: { reason?: unknown; version?: number } = {}): Promise<void> {
   const id = asUuid(teamMemberId);
   await authorize(directory, actor, "roster.manage", { teamMemberId: id });
   const reason = cleanReason(options.reason);
@@ -950,6 +957,7 @@ export async function endPlace(directory: MemberDirectory, actor: Actor, teamMem
       throw err;
     }
     const { place, team } = locked;
+    if (options.version !== undefined && place.version !== options.version) throw new StalePlace();
     const now = new Date();
     await tx.rosterCharacter.updateMany({ where: { teamMemberId: id, endedAt: null }, data: { endedAt: now } });
     await tx.teamMember.update({ where: { id }, data: { endedAt: now, endedById: by, endReason: "REMOVED_FROM_TEAM", version: { increment: 1 } } });

@@ -260,7 +260,9 @@ export function ManageRow({ guildId, guildName, place, name, onChange }: { guild
     e.preventDefault();
     setBusy(true);
     setRefusal(null);
-    const result = asFreelancer ? await removeFreelancer(guildId, place.guildFreelancerId!, reason.trim()) : await takeOff(guildId, place.teamMemberId!, reason.trim());
+    const result = asFreelancer
+      ? await removeFreelancer(guildId, place.guildFreelancerId!, place.version, reason.trim())
+      : await takeOff(guildId, place.teamMemberId!, place.version, reason.trim());
     setBusy(false);
     if (result.status === "ok") {
       onChange(

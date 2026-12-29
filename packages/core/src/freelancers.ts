@@ -176,7 +176,7 @@ export async function addFreelancer(directory: MemberDirectory, actor: Actor, in
 }
 
 /** Ends a guild Freelancer place (FREELANCER_ENDED), the reason only in AuditText. Ending an ended one does nothing. */
-export async function endFreelancer(directory: MemberDirectory, actor: Actor, guildFreelancerId: string, options: { reason?: unknown } = {}): Promise<void> {
+export async function endFreelancer(directory: MemberDirectory, actor: Actor, guildFreelancerId: string, options: { reason?: unknown; version?: number } = {}): Promise<void> {
   const id = asUuid(guildFreelancerId);
   await authorize(directory, actor, "freelancer.manage", { guildFreelancerId: id });
   const reason = cleanReason(options.reason);
@@ -188,6 +188,7 @@ export async function endFreelancer(directory: MemberDirectory, actor: Actor, gu
     await lockPersonCharacters(tx, first.personId);
     const row = await tx.guildFreelancer.findUniqueOrThrow({ where: { id } });
     if (row.endedAt) throw new NothingToChange(undefined);
+    if (options.version !== undefined && row.version !== options.version) throw new StaleFreelancer();
     const now = new Date();
     await tx.guildFreelancer.update({ where: { id }, data: { endedAt: now, endedById: by, endReason: "FREELANCER_ENDED", version: { increment: 1 } } });
     await endFreelancerTeamsInTx(tx, [id], by, now);

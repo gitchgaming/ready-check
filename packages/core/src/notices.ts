@@ -77,10 +77,10 @@ export async function noticesToDm(): Promise<NoticeToSend[]> {
   return draw(rows);
 }
 
-/** A person's notices still waiting, oldest first, for their next private reply. */
+/** A person's notices whose DM failed, oldest first, for their next private reply (one not yet tried goes by DM, so it never shows twice). */
 export async function noticesWaiting(personId: string): Promise<NoticeToSend[]> {
   const rows = await prisma.personNotice.findMany({
-    where: { personId, sentAt: null, cancelledAt: null, person: { isTest: false, forgottenAt: null } },
+    where: { personId, sentAt: null, cancelledAt: null, dmFailedAt: { not: null }, person: { isTest: false, forgottenAt: null } },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     take: 10,
     include,

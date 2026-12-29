@@ -123,14 +123,14 @@ export async function postChange(guildId: string, path: string, body: object): P
 
 export const addPlace = (guildId: string, teamId: string, body: { personId: string; type: "RAIDER" | "TRIAL"; mainId?: string; alsoFreelances?: boolean }) =>
   postChange(guildId, `/api/teams/${encodeURIComponent(teamId)}/places`, body);
-export const takeOff = (guildId: string, teamMemberId: string, reason: string) =>
-  postChange(guildId, `/api/places/${encodeURIComponent(teamMemberId)}/end`, reason ? { reason } : {});
+export const takeOff = (guildId: string, teamMemberId: string, version: number, reason: string) =>
+  postChange(guildId, `/api/places/${encodeURIComponent(teamMemberId)}/end`, { version, ...(reason ? { reason } : {}) });
 export const undoTakeOff = (guildId: string, teamMemberId: string, version: number) =>
   postChange(guildId, `/api/places/${encodeURIComponent(teamMemberId)}/restore`, { version });
 export const undoAddPlace = (guildId: string, teamMemberId: string, version: number) =>
   postChange(guildId, `/api/places/${encodeURIComponent(teamMemberId)}/undo-add`, { version });
 export const makeFreelancer = (guildId: string, personId: string) => postChange(guildId, `/api/guilds/${encodeURIComponent(guildId)}/freelancers`, { personId });
-export const removeFreelancer = (guildId: string, guildFreelancerId: string, reason: string) =>
-  postChange(guildId, `/api/freelancers/${encodeURIComponent(guildFreelancerId)}/end`, reason ? { reason } : {});
+export const removeFreelancer = (guildId: string, guildFreelancerId: string, version: number, reason: string) =>
+  postChange(guildId, `/api/freelancers/${encodeURIComponent(guildFreelancerId)}/end`, { version, ...(reason ? { reason } : {}) });
 export const undoRemoveFreelancer = (guildId: string, guildFreelancerId: string, version: number) =>
   postChange(guildId, `/api/freelancers/${encodeURIComponent(guildFreelancerId)}/restore`, { version });

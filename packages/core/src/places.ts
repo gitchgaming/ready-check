@@ -17,6 +17,7 @@ import {
   NotATrial,
   pickRestoredMain,
   PlaceEnded,
+  StalePlace,
   TeamRemoved,
 } from "./teams.js";
 import type { TeamMember, WowClass } from "./generated/prisma/client.js";
@@ -35,12 +36,7 @@ const NIL_UUID = "00000000-0000-0000-0000-000000000000";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const asUuid = (id: unknown): string => (typeof id === "string" && UUID.test(id) ? id.toLowerCase() : NIL_UUID);
 
-export class StalePlace extends Error {
-  constructor() {
-    super("Their place changed since. Here it is now.");
-    this.name = "StalePlace";
-  }
-}
+export { StalePlace } from "./teams.js";
 
 export class UndoExpired extends Error {
   constructor() {

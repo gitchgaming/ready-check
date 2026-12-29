@@ -124,7 +124,8 @@ export function manageRoutes(app: Hono): void {
       const { directory } = siteContext(c);
       const id = idParam(c, "teamMemberId");
       return refusing(c, async () => {
-        await endPlace(directory, actorFor(signedIn(c)), id, { reason: body.reason });
+        const version = versionOf(body.version);
+        await endPlace(directory, actorFor(signedIn(c)), id, { reason: body.reason, ...(version !== null ? { version } : {}) });
         const place = await prisma.teamMember.findUniqueOrThrow({ where: { id } });
         const answer: ChangeResponse = { id, version: place.version, at: (place.endedAt ?? new Date()).toISOString() };
         return c.json(answer);
@@ -223,7 +224,8 @@ export function manageRoutes(app: Hono): void {
       const { directory } = siteContext(c);
       const id = idParam(c, "guildFreelancerId");
       return refusing(c, async () => {
-        await endFreelancer(directory, actorFor(signedIn(c)), id, { reason: body.reason });
+        const version = versionOf(body.version);
+        await endFreelancer(directory, actorFor(signedIn(c)), id, { reason: body.reason, ...(version !== null ? { version } : {}) });
         const row = await prisma.guildFreelancer.findUniqueOrThrow({ where: { id } });
         const answer: ChangeResponse = { id, version: row.version, at: (row.endedAt ?? new Date()).toISOString() };
         return c.json(answer);
