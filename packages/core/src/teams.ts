@@ -88,6 +88,13 @@ export class CannotRemove extends Error {
   }
 }
 
+export class LastTeam extends Error {
+  constructor() {
+    super("This is the guild's only team. Rename it instead.");
+    this.name = "LastTeam";
+  }
+}
+
 export class InvalidPlaceType extends Error {
   constructor() {
     super("A place on a team is Raider or Trial.");
@@ -176,6 +183,21 @@ export async function lockTeam(tx: Tx, teamId: string, mode: "share" | "update")
   return tx.team.findUniqueOrThrow({ where: { id: teamId } });
 }
 
+/**
+ * The guild row, then the team: the order approveRequest and addToTeam use,
+ * so removing or restoring a team never deadlocks with them. A team's guild
+ * never changes, so it's read before the lock. While several teams is off,
+ * the guild row is held FOR NO KEY UPDATE, as createTeam holds it, so the
+ * one-team count can't race.
+ */
+async function lockGuildThenTeam(tx: Tx, teamId: string): Promise<Team> {
+  const known = await tx.team.findUnique({ where: { id: teamId }, select: { guildId: true } });
+  if (!known) throw new TeamRemoved();
+  if (featureOn("multipleTeams")) await lockGuildShare(tx, known.guildId);
+  else await tx.$queryRaw`SELECT "id" FROM "Guild" WHERE "id" = ${known.guildId}::uuid FOR NO KEY UPDATE`;
+  return lockTeam(tx, teamId, "update");
+}
+
 /** Locks every person in sorted order, so two multi-person locks never deadlock. */
 async function lockPeople(tx: Tx, personIds: Iterable<string>): Promise<void> {
   for (const id of [...new Set(personIds)].sort()) await lockPersonCharacters(tx, id);
@@ -254,8 +276,10 @@ export async function removeTeam(directory: MemberDirectory, actor: Actor, teamI
   await authorize(directory, actor, "team.remove", { teamId: id });
   const by = actorPersonId(actor);
   return audited(actor, async (tx) => {
-    const team = await lockTeam(tx, id, "update");
+    const team = await lockGuildThenTeam(tx, id);
     if (team.removedAt) throw new NothingToChange({ places: 0 });
+    // While several teams is off, the guild's one team stays: rename it instead.
+    if (!featureOn("multipleTeams") && (await tx.team.count({ where: { guildId: team.guildId, removedAt: null } })) <= 1) throw new LastTeam();
     const places = await tx.teamMember.findMany({ where: { teamId: id, endedAt: null }, select: { id: true, personId: true } });
     const chosenBy = await tx.guildFreelancerTeam.findMany({ where: { teamId: id, endedAt: null }, select: { freelancer: { select: { personId: true } } } });
     await lockPeople(tx, [...places.map((p) => p.personId), ...chosenBy.map((c) => c.freelancer.personId)]);
@@ -343,10 +367,9 @@ export async function restoreTeam(directory: MemberDirectory, actor: Actor, team
   await authorize(directory, actor, "team.remove", { teamId: id });
   const nothing: RestoreResult = { restored: 0, skipped: 0, switched: [], noFreeCharacter: [] };
   return audited(actor, async (tx) => {
-    const team = await lockTeam(tx, id, "update");
+    const team = await lockGuildThenTeam(tx, id);
     if (!team.removedAt) throw new NothingToChange(nothing);
     if (!featureOn("multipleTeams")) {
-      await tx.$queryRaw`SELECT "id" FROM "Guild" WHERE "id" = ${team.guildId}::uuid FOR NO KEY UPDATE`;
       if ((await tx.team.count({ where: { guildId: team.guildId, removedAt: null } })) > 0) throw new FeatureOff("multipleTeams");
     }
     if (!(await nameIsFree(tx, team.guildId, team.nameKey))) throw new TeamNameTaken();
@@ -399,6 +422,8 @@ export async function restoreTeam(directory: MemberDirectory, actor: Actor, team
         continue;
       }
       await tx.teamMember.update({ where: { id: place.id }, data: { endedAt: null, endedById: null, endReason: null, version: { increment: 1 } } });
+      // Alts come back even while alts are switched off: what already exists
+      // keeps working, and the switch only refuses making new ones.
       for (const r of rows) {
         await tx.rosterCharacter.update({ where: { id: r.id }, data: { endedAt: null, isMain: r === mainRow } });
       }

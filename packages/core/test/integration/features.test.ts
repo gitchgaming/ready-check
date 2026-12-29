@@ -8,7 +8,7 @@ import { FeatureOff, readFeatures, setFeatures } from "@ready-check/core/feature
 import { ensureOneTeams, featureLines } from "@ready-check/core/featureChecks.js";
 import { approveRequest, decisionRefusal, requestToJoin, resetJoinAttempts } from "@ready-check/core/joins.js";
 import { addFreelancer, endFreelancer, restoreFreelancer } from "@ready-check/core/freelancers.js";
-import { addToTeam, createTeam, removeTeam, restoreTeam, setRosterCharacters } from "@ready-check/core/teams.js";
+import { addToTeam, createTeam, LastTeam, removeTeam, restoreTeam, setRosterCharacters } from "@ready-check/core/teams.js";
 import { createCharacter } from "@ready-check/core/characters.js";
 import { createGuild } from "@ready-check/core/guilds.js";
 import { placeRefusal } from "@ready-check/core/places.js";
@@ -86,11 +86,39 @@ describe("several teams off", () => {
   it("lets a guild make its first team, refuses a second, and a restore while another is live", async () => {
     const first = await createTeam(directory, as(p.officer), { guildId: guild.id, name: "Main Raid" });
     await expect(createTeam(directory, as(p.officer), { guildId: guild.id, name: "Alt Raid" })).rejects.toBeInstanceOf(FeatureOff);
-    await removeTeam(directory, as(p.officer), first.id);
-    // With the first removed, a new one may be made; bringing the first back would make two.
+    // The one team can't be removed: officers rename it instead.
+    await expect(removeTeam(directory, as(p.officer), first.id)).rejects.toBeInstanceOf(LastTeam);
+    // A guild that had two before the switch: removing one leaves one, and bringing it back would make two.
+    setFeatures({ multipleTeams: true });
     await createTeam(directory, as(p.officer), { guildId: guild.id, name: "Alt Raid" });
+    setFeatures({ multipleTeams: false });
+    await removeTeam(directory, as(p.officer), first.id);
     await expect(restoreTeam(directory, as(p.officer), first.id)).rejects.toBeInstanceOf(FeatureOff);
     expect(await prisma.team.count({ where: { guildId: guild.id, removedAt: null } })).toBe(1);
+  });
+
+  it("restoring a team while someone is approved onto it never deadlocks", async () => {
+    for (const [i, first] of ["Ana", "Bex", "Cyn", "Dov", "Eri"].entries()) {
+      const g = guild;
+      const person = await makePerson({ discordId: `93000000000000000${i}`, displayName: first });
+      directory.join(SERVER, person.discordId);
+      await makeCharacter(person, { firstName: first, lastName: "Racer" });
+      setFeatures({ multipleTeams: true });
+      const team = await createTeam(directory, as(p.officer), { guildId: g.id, name: `Raid ${first}` });
+      await requestToJoin(directory, as(person), { guildId: g.id, fromServerId: SERVER, commitment: "EVERY_RAID" });
+      await removeTeam(directory, as(p.officer), team.id);
+      setFeatures({ multipleTeams: false });
+      const row = await prisma.guildMember.findFirstOrThrow({ where: { personId: person.id } });
+      const [restore, approve] = await Promise.allSettled([
+        restoreTeam(directory, as(p.officer), team.id),
+        approveRequest(directory, as(p.officer), { memberId: row.id, requestedAt: row.requestedAt.getTime(), type: "TRIAL", teamId: team.id } as never),
+      ]);
+      expect(restore.status).toBe("fulfilled");
+      // Approve either waited for the restore and placed them, or came first and found the team removed.
+      if (approve.status === "rejected") expect((await decisionRefusal(approve.reason))?.code).toBe("team_removed");
+      setFeatures({ multipleTeams: true });
+      await removeTeam(directory, as(p.officer), team.id);
+    }
   });
 
   it("two racing creates make one team", async () => {

@@ -409,15 +409,20 @@ Vite 8 with Tailwind 4, in the bot's own process.
 - **Switches** (`features.ts`, the first release's "Starting small"):
   Freelancers, several guilds in a server, several teams in a guild and alts,
   each a deployment variable (`FEATURE_FREELANCERS`, `FEATURE_MULTIPLE_GUILDS`,
-  `FEATURE_MULTIPLE_TEAMS`, `FEATURE_ALTS`; "1" or "true"), read once at boot;
-  missing means off. Off, core refuses what would make a new one
+  `FEATURE_MULTIPLE_TEAMS`, `FEATURE_ALTS`; "1" or "true"), read once at boot,
+  so changing one needs a restart; missing means off. Off, core refuses what would make a new one
   (`FeatureOff`, code `feature_off`, worded the same on both doors), and both
   doors hide it (the site reads them from `/api/session`'s `features`,
   `siteFeatures()`). Once on, a switch stays on, so turning one off over data
   that has it is only a boot warning (`featureChecks.ts`), never a stop.
   Tests and the browser tests run with all four on (`vitest.config.ts`,
   `playwright.config.ts`); each switch's own tests turn it off with
-  `setFeatures`.
+  `setFeatures`. Any new way to make someone a Freelancer calls
+  `requireFeature("freelancers")` in core (Change type included); the
+  session's `features` is for screens only. While several teams is off, the
+  guild's one team can't be removed (`LastTeam`; rename it instead), and
+  removing or restoring a team locks the guild row before the team, as
+  Approve does.
 - **Characters** (E1, `characters.ts`). Every Forever character has a first
   and a last name, 2 to 12 letters each from `NAME_LETTERS` (A–Z, Latin-1
   and Latin Extended-A letters, minus look-alikes), stored as the game

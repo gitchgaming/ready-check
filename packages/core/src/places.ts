@@ -193,7 +193,9 @@ export async function restorePlace(directory: MemberDirectory, actor: Actor, tea
         throw new CannotUndo("no_character");
       }
       const restored = await tx.teamMember.update({ where: { id }, data: { endedAt: null, endedById: null, endReason: null, version: { increment: 1 } } });
-      // The main first, so the one-main indexes never see two.
+      // The main first, so the one-main indexes never see two. Alts come back
+      // even while alts are switched off: what already exists keeps working,
+      // and the switch only refuses making new ones.
       for (const r of [...rows].sort((a, b) => Number(b === mainRow) - Number(a === mainRow))) {
         await tx.rosterCharacter.update({ where: { id: r.id }, data: { endedAt: null, isMain: r === mainRow } });
       }
@@ -251,6 +253,8 @@ export async function undoAdd(directory: MemberDirectory, actor: Actor, teamMemb
       await tx.rosterCharacter.updateMany({ where: { teamMemberId: id, endedAt: null }, data: { endedAt: now } });
       await tx.teamMember.update({ where: { id }, data: { endedAt: now, endedById: by, endReason: "ADD_UNDONE", version: { increment: 1 } } });
       let restoredFreelancerId: string | undefined;
+      // The Freelancer place the Add ended comes back even while Freelancers
+      // are switched off: undoing restores what existed, it makes nothing new.
       if (oldGuildPlace && !(await activeFreelancer(tx, guildId, first.personId)) && (await stillApproved(tx, guildId, first.personId))) {
         const limit = oldGuildPlace.limited ? { limited: true as const, teamIds: oldTeams.filter((t) => live.has(t)).sort() } : { limited: false as const };
         const { row } = await startFreelancerInTx(tx, guildId, first.personId, by, now, limit);
