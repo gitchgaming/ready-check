@@ -35,6 +35,7 @@ test("QA: a Trial's team removed just before Approve: not approved with Team to 
   const card = cards(page).first();
   await card.getByRole("button", { name: /^Approve / }).click();
   await card.getByRole("group", { name: "Place" }).getByRole("radio", { name: "Trial" }).check();
+  await card.getByRole("radio", { name: "Pick now" }).check();
   await card.getByRole("group", { name: "Teams" }).getByRole("radio", { name: "Alt Raid" }).check();
   const sent: unknown[] = [];
   page.on("request", (r) => {

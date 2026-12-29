@@ -330,6 +330,13 @@ model GuildFreelancer {
   // Limited to the teams in GuildFreelancerTeam (the team limit). False means
   // any team, with no active team rows: core keeps that rule.
   limited   Boolean         @default(false)
+  // When an officer last set the limit (approve, Pick their teams). Restoring
+  // a team revives its row only when the limit is no newer than the removal,
+  // so a later pick is never undone. Null: never set since this column came.
+  limitSetAt DateTime?
+  // Goes up in the same update as every write to this row or its team rows
+  // (core only, never @updatedAt), so a stale press is refused.
+  version   Int             @default(1)
 
   guild   Guild                 @relation(fields: [guildId], references: [id], onDelete: Cascade)
   person  Person                @relation("freelancer", fields: [personId], references: [id])

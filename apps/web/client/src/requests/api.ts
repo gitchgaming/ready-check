@@ -64,8 +64,8 @@ async function decide<T>(guildId: string, memberId: string, action: "approve" | 
   return { status: "ok", data: json as T };
 }
 
-/** A Raider or Trial's team (null: Team to be decided), or a Freelancer's teams ("all" or the ids selected). */
-export const approve = (guildId: string, r: RequestCard, type: PlaceType, where: { teamId: string | null } | { teams: "all" | string[] }) =>
+/** A Raider or Trial's team (null: decided later), or a Freelancer's teams ("all", "later" or the ids selected). */
+export const approve = (guildId: string, r: RequestCard, type: PlaceType, where: { teamId: string | null } | { teams: "all" | "later" | string[] }) =>
   decide<Approved>(guildId, r.memberId, "approve", { requestedAt: r.requestedAtMs, type, ...where });
 export const decline = (guildId: string, r: RequestCard, reason: string, askAgain: "week" | "now") =>
   decide<Declined>(guildId, r.memberId, "decline", { requestedAt: r.requestedAtMs, reason, askAgain });

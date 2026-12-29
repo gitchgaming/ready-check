@@ -205,7 +205,8 @@ describe("QA: teams changing while the picker is open", () => {
     setup();
     const alt = await makeForeverTeam(guild, { name: "Alt Raid" });
     await ask({ commitment: "WHEN_FREE" });
-    const view = await tap(await picker(), "Alt Raid");
+    // Choosing Pick now themselves keeps it when the place changes (UX: until then a place switch starts afresh).
+    const view = await tap(await tap(await picker(), "Pick now"), "Alt Raid");
     await prisma.team.update({ where: { id: team.id }, data: { name: "Core Raid", nameKey: "core raid" } });
     const redrawn = await tap(view, "Raider");
     expect(payloadText(redrawn)).not.toContain("picks were reset");
@@ -219,7 +220,7 @@ describe("QA: teams changing while the picker is open", () => {
     setup();
     await makeForeverTeam(guild, { name: "Alt Raid" });
     await ask();
-    const view = await tap(await picker(), "Main Raid");
+    const view = await tap(await tap(await picker(), "Pick now"), "Main Raid");
     await prisma.team.update({ where: { id: team.id }, data: { removedAt: new Date() } });
     const after = await tap(view, "Approve");
     expect(payloadText(after)).toContain("picks were reset");
@@ -239,11 +240,13 @@ describe("QA: 0, 1, 20 and 21 teams", () => {
     expect((await freelancerRow()).limited).toBe(false);
   });
 
-  it("0 teams: a Raider or Trial has only Team to be decided", async () => {
+  it("0 teams: a Raider or Trial has no Teams choice, and waits for a team", async () => {
     await prisma.team.update({ where: { id: team.id }, data: { removedAt: new Date() } });
     setup();
     await ask();
-    expect(labels(await picker())).toEqual(["Raider", "✓ Trial", "Freelancer", "✓ Team to be decided", "Approve", "Cancel"]);
+    const view = await picker();
+    expect(labels(view)).toEqual(["Raider", "✓ Trial", "Freelancer", "Approve", "Cancel"]);
+    expect(payloadText(view)).toContain("The officers pick a team soon.");
   });
 
   it("1 team: a Freelancer's only team is selected and can't be unselected", async () => {
@@ -268,7 +271,7 @@ describe("QA: 0, 1, 20 and 21 teams", () => {
     expect(await limitTeams()).toEqual([team.id]);
   });
 
-  it("21 teams: a Freelancer is any team, a Raider Team to be decided", async () => {
+  it("21 teams: a Freelancer on Pick now is any team", async () => {
     setup();
     await teams(21);
     await ask({ commitment: "WHEN_FREE" });

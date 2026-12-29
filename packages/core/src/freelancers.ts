@@ -26,8 +26,12 @@ export class AlreadyFreelancer extends Error {
  * exactly when every team its form showed comes back checked, and when the
  * guild had no teams to show; never from an empty or failed list.
  */
-export type FreelancerTeamsChoice = "all" | string[];
-export type FreelancerLimit = { limited: false } | { limited: true; teamIds: string[] };
+export type FreelancerTeamsChoice = "all" | "later" | string[];
+/**
+ * `later` (Decide later) is limited with no teams: in the guild, but on no
+ * team's Freelancers until an officer picks their teams. Never any team.
+ */
+export type FreelancerLimit = { limited: false } | { limited: true; teamIds: string[]; later?: true };
 
 /** Far above any real guild's team count; ids beyond it are refused, after duplicates are removed. */
 export const TEAMS_MAX = 200;
@@ -47,6 +51,7 @@ async function lockGuildShare(tx: Tx, guildId: string): Promise<void> {
  */
 export function readFreelancerChoice(choice: unknown): FreelancerLimit {
   if (choice === "all") return { limited: false };
+  if (choice === "later") return { limited: true, teamIds: [], later: true };
   if (!Array.isArray(choice)) throw new InvalidPlaceType();
   const ids = [...new Set(choice.map(asUuid))].sort();
   if (ids.length > TEAMS_MAX) throw new InvalidPlaceType();
@@ -61,6 +66,12 @@ export function readFreelancerChoice(choice: unknown): FreelancerLimit {
  */
 export async function lockFreelancerChoiceInTx(tx: Tx, guildId: string, limit: FreelancerLimit): Promise<FreelancerLimit> {
   if (!limit.limited) return limit;
+  if (limit.later) {
+    // Decide later needs a team to decide on: in a guild with none, both doors send "all", so this is a race.
+    const any = await tx.team.findFirst({ where: { guildId, removedAt: null }, select: { id: true } });
+    if (!any) throw new TeamRemoved();
+    return limit;
+  }
   if (limit.teamIds.length === 0) throw new TeamRemoved();
   const rows = await tx.$queryRaw<{ id: string }[]>`
     SELECT "id" FROM "Team" WHERE "id" = ANY(${limit.teamIds}::uuid[]) AND "guildId" = ${guildId}::uuid AND "removedAt" IS NULL
@@ -72,10 +83,10 @@ export async function lockFreelancerChoiceInTx(tx: Tx, guildId: string, limit: F
 /** With the locks held: writes a new Freelancer row's limit. */
 async function writeLimitInTx(tx: Tx, row: GuildFreelancer, limit: FreelancerLimit, by: string | null, now: Date): Promise<GuildFreelancer> {
   if (!limit.limited) return row;
-  await tx.guildFreelancerTeam.createMany({
+  if (limit.teamIds.length > 0) await tx.guildFreelancerTeam.createMany({
     data: limit.teamIds.map((teamId) => ({ guildId: row.guildId, guildFreelancerId: row.id, teamId, addedById: by, addedAt: now })),
   });
-  return tx.guildFreelancer.update({ where: { id: row.id }, data: { limited: true } });
+  return tx.guildFreelancer.update({ where: { id: row.id }, data: { limited: true, limitSetAt: now } });
 }
 
 /**
@@ -94,7 +105,7 @@ export async function applyLimitInTx(tx: Tx, row: GuildFreelancer, limit: Freela
   if (add.length > 0) {
     await tx.guildFreelancerTeam.createMany({ data: add.map((teamId) => ({ guildId: row.guildId, guildFreelancerId: row.id, teamId, addedById: by, addedAt: now })) });
   }
-  return row.limited === limit.limited ? row : tx.guildFreelancer.update({ where: { id: row.id }, data: { limited: limit.limited } });
+  return tx.guildFreelancer.update({ where: { id: row.id }, data: { limited: limit.limited, limitSetAt: now, version: { increment: 1 } } });
 }
 
 /** With the person's lock held: ends a Freelancer row's chosen teams, as its place ends. */
@@ -126,7 +137,7 @@ export async function startFreelancerInTx(
 ): Promise<{ row: GuildFreelancer; started: boolean }> {
   const existing = await activeFreelancer(tx, guildId, personId);
   if (existing) return { row: existing, started: false };
-  const row = await tx.guildFreelancer.create({ data: { guildId, personId, addedById: by, addedAt: now } });
+  const row = await tx.guildFreelancer.create({ data: { guildId, personId, addedById: by, addedAt: now, limitSetAt: now } });
   return { row: await writeLimitInTx(tx, row, limit, by, now), started: true };
 }
 
@@ -134,7 +145,7 @@ export async function startFreelancerInTx(
 export async function endFreelancerInTx(tx: Tx, guildId: string, personId: string, by: string | null, reason: PlaceEndReason, now: Date): Promise<string | undefined> {
   const existing = await activeFreelancer(tx, guildId, personId);
   if (!existing) return undefined;
-  await tx.guildFreelancer.update({ where: { id: existing.id }, data: { endedAt: now, endedById: by, endReason: reason } });
+  await tx.guildFreelancer.update({ where: { id: existing.id }, data: { endedAt: now, endedById: by, endReason: reason, version: { increment: 1 } } });
   await endFreelancerTeamsInTx(tx, [existing.id], by, now);
   return existing.id;
 }
@@ -177,7 +188,7 @@ export async function endFreelancer(directory: MemberDirectory, actor: Actor, gu
     const row = await tx.guildFreelancer.findUniqueOrThrow({ where: { id } });
     if (row.endedAt) throw new NothingToChange(undefined);
     const now = new Date();
-    await tx.guildFreelancer.update({ where: { id }, data: { endedAt: now, endedById: by, endReason: "FREELANCER_ENDED" } });
+    await tx.guildFreelancer.update({ where: { id }, data: { endedAt: now, endedById: by, endReason: "FREELANCER_ENDED", version: { increment: 1 } } });
     await endFreelancerTeamsInTx(tx, [id], by, now);
     return {
       result: undefined,
@@ -217,7 +228,7 @@ export async function restoreFreelancer(directory: MemberDirectory, actor: Actor
     const current = await activeFreelancer(tx, ended.guildId, ended.personId);
     if (current) throw new AlreadyFreelancer(current.id);
     const now = new Date();
-    const created = await tx.guildFreelancer.create({ data: { guildId: ended.guildId, personId: ended.personId, addedById: by, addedAt: now } });
+    const created = await tx.guildFreelancer.create({ data: { guildId: ended.guildId, personId: ended.personId, addedById: by, addedAt: now, limitSetAt: now } });
     // A limit comes back as it was, with its live teams only, and stays a limit with none: never widened.
     const row = ended.limited ? await writeLimitInTx(tx, created, { limited: true, teamIds: live }, by, now) : created;
     return {
@@ -239,4 +250,144 @@ export async function freelancerLimitOf(guildId: string, personId: string): Prom
   });
   if (!row?.limited) return null;
   return row.teams.map((t) => t.team).sort((a, b) => a.nameKey.localeCompare(b.nameKey, "en")).map((t) => t.name);
+}
+
+// ---------------------------------------------------------------- Pick their teams
+// Pick now or Decide later (approve-team-checkboxes-contract.md): an active
+// Freelancer with no team to sign up for (decided later, or every chosen
+// team removed) gets their teams. Only them: changing a working limit is
+// slice 6's "Can sign up for", with Undo.
+
+/** The Freelancer place changed since the picker was drawn (its version). */
+export class StaleFreelancer extends Error {
+  constructor() {
+    super("Someone changed their teams. Here they are now.");
+    this.name = "StaleFreelancer";
+  }
+}
+
+/** The Freelancer place has ended (removed, left, or no longer a Freelancer). */
+export class FreelancerEnded extends Error {
+  constructor() {
+    super("They're no longer a Freelancer here.");
+    this.name = "FreelancerEnded";
+  }
+}
+
+/** They already have a team to sign up for: Pick their teams is only for those with none. */
+export class HasTeams extends Error {
+  constructor() {
+    super("They can already sign up for a team.");
+    this.name = "HasTeams";
+  }
+}
+
+/** Refusal codes for Pick their teams, worded on the site (`text.roster.pickTeams.refusal`). */
+export const PICK_TEAMS_REFUSALS = ["stale", "ended", "has_teams", "team_removed", "bad_request"] as const;
+export type PickTeamsRefusal = (typeof PICK_TEAMS_REFUSALS)[number];
+
+export function pickTeamsRefusal(err: unknown): PickTeamsRefusal | null {
+  if (err instanceof StaleFreelancer) return "stale";
+  if (err instanceof FreelancerEnded || err instanceof NotApprovedMember) return "ended";
+  if (err instanceof HasTeams) return "has_teams";
+  if (err instanceof TeamRemoved) return "team_removed";
+  if (err instanceof InvalidPlaceType) return "bad_request";
+  return null;
+}
+
+const hasNoTeam = { limited: true, teams: { none: { endedAt: null, team: { removedAt: null } } } } as const;
+
+export interface FreelancerWithNoTeam {
+  guildFreelancerId: string;
+  personId: string;
+  discordId: string;
+  displayName: string;
+  version: number;
+  /** Their first live character, as rosters name people. */
+  character: string | null;
+}
+
+/** The guild's active Freelancers with no team to sign up for, behind freelancer.manage. Oldest first. */
+export async function freelancersWithNoTeam(directory: MemberDirectory, actor: Actor, guildId: string): Promise<FreelancerWithNoTeam[]> {
+  const id = asUuid(guildId);
+  await authorize(directory, actor, "freelancer.manage", { guildId: id });
+  const rows = await prisma.guildFreelancer.findMany({
+    where: { guildId: id, endedAt: null, ...hasNoTeam, person: { forgottenAt: null } },
+    orderBy: [{ addedAt: "asc" }, { id: "asc" }],
+    include: {
+      person: {
+        select: { id: true, discordId: true, displayName: true, characters: { where: { removedAt: null }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], take: 1, select: { firstName: true, lastName: true } } },
+      },
+    },
+  });
+  return rows.map((r) => {
+    const c = r.person.characters[0];
+    return {
+      guildFreelancerId: r.id,
+      personId: r.person.id,
+      discordId: r.person.discordId,
+      displayName: r.person.displayName,
+      version: r.version,
+      character: c ? `${c.firstName} ${c.lastName}` : null,
+    };
+  });
+}
+
+/**
+ * Pick their teams: "all" or team ids, the same rules and locks as Approve's
+ * `teams` (guild row, the chosen teams sorted, the person, then the row,
+ * re-read after the locks). The guild comes from the row. Refused for an
+ * ended row, a stale version, and anyone who can already sign up for a team.
+ */
+export async function setFreelancerTeams(
+  directory: MemberDirectory,
+  actor: Actor,
+  guildFreelancerId: unknown,
+  rawVersion: unknown,
+  teams: unknown,
+): Promise<{ row: GuildFreelancer; teamIds: string[] | null }> {
+  const id = asUuid(guildFreelancerId);
+  await authorize(directory, actor, "freelancer.manage", { guildFreelancerId: id });
+  if (teams === "later") throw new InvalidPlaceType();
+  const choice = readFreelancerChoice(teams);
+  const version = typeof rawVersion === "number" && Number.isInteger(rawVersion) ? rawVersion : -1;
+  const by = actorPersonId(actor);
+  const first = await prisma.guildFreelancer.findUnique({ where: { id } });
+  if (!first) throw new FreelancerEnded();
+  return audited(actor, async (tx) => {
+    await lockGuildShare(tx, first.guildId);
+    const limit = await lockFreelancerChoiceInTx(tx, first.guildId, choice);
+    await lockPersonCharacters(tx, first.personId);
+    const row = await tx.guildFreelancer.findUniqueOrThrow({ where: { id } });
+    if (row.endedAt) throw new FreelancerEnded();
+    await checkApproved(tx, row.guildId, row.personId);
+    if (row.version !== version) throw new StaleFreelancer();
+    const live = await tx.guildFreelancerTeam.findMany({ where: { guildFreelancerId: id, endedAt: null, team: { removedAt: null } }, select: { teamId: true } });
+    if (!row.limited || live.length > 0) throw new HasTeams();
+    // The ones that once held it (ended), ids only, for the record.
+    const before = (await tx.guildFreelancerTeam.findMany({ where: { guildFreelancerId: id }, select: { teamId: true }, distinct: ["teamId"] })).map((t) => t.teamId).sort();
+    const now = new Date();
+    const updated = await applyLimitInTx(tx, row, limit, by, now);
+    const teamIds = limit.limited ? limit.teamIds : null;
+    return {
+      result: { row: updated, teamIds },
+      entry: {
+        action: "freelancer.teams",
+        guildId: row.guildId,
+        subjectIds: [row.personId],
+        targetIds: [id],
+        change: { before: { limited: true, teamIds: [], previousTeamIds: before }, after: { limited: limit.limited, teamIds: teamIds ?? [] } },
+      },
+    };
+  });
+}
+
+/** For the bot's message after Pick their teams: who, where, and the teams they can now sign up for (null: any). */
+export async function freelancerTeamsNotice(guildFreelancerId: string): Promise<{ discordId: string; isTest: boolean; guildName: string; teams: string[] | null } | null> {
+  const row = await prisma.guildFreelancer.findUnique({
+    where: { id: asUuid(guildFreelancerId) },
+    select: { endedAt: true, guildId: true, personId: true, guild: { select: { name: true } }, person: { select: { discordId: true, isTest: true, forgottenAt: true } } },
+  });
+  if (!row || row.endedAt || row.person.forgottenAt) return null;
+  return { discordId: row.person.discordId, isTest: row.person.isTest, guildName: row.guild.name, teams: await freelancerLimitOf(row.guildId, row.personId) };
 }

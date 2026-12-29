@@ -59,7 +59,7 @@ describe("decision refusals", () => {
   });
 
   it("main_elsewhere names the character and the team, and says what to do, on both doors", () => {
-    const words = "Healbot Stormborn is already the main on Alt Raid. Approve with Team to be decided, then place them with another character.";
+    const words = "Healbot Stormborn is already the main on Alt Raid. Approve with Decide later, then place them with another character.";
     expect((text.requests.refusal as any)("main_elsewhere", { main: "Healbot Stormborn", team: "Alt Raid" })).toBe(words);
     expect((REQ_TEXT.refusal as any)("main_elsewhere", { main: "Healbot Stormborn", team: "Alt Raid" })).toBe(words);
     expect((REQ_TEXT.refusal as any)("main_elsewhere", { main: "A", team: "**Raid**" })).not.toMatch(/(^|[^\\])\*\*Raid/);

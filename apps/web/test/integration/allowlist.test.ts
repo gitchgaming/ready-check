@@ -169,6 +169,8 @@ describe("GET /api/home", () => {
     canViewRoster,
     canDecide,
     freelancersWithNoTeam: 0,
+    // Read only for those who can pick their teams; Guild One has no teams.
+    hasTeams: !canViewRoster,
   });
   const normalise = (body: Record<string, unknown>) => {
     const guilds = byId(body.guilds as { id: string; officerRoles: { id: string }[]; leaderRoles: { id: string }[] }[]).map(
@@ -188,7 +190,7 @@ describe("GET /api/home", () => {
     expect(normalise(body)).toEqual({
       guilds: byId([
         guildOneCard(),
-        { id: guildThree.id, name: "Guild Three", serverName: "Main Server", leaderRoles: [], officerRoles: [], canViewRoster: false, canDecide: false, freelancersWithNoTeam: 0 },
+        { id: guildThree.id, name: "Guild Three", serverName: "Main Server", leaderRoles: [], officerRoles: [], canViewRoster: false, canDecide: false, freelancersWithNoTeam: 0, hasTeams: true },
       ]),
       ownedServersWithoutGuild: [{ id: S3, name: "New Server" }],
     });

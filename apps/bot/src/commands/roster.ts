@@ -1,6 +1,7 @@
 import { InteractionContextType, MessageFlags, SlashCommandBuilder, type AutocompleteInteraction, type BaseInteraction, type ChatInputCommandInteraction, type MessageComponentInteraction } from "discord.js";
 import { prisma } from "@ready-check/core/db.js";
-import { AccessDenied, type Actor, type MemberDirectory } from "@ready-check/core/accessControl.js";
+import { AccessDenied, checkAccess, type Actor, type MemberDirectory } from "@ready-check/core/accessControl.js";
+import { freelancersWithNoTeam } from "@ready-check/core/freelancers.js";
 import { getRoster, listTeams, TeamRemoved } from "@ready-check/core/teams.js";
 import { personFor } from "../lib/people.js";
 import { ROSTER_PREFIX, ROSTER_TEXT, rosterMessage, rosterNotice, type RosterAction, type RosterTeam } from "../lib/rosterView.js";
@@ -94,8 +95,13 @@ async function draw(interaction: BaseInteraction, teamId: string | null, page: n
   if (!picked) return rosterNotice(ROSTER_TEXT.teamGone);
   try {
     const entries = await getRoster(directory, actor, picked.id);
-    const team: RosterTeam = { id: picked.id, name: (await prisma.team.findUniqueOrThrow({ where: { id: picked.id } })).name, guildName: picked.guildName, counts: picked.counts };
-    return rosterMessage(team, entries, page, new Date(), visible.teams.map((t) => ({ id: t.id, label: t.label })));
+    const row = await prisma.team.findUniqueOrThrow({ where: { id: picked.id } });
+    const team: RosterTeam = { id: picked.id, name: row.name, guildName: picked.guildName, counts: picked.counts };
+    // Freelancers with no team yet, for those who may pick their teams (on the site, until slice 6).
+    const noTeam = (await checkAccess(directory, actor, "freelancer.manage", { guildId: row.guildId }))
+      ? (await freelancersWithNoTeam(directory, actor, row.guildId)).map((f) => f.character ?? f.displayName)
+      : [];
+    return rosterMessage(team, entries, page, new Date(), visible.teams.map((t) => ({ id: t.id, label: t.label })), noTeam);
   } catch (err) {
     if (err instanceof TeamRemoved) return rosterNotice(ROSTER_TEXT.teamGone);
     const why = refusalOf(err);
