@@ -44,6 +44,9 @@ export const PICKER_TEXT = {
   placeLabel: "Place",
   teamLabel: "Teams",
   pickNow: "Pick now",
+  /** Over the team boxes under Pick now, so they read as part of it (the site's words). */
+  whichTeam: "Which team",
+  whichTeams: "Which teams",
   decideLater: "Decide later",
   tbdLine: "Welcome in the guild now. The officers pick a team soon.",
   freelancerLaterLine: "Welcome in the guild now. They can't sign up for a team until an officer picks their teams.",
@@ -269,6 +272,7 @@ export function pickerMessage(input: PickerInput) {
     container.addTextDisplayComponents((t) => t.setContent(PICKER_TEXT.teamLabel));
     container.addActionRowComponents(rows([box("p", PICKER_TEXT.pickNow, pick.mode === "now"), box("l", PICKER_TEXT.decideLater, pick.mode === "later")]));
     if (fits && pick.mode === "now") {
+      container.addTextDisplayComponents((t) => t.setContent(`-# ${free ? PICKER_TEXT.whichTeams : PICKER_TEXT.whichTeam}`));
       container.addActionRowComponents(
         rows(
           named.map((t) => {
