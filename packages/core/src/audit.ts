@@ -93,3 +93,22 @@ export async function withAudit<T>(
   if (written) announce({ kind: "record", action: written.action, guildId: written.guildId, targetIds: written.targetIds ?? [] });
   return result;
 }
+
+/** Thrown at the end of a check-only run (an Undo's "would it work?"), so the transaction rolls back after every check passed. */
+export class DryRun extends Error {
+  constructor() {
+    super("Dry run.");
+    this.name = "DryRun";
+  }
+}
+
+/** Runs an audited change as a check only: every check runs under its locks, then it all rolls back. True when it would work. */
+export async function wouldWork(run: () => Promise<unknown>): Promise<true> {
+  try {
+    await run();
+  } catch (err) {
+    if (err instanceof DryRun) return true;
+    throw err;
+  }
+  throw new Error("A dry run must end with DryRun.");
+}

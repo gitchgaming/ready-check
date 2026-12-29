@@ -8,6 +8,7 @@ import { authRoutes, type SiteAuth } from "./auth/routes.js";
 import { EMPTY_DIRECTORY, type SiteDirectory } from "./directory.js";
 import { homeRoutes } from "./home.js";
 import { rosterRoutes } from "./roster.js";
+import { manageRoutes } from "./manage.js";
 import { requestRoutes } from "./requests.js";
 import { setupRoutes, type EndSessions } from "./setup.js";
 import { originGuard } from "./guards.js";
@@ -98,6 +99,7 @@ export function createSite(options: SiteOptions = {}): Hono {
   homeRoutes(app);
   setupRoutes(app, options.endSessionsIfRefused);
   rosterRoutes(app);
+  manageRoutes(app);
   requestRoutes(app);
   const opens = options.limits?.streamOpens;
   eventRoutes(app, {

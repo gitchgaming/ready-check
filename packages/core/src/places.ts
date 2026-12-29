@@ -1,8 +1,8 @@
 import { prisma } from "./db.js";
 import { authorize, type Actor, type MemberDirectory } from "./accessControl.js";
-import { withAudit, type Tx } from "./audit.js";
+import { DryRun, withAudit, wouldWork, type Tx } from "./audit.js";
 import { lockPersonCharacters } from "./characters.js";
-import { activeFreelancer, AlreadyFreelancer, FreelancerUndoExpired, StaleFreelancer, startFreelancerInTx } from "./freelancers.js";
+import { activeFreelancer, AlreadyFreelancer, FreelancerUndoExpired, restoreFreelancer, StaleFreelancer, startFreelancerInTx } from "./freelancers.js";
 import { undoNoticesInTx } from "./notices.js";
 import {
   actorPersonId,
@@ -152,7 +152,7 @@ async function stillApproved(tx: Tx, guildId: string, personId: string): Promise
  * comes back as an alt if it's live. Refused if they're on the team again,
  * no longer in the guild, the team was removed, or no character is free.
  */
-export async function restorePlace(directory: MemberDirectory, actor: Actor, teamMemberId: string, version: number): Promise<TeamMember> {
+export async function restorePlace(directory: MemberDirectory, actor: Actor, teamMemberId: string, version: number, options: { dryRun?: boolean } = {}): Promise<TeamMember> {
   const id = asUuid(teamMemberId);
   await authorize(directory, actor, "roster.manage", { teamMemberId: id });
   const first = await prisma.teamMember.findUnique({ where: { id }, include: { team: true } });
@@ -202,6 +202,7 @@ export async function restorePlace(directory: MemberDirectory, actor: Actor, tea
           data: { teamMemberId: id, teamId: first.teamId, guildId, personId: place.personId, characterId: newCharacter.id, isMain: true },
         });
       }
+      if (options.dryRun) throw new DryRun();
       const tell = await undoNoticesInTx(tx, original.id);
       return { place: restored, undoOf: original.id, mainId: newCharacter?.id ?? mainRow!.characterId, tell };
     },
@@ -213,7 +214,7 @@ export async function restorePlace(directory: MemberDirectory, actor: Actor, tea
  * restored). If the Add ended their guild Freelancer place and they have
  * none now, a new one starts with the old one's limit, live teams only.
  */
-export async function undoAdd(directory: MemberDirectory, actor: Actor, teamMemberId: string, version: number): Promise<void> {
+export async function undoAdd(directory: MemberDirectory, actor: Actor, teamMemberId: string, version: number, options: { dryRun?: boolean } = {}): Promise<void> {
   const id = asUuid(teamMemberId);
   await authorize(directory, actor, "roster.manage", { teamMemberId: id });
   const by = actorPersonId(actor);
@@ -255,6 +256,7 @@ export async function undoAdd(directory: MemberDirectory, actor: Actor, teamMemb
         const { row } = await startFreelancerInTx(tx, guildId, first.personId, by, now, limit);
         restoredFreelancerId = row.id;
       }
+      if (options.dryRun) throw new DryRun();
       const tell = await undoNoticesInTx(tx, original.id);
       return { restoredFreelancerId, tell };
     },
@@ -328,4 +330,22 @@ export async function addCandidates(directory: MemberDirectory, actor: Actor, te
       const bn = `${b.characters[0]!.firstName} ${b.characters[0]!.lastName}`;
       return an.localeCompare(bn) || a.personId.localeCompare(b.personId);
     });
+}
+
+/** Whether an Undo would work now, every check under its locks, changing nothing: true, or the refusal it would give. */
+export async function undoCheck(
+  directory: MemberDirectory,
+  actor: Actor,
+  input: { kind: "restore" | "add"; teamMemberId: string; version: number } | { kind: "freelancer"; guildFreelancerId: string; version: number },
+): Promise<true | PlaceRefusal> {
+  try {
+    if (input.kind === "freelancer") return await wouldWork(() => restoreFreelancer(directory, actor, input.guildFreelancerId, input.version, { dryRun: true }));
+    const { teamMemberId, version } = input;
+    if (input.kind === "restore") return await wouldWork(() => restorePlace(directory, actor, teamMemberId, version, { dryRun: true }));
+    return await wouldWork(() => undoAdd(directory, actor, teamMemberId, version, { dryRun: true }));
+  } catch (err) {
+    const refusal = placeRefusal(err);
+    if (!refusal) throw err;
+    return refusal;
+  }
 }

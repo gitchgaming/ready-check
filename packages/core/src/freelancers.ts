@@ -1,6 +1,6 @@
 import { prisma } from "./db.js";
 import { authorize, type Actor, type MemberDirectory } from "./accessControl.js";
-import type { Tx } from "./audit.js";
+import { DryRun, type Tx } from "./audit.js";
 import { lockPersonCharacters } from "./characters.js";
 import { undoNoticesInTx } from "./notices.js";
 import { actorPersonId, audited, cleanReason, InvalidPlaceType, NotApprovedMember, NothingToChange, TeamRemoved } from "./teams.js";
@@ -210,7 +210,13 @@ export async function endFreelancer(directory: MemberDirectory, actor: Actor, gu
  * Refused if they freelance again since, or are no longer an approved
  * member; access is checked in the row's own guild.
  */
-export async function restoreFreelancer(directory: MemberDirectory, actor: Actor, guildFreelancerId: string, version?: number): Promise<GuildFreelancer> {
+export async function restoreFreelancer(
+  directory: MemberDirectory,
+  actor: Actor,
+  guildFreelancerId: string,
+  version?: number,
+  options: { dryRun?: boolean } = {},
+): Promise<GuildFreelancer> {
   const id = asUuid(guildFreelancerId);
   await authorize(directory, actor, "freelancer.manage", { guildFreelancerId: id });
   const by = actorPersonId(actor);
@@ -235,6 +241,7 @@ export async function restoreFreelancer(directory: MemberDirectory, actor: Actor
     await checkApproved(tx, ended.guildId, ended.personId);
     const current = await activeFreelancer(tx, ended.guildId, ended.personId);
     if (current) throw new AlreadyFreelancer(current.id);
+    if (options.dryRun) throw new DryRun();
     const tell = original ? await undoNoticesInTx(tx, original.id) : false;
     const created = await tx.guildFreelancer.create({ data: { guildId: ended.guildId, personId: ended.personId, addedById: by, addedAt: now, limitSetAt: now } });
     // A limit comes back as it was, with its live teams only, and stays a limit with none: never widened.
@@ -412,4 +419,34 @@ export async function freelancerTeamsNotice(guildFreelancerId: string): Promise<
   });
   if (!row || row.endedAt || row.person.forgottenAt) return null;
   return { discordId: row.person.discordId, isTest: row.person.isTest, guildName: row.guild.name, teams: await freelancerLimitOf(row.guildId, row.personId) };
+}
+
+export interface FreelancerCandidate {
+  personId: string;
+  discordId: string;
+  displayName: string;
+  characters: { id: string; firstName: string; lastName: string; class: string }[];
+}
+
+/** Who can be made a Freelancer: the guild's approved members with a live character and no Freelancer place (feature 4's Make a Freelancer). */
+export async function freelancerCandidates(directory: MemberDirectory, actor: Actor, guildId: string): Promise<FreelancerCandidate[]> {
+  const id = asUuid(guildId);
+  await authorize(directory, actor, "freelancer.manage", { guildId: id });
+  const [members, active] = await Promise.all([
+    prisma.guildMember.findMany({
+      where: { guildId: id, status: "APPROVED", person: { forgottenAt: null } },
+      include: { person: { include: { characters: { where: { removedAt: null }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] } } } },
+    }),
+    prisma.guildFreelancer.findMany({ where: { guildId: id, endedAt: null }, select: { personId: true } }),
+  ]);
+  const freelancing = new Set(active.map((a) => a.personId));
+  return members
+    .filter((m) => !freelancing.has(m.personId) && m.person.characters.length > 0)
+    .map((m) => ({
+      personId: m.personId,
+      discordId: m.person.discordId,
+      displayName: m.person.displayName,
+      characters: m.person.characters.map((c) => ({ id: c.id, firstName: c.firstName, lastName: c.lastName, class: c.class })),
+    }))
+    .sort((a, b) => `${a.characters[0]!.firstName} ${a.characters[0]!.lastName}`.localeCompare(`${b.characters[0]!.firstName} ${b.characters[0]!.lastName}`) || a.personId.localeCompare(b.personId));
 }

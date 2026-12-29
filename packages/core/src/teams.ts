@@ -475,6 +475,8 @@ export interface RosterEntry {
   teamMemberId: string | null;
   /** Their guild Freelancer place, when they have one (feature 3). */
   guildFreelancerId: string | null;
+  /** The listed row's version (the place's, or the guild Freelancer place's), which Manage's buttons carry (feature 4). */
+  version: number;
   personId: string;
   displayName: string;
   type: TeamMemberType;
@@ -570,6 +572,7 @@ export async function getRoster(directory: MemberDirectory, actor: Actor, teamId
   const placed: RosterEntry[] = places.map((p) => ({
     teamMemberId: p.id,
     guildFreelancerId: freelancerOf.get(p.personId) ?? null,
+    version: p.version,
     personId: p.personId,
     displayName: p.person.displayName,
     type: p.type,
@@ -593,6 +596,7 @@ export async function getRoster(directory: MemberDirectory, actor: Actor, teamId
     .map((f) => ({
       teamMemberId: null,
       guildFreelancerId: f.id,
+      version: f.version,
       personId: f.personId,
       displayName: f.person.displayName,
       type: "FREE_LANCER",

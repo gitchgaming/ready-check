@@ -45,6 +45,18 @@ export const ROUTE_ACTIONS: Readonly<Record<string, RouteAction>> = Object.freez
   // Pick now or Decide later: Freelancers with no team to sign up for, and Pick their teams.
   "GET /api/guilds/:guildId/freelancers/no-team": "freelancer.manage",
   "POST /api/freelancers/:guildFreelancerId/teams": "freelancer.manage",
+  // Feature 4, slice 1: Add, Take off, Make and Remove a Freelancer, and Undo.
+  "GET /api/teams/:teamId/candidates": "roster.manage",
+  "POST /api/teams/:teamId/places": "roster.manage",
+  "POST /api/places/:teamMemberId/end": "roster.manage",
+  "POST /api/places/:teamMemberId/restore": "roster.manage",
+  "POST /api/places/:teamMemberId/undo-add": "roster.manage",
+  "GET /api/places/:teamMemberId/undo": "roster.manage",
+  "GET /api/guilds/:guildId/freelancers/candidates": "freelancer.manage",
+  "POST /api/guilds/:guildId/freelancers": "freelancer.manage",
+  "POST /api/freelancers/:guildFreelancerId/end": "freelancer.manage",
+  "POST /api/freelancers/:guildFreelancerId/restore": "freelancer.manage",
+  "GET /api/freelancers/:guildFreelancerId/undo": "freelancer.manage",
 });
 
 /**
