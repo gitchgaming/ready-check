@@ -63,7 +63,7 @@ export const text = {
     count: (n: number) => (n === 0 ? "Nobody is waiting to join." : `${n} waiting to join`),
     noOfficerChannel: "No officer channel is set, so requests aren't posted in Discord. A guild leader can set one on",
     setupLink: "Setup",
-    /** "Gitch · @gitch"; a ghost is a test raider. */
+    /** "Lyra · @lyra"; a ghost is a test raider. */
     who: (displayName: string, username: string | null) => (username ? `${displayName} · @${username}` : displayName),
     testRaider: "Test raider",
     /** "Asked 2 hours ago · 28 Dec, 18:05" (the page formats both). */

@@ -62,14 +62,14 @@ beforeEach(async () => {
 
 describe("requestToJoin", () => {
   it("makes a pending row, their first character and its claim, audited without the note", async () => {
-    const row = await ask(visitor, { note: "OG Gitch\r\nsecond line", commitment: "WHEN_FREE" });
-    expect(row).toMatchObject({ status: "PENDING", commitment: "WHEN_FREE", joinNote: "OG Gitch\nsecond line" });
+    const row = await ask(visitor, { note: "OG Lyra\r\nsecond line", commitment: "WHEN_FREE" });
+    expect(row).toMatchObject({ status: "PENDING", commitment: "WHEN_FREE", joinNote: "OG Lyra\nsecond line" });
     const ch = await prisma.character.findFirstOrThrow({ where: { personId: visitor.id } });
     expect(ch).toMatchObject({ firstName: "Zul", lastName: "Ky" });
     expect(await prisma.characterNameClaim.count({ where: { guildId: guild.id, characterId: ch.id } })).toBe(1);
     const audit = await prisma.auditLog.findFirstOrThrow({ where: { action: "join.request" } });
     expect(audit.change).toEqual({ after: { status: "PENDING", commitment: "WHEN_FREE", hasNote: true, newCharacter: true } });
-    expect(JSON.stringify(audit)).not.toContain("OG Gitch");
+    expect(JSON.stringify(audit)).not.toContain("OG Lyra");
     expect(await prisma.auditLog.count({ where: { action: "character.create" } })).toBe(1);
     await expectClaimsMatchMemberships();
   });

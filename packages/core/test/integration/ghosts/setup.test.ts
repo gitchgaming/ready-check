@@ -35,10 +35,10 @@ const roles = (guildId: string) => prisma.guildRole.findMany({ where: { guildId 
 
 describe("/ghosts setup", () => {
   it("adds Test Team to the server's own guild, whatever its name, and makes no second guild", async () => {
-    const mine = await makeGuild({ serverId: SERVER, name: "Gitch's Guild" });
+    const mine = await makeGuild({ serverId: SERVER, name: "Lyra's Guild" });
     const done = await setUp();
 
-    expect(done).toMatchObject({ guildId: mine.id, guildName: "Gitch's Guild", teamName: "Test Team", madeGuild: false, madeTeam: true });
+    expect(done).toMatchObject({ guildId: mine.id, guildName: "Lyra's Guild", teamName: "Test Team", madeGuild: false, madeTeam: true });
     expect(await prisma.guild.count({ where: { serverId: SERVER } })).toBe(1);
     const guild = await serverTestGuild(SERVER);
     expect(guild?.teams.map((t) => t.name)).toEqual(["Test Team"]);

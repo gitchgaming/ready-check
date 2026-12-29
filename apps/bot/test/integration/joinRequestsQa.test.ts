@@ -70,7 +70,7 @@ beforeEach(async () => {
   guild = await makeGuild({ serverId: SERVER, name: "Ascend" });
   leader = await makePerson({ discordId: LEADER, displayName: "Kael" });
   officer = await makePerson({ discordId: OFFICER, displayName: "Mira" });
-  asker = await makePerson({ discordId: ASKER, displayName: "Gitch" });
+  asker = await makePerson({ discordId: ASKER, displayName: "Lyra" });
   await makeGuildRole(guild, leader, { roleId: LEADER_ROLE, level: "GUILD_LEADER" });
   await makeGuildRole(guild, leader, { roleId: OFFICER_ROLE, level: "OFFICER" });
   await makeGuildMember(guild, leader);

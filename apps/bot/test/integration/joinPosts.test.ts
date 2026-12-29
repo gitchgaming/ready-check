@@ -66,7 +66,7 @@ beforeEach(async () => {
   guild = await makeGuild({ serverId: SERVER, name: "Ascend" });
   leader = await makePerson({ discordId: LEADER, displayName: "Kael" });
   officer = await makePerson({ discordId: OFFICER, displayName: "Mira" });
-  asker = await makePerson({ discordId: ASKER, displayName: "Gitch" });
+  asker = await makePerson({ discordId: ASKER, displayName: "Lyra" });
   await makeGuildRole(guild, leader, { roleId: LEADER_ROLE, level: "GUILD_LEADER" });
   await makeGuildRole(guild, leader, { roleId: OFFICER_ROLE, level: "OFFICER" });
   await makeGuildMember(guild, leader);
@@ -136,14 +136,14 @@ async function submit(action: "approve" | "decline", values: Record<string, stri
 describe("the post", () => {
   it("posts a new request once, with no pings, the request's lines and Approve and Decline", async () => {
     await setup();
-    await ask("OG *Gitch*\n<@123> hi");
+    await ask("OG *Lyra*\n<@123> hi");
     expect(channel.sent).toHaveLength(1);
     const text = payloadText(latest());
     expect(text).toContain("## Join request · Ascend");
     expect(text).toContain("**Zul Ky**, Rogue");
     expect(text).toContain("Subtlety (main), Combat (off-spec)");
     expect(text).toContain("Wants to join as: Raider");
-    expect(text).toContain("OG \\*Gitch\\*");
+    expect(text).toContain("OG \\*Lyra\\*");
     expect(text).toContain(`Discord: <@${ASKER}>`);
     expect((latest() as { allowedMentions: unknown }).allowedMentions).toEqual({ parse: [] });
     expect(ids(latest()).filter((i) => i.startsWith("rc-req:"))).toHaveLength(2);
@@ -278,7 +278,7 @@ describe("the post", () => {
     await settle();
     const text = payloadText(latest());
     expect(text).toContain("The person's details were removed.");
-    for (const gone of ["Zul", "Ky", "Gitch", ASKER, "Please let me in", "Subtlety"]) expect(text).not.toContain(gone);
+    for (const gone of ["Zul", "Ky", "Lyra", ASKER, "Please let me in", "Subtlety"]) expect(text).not.toContain(gone);
     expect(ids(latest()).filter((i) => i.startsWith("rc-req:"))).toHaveLength(0);
   });
 
