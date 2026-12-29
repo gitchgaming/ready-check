@@ -74,8 +74,8 @@ beforeEach(async () => {
   await raidlead("nights", "add", { day: "1", time: "7:00 PM" });
   const nights = await run(fakeAutocomplete({ commandName: "raidlead", group: "raid", subcommand: "add", focused: "night", options: { night: "" }, ...as(OFFICER) }));
   const monday = nights.responses.at(-1)!.find((c) => c.name === "Every Monday 7:00 PM")!.value;
-  await raidlead("raid", "add", { instance: "MC", size: 40, night: monday });
-  await raidlead("raid", "add", { instance: "ONY", size: 10, night: monday });
+  await raidlead("raid", "add", { instance: "ONY", night: monday });
+  await raidlead("raid", "add", { instance: "BARROW", night: monday });
 });
 afterEach(() => {
   stop?.();
@@ -96,7 +96,7 @@ describe("call-outs in Discord", () => {
     expect((out.replies.at(-1) as { flags?: number }).flags).toBeDefined();
     await schedulePostsIdle();
     expect(postText()).toContain("0 Raiders and 1 Trial in · 1 out");
-    expect(postText()).toMatch(/Molten Core \(40\) · Onyxia's Lair \(10\) · 2 in\n/); // next week's night is untouched
+    expect(postText()).toMatch(/Onyxia's Lair \(40\) · Barrow Deeps \(10\) · 2 in\n/); // next week's night is untouched
     // Undo brings them back in, and its own Undo puts them out again.
     const [undo] = buttons(last(out));
     expect(undo!.custom_id).toMatch(/^rc-att:set:[0-9a-f-]{36}:in$/);
@@ -113,10 +113,10 @@ describe("call-outs in Discord", () => {
   it("/attendance lists a raider's nights, and with a night calls them out of it", async () => {
     const list = await attendance();
     expect(last(list).content).toContain("### Main Raid · your attendance (Raider)\nYou're in for 4 of the next 4 raid nights.");
-    expect(last(list).content).toContain(`- <t:${TONIGHT}:F> · Molten Core (40) · Onyxia's Lair (10) · ✅ In`);
+    expect(last(list).content).toContain(`- <t:${TONIGHT}:F> · Onyxia's Lair (40) · Barrow Deeps (10) · ✅ In`);
     const picks = await run(fakeAutocomplete({ commandName: "attendance", focused: "night", options: { night: "" }, ...as(RAIDER) }));
     const choices = picks.responses.at(-1)!;
-    expect(choices[0]!.name).toBe("Mon, Jan 4 · 7:00 PM CST · Molten Core (40), Onyxia's Lair (10) — call out");
+    expect(choices[0]!.name).toBe("Mon, Jan 4 · 7:00 PM CST · Onyxia's Lair (40), Barrow Deeps (10) — call out");
     const out = await attendance({ night: choices[1]!.value });
     expect(last(out).content).toMatch(/^❌ You're out for \*\*<t:\d+:F>\*\*\./);
     expect(last(out).content).toContain("You're in for 3 of the next 4 raid nights.");

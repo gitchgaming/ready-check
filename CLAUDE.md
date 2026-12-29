@@ -444,7 +444,10 @@ Vite 8 with Tailwind 4, in the bot's own process.
   so changing one needs a restart; missing means off. Off, core refuses what would make a new one
   (`FeatureOff`, code `feature_off`, worded the same on both doors), and both
   doors hide it (the site reads them from `/api/session`'s `features`,
-  `siteFeatures()`). A switch is meant to go only from off to on, and nothing
+  `siteFeatures()`). Every word people see follows the switches too (the Join
+  post, requests, rosters, auto-approve, `/howitworks`); a Join post drawn
+  before a switch changed has its steps line redrawn when pressed
+  (`refreshJoinPost`). A switch is meant to go only from off to on, and nothing
   handles turning one back off: off over data that has it just hides it
   again, with a boot warning (`featureChecks.ts`), never a stop.
   Tests and the browser tests run with all four on (`vitest.config.ts`,
@@ -464,8 +467,11 @@ Vite 8 with Tailwind 4, in the bot's own process.
   never remade on its old night). One-off nights and raids are added
   directly. A raid moves only to a live, uncancelled night of its own team
   in its own lockout week (Tuesday to Monday from the guild's reset
-  columns; both links carry the week). Raids are written "Onyxia's Lair
-  (40)" everywhere. Attendance belongs to the night: a night with no raids
+  columns; both links carry the week). Raids are WoW Forever's, each at
+  its one size (`RAID_INSTANCES`: Barrow Deeps 10, Hyjal Summit 20,
+  Onyxia's Lair 40), so picking the raid is the whole choice; Vanilla's codes
+  are `RETIRED_INSTANCES`, never offered but still named, and boot logs any
+  still stored. Raids are written "Onyxia's Lair (40)" everywhere. Attendance belongs to the night: a night with no raids
   expects nobody. Night times on a clock change: a time that doesn't exist
   moves forward an hour; one that happens twice takes the first. Changing
   the guild's timezone moves every coming night to keep its local date and

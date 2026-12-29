@@ -44,8 +44,8 @@ beforeEach(async () => {
   await makeTeamMember(team, tia, tia, { type: "TRIAL" });
   directory = new FakeDirectory().join(SERVER, officer.discordId, ["502"]).join(SERVER, rae.discordId).join(SERVER, tia.discordId);
   const weekly = await addWeeklyNight(directory, as(officer), { teamId: team.id, weekday: 1, hour: 19, minute: 0 });
-  await addWeeklyRaid(directory, as(officer), { teamNightId: weekly.id, instance: "MC", size: 40 });
-  await addWeeklyRaid(directory, as(officer), { teamNightId: weekly.id, instance: "ONY", size: 10 });
+  await addWeeklyRaid(directory, as(officer), { teamNightId: weekly.id, instance: "ONY", size: 40 });
+  await addWeeklyRaid(directory, as(officer), { teamNightId: weekly.id, instance: "BARROW", size: 10 });
   monday = await prisma.raidNight.findFirstOrThrow({ where: { teamId: team.id }, orderBy: { startsAt: "asc" } });
 });
 afterEach(() => vi.useRealTimers());

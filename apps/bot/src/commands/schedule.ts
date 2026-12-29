@@ -22,7 +22,6 @@ export const SCHEDULE_TEXT = {
   rosterHeading: (team: string, when: string) => `### ${team} · ${when}`,
   noNights: "No raid nights coming up yet.",
   noRaids: "No raids planned",
-  nobody: "No raids planned, so nobody is expected.",
   cancelled: "Cancelled",
   you: (out: boolean) => (out ? "you: ❌ Out" : "you: ✅ In"),
   count: (inN: number, out: number) => `${inN} in${out ? `, ${out} out` : ""}`,
@@ -126,7 +125,7 @@ export function rosterText(r: NightRoster): string {
   const lines = [SCHEDULE_TEXT.rosterHeading(r.teamName, raidTime(r.startsAt))];
   const expects = !r.cancelled && r.raids.some((x) => !x.cancelled);
   if (r.cancelled) lines.push(`**${SCHEDULE_TEXT.cancelled}**`);
-  else if (r.raids.length === 0) lines.push(SCHEDULE_TEXT.nobody);
+  else if (r.raids.length === 0) lines.push(SCHEDULE_TEXT.noRaids);
   else lines.push(r.raids.map((x) => (x.cancelled ? `~~${raidLabel(x)}~~ (${SCHEDULE_TEXT.cancelled.toLowerCase()})` : raidLabel(x))).join(" · "));
   if (expects) {
     const roles = (["TANK", "HEALER", "DAMAGE"] as const).map((role) => [role, r.in.filter((p) => p.role === role)] as const);

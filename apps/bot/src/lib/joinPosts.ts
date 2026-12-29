@@ -137,7 +137,8 @@ export function drawPost(r: RequestForPost, options: DrawOptions = {}) {
       if (specs.length) lines.push(specs.join(", "));
     }
   });
-  lines.push(`Wants to join as: ${r.commitment === "EVERY_RAID" ? "Raider" : "Freelancer"}`);
+  // Asked as Raider or Freelancer: only a choice while Freelancers are on.
+  if (featureOn("freelancers")) lines.push(`Wants to join as: ${r.commitment === "EVERY_RAID" ? "Raider" : "Freelancer"}`);
   if (r.note) lines.push(noteLines(r.note));
   const since = !r.isTest && options.joinedAt ? ` · in the server since ${ts(options.joinedAt)}` : "";
   lines.push(`Discord: ${named(r)}${since}`);

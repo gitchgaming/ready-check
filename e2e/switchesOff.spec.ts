@@ -47,3 +47,17 @@ test("Add someone takes their oldest free character, with no main to choose", as
   await expect(form.getByRole("group", { name: "Main" })).toHaveCount(0);
   await expect(form.getByRole("switch")).toHaveCount(0);
 });
+
+test("no page mentions Freelancers or alts: requests, the roster and auto-approve", async ({ page }) => {
+  await signInAs(page, "officer", "/requests");
+  await expect(page.getByRole("article").first()).toBeVisible();
+  await expect(page.getByText(/Wants to join as|Freelancer/)).toHaveCount(0);
+
+  await page.goto("/roster");
+  await expect(page.getByRole("heading", { name: "Main Raid", level: 3 })).toBeVisible();
+  await expect(page.getByText(/, alt of /)).toHaveCount(0);
+
+  await signInAs(page, "leader", "/setup");
+  await expect(page.getByText(/^Off: an officer decides each request\.|^On: anyone/)).toBeVisible();
+  await expect(page.getByText(/Freelancer/)).toHaveCount(0);
+});

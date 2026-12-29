@@ -231,7 +231,8 @@ const nameOf = (place: RosterPlace) => {
 
 function Place({ place, now, sharedFirstNames, children }: { place: RosterPlace; now: Date; sharedFirstNames: Set<string>; children?: ReactNode }) {
   const main = mainOf(place);
-  const alts = place.characters.filter((c) => c !== main);
+  // While alts are switched off, a roster shows mains only (alts from before stay stored).
+  const alts = siteFeatures().alts ? place.characters.filter((c) => c !== main) : [];
   return (
     // break-inside-avoid: in two columns (filled left first, A to Z down each), a person never splits.
     <li className="flex break-inside-avoid flex-col gap-1 border-t border-zinc-800 py-3">

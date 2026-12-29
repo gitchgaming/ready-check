@@ -70,8 +70,8 @@ beforeEach(async () => {
   markMembersCached(SERVER);
   await cmd("raidlead", { day: "1", time: "7:00 PM" }, OFFICER, "add", "nights");
   const monday = (await pick("raidlead", "night", OFFICER, "add", "raid")).find((c) => c.name === "Every Monday 7:00 PM")!.value;
-  await cmd("raidlead", { instance: "MC", size: 40, night: monday }, OFFICER, "add", "raid");
-  await cmd("raidlead", { instance: "ONY", size: 10, night: monday }, OFFICER, "add", "raid");
+  await cmd("raidlead", { instance: "ONY", night: monday }, OFFICER, "add", "raid");
+  await cmd("raidlead", { instance: "BARROW", night: monday }, OFFICER, "add", "raid");
 });
 afterEach(() => vi.useRealTimers());
 
@@ -82,19 +82,19 @@ describe("/schedule", () => {
     await cmd("attendance", { night: await tonight() }, HEALER);
     const text = said(await cmd("schedule", {}, HEALER)).content!;
     expect(text).toContain("### Main Raid · schedule\n");
-    expect(text).toContain(`- <t:${TONIGHT}:F> · Molten Core (40) · Onyxia's Lair (10) · 2 in, 1 out · you: ❌ Out`);
+    expect(text).toContain(`- <t:${TONIGHT}:F> · Onyxia's Lair (40) · Barrow Deeps (10) · 2 in, 1 out · you: ❌ Out`);
     expect(text).toMatch(/· 3 in · you: ✅ In\n/);
   });
 
   it("shows a night's roster by role and class, and who called out, by character name", async () => {
     await cmd("attendance", { night: await tonight() }, HEALER);
     const choices = await pick("schedule", "night");
-    expect(choices[0]!.name).toBe("Mon, Jan 4 · 7:00 PM CST · Molten Core (40), Onyxia's Lair (10)");
+    expect(choices[0]!.name).toBe("Mon, Jan 4 · 7:00 PM CST · Onyxia's Lair (40), Barrow Deeps (10)");
     const text = said(await cmd("schedule", { night: choices[0]!.value })).content!;
     expect(text).toBe(
       [
         `### Main Raid · <t:${TONIGHT}:F>`,
-        "Molten Core (40) · Onyxia's Lair (10)",
+        "Onyxia's Lair (40) · Barrow Deeps (10)",
         "**2 in**: 1 Tank, 1 Damage",
         "**Tanks (1)**",
         "Warrior: `Grom Shield`",
@@ -127,7 +127,7 @@ describe("a night's roster at its biggest", () => {
     }));
     const text = rosterText({
       nightId: "n", teamId: "t", teamName: "Abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwx", timezone: "UTC", startsAt: NOW, weekly: true, cancelled: false,
-      raids: [{ instance: "AQ40", size: 40, cancelled: false }, { instance: "BWL", size: 40, cancelled: false }, { instance: "ZG", size: 20, cancelled: false }],
+      raids: [{ instance: "ONY", size: 40, cancelled: false }, { instance: "ONY", size: 40, cancelled: false }, { instance: "HYJAL", size: 20, cancelled: false }],
       in: people.slice(0, 34), out: people.slice(34),
     });
     expect(text.length).toBeLessThanOrEqual(2000);

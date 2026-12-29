@@ -265,7 +265,7 @@ export function pickerMessage(input: PickerInput) {
   if (!fits) hints.push(PICKER_TEXT.tooManyTeams);
 
   const container = new ContainerBuilder().addTextDisplayComponents((t) =>
-    t.setContent([PICKER_TEXT.title(escapeName(input.name)), PICKER_TEXT.wants[input.commitment], ...(input.notice ? [`**${input.notice}**`] : [])].join("\n")),
+    t.setContent([PICKER_TEXT.title(escapeName(input.name)), ...(featureOn("freelancers") ? [PICKER_TEXT.wants[input.commitment]] : []), ...(input.notice ? [`**${input.notice}**`] : [])].join("\n")),
   );
   container.addTextDisplayComponents((t) => t.setContent(PICKER_TEXT.placeLabel));
   // While Freelancers are switched off, Place is Raider or Trial only.

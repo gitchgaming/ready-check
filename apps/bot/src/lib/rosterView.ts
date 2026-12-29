@@ -108,7 +108,8 @@ function personLines(e: RosterEntry, now: Date, shared: Set<string>): string {
   if (main.off) parts.push(`off-spec ${main.off}`);
   if (e.type === "TRIAL") parts.push(trialWeek(e.addedAt, now));
   if (e.reviewDue) parts.push("**⚠ Review due**");
-  const alts = e.characters.filter((c) => c !== main).map((alt) => `↳ ${escapeMarkdown(altLine(alt, main, { className: CLASS_NAME[alt.class], fullMain: shared.has(main.firstName) }))}`);
+  // While alts are switched off, a roster shows mains only (alts from before stay stored).
+  const alts = (featureOn("alts") ? e.characters : [main]).filter((c) => c !== main).map((alt) => `↳ ${escapeMarkdown(altLine(alt, main, { className: CLASS_NAME[alt.class], fullMain: shared.has(main.firstName) }))}`);
   const also = (e.alsoOn ?? []).map((a) => `-# ${escapeMarkdown(alsoOnLine(a))}`);
   const limit = e.limitedTo && e.limitedTo.length > 0 ? [`-# ${limitedLine(e.limitedTo.map(escapeName))}`] : [];
   return [parts.join(" · "), ...alts, ...limit, ...also].join("\n");

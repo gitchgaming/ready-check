@@ -36,7 +36,7 @@ afterEach(() => vi.useRealTimers());
 describe("changing the guild's timezone", () => {
   it("keeps weekly and one-off nights at their local times, with their raids", async () => {
     const weekly = await addWeeklyNight(directory, as(leader), { teamId: team.id, weekday: 1, hour: 19, minute: 0 });
-    await addWeeklyRaid(directory, as(leader), { teamNightId: weekly.id, instance: "MC", size: 40 });
+    await addWeeklyRaid(directory, as(leader), { teamNightId: weekly.id, instance: "ONY", size: 40 });
     await addOneOffNight(directory, as(leader), { teamId: team.id, date: "2027-01-07", hour: 20, minute: 30 });
     await updateGuildBasics(directory, as(leader), { guildId: guild.id, timezone: "America/New_York" });
     const after = await nights();

@@ -3,7 +3,7 @@ import { prisma } from "./db.js";
 import { authorize, type Actor, type MemberDirectory } from "./accessControl.js";
 import type { AuditEntry, Tx } from "./audit.js";
 import { audited, lockGuildShare, NothingToChange, TeamRemoved } from "./teams.js";
-import { isInstance, isRaidSize } from "./raidInstances.js";
+import { RAID_INSTANCES, RETIRED_INSTANCES, instanceSize, isInstance } from "./raidInstances.js";
 import type { Raid, RaidNight, TeamNight, TeamRaid } from "./generated/prisma/client.js";
 
 // Piece 4 of the first release: raid nights and raids. A team has weekly
@@ -95,9 +95,11 @@ function cleanTime(hour: unknown, minute: unknown): { hour: number; minute: numb
   return { hour: h, minute: m };
 }
 
+/** A raid from today's list, at its one size: a size, when given, must be that one. */
 function cleanRaid(instance: unknown, size: unknown): { instance: string; size: number } {
-  if (!isInstance(instance) || !isRaidSize(size)) throw new RaidRefused("bad_input");
-  return { instance, size };
+  if (!isInstance(instance)) throw new RaidRefused("bad_input");
+  if (size !== undefined && size !== instanceSize(instance)) throw new RaidRefused("bad_input");
+  return { instance, size: instanceSize(instance) };
 }
 
 // ---------------------------------------------------------------- locks
@@ -188,7 +190,7 @@ export async function removeWeeklyNight(directory: MemberDirectory, actor: Actor
 export async function addWeeklyRaid(
   directory: MemberDirectory,
   actor: Actor,
-  input: { teamNightId: unknown; instance: unknown; size: unknown },
+  input: { teamNightId: unknown; instance: unknown; size?: unknown },
 ): Promise<TeamRaid> {
   const teamNightId = asUuid(input.teamNightId);
   const teamId = await teamOf("teamNight", teamNightId);
@@ -275,7 +277,7 @@ export async function removeOneOffNight(directory: MemberDirectory, actor: Actor
 export async function addOneOffRaid(
   directory: MemberDirectory,
   actor: Actor,
-  input: { raidNightId: unknown; instance: unknown; size: unknown },
+  input: { raidNightId: unknown; instance: unknown; size?: unknown },
 ): Promise<Raid> {
   const raidNightId = asUuid(input.raidNightId);
   const teamId = await teamOf("raidNight", raidNightId);
@@ -733,4 +735,21 @@ export async function retimeNightsInTx(tx: Tx, guildId: string, oldTz: string, n
   for (const m of changed) await tx.raidNight.update({ where: { id: m.night.id }, data: { startsAt: new Date(m.night.startsAt.getTime() + 366 * 86_400_000) } });
   for (const m of changed) await tx.raidNight.update({ where: { id: m.night.id }, data: { startsAt: m.startsAt, version: { increment: 1 } } });
   return changed.length;
+}
+
+/**
+ * A boot note for raids stored with a code no longer offered (Vanilla's, from
+ * before the list followed WoW Forever): live raids by name, or null when none.
+ * They keep working; only adding more is refused.
+ */
+export async function retiredRaidsLine(): Promise<string | null> {
+  const offered = Object.keys(RAID_INSTANCES);
+  const [weekly, dated] = await Promise.all([
+    prisma.teamRaid.groupBy({ by: ["instance"], where: { removedAt: null, instance: { notIn: offered } }, _count: { _all: true } }),
+    prisma.raid.groupBy({ by: ["instance"], where: { removedAt: null, instance: { notIn: offered } }, _count: { _all: true } }),
+  ]);
+  if (weekly.length + dated.length === 0) return null;
+  const list = (rows: { instance: string; _count: { _all: number } }[]) =>
+    rows.map((r) => `${RETIRED_INSTANCES[r.instance] ?? r.instance} ×${r._count._all}`).join(", ") || "none";
+  return `Raids with a retired instance, kept as they are: weekly ${list(weekly)}; dated ${list(dated)}.`;
 }

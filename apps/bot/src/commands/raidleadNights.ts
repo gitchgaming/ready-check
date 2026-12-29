@@ -10,7 +10,7 @@ import { prisma } from "@ready-check/core/db.js";
 import { AccessDenied, authorize, type Actor } from "@ready-check/core/accessControl.js";
 import { featureOn } from "@ready-check/core/features.js";
 import { parseTime, raidTime, discordTime, zoneAbbrev } from "@ready-check/core/time.js";
-import { INSTANCE_CODES, RAID_INSTANCES, RAID_SIZES, raidLabel } from "@ready-check/core/raidInstances.js";
+import { INSTANCE_CODES, instanceSize, raidLabel } from "@ready-check/core/raidInstances.js";
 import {
   addOneOffNight,
   addOneOffRaid,
@@ -147,14 +147,8 @@ export function addNightCommands(builder: SlashCommandSubcommandsOnlyBuilder): S
                 .setName("instance")
                 .setDescription("Which raid")
                 .setRequired(true)
-                .addChoices(...INSTANCE_CODES.map((c) => ({ name: RAID_INSTANCES[c], value: c }))),
-            )
-            .addIntegerOption((o) =>
-              o
-                .setName("size")
-                .setDescription("How many players")
-                .setRequired(true)
-                .addChoices(...RAID_SIZES.map((n) => ({ name: String(n), value: n }))),
+                // Each raid has its one size, so picking the raid is the whole choice: "Onyxia's Lair (40)".
+                .addChoices(...INSTANCE_CODES.map((c) => ({ name: raidLabel({ instance: c, size: instanceSize(c) }), value: c }))),
             )
             .addStringOption((o) => o.setName("night").setDescription("Every week on a weekly night, or one night").setRequired(true).setAutocomplete(true)),
         )
@@ -419,15 +413,14 @@ async function run(
     if (group === "raid" && sub === "add") {
       const picked = split(o.getString("night", true));
       const instance = o.getString("instance", true);
-      const size = o.getInteger("size", true);
       if (picked?.kind === "w") {
         await here("teamNight", picked.id);
-        const raid = await addWeeklyRaid(directory, actor, { teamNightId: picked.id, instance, size });
+        const raid = await addWeeklyRaid(directory, actor, { teamNightId: picked.id, instance });
         const night = await prisma.teamNight.findUniqueOrThrow({ where: { id: picked.id } });
         return `Added ${raidLabel(raid)} to ${weeklyLabel(night).toLowerCase()}, from this week on.`;
       }
       await here("raidNight", picked?.id ?? null);
-      const raid = await addOneOffRaid(directory, actor, { raidNightId: picked!.id, instance, size });
+      const raid = await addOneOffRaid(directory, actor, { raidNightId: picked!.id, instance });
       const night = await prisma.raidNight.findUniqueOrThrow({ where: { id: raid.raidNightId } });
       return `Added ${raidLabel(raid)} to ${raidTime(night.startsAt)} only.`;
     }

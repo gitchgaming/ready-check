@@ -56,7 +56,7 @@ beforeEach(async () => {
   healerPlace = await placed(healer, "RAIDER", { firstName: "Anduin", lastName: "Light", class: "PRIEST" }, { spec: "Holy", role: "HEALER" });
   await placed(trial, "TRIAL", { firstName: "Jaina", lastName: "Frost", class: "MAGE" }, { spec: "Frost", role: "DAMAGE" });
   const weekly = await addWeeklyNight(directory, as(officer), { teamId: team.id, weekday: 1, hour: 19, minute: 0 });
-  await addWeeklyRaid(directory, as(officer), { teamNightId: weekly.id, instance: "MC", size: 40 });
+  await addWeeklyRaid(directory, as(officer), { teamNightId: weekly.id, instance: "ONY", size: 40 });
   monday = await prisma.raidNight.findFirstOrThrow({ where: { teamId: team.id }, orderBy: { startsAt: "asc" } });
 });
 afterEach(() => vi.useRealTimers());
@@ -70,7 +70,7 @@ describe("a night's roster", () => {
       ["Jaina Frost", "MAGE", "DAMAGE", "TRIAL"],
     ]);
     expect(r.out.map((p) => p.name)).toEqual(["Anduin Light"]);
-    expect(r.raids).toEqual([{ instance: "MC", size: 40, cancelled: false }]);
+    expect(r.raids).toEqual([{ instance: "ONY", size: 40, cancelled: false }]);
   });
 
   it("is for the team's own people and officers, not the rest of the guild or another team", async () => {

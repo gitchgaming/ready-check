@@ -21,7 +21,6 @@ export const POST_TEXT = {
   comingUp: "### Coming up",
   nothing: "No raid nights coming up yet. Officers add them with /raidlead nights add.",
   noRaids: "No raids planned",
-  nobody: "No raids planned, so nobody is expected.",
   cancelled: "Cancelled",
   oneOff: "one-off",
   inLine: (raiders: number, trials: number, out: number) =>
@@ -52,7 +51,8 @@ export function drawSchedulePost(s: SchedulePostState): { content: string; compo
   else {
     const n = s.next;
     lines.push(POST_TEXT.nextUp, `**${raidTime(n.startsAt)}** (${discordTime(n.startsAt, "R")})${n.weekly ? "" : ` · ${POST_TEXT.oneOff}`}`, raidsLine(n));
-    lines.push(nightExpectsPeople(n) ? POST_TEXT.inLine(s.raiders - n.raidersOut, s.trials - n.trialsOut, outOf(n)) : n.cancelled ? "" : POST_TEXT.nobody);
+    // A night with no raids says only "No raids planned" (its raids line).
+    if (nightExpectsPeople(n)) lines.push(POST_TEXT.inLine(s.raiders - n.raidersOut, s.trials - n.trialsOut, outOf(n)));
   }
   if (s.coming.length) {
     lines.push(POST_TEXT.comingUp);

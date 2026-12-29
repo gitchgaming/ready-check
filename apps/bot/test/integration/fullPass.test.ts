@@ -126,13 +126,13 @@ describe("the whole stack, every switch off", () => {
     expect(payloadText(view)).toContain("approved as Raider on Ascend");
     expect(await prisma.teamMember.count({ where: { teamId: team.id, personId: lyra.id, endedAt: null } })).toBe(1);
 
-    // A Monday night with Molten Core (40) and Onyxia's Lair (10), then the schedule post.
+    // A Monday night with Onyxia's Lair (40) and Barrow Deeps (10), then the schedule post.
     await cmd("raidlead", { day: "1", time: "7:00 PM" }, OFFICER, "add", "nights");
     const night = (await pick("raidlead", "night", OFFICER, "add", "raid")).find((c) => c.name === "Every Monday 7:00 PM")!.value;
-    expect(said(await cmd("raidlead", { instance: "MC", size: 40, night }, OFFICER, "add", "raid"))).toMatch(/Molten Core \(40\)/);
-    await cmd("raidlead", { instance: "ONY", size: 10, night }, OFFICER, "add", "raid");
+    expect(said(await cmd("raidlead", { instance: "ONY", night }, OFFICER, "add", "raid"))).toMatch(/Onyxia's Lair \(40\)/);
+    await cmd("raidlead", { instance: "BARROW", night }, OFFICER, "add", "raid");
     expect(said(await cmd("raidlead", {}, OFFICER, "post", "team"))).toMatch(/^Posted Ascend's raid schedule here/);
-    expect(post()).toContain("Molten Core (40) · Onyxia's Lair (10)\n1 Raider and 0 Trials in");
+    expect(post()).toContain("Onyxia's Lair (40) · Barrow Deeps (10)\n1 Raider and 0 Trials in");
 
     // Lyra calls out with Status, sees it on /schedule and the night's roster, and the post follows.
     const out = await run(fakeButton(`rc-att:status:${team.id}`, base(LYRA)));

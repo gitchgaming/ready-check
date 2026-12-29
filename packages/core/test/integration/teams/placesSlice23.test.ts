@@ -127,7 +127,7 @@ describe("Remove from the guild", () => {
     vi.setSystemTime(new Date("2027-01-04T15:00:00Z"));
     await place(main);
     const weekly = await addWeeklyNight(directory, as(p.officer), { teamId: main.id, weekday: 1, hour: 19, minute: 0 });
-    await addWeeklyRaid(directory, as(p.officer), { teamNightId: weekly.id, instance: "MC", size: 40 });
+    await addWeeklyRaid(directory, as(p.officer), { teamNightId: weekly.id, instance: "ONY", size: 40 });
     const state = (await schedulePostState(main.id))!;
     expect(state.raiders).toBe(1);
     await removeFromGuild(directory, as(p.officer), { guildId: guild.id, personId: p.thrall.id });

@@ -76,9 +76,9 @@ function on<N extends { startsAt: Date }>(week: { nights: N[] }, weekday: number
 async function mondayAndWednesday() {
   const monday = await addWeeklyNight(directory, as(officer), { teamId: team.id, weekday: 1, hour: 19, minute: 0 });
   const wednesday = await addWeeklyNight(directory, as(officer), { teamId: team.id, weekday: 3, hour: 19, minute: 0 });
-  const forty = await addWeeklyRaid(directory, as(officer), { teamNightId: monday.id, instance: "MC", size: 40 });
-  await addWeeklyRaid(directory, as(officer), { teamNightId: monday.id, instance: "ONY", size: 10 });
-  await addWeeklyRaid(directory, as(officer), { teamNightId: wednesday.id, instance: "ZG", size: 20 });
+  const forty = await addWeeklyRaid(directory, as(officer), { teamNightId: monday.id, instance: "ONY", size: 40 });
+  await addWeeklyRaid(directory, as(officer), { teamNightId: monday.id, instance: "BARROW", size: 10 });
+  await addWeeklyRaid(directory, as(officer), { teamNightId: wednesday.id, instance: "HYJAL", size: 20 });
   return { monday, wednesday, forty };
 }
 
@@ -97,10 +97,10 @@ describe("weekly nights, raids and the sync", () => {
     expect(schedule.weeks).toHaveLength(WEEKS_AHEAD);
     // This lockout week (Tuesday to Monday) has only tonight left: the 40 and the 10.
     const [first, second] = schedule.weeks;
-    expect(first!.nights.map((n) => n.raids.map((r) => `${r.instance} ${r.size}`))).toEqual([["MC 40", "ONY 10"]]);
+    expect(first!.nights.map((n) => n.raids.map((r) => `${r.instance} ${r.size}`))).toEqual([["ONY 40", "BARROW 10"]]);
     expect(first!.nights[0]!.startsAt.toISOString()).toBe("2027-01-05T01:00:00.000Z");
     // The next starts on Wednesday (the 20), then Monday.
-    expect(second!.nights.map((n) => n.raids.map((r) => `${r.instance} ${r.size}`))).toEqual([["ZG 20"], ["MC 40", "ONY 10"]]);
+    expect(second!.nights.map((n) => n.raids.map((r) => `${r.instance} ${r.size}`))).toEqual([["HYJAL 20"], ["ONY 40", "BARROW 10"]]);
     const counts = schedule.weeks.map((w) => w.nights.length);
     expect(counts).toEqual([1, 2, 2, 2]);
     expect(await prisma.raidNight.count()).toBe(counts.reduce((a, b) => a + b, 0));
@@ -142,7 +142,11 @@ describe("weekly nights, raids and the sync", () => {
     expect(await refused(addWeeklyNight(directory, as(officer), { teamId: team.id, weekday: 2, hour: 24, minute: 0 }))).toBe("bad_input");
     const night = await prisma.teamNight.findFirstOrThrow();
     expect(await refused(addWeeklyRaid(directory, as(officer), { teamNightId: night.id, instance: "KARA", size: 10 }))).toBe("bad_input");
-    expect(await refused(addWeeklyRaid(directory, as(officer), { teamNightId: night.id, instance: "MC", size: 25 }))).toBe("bad_input");
+    expect(await refused(addWeeklyRaid(directory, as(officer), { teamNightId: night.id, instance: "ONY", size: 25 }))).toBe("bad_input");
+    // WoW Forever's raids each have one size: a retired Vanilla raid or another size is refused, and no size takes the raid's own.
+    expect(await refused(addWeeklyRaid(directory, as(officer), { teamNightId: night.id, instance: "MC", size: 40 }))).toBe("bad_input");
+    expect(await refused(addWeeklyRaid(directory, as(officer), { teamNightId: night.id, instance: "ONY", size: 10 }))).toBe("bad_input");
+    expect(await addWeeklyRaid(directory, as(officer), { teamNightId: night.id, instance: "HYJAL" })).toMatchObject({ instance: "HYJAL", size: 20 });
     expect(await refused(addWeeklyNight(directory, as(raider), { teamId: team.id, weekday: 2, hour: 19, minute: 0 }))).toBe("access");
     expect(await refused(teamSchedule(directory, as(raider), team.id))).toBe("access");
   });
@@ -176,11 +180,11 @@ describe("moving a raid for one week", () => {
     const week2 = schedule.weeks[1]!;
     const mon = on(week2, 1);
     const wed = on(week2, 3);
-    const the40 = mon.raids.find((r) => r.instance === "MC")!;
+    const the40 = mon.raids.find((r) => r.instance === "ONY")!;
     await moveRaid(directory, as(officer), { raidId: the40.id, toNightId: wed.id });
     const after = await teamSchedule(directory, as(officer), team.id);
-    expect(after.weeks[1]!.nights.map((n) => n.raids.map((r) => `${r.instance} ${r.size}${r.moved ? " moved" : ""}`))).toEqual([["MC 40 moved", "ZG 20"], ["ONY 10"]]);
-    expect(on(after.weeks[2]!, 1).raids.map((r) => r.instance)).toEqual(["MC", "ONY"]);
+    expect(after.weeks[1]!.nights.map((n) => n.raids.map((r) => `${r.instance} ${r.size}${r.moved ? " moved" : ""}`))).toEqual([["ONY 40 moved", "HYJAL 20"], ["BARROW 10"]]);
+    expect(on(after.weeks[2]!, 1).raids.map((r) => r.instance)).toEqual(["ONY", "BARROW"]);
     // The sync doesn't make the 40 again on Monday that week.
     await syncTeam(team.id);
     expect(await prisma.raid.count({ where: { teamRaidId: forty.id, weekStart: week2.weekStart } })).toBe(1);
@@ -211,9 +215,9 @@ describe("moving a raid for one week", () => {
     await moveRaid(directory, as(officer), { raidId: the40.id, toNightId: thursday.id });
     const after = await teamSchedule(directory, as(officer), team.id);
     expect(after.weeks[1]!.nights.map((n) => [n.weekly, n.raids.map((r) => r.instance)])).toEqual([
-      [true, ["ZG"]],
-      [false, ["MC"]],
-      [true, ["ONY"]],
+      [true, ["HYJAL"]],
+      [false, ["ONY"]],
+      [true, ["BARROW"]],
     ]);
   });
 
@@ -249,7 +253,7 @@ describe("cancelling, restoring and one-offs", () => {
     await mondayAndWednesday();
     const s = await teamSchedule(directory, as(officer), team.id);
     const wed = on(s.weeks[1]!, 3);
-    const extra = await addOneOffRaid(directory, as(officer), { raidNightId: wed.id, instance: "AQ20", size: 20 });
+    const extra = await addOneOffRaid(directory, as(officer), { raidNightId: wed.id, instance: "HYJAL", size: 20 });
     const agent: Actor = { kind: "agent", officer };
     expect(await refused(removeOneOffRaid(directory, agent, extra.id))).toBe("access");
     expect(await refused(removeOneOffRaid(directory, as(officer), wed.raids[0]!.id))).toBe("weekly_only_cancel");
@@ -260,7 +264,7 @@ describe("cancelling, restoring and one-offs", () => {
   it("a one-off night can be removed while it holds no raid; a weekly one only cancelled", async () => {
     await mondayAndWednesday();
     const night = await addOneOffNight(directory, as(officer), { teamId: team.id, date: "2027-01-08", hour: 20, minute: 0 });
-    const raid = await addOneOffRaid(directory, as(officer), { raidNightId: night.id, instance: "BWL", size: 40 });
+    const raid = await addOneOffRaid(directory, as(officer), { raidNightId: night.id, instance: "ONY", size: 40 });
     expect(await refused(removeOneOffNight(directory, as(officer), night.id))).toBe("night_has_raids");
     await removeOneOffRaid(directory, as(officer), raid.id);
     await removeOneOffNight(directory, as(officer), night.id);

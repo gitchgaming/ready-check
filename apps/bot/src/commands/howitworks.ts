@@ -10,7 +10,7 @@ export const HOW_TEXT = {
   label: "-# **READY CHECK · HOW IT WORKS**",
   title: "## You're in unless you call out",
   intro:
-    "Raiders and Trials on a team are in for every raid night. A night can hold more than one raid, such as Molten Core (40) and Onyxia's Lair (10), and one call-out covers every raid that night. You can call out until the night starts, and come back in if plans change.",
+    "Raiders and Trials on a team are in for every raid night. A night can hold more than one raid, such as Onyxia's Lair (40) and Barrow Deeps (10), and one call-out covers every raid that night. You can call out until the night starts, and come back in if plans change.",
   postLabel: "-# **ON THE SCHEDULE POST**",
   post: "**Status** calls you out of Next Up, or back in. Only you see the answer, and its **Undo** switches it back. The post shows how many are in for each night and updates itself.",
   commandsLabel: "-# **COMMANDS** · only you see the replies",

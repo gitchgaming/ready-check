@@ -392,12 +392,15 @@ export const text = {
     channelCleared: "Join requests won't be posted anywhere.",
     autoApprove: "Auto-approve",
     autoApproveOff: "Off: an officer decides each request.",
-    autoApproveOn: "On: anyone in the server who asks gets in, as a Trial or Freelancer, with no team.",
+    /** Where auto-approve puts people, following the switches: a Freelancer only while they're on; the guild's one team while several teams is off. */
+    autoApproveWhere: (f: { freelancers: boolean; multipleTeams: boolean }) =>
+      `as a Trial${f.multipleTeams ? "" : " on the guild's team"}${f.freelancers ? " or Freelancer" : ""}${f.multipleTeams ? ", with no team" : ""}.`,
+    autoApproveOn: (where: string) => `On: anyone in the server who asks gets in, ${where}`,
     turnOn: "Turn on auto-approve",
     turnOff: "Turn off auto-approve",
-    confirmAutoApprove: [
+    confirmAutoApprove: (where: string) => [
       "Turn on auto-approve?",
-      "Anyone in the server who asks will get in, as a Trial or Freelancer, with no team.",
+      `Anyone in the server who asks will get in, ${where}`,
     ],
     turnOnAnyway: "Turn it on",
     autoApproveSaved: (on: boolean) => (on ? "Auto-approve is on." : "Auto-approve is off."),

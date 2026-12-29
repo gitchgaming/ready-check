@@ -271,7 +271,7 @@ function Card({
       <p className="text-sm text-zinc-300">
         <time dateTime={card.requestedAt}>{T.asked(ago(card.requestedAtMs, Date.now()), when(card.requestedAtMs, timezone))}</time>
       </p>
-      <p className="text-zinc-300">{T.wants[card.commitment]}</p>
+      {siteFeatures().freelancers && <p className="text-zinc-300">{T.wants[card.commitment]}</p>}
       {many ? (
         <ul className="flex flex-col gap-1">
           {card.characters.map((c, i) => (

@@ -84,15 +84,15 @@ describe("schedulePostState", () => {
 
   it("lists each night's raids biggest first, with cancelled ones marked", async () => {
     const monday = await addWeeklyNight(directory, as(officer), { teamId: team.id, weekday: 1, hour: 19, minute: 0 });
-    await addWeeklyRaid(directory, as(officer), { teamNightId: monday.id, instance: "ONY", size: 10 });
-    await addWeeklyRaid(directory, as(officer), { teamNightId: monday.id, instance: "MC", size: 40 });
+    await addWeeklyRaid(directory, as(officer), { teamNightId: monday.id, instance: "BARROW", size: 10 });
+    await addWeeklyRaid(directory, as(officer), { teamNightId: monday.id, instance: "ONY", size: 40 });
     const s0 = (await schedulePostState(team.id))!;
-    const ony = await prisma.raid.findFirstOrThrow({ where: { raidNightId: s0.next!.id, instance: "ONY" } });
+    const ony = await prisma.raid.findFirstOrThrow({ where: { raidNightId: s0.next!.id, instance: "BARROW" } });
     await cancelRaid(directory, as(officer), ony.id);
     const s = (await schedulePostState(team.id))!;
     expect(s.next!.raids).toEqual([
-      { instance: "MC", size: 40, cancelled: false },
-      { instance: "ONY", size: 10, cancelled: true },
+      { instance: "ONY", size: 40, cancelled: false },
+      { instance: "BARROW", size: 10, cancelled: true },
     ]);
   });
 

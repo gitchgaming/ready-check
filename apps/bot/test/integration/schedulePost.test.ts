@@ -93,16 +93,16 @@ describe("/raidlead team post", () => {
   it("posts Next Up and Coming Up, with each night's raids and who's in", async () => {
     await fullTeam(3, 1);
     const { monday, wednesday } = await mondayAndWednesday();
-    await cmd("raid", "add", { instance: "MC", size: 40, night: monday });
-    await cmd("raid", "add", { instance: "ZG", size: 20, night: wednesday });
+    await cmd("raid", "add", { instance: "ONY", night: monday });
+    await cmd("raid", "add", { instance: "HYJAL", night: wednesday });
     const reply = await cmd("team", "post");
     expect(said(reply)).toBe("Posted Main Raid's raid schedule here. It updates itself when nights, raids or the roster change.");
     const post = text(here);
     const tonight = Math.floor(new Date("2027-01-05T01:00:00Z").getTime() / 1000);
     expect(post).toContain("## Main Raid: raid schedule\n### Next up\n");
-    expect(post).toContain(`**<t:${tonight}:F>** (<t:${tonight}:R>)\nMolten Core (40)\n3 Raiders and 1 Trial in`);
+    expect(post).toContain(`**<t:${tonight}:F>** (<t:${tonight}:R>)\nOnyxia's Lair (40)\n3 Raiders and 1 Trial in`);
     expect(post).toContain("### Coming up\n- <t:");
-    expect(post).toMatch(/Zul'Gurub \(20\) · 4 in/);
+    expect(post).toMatch(/Hyjal Summit \(20\) · 4 in/);
     expect(here.sent.at(-1)!.payloads[0]).toMatchObject({ allowedMentions: { parse: [] } });
     const saved = await prisma.team.findUniqueOrThrow({ where: { id: team.id } });
     expect([saved.channelId, saved.messageId]).toEqual([here.id, here.sent.at(-1)!.id]);
@@ -113,7 +113,8 @@ describe("/raidlead team post", () => {
     await fullTeam(2, 0);
     await mondayAndWednesday();
     await cmd("team", "post");
-    expect(text(here)).toContain("No raids planned\nNo raids planned, so nobody is expected.");
+    expect(text(here)).toContain("No raids planned");
+    expect(text(here)).not.toContain("nobody is expected");
     expect(text(here)).not.toContain(" in\n");
   });
 
@@ -122,7 +123,7 @@ describe("/raidlead team post", () => {
     expect(text(here)).toContain("No raid nights coming up yet.");
     await mondayAndWednesday();
     stop = startSchedulePosts(client, 0);
-    await cmd("raid", "add", { instance: "ONY", size: 10, night: (await pick("raid", "add", "night")).find((c) => c.name === "Every Monday 7:00 PM")!.value });
+    await cmd("raid", "add", { instance: "BARROW", night: (await pick("raid", "add", "night")).find((c) => c.name === "Every Monday 7:00 PM")!.value });
     await schedulePostsIdle();
     expect(text(here)).toContain("Nobody on the team yet.");
   });
@@ -148,12 +149,12 @@ describe("/raidlead team post", () => {
     stop = startSchedulePosts(client, 1000);
     await schedulePostsIdle();
     expect(post.payloads).toHaveLength(1); // the tick found nothing new
-    await cmd("raid", "add", { instance: "MC", size: 40, night: monday });
-    await cmd("raid", "add", { instance: "ONY", size: 10, night: monday });
-    await cmd("raid", "add", { instance: "ZG", size: 20, night: monday });
+    await cmd("raid", "add", { instance: "ONY", night: monday });
+    await cmd("raid", "add", { instance: "BARROW", night: monday });
+    await cmd("raid", "add", { instance: "HYJAL", night: monday });
     await schedulePostsIdle();
     expect(post.payloads).toHaveLength(2); // three changes, one edit
-    expect(text(here)).toContain("Molten Core (40) · Zul'Gurub (20) · Onyxia's Lair (10)");
+    expect(text(here)).toContain("Onyxia's Lair (40) · Hyjal Summit (20) · Barrow Deeps (10)");
     await cmd("nights", "cancel", { night: (await pick("nights", "cancel", "night"))[0]!.value });
     await schedulePostsIdle();
     expect(text(here)).toContain("**Cancelled**");
@@ -164,13 +165,13 @@ describe("/raidlead team post", () => {
     for (let d = 0; d < 7; d++) await cmd("nights", "add", { day: String(d), time: "7:00 PM" });
     const nights = await pick("raid", "add", "night");
     for (const n of nights.filter((c) => c.name.startsWith("Every "))) {
-      for (const [instance, size] of [["AQ40", 40], ["BWL", 40], ["ZG", 20]] as const) await cmd("raid", "add", { instance, size, night: n.value });
+      for (const [instance, size] of [["ONY", 40], ["ONY", 40], ["HYJAL", 20]] as const) await cmd("raid", "add", { instance, night: n.value });
     }
     await cmd("team", "post");
     const post = text(here);
     expect(post.length).toBeLessThanOrEqual(2000);
     expect(post).not.toContain("…");
-    expect(post).toContain("Temple of Ahn'Qiraj (40) · Blackwing Lair (40) · Zul'Gurub (20)");
+    expect(post).toContain("Onyxia's Lair (40) · Onyxia's Lair (40) · Hyjal Summit (20)");
     expect(post).toContain("32 Raiders and 8 Trials in");
     expect(post.match(/^- /gm)).toHaveLength(6);
   });

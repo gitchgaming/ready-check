@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { secondaryClass } from "../App.js";
-import { sendApi, type GuildSetup, type SetupChannel } from "../session.js";
+import { sendApi, siteFeatures, type GuildSetup, type SetupChannel } from "../session.js";
 import { text } from "../text.js";
 import { getGuild, type Settle, type Toast } from "./api.js";
 import { ConfirmBox, Select, Step } from "./parts.js";
@@ -88,7 +88,7 @@ export function JoinSettings({ guildId, settle, onToast }: { guildId: string; se
       </div>
       <div className="flex flex-col gap-2">
         <h4 className="text-sm font-medium text-zinc-300">{T.autoApprove}</h4>
-        <p>{settings.autoApprove ? T.autoApproveOn : T.autoApproveOff}</p>
+        <p>{settings.autoApprove ? T.autoApproveOn(T.autoApproveWhere(siteFeatures())) : T.autoApproveOff}</p>
         {data.can.editSettings && !confirming && (
           <button
             type="button"
@@ -101,7 +101,7 @@ export function JoinSettings({ guildId, settle, onToast }: { guildId: string; se
         )}
         {confirming && (
           <ConfirmBox
-            lines={[...T.confirmAutoApprove]}
+            lines={T.confirmAutoApprove(T.autoApproveWhere(siteFeatures()))}
             action={T.turnOnAnyway}
             onCancel={() => setConfirming(false)}
             onConfirm={async () => {

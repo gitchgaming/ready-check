@@ -65,9 +65,9 @@ async function mondayAndWednesday() {
   const nights = await pick("raid", "add", "night");
   const monday = nights.find((c) => c.name === "Every Monday 7:00 PM")!.value;
   const wednesday = nights.find((c) => c.name === "Every Wednesday 7:00 PM")!.value;
-  await cmd("raid", "add", { instance: "MC", size: 40, night: monday });
-  await cmd("raid", "add", { instance: "ONY", size: 10, night: monday });
-  await cmd("raid", "add", { instance: "ZG", size: 20, night: wednesday });
+  await cmd("raid", "add", { instance: "ONY", night: monday });
+  await cmd("raid", "add", { instance: "BARROW", night: monday });
+  await cmd("raid", "add", { instance: "HYJAL", night: wednesday });
 }
 
 describe("/raidlead nights and raid", () => {
@@ -77,20 +77,20 @@ describe("/raidlead nights and raid", () => {
     expect(weeks.flags).toBeDefined();
     expect(weeks.allowedMentions).toEqual({ parse: [] });
     expect(weeks.content).toContain("## Main Raid: the coming weeks");
-    expect(weeks.content).toContain("Monday 7:00 PM: Molten Core (40), Onyxia's Lair (10) · Wednesday 7:00 PM: Zul'Gurub (20)");
+    expect(weeks.content).toContain("Monday 7:00 PM: Onyxia's Lair (40), Barrow Deeps (10) · Wednesday 7:00 PM: Hyjal Summit (20)");
     // Only Discord timestamps for dates.
     expect(weeks.content).toMatch(/<t:\d+:F>/);
 
     const raids = await pick("raid", "move", "raid");
-    const the40 = raids.find((c) => c.name.startsWith("Molten Core (40) · Mon, Jan 11"))!;
+    const the40 = raids.find((c) => c.name.startsWith("Onyxia's Lair (40) · Mon, Jan 11"))!;
     const to = await pick("raid", "move", "to", { raid: the40.value });
     // Only nights in the same lockout week are offered: Wednesday the 6th.
-    expect(to.map((c) => c.name)).toEqual(["Wed, Jan 6 · 7:00 PM CST · Zul'Gurub (20)"]);
+    expect(to.map((c) => c.name)).toEqual(["Wed, Jan 6 · 7:00 PM CST · Hyjal Summit (20)"]);
     const moved = said(await cmd("raid", "move", { raid: the40.value, to: to[0]!.value }));
-    expect(moved.content).toMatch(/^Moved Molten Core \(40\) to <t:\d+:F> for this lockout week only/);
+    expect(moved.content).toMatch(/^Moved Onyxia's Lair \(40\) to <t:\d+:F> for this lockout week only/);
 
     weeks = said(await cmd(undefined, "weeks"));
-    expect(weeks.content).toContain("Molten Core (40), moved here this week · Zul'Gurub (20)");
+    expect(weeks.content).toContain("Onyxia's Lair (40), moved here this week · Hyjal Summit (20)");
   });
 
   it("shows a night with no raids as No raids planned, and a cancelled night in words", async () => {

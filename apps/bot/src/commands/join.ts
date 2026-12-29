@@ -9,6 +9,7 @@ import {
   SectionBuilder,
   SeparatorBuilder,
   SlashCommandBuilder,
+  ComponentType,
   StringSelectMenuBuilder,
   TextDisplayBuilder,
   TextInputStyle,
@@ -377,6 +378,40 @@ function withdrawConfirm(guild: { id: string; name: string }) {
 /** The most an officer's message on the Join post may hold. */
 export const JOIN_POST_MESSAGE_MAX = 500;
 
+/** What asking involves, following the switches (the Freelancer choice only while Freelancers are on). */
+export const joinPostSteps = () =>
+  featureOn("freelancers")
+    ? "You'll pick your class and specs, whether you want to be a Raider or a Freelancer, and your character's name. It takes about a minute, and only you see it."
+    : "You'll pick your class and specs and your character's name. It takes about a minute, and only you see it.";
+const STEPS_LINE = /^You'll pick your class and specs.*only you see it\.$/m;
+
+/**
+ * A Join post drawn before a switch changed keeps its old words until pressed:
+ * then its steps line is redrawn to today's. Only the bot's own post, only that
+ * line (the officer's message stays), and a failure only logs.
+ */
+export async function refreshJoinPost(interaction: MessageComponentInteraction): Promise<void> {
+  const post = interaction.message;
+  if (!post || post.author?.id !== interaction.client.user?.id) return;
+  const fresh = redrawnJoinPost(post.components.map((c) => c.toJSON()));
+  if (!fresh) return;
+  await post
+    .edit({ components: fresh as never, flags: MessageFlags.IsComponentsV2, allowedMentions: NO_PINGS })
+    .catch((err: unknown) => console.warn("A Join post couldn't be redrawn:", (err as Error).message));
+}
+
+type PostJson = { type: number; content?: string; components?: PostJson[] };
+/** A Join post's components with its steps line redrawn to today's, or null when it already reads right. */
+export function redrawnJoinPost(components: unknown[]): unknown[] | null {
+  const copy = structuredClone(components) as PostJson[];
+  const intro = copy[0]?.components?.find((c) => c.type === ComponentType.TextDisplay && typeof c.content === "string");
+  if (!intro?.content || !STEPS_LINE.test(intro.content)) return null;
+  const fresh = intro.content.replace(STEPS_LINE, joinPostSteps());
+  if (fresh === intro.content) return null;
+  intro.content = fresh;
+  return copy;
+}
+
 /**
  * The Join post's message: what it's for and what people are joining, an
  * officer's optional message, and one Ask to join button. No pings.
@@ -388,7 +423,7 @@ export function joinPost(guild: { id: string; name: string }, officerMessage?: s
       [
         `## Join ${name}`,
         `${name} keeps its raid roster on Ready Check. Ask to join, and one of its officers will look at your request.`,
-        "You'll pick your class and specs, whether you want to be a Raider or a Freelancer, and your character's name. It takes about a minute, and only you see it.",
+        joinPostSteps(),
       ].join("\n"),
     ),
   );
@@ -406,11 +441,11 @@ export function joinPost(guild: { id: string; name: string }, officerMessage?: s
 
 // ---------------------------------------------------------------- the command
 
-export const data = new SlashCommandBuilder()
-  .setName("join")
-  .setDescription("Ask to join a guild on Ready Check")
-  .setDMPermission(false)
-  .addStringOption((o) => o.setName("guild").setDescription("Which guild (only needed when this server has several)").setAutocomplete(true));
+const joinBase = new SlashCommandBuilder().setName("join").setDescription("Ask to join a guild on Ready Check").setDMPermission(false);
+/** The guild picker shows only while several guilds in a server is on (a server with one guild never needs it). */
+export const data = featureOn("multipleGuilds")
+  ? joinBase.addStringOption((o) => o.setName("guild").setDescription("Which guild (only needed when this server has several)").setAutocomplete(true))
+  : joinBase;
 
 /** This server's guilds, oldest first. */
 export const serverGuilds = (serverId: string) =>
@@ -531,6 +566,7 @@ export async function handleComponent(interaction: MessageComponentInteraction |
 
   // A fresh reply: from the Join post, or the guild picker.
   if (action === "start" || action === "go") {
+    if (action === "start" && interaction.isButton()) void refreshJoinPost(interaction);
     const view = await firstView(interaction, guild.id);
     return void (action === "go" && interaction.isButton() ? await interaction.update(view) : await interaction.reply(view));
   }

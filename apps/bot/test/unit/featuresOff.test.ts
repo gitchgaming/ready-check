@@ -6,7 +6,8 @@ import { setFeatures } from "@ready-check/core/features.js";
 import type { RosterEntry } from "@ready-check/core/teams.js";
 import * as bot from "../../src/lib/approvePicker.js";
 import { rosterMessage } from "../../src/lib/rosterView.js";
-import { TEXT as JOIN_TEXT } from "../../src/commands/join.js";
+import { TEXT as JOIN_TEXT, joinPost, redrawnJoinPost } from "../../src/commands/join.js";
+import { requestText, type ListRequest } from "../../src/lib/requestsView.js";
 import { buttonLabels, payloadText } from "../../../../test/discord.js";
 
 const TEAMS = [{ id: "00000000-0000-4000-8000-000000000001", name: "Main Raid" }];
@@ -53,7 +54,59 @@ describe("with Freelancers off", () => {
   });
 });
 
+describe("words that follow the Freelancers switch", () => {
+  const post = () => payloadText(joinPost({ id: "00000000-0000-4000-8000-000000000001", name: "Yikes" }, "Join us!") as never);
+  const json = () => (joinPost({ id: "00000000-0000-4000-8000-000000000001", name: "Yikes" }, "Join us!").components as { toJSON(): unknown }[]).map((c) => c.toJSON());
+
+  it("the Join post offers the Raider or Freelancer choice only while Freelancers are on", () => {
+    setFeatures({ freelancers: false });
+    expect(post()).not.toContain("Freelancer");
+    expect(post()).toContain("You'll pick your class and specs and your character's name.");
+    setFeatures({ freelancers: true });
+    expect(post()).toContain("whether you want to be a Raider or a Freelancer");
+  });
+
+  it("a Join post drawn before the switch changed is redrawn on press, keeping the officer's message", () => {
+    setFeatures({ freelancers: true });
+    const old = json();
+    expect(redrawnJoinPost(old)).toBeNull(); // already right
+    setFeatures({ freelancers: false });
+    const fresh = redrawnJoinPost(old)!;
+    const text = JSON.stringify(fresh);
+    expect(text).not.toContain("Freelancer");
+    expect(text).toContain("Join us!");
+    expect(fresh).toEqual(json());
+    expect(JSON.stringify(old)).toContain("Freelancer"); // the input isn't changed
+  });
+
+  it("requests don't say Raider or Freelancer while Freelancers are off", () => {
+    const r = { memberId: "00000000-0000-4000-8000-000000000009", personId: "p", discordId: "950000000000000001", displayName: "Asker", commitment: "EVERY_RAID",
+      requestedAt: new Date(1_767_000_000_000), requestedAtMs: 1_767_000_000_000, note: null, post: null, isTest: false, mayDecide: true, member: null,
+      characters: [{ id: "c", firstName: "Maelis", lastName: "Hopeful", class: "DRUID", main: "Restoration", off: null }] } as ListRequest;
+    setFeatures({ freelancers: false });
+    expect(requestText(r)).not.toContain("Wants to join");
+    expect(payloadText(draw() as never)).not.toContain("Wants to join");
+    setFeatures({ freelancers: true });
+    expect(requestText(r)).toContain("Wants to join as Raider");
+    expect(payloadText(draw() as never)).toContain("Wants to join as Freelancer");
+  });
+});
+
 describe("with alts off", () => {
+  it("/roster shows mains only", () => {
+    const entry: RosterEntry = { version: 1, displayName: "x", alsoOn: [], limitedTo: null, addedAt: new Date("2026-12-01T00:00:00Z"), reviewBy: null, reviewDue: false,
+      teamMemberId: "tm-1", guildFreelancerId: null, personId: "p-1", type: "RAIDER", freelancer: false,
+      characters: [
+        { id: "c-1", firstName: "Raelyn", lastName: "Brightsong", class: "PALADIN", main: "Holy", off: null, mainRole: "HEALER", isMain: true },
+        { id: "c-3", firstName: "Shieldy", lastName: "Shieldheart", class: "WARRIOR", main: "Protection", off: null, mainRole: "TANK", isMain: false },
+      ] };
+    const team = { id: "00000000-0000-4000-8000-000000000001", name: "Main Raid", guildName: "Ascend", counts: { raiders: 1, trials: 0, freelancers: 0 } };
+    setFeatures({ alts: false });
+    expect(payloadText(rosterMessage(team, [entry], 0, new Date()) as never)).not.toContain("Shieldy");
+    setFeatures({ alts: true });
+    expect(payloadText(rosterMessage(team, [entry], 0, new Date()) as never)).toContain("Shieldy");
+  });
+
   it("/join points nobody to adding alts", () => {
     setFeatures({ alts: false });
     expect(JOIN_TEXT.sent).not.toContain("alts");

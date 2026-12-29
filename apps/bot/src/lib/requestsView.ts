@@ -1,4 +1,5 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, ContainerBuilder, MessageFlags, StringSelectMenuBuilder } from "discord.js";
+import { featureOn } from "@ready-check/core/features.js";
 import type { WaitingRequest } from "@ready-check/core/joins.js";
 import { CLASS_NAME, PAGE_TEXT_MAX } from "./rosterView.js";
 import { listNames } from "./words.js";
@@ -79,7 +80,7 @@ export function requestText(r: ListRequest): string {
   const [main] = r.characters;
   const heading = main ? `**${escapeName(fullName(main))}** · ${className(main.class)}` : `**${escapeName(r.displayName)}**`;
   const who = r.isTest ? REQ_LIST_TEXT.testRaider : REQ_LIST_TEXT.who(escapeName(r.member?.displayName ?? r.displayName), r.member ? escapeName(r.member.username) : null);
-  const lines = [heading, `-# ${who}`, `Asked ${ts(r.requestedAtMs, "R")} · ${ts(r.requestedAtMs, "f")}`, REQ_LIST_TEXT.wants[r.commitment]];
+  const lines = [heading, `-# ${who}`, `Asked ${ts(r.requestedAtMs, "R")} · ${ts(r.requestedAtMs, "f")}`, ...(featureOn("freelancers") ? [REQ_LIST_TEXT.wants[r.commitment]] : [])];
   if (r.characters.length > 1) {
     r.characters.forEach((c, i) => lines.push(`${escapeName(fullName(c))}${i === 0 ? REQ_LIST_TEXT.mainMark : ""} · ${[className(c.class), specs(c)].filter(Boolean).join(" · ")}`));
   } else if (main && specs(main)) {
