@@ -15,22 +15,31 @@ const MEMBER = "11111111-1111-4111-8111-111111111111";
 const draw = (pick: bot.Pick, teams = TEAMS, extra: Partial<bot.PickerInput> = {}) =>
   bot.pickerMessage({ memberId: MEMBER, requestedAt: 1_798_000_000_000, name: "Maelis Hopeful", commitment: "EVERY_RAID", teams, pick, ...extra });
 
+const now = (place: bot.Place, teams: string[]): bot.Pick => ({ place, mode: "now", teams, chose: true });
+const later = (place: bot.Place): bot.Pick => ({ place, mode: "later", teams: [], chose: true });
+
 describe("the rules are the site's", () => {
-  const starts = [["EVERY_RAID", AZ], ["WHEN_FREE", AZ], ["EVERY_RAID", [AZ[0]!]], ["WHEN_FREE", []]] as const;
+  const starts = [["EVERY_RAID", AZ], ["WHEN_FREE", AZ], ["EVERY_RAID", [AZ[0]!]], ["WHEN_FREE", []], ["EVERY_RAID", []]] as const;
   it.each(starts)("startPick(%s) matches", (c, ids) => expect(bot.startPick(c, [...ids])).toEqual(site.startPick(c, [...ids])));
 
   const picks: bot.Pick[] = [
-    { place: "FREE_LANCER", teams: AZ },
-    { place: "FREE_LANCER", teams: [AZ[1]!] },
-    { place: "FREE_LANCER", teams: [AZ[0]!, AZ[2]!] },
-    { place: "TRIAL", teams: [] },
-    { place: "TRIAL", teams: [AZ[2]!] },
-    { place: "RAIDER", teams: [AZ[0]!] },
+    now("FREE_LANCER", AZ),
+    now("FREE_LANCER", [AZ[1]!]),
+    now("FREE_LANCER", [AZ[0]!, AZ[2]!]),
+    now("TRIAL", []),
+    now("TRIAL", [AZ[2]!]),
+    now("RAIDER", [AZ[0]!]),
+    later("TRIAL"),
+    later("FREE_LANCER"),
+    { ...bot.startPick("EVERY_RAID", AZ) },
+    { ...bot.startPick("WHEN_FREE", AZ) },
   ];
-  it("setPlace and pickTeam match for every pick, place and team", () => {
+  it("setPlace, setMode and pickTeam match for every pick, place, mode and team", () => {
     for (const p of picks) {
       for (const place of ["RAIDER", "TRIAL", "FREE_LANCER"] as const) expect(bot.setPlace(p, place, AZ)).toEqual(site.setPlace(p, place, AZ));
-      for (const id of [null, ...AZ]) expect(bot.pickTeam(p, id, AZ)).toEqual(site.pickTeam(p, id, AZ));
+      for (const mode of ["now", "later"] as const) expect(bot.setMode(p, mode, AZ)).toEqual(site.setMode(p, mode, AZ));
+      for (const id of AZ) expect(bot.pickTeam(p, id, AZ)).toEqual(site.pickTeam(p, id, AZ));
+      expect(bot.canApprove(p, AZ)).toBe(site.canApprove(p, AZ));
     }
   });
 
@@ -47,24 +56,20 @@ describe("the rules are the site's", () => {
     }
   });
 
-  it("a Freelancer's last team stays; switching to Freelancer selects every team; back keeps one only when one was selected", () => {
-    expect(site.pickTeam({ place: "FREE_LANCER", teams: [AZ[0]!] }, AZ[0]!, AZ).teams).toEqual([AZ[0]]);
-    expect(site.setPlace({ place: "TRIAL", teams: [] }, "FREE_LANCER", AZ).teams).toEqual(AZ);
-    expect(site.setPlace({ place: "FREE_LANCER", teams: AZ }, "TRIAL", AZ).teams).toEqual([]);
-    expect(site.setPlace({ place: "FREE_LANCER", teams: [AZ[1]!] }, "RAIDER", AZ).teams).toEqual([AZ[1]]);
+  it("a Freelancer's last team stays; to Freelancer on Pick now selects every team; back keeps one only when one was selected", () => {
+    expect(site.pickTeam(now("FREE_LANCER", [AZ[0]!]), AZ[0]!, AZ).teams).toEqual([AZ[0]]);
+    expect(site.setPlace(now("TRIAL", []), "FREE_LANCER", AZ).teams).toEqual(AZ);
+    expect(site.setPlace(now("FREE_LANCER", AZ), "TRIAL", AZ).teams).toEqual([]);
+    expect(site.setPlace(now("FREE_LANCER", [AZ[1]!]), "RAIDER", AZ).teams).toEqual([AZ[1]]);
   });
 });
 
 describe("the words are the site's", () => {
   const T = text.requests;
   it("every line and label", () => {
-    expect(bot.PICKER_TEXT.tbd).toBe(T.tbd);
-    expect(bot.PICKER_TEXT.tbdLine).toBe(T.tbdLine);
-    expect(bot.PICKER_TEXT.anyTeamLine).toBe(T.anyTeamLine);
-    expect(bot.PICKER_TEXT.noTeamsLine).toBe(T.noTeamsLine);
-    expect(bot.PICKER_TEXT.lastTeam).toBe(T.lastTeam);
-    expect(bot.PICKER_TEXT.placeLabel).toBe(T.placeLabel);
-    expect(bot.PICKER_TEXT.teamLabel).toBe(T.teamLabel);
+    for (const k of ["pickNow", "decideLater", "tbdLine", "freelancerLaterLine", "pickATeam", "anyTeamLine", "noTeamsLine", "lastTeam", "placeLabel", "teamLabel", "teamsChanged"] as const) {
+      expect(bot.PICKER_TEXT[k], k).toBe(T[k]);
+    }
     for (const n of [["Main Raid"], ["Alt Raid", "Main Raid"], ["A", "B", "C"]]) expect(bot.PICKER_TEXT.someTeamsLine(n)).toBe(T.someTeamsLine(n));
     expect(bot.PICKER_TEXT.joinsLine("Main Raid", "Trial")).toBe(T.joinsLine("Main Raid", "Trial"));
   });
@@ -73,6 +78,7 @@ describe("the words are the site's", () => {
     const cases: [string, string | null, string | null, boolean, string[] | null, string][] = [
       ["Freelancer", null, null, false, null, "Maelis Hopeful approved as Freelancer for any team. We'll let them know."],
       ["Freelancer", null, null, false, ["Alt Raid", "Main Raid"], "Maelis Hopeful approved as Freelancer for Alt Raid and Main Raid only. We'll let them know."],
+      ["Freelancer", null, null, false, [], "Maelis Hopeful approved as Freelancer. Teams to be decided. We'll let them know."],
       ["Trial", "Main Raid", "Jan 25", false, null, "Maelis Hopeful approved as Trial on Main Raid, review Jan 25. We'll let them know."],
       ["Trial", null, null, true, null, "Maelis Hopeful approved as Trial. Team to be decided."],
     ];
@@ -84,73 +90,105 @@ describe("the words are the site's", () => {
 });
 
 describe("the message", () => {
-  it("draws Place, then Teams A to Z, the line and Approve and Cancel", () => {
-    const view = draw({ place: "TRIAL", teams: [] });
-    expect(buttonLabels(view).map((b) => b.label)).toEqual(["Raider", "✓ Trial", "Freelancer", "✓ Team to be decided", "Alt Raid", "Main Raid", "Weekend Raid", "Approve", "Cancel"]);
+  it("Decide later: Place, then Pick now and Decide later, no team boxes, the line, Approve and Cancel", () => {
+    const view = draw(later("TRIAL"));
+    expect(buttonLabels(view).map((b) => b.label)).toEqual(["Raider", "✓ Trial", "Freelancer", "Pick now", "✓ Decide later", "Approve", "Cancel"]);
     expect(payloadText(view)).toContain("Welcome in the guild now. The officers pick a team soon.");
     expect(payloadText(view)).toContain("Wants to join as Raider");
   });
 
-  it("a Freelancer: every team selected, any team; one left is disabled with the hint", () => {
-    expect(payloadText(draw({ place: "FREE_LANCER", teams: AZ }))).toContain("Can sign up for any team, including teams added later.");
-    const one = draw({ place: "FREE_LANCER", teams: [AZ[1]!] });
+  it("Pick now: the teams A to Z; with none picked Approve is disabled and the line says why", () => {
+    const view = draw(now("TRIAL", []));
+    expect(buttonLabels(view).map((b) => b.label)).toEqual(["Raider", "✓ Trial", "Freelancer", "✓ Pick now", "Decide later", "Alt Raid", "Main Raid", "Weekend Raid", "Approve", "Cancel"]);
+    expect(payloadText(view)).toContain("Pick a team, or choose Decide later.");
+    expect(buttonLabels(view).find((b) => b.label === "Approve")!.disabled).toBe(true);
+    expect(buttonLabels(draw(now("TRIAL", [AZ[1]!]))).find((b) => b.label === "Approve")!.disabled).toBe(false);
+  });
+
+  it("a Freelancer: every team selected, any team; one left is disabled with the hint; Decide later says they wait", () => {
+    expect(payloadText(draw(now("FREE_LANCER", AZ)))).toContain("Can sign up for any team, including teams added later.");
+    const one = draw(now("FREE_LANCER", [AZ[1]!]));
     expect(payloadText(one)).toContain("Can sign up for Main Raid only.");
     expect(payloadText(one)).toContain("At least one team stays selected.");
     expect(buttonLabels(one).find((b) => b.label === "✓ Main Raid")!.disabled).toBe(true);
-    expect(buttonLabels(one).map((b) => b.label)).not.toContain("Team to be decided");
+    expect(payloadText(draw(later("FREE_LANCER")))).toContain("They can't sign up for a team until an officer picks their teams.");
   });
 
-  it("no teams: a Freelancer has no Teams row and says so", () => {
-    const view = draw({ place: "FREE_LANCER", teams: [] }, []);
+  it("no teams: no Teams choice, and says so", () => {
+    const view = draw(bot.startPick("WHEN_FREE", []), []);
     expect(buttonLabels(view).map((b) => b.label)).toEqual(["Raider", "Trial", "✓ Freelancer", "Approve", "Cancel"]);
     expect(payloadText(view)).toContain("This guild has no teams yet. They can sign up for any team you add.");
-    expect(bot.decision({ place: "FREE_LANCER", teams: [] }, [])).toEqual({ teams: "all" });
+    expect(bot.decision(bot.startPick("WHEN_FREE", []), [])).toEqual({ teams: "all" });
+    expect(bot.decision(bot.startPick("EVERY_RAID", []), [])).toEqual({});
   });
 
   it("escapes names, and never pings", () => {
-    const view = draw({ place: "FREE_LANCER", teams: [team(9).id] }, [team(9, "[Click](https://x.example)"), team(8, "*Alt*")], { name: "**Boo**" });
+    const view = draw(now("FREE_LANCER", [team(9).id]), [team(9, "[Click](https://x.example)"), team(8, "*Alt*")], { name: "**Boo**" });
     expect(payloadText(view)).toContain("\\*\\*Boo\\*\\*");
     expect(payloadText(view)).toContain("\\[Click\\]");
     expect(view.allowedMentions).toEqual({ parse: [] });
   });
 
-  it.each([1, 5, 10, 19, 20])("%i teams stay within 40 components and 100-character ids, for every place", (n) => {
+  it.each([1, 5, 10, 19, 20])("%i teams stay within 40 components and 100-character ids, for every place and mode", (n) => {
     const teams = Array.from({ length: n }, (_, i) => team(i + 1));
     const ids = teams.map((t) => t.id);
-    for (const pick of [{ place: "TRIAL", teams: [] }, { place: "FREE_LANCER", teams: ids }, { place: "FREE_LANCER", teams: [ids[0]!] }] as bot.Pick[]) {
-      const view = draw(pick, teams, { list: { page: 999 } });
+    for (const pick of [now("TRIAL", []), now("FREE_LANCER", ids), now("FREE_LANCER", [ids[0]!]), later("RAIDER"), later("FREE_LANCER")]) {
+      const view = draw(pick, teams, { list: { page: 999 }, notice: "A notice" });
       expect(flattenComponents(view).length).toBeLessThanOrEqual(40);
       for (const b of buttonLabels(view)) expect(b.id.length).toBeLessThanOrEqual(100);
-      expect(buttonLabels(view).filter((b) => /Team \d/.test(b.label))).toHaveLength(n);
+      expect(buttonLabels(view).filter((b) => /Team \d/.test(b.label))).toHaveLength(pick.mode === "now" ? n : 0);
     }
   });
 
-  it("above 20 teams: no Teams row, approve on the site; a Freelancer is any team", () => {
+  it("the built message at 20 teams on Pick now is 39 components", () => {
+    const teams = Array.from({ length: 20 }, (_, i) => team(i + 1));
+    expect(flattenComponents(draw(now("FREE_LANCER", teams.map((t) => t.id)), teams)).length).toBe(39);
+  });
+
+  it("above 20 teams: no team boxes, approve on the site; a Freelancer on Pick now is any team, on Decide later waits", () => {
     const teams = Array.from({ length: 21 }, (_, i) => team(i + 1));
     const view = draw(bot.startPick("WHEN_FREE", teams.map((t) => t.id)), teams);
-    expect(buttonLabels(view).map((b) => b.label)).toEqual(["Raider", "Trial", "✓ Freelancer", "Approve", "Cancel"]);
+    expect(buttonLabels(view).map((b) => b.label)).toEqual(["Raider", "Trial", "✓ Freelancer", "✓ Pick now", "Decide later", "Approve", "Cancel"]);
     expect(payloadText(view)).toContain("To choose teams, approve on the site.");
     const ok = buttonLabels(view).find((b) => b.label === "Approve")!.id;
     const parsed = bot.parsePickerId(ok)!;
     expect(bot.decision(bot.decodeState(parsed.state, teams)!, teams)).toEqual({ teams: "all" });
+    expect(bot.decision(later("FREE_LANCER"), teams)).toEqual({ teams: "later" });
+    // A Raider or Trial's team is the site's above 20: here they wait.
+    const trial = draw(now("TRIAL", []), teams);
+    expect(buttonLabels(trial).map((b) => b.label)).toEqual(["Raider", "✓ Trial", "Freelancer", "Approve", "Cancel"]);
+    expect(buttonLabels(trial).find((b) => b.label === "Approve")!.disabled).toBe(false);
   });
 });
 
 describe("the ids", () => {
   it("carry the pick, so every tap redraws from the id alone", () => {
-    const pick: bot.Pick = { place: "FREE_LANCER", teams: [AZ[0]!, AZ[2]!] };
+    const pick = now("FREE_LANCER", [AZ[0]!, AZ[2]!]);
     const view = draw(pick, TEAMS, { list: { page: 3 } });
     for (const b of buttonLabels(view)) {
+      expect(b.id.startsWith("rc-req:c"), b.id).toBe(true);
       const parsed = bot.parsePickerId(b.id)!;
       expect(parsed, b.id).toBeDefined();
+      expect(parsed.old).toBeUndefined();
       expect(parsed.list).toEqual({ page: 3 });
       expect(parsed.fp).toBe(bot.fingerprint(TEAMS));
       expect(bot.decodeState(parsed.state, TEAMS)!.teams.sort()).toEqual(pick.teams.sort());
     }
   });
 
+  it("carry whether the officer chose the mode, so switching place follows the start until they do", () => {
+    const start = bot.startPick("EVERY_RAID", AZ);
+    const view = draw(start);
+    const free = bot.parsePickerId(buttonLabels(view).find((b) => b.label === "Freelancer")!.id)!;
+    const after = bot.applyTap(bot.decodeState(free.state, TEAMS)!, free.tap, TEAMS);
+    expect(after).toMatchObject({ place: "FREE_LANCER", mode: "now" });
+    const chosen = draw(bot.setMode(start, "later", AZ));
+    const free2 = bot.parsePickerId(buttonLabels(chosen).find((b) => b.label === "Freelancer")!.id)!;
+    expect(bot.applyTap(bot.decodeState(free2.state, TEAMS)!, free2.tap, TEAMS)).toMatchObject({ place: "FREE_LANCER", mode: "later" });
+  });
+
   it("a team's tap is by id order, so a rename never moves a pick", () => {
-    const view = draw({ place: "TRIAL", teams: [] });
+    const view = draw(now("TRIAL", []));
     const weekend = buttonLabels(view).find((b) => b.label === "Weekend Raid")!.id;
     const renamed = TEAMS.map((t) => (t.name === "Weekend Raid" ? { ...t, name: "Aardvark Raid" } : t));
     const parsed = bot.parsePickerId(weekend)!;
@@ -159,37 +197,32 @@ describe("the ids", () => {
     expect(after.teams).toEqual([team(3).id]);
   });
 
-  it("a Raider or Trial's selected team, tapped again, goes back to Team to be decided; a Freelancer's toggles", () => {
-    const tapOn = (pick: bot.Pick, label: string) => {
-      const parsed = bot.parsePickerId(buttonLabels(draw(pick)).find((b) => b.label.replace("✓ ", "") === label)!.id)!;
-      return bot.applyTap(bot.decodeState(parsed.state, TEAMS)!, parsed.tap, TEAMS);
-    };
-    const main = TEAMS.find((t) => t.name === "Main Raid")!.id;
-    expect(tapOn({ place: "TRIAL", teams: [main] }, "Main Raid")).toEqual({ place: "TRIAL", teams: [] });
-    expect(tapOn({ place: "RAIDER", teams: [main] }, "Main Raid")).toEqual({ place: "RAIDER", teams: [] });
-    expect(tapOn({ place: "RAIDER", teams: [] }, "Main Raid")).toEqual({ place: "RAIDER", teams: [main] });
-    expect(tapOn({ place: "FREE_LANCER", teams: [...AZ] }, "Main Raid").teams.sort()).toEqual(AZ.filter((id) => id !== main).sort());
-  });
-
   it("the teams changing changes the fingerprint", () => {
     expect(bot.fingerprint([...TEAMS, team(4)])).not.toBe(bot.fingerprint(TEAMS));
     expect(bot.fingerprint([...TEAMS].reverse())).toBe(bot.fingerprint(TEAMS));
   });
 
+  it("old rc-req:b ids parse as old, so a press redraws from the start", () => {
+    for (const tap of ["n", "ok", "t", "0", "x"]) expect(bot.parsePickerId(`rc-req:b${tap}:11111111-1111-4111-8111-111111111111:1:t0:abcdef`)?.old).toBe(true);
+  });
+
   it.each([
-    "rc-req:bq:11111111-1111-4111-8111-111111111111:1:t0:abcdef",
-    "rc-req:bok:not-a-uuid:1:t0:abcdef",
-    "rc-req:bok:11111111-1111-4111-8111-111111111111:x:t0:abcdef",
-    "rc-req:bok:11111111-1111-4111-8111-111111111111:1:t0:abc",
-    "rc-req:bok:11111111-1111-4111-8111-111111111111:1:t0:abcdef:list",
-    "rc-req:bok:11111111-1111-4111-8111-111111111111:1:t0:abcdef:list:1234",
-    "rc-req:b20:11111111-1111-4111-8111-111111111111:1:t0:abcdef",
+    "rc-req:cq:11111111-1111-4111-8111-111111111111:1:tN0:abcdef",
+    "rc-req:cn:11111111-1111-4111-8111-111111111111:1:tN0:abcdef",
+    "rc-req:cok:not-a-uuid:1:tN0:abcdef",
+    "rc-req:cok:11111111-1111-4111-8111-111111111111:x:tN0:abcdef",
+    "rc-req:cok:11111111-1111-4111-8111-111111111111:1:tN0:abc",
+    "rc-req:cok:11111111-1111-4111-8111-111111111111:1:tN0:abcdef:list",
+    "rc-req:cok:11111111-1111-4111-8111-111111111111:1:tN0:abcdef:list:1234",
+    "rc-req:c20:11111111-1111-4111-8111-111111111111:1:tN0:abcdef",
   ])("parses strictly: %s is refused", (id) => expect(bot.parsePickerId(id)).toBeUndefined());
 
-  it("a state the picker never draws is refused: two teams for a Trial, none for a Freelancer, a bit past the teams", () => {
-    expect(bot.decodeState("t3", TEAMS)).toBeUndefined();
-    expect(bot.decodeState("f0", TEAMS)).toBeUndefined();
-    expect(bot.decodeState("t8", TEAMS)).toBeUndefined();
-    expect(bot.decodeState("x1", TEAMS)).toBeUndefined();
+  it("a state the picker never draws is refused: two teams for a Trial, none for a Freelancer on Pick now, teams under Decide later, a bit past the teams", () => {
+    expect(bot.decodeState("tN3", TEAMS)).toBeUndefined();
+    expect(bot.decodeState("fN0", TEAMS)).toBeUndefined();
+    expect(bot.decodeState("tL1", TEAMS)).toBeUndefined();
+    expect(bot.decodeState("tN8", TEAMS)).toBeUndefined();
+    expect(bot.decodeState("t0", TEAMS)).toBeUndefined();
+    expect(bot.decodeState("xN1", TEAMS)).toBeUndefined();
   });
 });

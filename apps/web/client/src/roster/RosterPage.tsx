@@ -8,6 +8,7 @@ import { fetchHome, type ApiResult, type Person } from "../session.js";
 import { text } from "../text.js";
 import { getRoster, getTeams, type PlaceType, type RosterData, type RosterPlace, type TeamsData } from "./api.js";
 import { getRequests } from "../requests/api.js";
+import { NoTeamFreelancers } from "./NoTeamFreelancers.js";
 import { alsoOnLine, altLine, limitedLine, rolesLine, summaryLine, trialWeek } from "./wording.js";
 
 // E6.1: a team's roster, for officers (roster.view) until E10. The guild and
@@ -116,6 +117,7 @@ function GuildRoster({ guildId, teamId, control }: { guildId: string; teamId: st
     return (
       <>
         <p className="text-zinc-300">{T.noTeams}</p>
+        <NoTeamFreelancers guildId={guildId} hasTeams={false} control={control} />
         <WaitingList guildId={guildId} />
       </>
     );
@@ -138,6 +140,7 @@ function GuildRoster({ guildId, teamId, control }: { guildId: string; teamId: st
       ) : (
         <TeamGone guildId={guildId} firstTeamId={first.id} />
       )}
+      <NoTeamFreelancers guildId={guildId} hasTeams control={control} />
       <WaitingList guildId={guildId} />
     </>
   );

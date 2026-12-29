@@ -9,8 +9,10 @@ import {
 } from "discord.js";
 import { onChange } from "@ready-check/core/changes.js";
 import {
+  LIMIT_ACTIONS,
   PEOPLE_ACTIONS,
   POST_ACTIONS,
+  postedApprovalsOf,
   postedRequestsOf,
   forgetRequestPost,
   outcomeDelivered,
@@ -23,6 +25,7 @@ import {
 import type { TeamMemberType } from "@ready-check/core/generated/prisma/client.js";
 import { CLASS_LABELS, specLabel } from "../commands/join.js";
 import { mentionFor } from "./ghostGuard.js";
+import { freelancerTeamsNotice } from "@ready-check/core/freelancers.js";
 import { listNames } from "./words.js";
 
 // E4: each join request's post in the guild's officer channel, and the
@@ -77,7 +80,11 @@ const named = (p: { discordId: string; displayName: string }) => mentionFor({ di
 const placeText = (r: RequestForPost) =>
   r.decidedType
     ? `${TYPE_LABELS[r.decidedType]}${r.decidedTeam ? ` on ${escapeName(r.decidedTeam.name)}` : ""}${
-        r.decidedType === "FREE_LANCER" ? ` for ${r.decidedLimit ? `${listNames(r.decidedLimit.map(escapeName))} only` : "any team"}` : ""
+        r.decidedType === "FREE_LANCER"
+          ? r.decidedLimit && r.decidedLimit.length === 0
+            ? " · teams to be decided"
+            : ` for ${r.decidedLimit ? `${listNames(r.decidedLimit.map(escapeName))} only` : "any team"}`
+          : ""
       }`
     : "";
 
@@ -163,7 +170,9 @@ export function outcomeText(r: RequestForPost): string | undefined {
     const where = r.decidedTeam
       ? `You're in ${guild}. An officer placed you as a ${placeText(r)}.`
       : r.decidedType === "FREE_LANCER"
-        ? r.decidedLimit
+        ? r.decidedLimit && r.decidedLimit.length === 0
+          ? `You're in ${guild} as a Freelancer. An officer will pick your teams soon.`
+          : r.decidedLimit
           ? `You're in ${guild} as a Freelancer. You can sign up for ${listNames(r.decidedLimit.map(escapeName))}.`
           : `You're in ${guild} as a Freelancer. You can sign up for any of the guild's teams.`
         : `You're in ${guild}${r.decidedType ? ` as a ${TYPE_LABELS[r.decidedType]}` : ""}. An officer will place you on a team soon.`;
@@ -280,6 +289,23 @@ async function sendOutcome(client: Client, r: RequestForPost): Promise<void> {
   }
 }
 
+/** "You can now sign up for Main Raid only in Ascend." after Pick their teams; a ghost never gets one, and a failed DM only logs. */
+export function teamsPickedText(guildName: string, teams: string[] | null): string {
+  const guild = `**${escapeName(guildName)}**`;
+  return teams ? `You can now sign up for ${listNames(teams.map(escapeName))} in ${guild}.` : `You can now sign up for any of ${guild}'s teams.`;
+}
+
+async function sendTeamsPicked(client: Client, guildFreelancerId: string): Promise<void> {
+  const n = await freelancerTeamsNotice(guildFreelancerId);
+  if (!n || n.isTest || (n.teams && n.teams.length === 0)) return;
+  try {
+    const user = await client.users.fetch(n.discordId);
+    await user.send({ components: [outcomeBox(teamsPickedText(n.guildName, n.teams))], flags: MessageFlags.IsComponentsV2, allowedMentions: NO_PINGS });
+  } catch {
+    console.warn("A Freelancer's picked teams couldn't be sent by DM.");
+  }
+}
+
 /** Brings one request's post up to date (posting it, if it has none and should), and DMs a decision. */
 async function sync(client: Client, memberId: string, notify: boolean): Promise<void> {
   let r = await requestForPost(memberId);
@@ -360,6 +386,14 @@ export async function requestSummary(memberId: string) {
 export function startJoinPosts(client: Client): () => void {
   return onChange((event) => {
     if (event.kind !== "record") return;
+    if ((LIMIT_ACTIONS as readonly string[]).includes(event.action) && event.guildId) {
+      const guildId = event.guildId;
+      const places = event.targetIds;
+      return enqueue(`limits:${guildId}`, async () => {
+        for (const id of await postedApprovalsOf(guildId, places)) await enqueue(id, () => sync(client, id, false));
+        for (const id of places) await sendTeamsPicked(client, id);
+      });
+    }
     if ((PEOPLE_ACTIONS as readonly string[]).includes(event.action) && event.guildId) {
       // One after another, so removing many people edits their posts at a pace Discord's limits allow.
       const guildId = event.guildId;

@@ -42,6 +42,9 @@ export const ROUTE_ACTIONS: Readonly<Record<string, RouteAction>> = Object.freez
   "GET /api/guilds/:guildId/requests": "join.decide",
   "POST /api/requests/:memberId/approve": "join.decide",
   "POST /api/requests/:memberId/decline": "join.decide",
+  // Pick now or Decide later: Freelancers with no team to sign up for, and Pick their teams.
+  "GET /api/guilds/:guildId/freelancers/no-team": "freelancer.manage",
+  "POST /api/freelancers/:guildFreelancerId/teams": "freelancer.manage",
 });
 
 /**

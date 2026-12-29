@@ -25,7 +25,7 @@ import { personFor } from "../lib/people.js";
 import { REQ_PREFIX, TYPE_LABELS, currentPost, escapeName, forgetDrawn, noteDrawn, redrawPost, replacedPost, requestSummary } from "../lib/joinPosts.js";
 import { REQ_LIST_TEXT } from "../lib/requestsView.js";
 import { drawList, stripList } from "./requestsList.js";
-import { PICKER_TEXT, applyTap, decision, decodeState, fingerprint, parsePickerId, pickerMessage, startPick, type Pick, type PickerTeam } from "../lib/approvePicker.js";
+import { PICKER_TEXT, applyTap, canApprove, decision, decodeState, fingerprint, parsePickerId, pickerMessage, startPick, type Pick, type PickerTeam } from "../lib/approvePicker.js";
 
 // E4: an officer's Approve and Decline on a join request's post, and their
 // forms. Every press and submit is checked again with join.decide from the
@@ -68,13 +68,13 @@ export const REQ_TEXT = {
       case "team_removed":
         return "That team was removed. Pick another.";
       case "already_on_team":
-        return "They're already on that team. Pick another, or Team to be decided.";
+        return "They're already on that team. Pick another, or choose Decide later.";
       case "no_characters":
-        return "They have no characters to place. Approve with Team to be decided.";
+        return "They have no characters to place. Approve with Decide later.";
       case "freelancer_no_team":
         return "Freelancers aren't placed on a team. Pick their teams instead.";
       case "main_elsewhere":
-        return `${main ? escapeName(main) : "Their main"} is already the main on ${team ? escapeName(team) : "another team"}. Approve with Team to be decided, then place them with another character.`;
+        return `${main ? escapeName(main) : "Their main"} is already the main on ${team ? escapeName(team) : "another team"}. Approve with Decide later, then place them with another character.`;
       case "bad_reason":
         return `Reason: at most ${REASON_MAX} characters, with no hidden characters.`;
       default:
@@ -349,11 +349,16 @@ async function onPick(interaction: ButtonInteraction, parsed: NonNullable<Return
     const ready = interaction.guildId ? directory.ready(interaction.guildId) : true;
     return void (await interaction.update(stripFlags(privately(ready ? notOfficer(ref, summary.guildName) : REQ_TEXT.starting))));
   }
+  // An old picker (before Pick now or Decide later): the new choices from the start, deciding nothing.
+  if (parsed.old && summary.status === "PENDING" && summary.requestedAt.getTime() === ref.requestedAt) {
+    const teams = await liveTeams(summary.guildId);
+    return void (await interaction.update(stripFlags(pickerMessage({ ...pickerBase(ref, summary, teams), pick: startPick(summary.commitment, sortedIds(teams)), notice: PICKER_TEXT.oldPicker }))));
+  }
   if (summary.status !== "PENDING" || summary.requestedAt.getTime() !== ref.requestedAt) {
     if (summary.status === "PENDING") return end(REQ_TEXT.refusal("replaced"));
     const row = await prisma.guildMember.findUnique({ where: { id: ref.memberId }, select: { decidedById: true, status: true, personId: true, decidedType: true, decidedTeamId: true } });
     // A second tap on Approve by the officer who just approved: the result line again, never "already approved".
-    if (parsed.tap.kind === "ok" && row?.status === "APPROVED" && actor.kind === "person" && row.decidedById === actor.person.id && summary.requestedAt.getTime() === ref.requestedAt) {
+    if (!parsed.old && parsed.tap.kind === "ok" && row?.status === "APPROVED" && actor.kind === "person" && row.decidedById === actor.person.id && summary.requestedAt.getTime() === ref.requestedAt) {
       const line = await resultLine(summary, row, "approve");
       if (ref.list) return void (await interaction.update(stripList(await drawList(interaction, summary.guildId, ref.list.page, line))));
       return void (await interaction.update(stripFlags(privately(line))));
@@ -372,6 +377,8 @@ async function onPick(interaction: ButtonInteraction, parsed: NonNullable<Return
     return void (await interaction.update(stripFlags(pickerMessage({ ...base, pick: startPick(summary.commitment, sortedIds(teams)), notice: PICKER_TEXT.teamsChanged }))));
   }
   if (parsed.tap.kind !== "ok") return void (await interaction.update(stripFlags(pickerMessage({ ...base, pick: applyTap(pick, parsed.tap, teams) }))));
+  // Approve is disabled on Pick now with no team; a forged press decides nothing.
+  if (!canApprove(pick, teams.map((t) => t.id))) return void (await interaction.update(stripFlags(pickerMessage({ ...base, pick, notice: PICKER_TEXT.pickATeam }))));
   let line: string;
   try {
     const row = await approveRequest(directory, actor, { memberId: ref.memberId, requestedAt: ref.requestedAt, type: pick.place, ...decision(pick, teams) });

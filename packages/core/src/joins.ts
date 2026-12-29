@@ -2,7 +2,7 @@ import { prisma } from "./db.js";
 import { AccessDenied, authorize, guildStanding, type Actor, type MemberDirectory, type Standing } from "./accessControl.js";
 import { withAudit, type Tx } from "./audit.js";
 import { AlreadyOnTeam, cleanReason, InvalidPlaceType, InvalidReason, InvalidRoster, MainElsewhere, NotApprovedMember, placeInTx, TeamRemoved } from "./teams.js";
-import { applyLimitInTx, lockFreelancerChoiceInTx, readFreelancerChoice, startFreelancerInTx, type FreelancerLimit, type FreelancerTeamsChoice } from "./freelancers.js";
+import { applyLimitInTx, freelancerLimitOf, lockFreelancerChoiceInTx, readFreelancerChoice, startFreelancerInTx, type FreelancerLimit, type FreelancerTeamsChoice } from "./freelancers.js";
 import { cleanParagraph } from "./guilds.js";
 import {
   claimNamesInGuild,
@@ -606,7 +606,7 @@ export async function approveRequest(directory: MemberDirectory, actor: Actor, i
           status: "APPROVED",
           type,
           teamId: teamId ?? null,
-          ...(type === "FREE_LANCER" ? { limited: limit.limited, teamIds: limit.limited ? limit.teamIds : [] } : {}),
+          ...(type === "FREE_LANCER" ? { limited: limit.limited, teamIds: limit.limited ? limit.teamIds : [], ...(limit.limited && limit.later ? { later: true } : {}) } : {}),
         },
       },
     }),
@@ -779,8 +779,13 @@ export async function requestForPost(memberIdRaw: unknown): Promise<RequestForPo
       orderBy: { at: "desc" },
       select: { change: true },
     });
-    const after = (entry?.change as { after?: { limited?: unknown; teamIds?: unknown } } | null)?.after;
+    const after = (entry?.change as { after?: { limited?: unknown; teamIds?: unknown; later?: unknown } } | null)?.after;
     if (after?.limited !== true || !Array.isArray(after.teamIds)) return null;
+    // Decided later: their teams as picked since (Pick their teams), or none yet; never any team.
+    if (after.later === true) {
+      if (row.status !== "APPROVED") return [];
+      return (await freelancerLimitOf(row.guildId, row.personId)) ?? null;
+    }
     const ids = after.teamIds.filter((id): id is string => typeof id === "string");
     const teams = await prisma.team.findMany({ where: { id: { in: ids } }, select: { name: true, nameKey: true } });
     return teams.sort((a, b) => a.nameKey.localeCompare(b.nameKey, "en")).map((t) => t.name);
@@ -910,6 +915,21 @@ export async function postedRequestsOf(guildId: string, personIds: readonly stri
   const rows = await prisma.guildMember.findMany({
     where: { guildId: asUuid(guildId), personId: { in: personIds.map(asUuid) }, requestMessageId: { not: null }, decidedAt: null },
     orderBy: { requestedAt: "asc" },
+    select: { id: true },
+  });
+  return rows.map((r) => r.id);
+}
+
+/** Pick their teams: the post of the approval a Freelancer's place came from, so it redraws with the teams picked since. */
+export const LIMIT_ACTIONS = ["freelancer.teams"] as const;
+
+/** For joinPosts.ts: the posted, approved request of these Freelancer places' people, if any. */
+export async function postedApprovalsOf(guildId: string, guildFreelancerIds: readonly string[]): Promise<string[]> {
+  if (guildFreelancerIds.length === 0) return [];
+  const places = await prisma.guildFreelancer.findMany({ where: { id: { in: guildFreelancerIds.map(asUuid) }, guildId: asUuid(guildId) }, select: { personId: true } });
+  if (places.length === 0) return [];
+  const rows = await prisma.guildMember.findMany({
+    where: { guildId: asUuid(guildId), personId: { in: places.map((p) => p.personId) }, requestMessageId: { not: null }, status: "APPROVED", decidedType: "FREE_LANCER" },
     select: { id: true },
   });
   return rows.map((r) => r.id);

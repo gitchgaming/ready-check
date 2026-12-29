@@ -248,7 +248,9 @@ export async function removeTeam(directory: MemberDirectory, actor: Actor, teamI
     const now = new Date();
     await tx.rosterCharacter.updateMany({ where: { teamId: id, endedAt: null }, data: { endedAt: now } });
     // Limited Freelancers who chose it lose it; they stay limited, even with no team left.
+    const chosenRows = await tx.guildFreelancerTeam.findMany({ where: { teamId: id, endedAt: null }, select: { guildFreelancerId: true } });
     const limits = await tx.guildFreelancerTeam.updateMany({ where: { teamId: id, endedAt: null }, data: { endedAt: now, endedById: by, endReason: "TEAM_REMOVED" } });
+    await tx.guildFreelancer.updateMany({ where: { id: { in: chosenRows.map((c) => c.guildFreelancerId) } }, data: { version: { increment: 1 } } });
     await tx.teamMember.updateMany({
       where: { teamId: id, endedAt: null },
       data: { endedAt: now, endedById: by, endReason: "TEAM_REMOVED" },
@@ -321,11 +323,14 @@ export async function restoreTeam(directory: MemberDirectory, actor: Actor, team
     await lockPeople(tx, [...ended.map((p) => p.personId), ...chosen.map((c) => c.freelancer.personId)]);
     let freelancerLimits = 0;
     for (const c of chosen) {
-      const f = await tx.guildFreelancer.findUnique({ where: { id: c.guildFreelancerId }, select: { endedAt: true, limited: true } });
+      const f = await tx.guildFreelancer.findUnique({ where: { id: c.guildFreelancerId }, select: { endedAt: true, limited: true, limitSetAt: true } });
       // Only while that Freelancer place is still active and limited, and has no row for this team.
       if (!f || f.endedAt || !f.limited) continue;
+      // Never over a newer pick: a limit set after the removal stays as the officer set it.
+      if (f.limitSetAt && f.limitSetAt > removedAt) continue;
       if (await tx.guildFreelancerTeam.findFirst({ where: { guildFreelancerId: c.guildFreelancerId, teamId: id, endedAt: null } })) continue;
       await tx.guildFreelancerTeam.update({ where: { id: c.id }, data: { endedAt: null, endedById: null, endReason: null } });
+      await tx.guildFreelancer.update({ where: { id: c.guildFreelancerId }, data: { version: { increment: 1 } } });
       freelancerLimits += 1;
     }
     const restoredPeople: string[] = [];
@@ -956,7 +961,7 @@ export async function removeFromGuild(
         where: { guildId, freelancer: { personId, endedAt: null }, endedAt: null },
         data: { endedAt: now, endedById: by, endReason: "FREELANCER_ENDED" },
       });
-      await tx.guildFreelancer.updateMany({ where: { guildId, personId, endedAt: null }, data: { endedAt: now, endedById: by, endReason: "REMOVED_FROM_GUILD" } });
+      await tx.guildFreelancer.updateMany({ where: { guildId, personId, endedAt: null }, data: { endedAt: now, endedById: by, endReason: "REMOVED_FROM_GUILD", version: { increment: 1 } } });
       await tx.guildMember.update({ where: { id: member.id }, data: { status: "LEFT", leftAt: now, removedById: by } });
       await releaseNamesInGuild(tx, personId, guildId);
       return places.length;
