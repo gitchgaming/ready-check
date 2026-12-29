@@ -26,6 +26,8 @@ test("signing in from a link to a guild's setup lands on that guild's setup", as
   expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe(target);
   await expect(page.getByText(GUILD.main.name, { exact: true })).toBeVisible();
   await expect(page.getByText(SERVER_NAME.main, { exact: true })).toBeVisible();
+  // Who's signed in is in the top bar's account menu.
+  await page.getByRole("button", { name: "Account: Lara Leader" }).click();
   await expect(page.getByText("Signed in as Lara Leader")).toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);
   expect(errors).toEqual([]);

@@ -1,16 +1,54 @@
 @import "tailwindcss";
+/* Inter, self-hosted: the security policy only allows fonts from this site. */
+@import "@fontsource-variable/inter";
 
-/* Dark by default (the plan's site rule); a light theme can come with the
-   design check. */
+/* The site's look (the design spec's tokens): Tailwind's zinc and indigo,
+   named, so a page says what a colour is for, never a raw shade. */
+@theme {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --color-ground: var(--color-zinc-950);
+  --color-bar: #0c0c0e;
+  --color-surface: var(--color-zinc-900);
+  --color-line: var(--color-zinc-800);
+  --color-line-strong: var(--color-zinc-700);
+  --color-muted: var(--color-zinc-400);
+  --color-accent: var(--color-indigo-600);
+  --color-accent-soft: var(--color-indigo-950);
+  --color-accent-line: var(--color-indigo-400);
+  --color-accent-text: var(--color-indigo-300);
+  --color-done: var(--color-green-600);
+  --color-warning-ground: #1c1407;
+}
+
+/* Dark by default (the plan's site rule). */
 :root {
   color-scheme: dark;
 }
 
 body {
-  @apply bg-zinc-950 text-zinc-100 antialiased;
+  @apply bg-ground text-[15px] leading-normal text-zinc-100 antialiased;
+}
+
+/* Inputs at 16 px, so phones don't zoom. */
+input,
+select,
+textarea {
+  font-size: 16px;
 }
 
 /* Focus is always visible, for keyboard users. */
 :focus-visible {
   @apply outline-2 outline-offset-2 outline-indigo-400;
+}
+
+/* Colour and border changes ease in; nothing moves under Reduce Motion. */
+a,
+button {
+  transition: color 150ms ease-out, background-color 150ms ease-out, border-color 150ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  a,
+  button {
+    transition: none;
+  }
 }

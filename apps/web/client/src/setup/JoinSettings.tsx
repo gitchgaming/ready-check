@@ -83,7 +83,7 @@ export function JoinSettings({ guildId, settle, onToast }: { guildId: string; se
             <p className="font-medium">{settings.channel?.name ? T.channelLabel(settings.channel.name) : T.noChannel}</p>
           </>
         )}
-        <p className="text-sm text-zinc-400">{T.officerChannelHint}</p>
+        <p className="text-sm text-muted">{T.officerChannelHint}</p>
         <ChannelNotes channel={settings.channel} />
       </div>
       <div className="flex flex-col gap-2">
@@ -111,7 +111,7 @@ export function JoinSettings({ guildId, settle, onToast }: { guildId: string; se
           />
         )}
       </div>
-      {!data.can.editSettings && <p className="text-sm text-zinc-400">{T.onlyLeaderSettings}</p>}
+      {!data.can.editSettings && <p className="text-sm text-muted">{T.onlyLeaderSettings}</p>}
     </Step>
   );
 }

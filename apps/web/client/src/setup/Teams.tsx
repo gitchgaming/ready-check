@@ -12,7 +12,7 @@ import { Step } from "./parts.js";
 // Core holds the rules; a refusal about the name shows by the box itself.
 
 const T = text.setup.teams;
-const inputClass = "min-h-11 rounded-md border border-zinc-600 bg-zinc-900 px-3 text-base text-zinc-100";
+const inputClass = "min-h-11 rounded-md border border-line-strong bg-zinc-900 px-3 text-base text-zinc-100";
 
 /** The name's refusal, worded for teams, or undefined for anything the page's settle handles. */
 function nameProblem(result: ChangeResult<unknown>): string | undefined {
@@ -72,7 +72,7 @@ export function Teams({
       {list.length === 0 ? (
         <p className="text-zinc-300">{T.none}</p>
       ) : (
-        <ul className="flex flex-col divide-y divide-zinc-700">
+        <ul className="flex flex-col divide-y divide-line">
           {list.map((team) => (
             <TeamRow key={team.id} team={team} can={can} onRename={(name) => rename(team, name)} />
           ))}
@@ -80,7 +80,7 @@ export function Teams({
       )}
       {/* While several teams are switched off, a guild has one team: Rename only, once it has it. */}
       {can && (siteFeatures().multipleTeams || list.length === 0) && <AddTeam onCreate={create} />}
-      {!can && <p className="text-sm text-zinc-400">{T.onlyOfficers}</p>}
+      {!can && <p className="text-sm text-muted">{T.onlyOfficers}</p>}
     </Step>
   );
 }
@@ -106,7 +106,7 @@ function TeamRow({ team, can, onRename }: { team: TeamSummary; can: boolean; onR
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex grow flex-col">
             <span className="font-medium break-words">{team.name}</span>
-            <span className="text-sm text-zinc-400">{T.headcount(headcount)}</span>
+            <span className="text-sm text-muted">{T.headcount(headcount)}</span>
           </div>
           {can && (
             <button type="button" className={secondaryClass} aria-label={T.renameLabel(team.name)} onClick={() => setEditing(true)}>
@@ -173,7 +173,7 @@ function NameForm({
     <form className="flex flex-col gap-2" onSubmit={submit}>
       <label className="flex flex-col gap-1 text-sm font-medium text-zinc-300">
         {label}
-        {hint && <span className="font-normal text-zinc-400">{hint}</span>}
+        {hint && <span className="font-normal text-muted">{hint}</span>}
         <input
           type="text"
           required

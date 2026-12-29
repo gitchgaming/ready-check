@@ -624,7 +624,13 @@ Vite 8 with Tailwind 4, in the bot's own process.
   errors included, carries `headers.ts`'s security headers (a Content
   Security Policy with no inline script or style, no framing, `noindex`),
   so the pages never use inline scripts or styles. Errors show details only
-  when `NODE_ENV` is development or test; anything else fails safe. Pages are dark by default, every colour comes with a word,
+  when `NODE_ENV` is development or test; anything else fails safe. Pages follow the site design spec (a Claude Doc the
+  owner keeps): its colours are named tokens in `client/src/styles.css`
+  (`bg-surface`, `border-line`, `text-muted`, `bg-accent`…), Inter is
+  self-hosted from `@fontsource-variable/inter`, and every signed-in page
+  sits in `App.tsx`'s `Shell` (top bar with the account menu, the pages as a
+  side menu from 1024 px and a tab bar below; `Gate focus` drops the menu,
+  `wide` widens a list page to 1040 px). Pages are dark by default, every colour comes with a word,
   focus is always visible, tap targets are at least 44 px, and every word
   they show lives in `client/src/text.ts`.
 - **Sign-in** (D2) is Discord's code flow with PKCE and the `identify` scope

@@ -23,7 +23,7 @@ import { Step } from "./parts.js";
 // makes the dated nights. Everything here saves at once.
 
 const W = text.wizard;
-const inputClass = "min-h-11 rounded-md border border-zinc-600 bg-zinc-900 px-3 text-base text-zinc-100";
+const inputClass = "min-h-11 rounded-md border border-line-strong bg-zinc-900 px-3 text-base text-zinc-100";
 
 /** The zone's short name now, like CST or GMT+1, so every time says which clock it's on. */
 export function zoneShort(zone: string): string {
@@ -43,6 +43,9 @@ export function clock(hour: number, minute: number): string {
 /** "Wednesdays at 8:00 PM CST". */
 export const nightName = (night: Pick<WeeklyNight, "weekday" | "hour" | "minute">, zone: string) =>
   W.nightHeading(W.days[night.weekday - 1] ?? "", clock(night.hour, night.minute), zone);
+
+/** Each raid's tile colour (the design spec); its size is always written on it, and its name beside it. */
+const TILE: Record<string, string> = { BARROW: "bg-teal-700", HYJAL: "bg-blue-700", ONY: "bg-orange-700" };
 
 const TIMES = Array.from({ length: 48 }, (_, i) => ({ hour: Math.floor(i / 2), minute: (i % 2) * 30 }));
 
@@ -91,11 +94,11 @@ export function NightsStep({ data, settle, onToast }: { data: WeeklyNights; sett
       {data.nights.length === 0 ? (
         <p className="text-zinc-300">{W.noNights}</p>
       ) : (
-        <ul className="flex flex-col divide-y divide-zinc-800 rounded-lg border border-zinc-700">
+        <ul className="flex flex-col divide-y divide-line rounded-xl border border-line bg-surface">
           {data.nights.map((night) => (
             <li key={night.id} className="flex flex-wrap items-center gap-3 p-3">
               <span className="grow font-medium">{nightName(night, zone)}</span>
-              <span className="text-sm text-zinc-400">{W.raidCount(night.raids.length)}</span>
+              <span className="text-sm text-muted">{W.raidCount(night.raids.length)}</span>
               <button type="button" className={dangerClass} onClick={() => void remove(night)} aria-label={W.removeNight(nightName(night, zone))}>
                 {W.remove}
               </button>
@@ -133,7 +136,7 @@ export function NightsStep({ data, settle, onToast }: { data: WeeklyNights; sett
           {problem}
         </p>
       )}
-      <p className="text-sm text-zinc-400">{data.nights.length ? W.nightsSummary : W.noNightsFine}</p>
+      <p className="text-sm text-muted">{data.nights.length ? W.nightsSummary : W.noNightsFine}</p>
     </>
   );
 }
@@ -220,13 +223,13 @@ function RaidRow({ raid, onTitle, onRemove }: { raid: WeeklyRaid; onTitle: (titl
   const [title, setTitle] = useState(raid.title ?? "");
   const shown = raid.title ? raid.kind : raid.name;
   return (
-    <li className="flex flex-wrap items-center gap-3 rounded-lg border border-zinc-700 bg-zinc-900 p-3">
-      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md bg-indigo-950 font-semibold text-indigo-200" aria-hidden="true">
+    <li className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface p-3">
+      <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] font-bold text-white ${TILE[raid.instance] ?? "bg-zinc-700"}`} aria-hidden="true">
         {raid.size}
       </span>
       <span className="flex min-w-32 flex-col">
         <span className="font-medium">{shown}</span>
-        <span className="text-sm text-zinc-400">{W.players(raid.size)}</span>
+        <span className="text-sm text-muted">{W.players(raid.size)}</span>
       </span>
       <label className="flex min-w-48 grow flex-col">
         <span className="sr-only">{W.titleLabel(`${raid.name} (${raid.size})`)}</span>

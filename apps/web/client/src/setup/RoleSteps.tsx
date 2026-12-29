@@ -86,13 +86,13 @@ export function GuildRoles({
       <Step title={T.stepLeader}>
         <UpdatedJustNow guildId={guildId} />
         <RoleLevel guild={data} level="GUILD_LEADER" canChange={data.can.mapLeaderRoles} onMap={map} onUnmap={unmap} />
-        {data.can.mapLeaderRoles && ownerOnly && <p className="text-sm text-zinc-400">{T.leadHint}</p>}
+        {data.can.mapLeaderRoles && ownerOnly && <p className="text-sm text-muted">{T.leadHint}</p>}
       </Step>
       <Step title={T.stepOfficer}>
         {ownerOnly && (
           <>
             <p className="text-zinc-300">{T.onlyLeaderMapsOfficers}</p>
-            <p className="text-sm text-zinc-400">{T.ownerNotLeader}</p>
+            <p className="text-sm text-muted">{T.ownerNotLeader}</p>
           </>
         )}
         <RoleLevel guild={data} level="OFFICER" canChange={data.can.mapOfficerRoles} onMap={map} onUnmap={unmap} />
@@ -186,7 +186,7 @@ export function RoleLevel({
         />
       )}
       {mapped.length === 0 ? (
-        <p className="text-sm text-zinc-400">{T.noneMapped}</p>
+        <p className="text-sm text-muted">{T.noneMapped}</p>
       ) : (
         <ul className="flex flex-col gap-2">
           {mapped.map((m) => (
@@ -212,7 +212,7 @@ export function RoleLevel({
           }}
         />
       ) : (
-        level === "GUILD_LEADER" && <p className="text-sm text-zinc-400">{T.readOnly}</p>
+        level === "GUILD_LEADER" && <p className="text-sm text-muted">{T.readOnly}</p>
       )}
     </div>
   );
@@ -275,12 +275,12 @@ export function MappedRoleItem({
     <li className="flex flex-col gap-2 rounded-md bg-zinc-800 p-3">
       <div className="flex flex-wrap items-center gap-2">
         <span className="grow font-medium break-words">{mapped.name ?? T.deletedRole}</span>
-        {youHold && <span className="text-sm text-zinc-400">{T.youHold}</span>}
+        {youHold && <span className="text-sm text-muted">{T.youHold}</span>}
       </div>
-      {mapped.name === null && <p className="text-sm text-zinc-400">{T.reason.missing}</p>}
+      {mapped.name === null && <p className="text-sm text-muted">{T.reason.missing}</p>}
       <div className="flex flex-wrap gap-2">
         {mapped.name === null ? null : mapped.holders === 0 ? (
-          <p className="min-h-11 content-center text-sm text-zinc-400">{T.noHolders}</p>
+          <p className="min-h-11 content-center text-sm text-muted">{T.noHolders}</p>
         ) : (
           <button
             type="button"
@@ -333,7 +333,7 @@ export function HolderList({ result }: { result: HolderResult }) {
           {h.displayName}
         </li>
       ))}
-      {result.data.more > 0 && <li className="text-zinc-400">{T.moreHolders(result.data.more)}</li>}
+      {result.data.more > 0 && <li className="text-muted">{T.moreHolders(result.data.more)}</li>}
     </ul>
   );
 }

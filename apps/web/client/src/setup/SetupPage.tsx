@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useSearch } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Gate, SignedInBar, secondaryClass, type GateControl } from "../App.js";
+import { Gate, ghostClass, secondaryClass, type GateControl } from "../App.js";
 import { PAGES } from "../pages.js";
 import type { ApiResult, ChangeResult, Person, SetupData } from "../session.js";
 import { text } from "../text.js";
@@ -26,8 +26,8 @@ const T = text.setup;
 export function SetupPage() {
   const search = useSearch({ from: "/setup" });
   // ?step= opens the step-by-step wizard; without it, every step on one page.
-  if (search.step) return <Gate top wide open={(person, control) => <Wizard person={person} control={control} />} />;
-  return <Gate top open={(person, control) => <Setup person={person} control={control} />} />;
+  if (search.step) return <Gate focus open={(person, control) => <Wizard person={person} control={control} />} />;
+  return <Gate open={(person, control) => <Setup person={person} control={control} />} />;
 }
 
 
@@ -153,14 +153,14 @@ export function ToastBar({ toast, onClose }: { toast: Toast | undefined; onClose
   return (
     <>
       <div
-        className="fixed inset-x-0 bottom-0 z-10 mx-auto flex max-w-md items-center gap-2 border-t border-zinc-600 bg-zinc-900 px-6 py-3"
+        className="fixed inset-x-3 bottom-20 z-30 mx-auto flex max-w-[616px] items-center gap-2 rounded-xl border border-line-strong bg-surface px-4 py-2 shadow-xl lg:bottom-6"
         role="status"
       >
         <p className="grow break-words">{toast.message}</p>
         {toast.undo && (
           <button
             type="button"
-            className={secondaryClass}
+            className={ghostClass}
             onClick={() => {
               const undo = toast.undo;
               onClose();
@@ -212,7 +212,7 @@ function Setup({ person, control }: { person: Person; control: GateControl }) {
             setGuildId(undefined);
           }}
         />
-        <p className="text-sm text-zinc-400">{T.serverHint}</p>
+        <p className="text-sm text-muted">{T.serverHint}</p>
       </Step>
       {server && (
         <GuildStep
@@ -230,7 +230,6 @@ function Setup({ person, control }: { person: Person; control: GateControl }) {
       {server && guildChoice && <Teams key={`teams-${guildChoice.id}`} guildId={guildChoice.id} settle={settle} onToast={setToast} undoWith={undoWith} />}
       {server && guildChoice && <JoinSettings key={`joins-${guildChoice.id}`} guildId={guildChoice.id} settle={settle} onToast={setToast} />}
       <ToastBar toast={toast} onClose={() => setToast(undefined)} />
-      <SignedInBar name={person.displayName} />
       {toast && <div className="h-24" aria-hidden="true" />}
     </>
   );

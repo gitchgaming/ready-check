@@ -25,7 +25,7 @@ export function Step({ title, children }: { title: string; children: ReactNode }
       </section>
     );
   return (
-    <section className="flex flex-col gap-3 rounded-lg border border-zinc-700 p-4">
+    <section className="flex flex-col gap-3 rounded-xl border border-line bg-surface p-4">
       <h3 className="text-lg font-semibold">{title}</h3>
       {children}
     </section>
@@ -34,7 +34,7 @@ export function Step({ title, children }: { title: string; children: ReactNode }
 
 export function Loading() {
   return (
-    <p className="text-sm text-zinc-400" role="status">
+    <p className="text-sm text-muted" role="status">
       {text.loading}
     </p>
   );
@@ -69,7 +69,7 @@ export function Select({
       <select
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="min-h-11 rounded-md border border-zinc-600 bg-zinc-900 px-3 text-base text-zinc-100"
+        className="min-h-11 rounded-md border border-line-strong bg-zinc-900 px-3 text-base text-zinc-100"
       >
         {value === "" && (
           <option value="" disabled>

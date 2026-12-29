@@ -49,7 +49,7 @@ export function NoTeamFreelancers({ guildId, hasTeams, control }: { guildId: str
           <li key={f.guildFreelancerId} className="flex flex-col gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <span>{nameOf(f)}</span>
-              {f.member && <span className="text-sm text-zinc-400">{`@${f.member.username}`}</span>}
+              {f.member && <span className="text-sm text-muted">{`@${f.member.username}`}</span>}
               {hasTeams && open !== f.guildFreelancerId && (
                 <button type="button" className={secondaryClass} onClick={() => (setOpen(f.guildFreelancerId), setDone(undefined))} aria-label={T.pickTheirTeams(nameOf(f))}>
                   {T.pickTeamsButton}
@@ -144,7 +144,7 @@ function PickTeamsPanel({
   };
 
   return (
-    <div role="group" aria-label={T.pickTheirTeams(name)} className="flex flex-col gap-3 rounded-md border border-zinc-600 p-3">
+    <div role="group" aria-label={T.pickTheirTeams(name)} className="flex flex-col gap-3 rounded-md border border-line-strong p-3">
       <form
         className="flex flex-col gap-3"
         onSubmit={(e) => {
@@ -173,7 +173,7 @@ function PickTeamsPanel({
             })}
           </div>
           {shown.length === 1 && (
-            <p id={hintId} className="text-sm text-zinc-400">
+            <p id={hintId} className="text-sm text-muted">
               {R.lastTeam}
             </p>
           )}

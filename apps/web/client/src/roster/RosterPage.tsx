@@ -1,7 +1,7 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { Gate, SignedInBar, type GateControl } from "../App.js";
+import { Gate, type GateControl } from "../App.js";
 import { UpdatedJustNow } from "../LiveUpdates.js";
 import { PAGES } from "../pages.js";
 import { fetchHome, siteFeatures, type ApiResult, type Person } from "../session.js";
@@ -18,15 +18,15 @@ import { alsoOnLine, altLine, limitedLine, rolesLine, summaryLine, trialWeek } f
 
 const T = text.roster;
 const GROUPS: PlaceType[] = ["RAIDER", "TRIAL", "FREE_LANCER"];
-const selectClass = "min-h-11 rounded-md border border-zinc-600 bg-zinc-900 px-3 text-zinc-100";
+const selectClass = "min-h-11 rounded-md border border-line-strong bg-zinc-900 px-3 text-zinc-100";
 
 export function RosterPage() {
-  return <Gate top wide open={(person, control) => <Roster person={person} control={control} />} />;
+  return <Gate wide open={(person, control) => <Roster person={person} control={control} />} />;
 }
 
 function Loading() {
   return (
-    <p className="text-sm text-zinc-400" role="status">
+    <p className="text-sm text-muted" role="status">
       {text.loading}
     </p>
   );
@@ -82,7 +82,6 @@ function Roster({ person, control }: { person: Person; control: GateControl }) {
     <>
       <h2 className="text-2xl font-semibold">{T.title}</h2>
       {body}
-      <SignedInBar name={person.displayName} />
     </>
   );
 }
@@ -241,16 +240,16 @@ function Place({ place, now, sharedFirstNames, children }: { place: RosterPlace;
         {place.type === "TRIAL" && <span className="rounded-full border border-sky-400 px-2 py-0.5 text-sm text-sky-200">{trialWeek(place.addedAt, now)}</span>}
         {place.reviewDue && <span className="rounded-full border border-amber-400 px-2 py-0.5 text-sm text-amber-200">{T.reviewDue}</span>}
       </div>
-      {main ? <p className="text-sm text-zinc-300">{T.specs(T.className[main.class], main.main, main.off)}</p> : <p className="text-sm text-zinc-400">{T.noCharacter}</p>}
+      {main ? <p className="text-sm text-zinc-300">{T.specs(T.className[main.class], main.main, main.off)}</p> : <p className="text-sm text-muted">{T.noCharacter}</p>}
       {main &&
         alts.map((alt) => (
-          <p key={alt.id} className="text-sm text-zinc-400">
+          <p key={alt.id} className="text-sm text-muted">
             {altLine(alt, main, { className: T.className[alt.class], fullMain: sharedFirstNames.has(main.firstName) })}
           </p>
         ))}
       {place.limitedTo && place.limitedTo.length > 0 && <p className="text-sm text-zinc-300">{limitedLine(place.limitedTo)}</p>}
       {(place.alsoOn ?? []).map((a) => (
-        <p key={`${a.teamName}-${a.type}`} className="text-sm text-zinc-400">
+        <p key={`${a.teamName}-${a.type}`} className="text-sm text-muted">
           {alsoOnLine(a)}
         </p>
       ))}

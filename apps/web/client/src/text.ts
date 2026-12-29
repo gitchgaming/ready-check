@@ -17,6 +17,7 @@ export const text = {
   signIn: "Sign in with Discord",
   signedInAs: (name: string) => `Signed in as ${name}`,
   signOut: "Sign out",
+  account: "Account:",
   // After a session ends (expired, or access changed and it was ended).
   ended: "You've been signed out. Sign in again to continue.",
   switchAccount: "To use a different account, sign out of Discord in this browser first.",
@@ -58,7 +59,7 @@ export const text = {
   },
   // D5: the guild setup page.
   // E6.1: the menu on every signed-in page.
-  menu: { label: "Pages", home: "Home", roster: "Roster", requests: "Requests", requestsWaiting: (n: number) => `Requests (${n})`, setup: "Setup" },
+  menu: { label: "Pages", home: "Home", roster: "Roster", requests: "Requests", requestsWaiting: (n: number) => `Requests (${n})`, waitingSuffix: (n: number) => ` (${n})`, setup: "Setup" },
   // E6.3: the requests page (join.decide: officers and guild leaders).
   requests: {
     title: "Requests",

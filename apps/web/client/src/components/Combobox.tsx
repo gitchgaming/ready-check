@@ -104,7 +104,7 @@ export function Combobox({
         onClick={() => setOpen(true)}
         onBlur={() => setOpen(false)}
         onKeyDown={onKeyDown}
-        className={`min-h-11 rounded-md border border-zinc-600 bg-zinc-900 px-3 text-zinc-100 ${strongPlaceholder ? "placeholder:text-zinc-100" : "placeholder:text-zinc-500"} disabled:opacity-50`}
+        className={`min-h-11 rounded-md border border-line-strong bg-zinc-900 px-3 text-zinc-100 ${strongPlaceholder ? "placeholder:text-zinc-100" : "placeholder:text-zinc-500"} disabled:opacity-50`}
       />
       {open && (
         <ul
@@ -113,7 +113,7 @@ export function Combobox({
           aria-label={label}
           className="max-h-72 overflow-y-auto rounded-md border border-zinc-700 bg-zinc-900"
         >
-          {shown.length === 0 && <li className="px-3 py-3 text-sm text-zinc-400">{text.setup.noMatches}</li>}
+          {shown.length === 0 && <li className="px-3 py-3 text-sm text-muted">{text.setup.noMatches}</li>}
           {shown.map((option) => (
             <li
               key={option.id}
@@ -129,7 +129,7 @@ export function Combobox({
               } ${option === activeOption ? "bg-zinc-800 outline-2 -outline-offset-2 outline-indigo-400" : ""}`}
             >
               <span className="break-words">{option.label}</span>
-              {option.note && <span className="text-sm text-zinc-400">{option.note}</span>}
+              {option.note && <span className="text-sm text-muted">{option.note}</span>}
             </li>
           ))}
         </ul>

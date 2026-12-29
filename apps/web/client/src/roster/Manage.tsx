@@ -33,8 +33,8 @@ import {
 // PLACE_REFUSALS code. The guild comes from the records, never from here.
 
 const T = text.manage;
-const fieldClass = "min-h-11 rounded-md border border-zinc-600 bg-zinc-900 px-3 py-2 text-zinc-100";
-const panelClass = "flex flex-col gap-3 rounded-lg border border-zinc-700 bg-zinc-950 p-3 sm:p-4";
+const fieldClass = "min-h-11 rounded-md border border-line-strong bg-zinc-900 px-3 py-2 text-zinc-100";
+const panelClass = "flex flex-col gap-3 rounded-xl border border-line bg-zinc-950 p-3 sm:p-4";
 
 /** The last change on this page, for its Undo line. */
 export type LastChange =
@@ -222,7 +222,7 @@ function AddForm({ guildId, teamId, teamName, close, onChange }: { guildId: stri
             </fieldset>
           )}
           {taken.map((c) => (
-            <p key={c.id} className="text-sm text-zinc-400">
+            <p key={c.id} className="text-sm text-muted">
               {T.mainElsewhere(fullName(c), c.mainOn!)}
             </p>
           ))}
@@ -232,7 +232,7 @@ function AddForm({ guildId, teamId, teamName, close, onChange }: { guildId: stri
                 <input type="checkbox" role="switch" className="m-0 size-5 accent-indigo-400" checked={keep} onChange={() => setKeep(!keep)} aria-describedby={keepId} />
                 {T.keepFreelancing}
               </label>
-              <p id={keepId} className="text-sm text-zinc-400">
+              <p id={keepId} className="text-sm text-muted">
                 {T.keepFreelancingLine}
               </p>
             </div>
@@ -308,7 +308,7 @@ export function ManageRow({ guildId, guildName, place, name, onChange }: { guild
                 {T.reasonLabel}
               </label>
               <textarea id={reasonId} className={fieldClass} rows={2} maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)} aria-describedby={seeId} />
-              <p id={seeId} className="text-sm text-zinc-400">
+              <p id={seeId} className="text-sm text-muted">
                 {T.theyllSeeIt}
               </p>
             </div>
@@ -353,7 +353,7 @@ function ChangeType({ guildId, place, name, onChange }: { guildId: string; place
   };
   return (
     <div className={`${panelClass} mt-2`}>
-      <p id={lineId} className="text-sm text-zinc-400">
+      <p id={lineId} className="text-sm text-muted">
         {T.typeLine(T.place[to])}
       </p>
       {refusal && <Refusal>{refusal}</Refusal>}
@@ -416,7 +416,7 @@ function RemoveFromGuild({ guildId, guildName, personId, name, onChange }: { gui
                 {T.reasonLabel}
               </label>
               <textarea id={reasonId} className={fieldClass} rows={2} maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)} aria-describedby={seeId} />
-              <p id={seeId} className="text-sm text-zinc-400">
+              <p id={seeId} className="text-sm text-muted">
                 {T.theyllSeeIt}
               </p>
             </div>

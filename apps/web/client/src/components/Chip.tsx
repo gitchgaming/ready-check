@@ -2,7 +2,7 @@ import type { Ref } from "react";
 
 /** A box in option B's rows: a native radio or checkbox, drawn as a 44 px chip; blue with a check mark when selected. */
 const chipClass =
-  "relative flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border border-zinc-600 bg-zinc-900 px-3 text-zinc-200 has-checked:border-indigo-400 has-checked:bg-indigo-950 has-checked:text-indigo-50 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-indigo-300";
+  "relative flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border border-line-strong bg-zinc-900 px-3 text-zinc-200 has-checked:border-indigo-400 has-checked:bg-indigo-950 has-checked:text-indigo-50 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-indigo-300";
 
 export function Chip({ type, name, checked, onChange, label, describedBy, inputRef, dim = false }: {
   type: "radio" | "checkbox";

@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { SignedInBar, buttonClass, secondaryClass, type GateControl } from "../App.js";
+import { buttonClass, secondaryClass, type GateControl } from "../App.js";
 import { PAGES } from "../pages.js";
 import { WIZARD_STEPS, type WizardStep } from "../router.js";
 import type { GuildSetup, Person } from "../session.js";
@@ -214,7 +214,6 @@ export function Wizard({ person, control }: { person: Person; control: GateContr
         </div>
       </div>
       <ToastBar toast={toast} onClose={() => setToast(undefined)} />
-      <SignedInBar name={person.displayName} />
       {toast && <div className="h-24" aria-hidden="true" />}
     </>
   );
@@ -249,7 +248,7 @@ function Stepper({
             ? "border-indigo-400 bg-indigo-600 text-white"
             : done[s]
               ? "border-emerald-500 bg-emerald-600 text-white"
-              : "border-zinc-600 text-zinc-400";
+              : "border-line-strong text-muted";
           return (
             <li key={s}>
               <button
@@ -264,9 +263,9 @@ function Stepper({
                 <span className="flex flex-col">
                   <span className={`font-medium ${current ? "text-white" : "text-zinc-200"}`}>
                     {label(s)}
-                    {OPTIONAL.has(s) && <span className="ml-2 text-xs font-normal text-zinc-400">{W.optional}</span>}
+                    {OPTIONAL.has(s) && <span className="ml-2 text-xs font-normal text-muted">{W.optional}</span>}
                   </span>
-                  {sub[s] && <span className="text-sm text-zinc-400">{sub[s]}</span>}
+                  {sub[s] && <span className="text-sm text-muted">{sub[s]}</span>}
                   {done[s] && !current && <span className="sr-only">{W.doneMark}</span>}
                 </span>
               </button>
@@ -311,11 +310,11 @@ function Summary({
   ];
   return (
     <>
-      <dl className="flex flex-col divide-y divide-zinc-800 rounded-lg border border-zinc-700">
+      <dl className="flex flex-col divide-y divide-line rounded-xl border border-line bg-surface">
         {rows.map((row) => (
           <div key={row.label} className="flex flex-wrap items-center gap-x-4 gap-y-1 p-4">
-            <dt className="w-40 shrink-0 text-sm text-zinc-400">{row.label}</dt>
-            <dd className={`min-w-0 grow break-words ${row.empty ? "text-zinc-400" : "text-zinc-100"}`}>{row.value}</dd>
+            <dt className="w-40 shrink-0 text-sm text-muted">{row.label}</dt>
+            <dd className={`min-w-0 grow break-words ${row.empty ? "text-muted" : "text-zinc-100"}`}>{row.value}</dd>
             <dd>
               <button type="button" className={secondaryClass} onClick={() => onEdit(row.step)} aria-label={`${row.empty ? W.add : W.edit}: ${row.label}`}>
                 {row.empty ? W.add : W.edit}

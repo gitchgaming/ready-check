@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Gate, SignedInBar, buttonClass, secondaryClass, type GateControl } from "../App.js";
+import { Gate, buttonClass, secondaryClass, type GateControl } from "../App.js";
 import { UpdatedJustNow } from "../LiveUpdates.js";
 import { PAGES } from "../pages.js";
 import { fetchHome, siteFeatures, type ApiResult, type Person } from "../session.js";
@@ -20,7 +20,7 @@ import { approvePayload, canApprove, pickTeam, setMode, setPlace, showsTeamChoic
 
 const T = text.requests;
 const R = text.roster;
-const selectClass = "min-h-11 rounded-md border border-zinc-600 bg-zinc-900 px-3 text-zinc-100";
+const selectClass = "min-h-11 rounded-md border border-line-strong bg-zinc-900 px-3 text-zinc-100";
 const REASON_MAX = 200;
 /** A radio at its usual size, in the page's accent; its whole row is the 44 px tap target. */
 const radioClass = "m-0 size-5 shrink-0 accent-indigo-400";
@@ -30,12 +30,12 @@ const radioRowClass = "flex min-h-11 w-full cursor-pointer items-center gap-3 ro
 const FINAL = new Set(["already_decided", "auto_approved", "withdrew", "no_longer_waiting", "replaced", "own_request"]);
 
 export function RequestsPage() {
-  return <Gate top wide open={(person, control) => <Requests person={person} control={control} />} />;
+  return <Gate wide open={(person, control) => <Requests person={person} control={control} />} />;
 }
 
 function Loading() {
   return (
-    <p className="text-sm text-zinc-400" role="status">
+    <p className="text-sm text-muted" role="status">
       {text.loading}
     </p>
   );
@@ -98,7 +98,6 @@ function Requests({ person, control }: { person: Person; control: GateControl })
     <>
       <h2 className="text-2xl font-semibold">{T.title}</h2>
       {body}
-      <SignedInBar name={person.displayName} />
     </>
   );
 }
@@ -263,11 +262,11 @@ function Card({
   };
 
   return (
-    <article className="flex flex-col gap-2 rounded-lg border border-zinc-700 p-3 sm:p-4" aria-labelledby={headingId}>
+    <article className="flex flex-col gap-2 rounded-xl border border-line bg-surface p-3 sm:p-4" aria-labelledby={headingId}>
       <h4 id={headingId} className="text-lg font-semibold">
         {main ? `${fullName(main)} · ${R.className[main.class]}` : card.displayName}
       </h4>
-      <p className="text-sm text-zinc-400">{card.isTest ? T.testRaider : T.who(card.member?.displayName ?? card.displayName, card.member?.username ?? null)}</p>
+      <p className="text-sm text-muted">{card.isTest ? T.testRaider : T.who(card.member?.displayName ?? card.displayName, card.member?.username ?? null)}</p>
       <p className="text-sm text-zinc-300">
         <time dateTime={card.requestedAt}>{T.asked(ago(card.requestedAtMs, Date.now()), when(card.requestedAtMs, timezone))}</time>
       </p>
@@ -363,7 +362,7 @@ const onEscape = (close: () => void) => (e: KeyboardEvent) => {
 
 function PanelFrame({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
   return (
-    <div role="group" aria-label={label} className="flex flex-col gap-3 rounded-md border border-zinc-600 p-3" onKeyDown={onEscape(onClose)}>
+    <div role="group" aria-label={label} className="flex flex-col gap-3 rounded-md border border-line-strong p-3" onKeyDown={onEscape(onClose)}>
       {children}
     </div>
   );
@@ -551,7 +550,7 @@ function ApprovePanel({
             </div>
             {showBoxes && (
             <div role="group" aria-labelledby={whichId} className="mt-2 flex flex-col gap-2 border-l-2 border-zinc-700 pl-3">
-            <p id={whichId} className="text-sm text-zinc-400">{free ? T.whichTeams : T.whichTeam}</p>
+            <p id={whichId} className="text-sm text-muted">{free ? T.whichTeams : T.whichTeam}</p>
             <div className="flex flex-wrap gap-2">
               {list.map((t, i) => (
                 <Chip
@@ -568,7 +567,7 @@ function ApprovePanel({
               ))}
             </div>
             {free && shownTeams.length === 1 && (
-              <p id={hintId} className="text-sm text-zinc-400">
+              <p id={hintId} className="text-sm text-muted">
                 {T.lastTeam}
               </p>
             )}
@@ -653,11 +652,11 @@ function DeclinePanel({
             ref={box}
             id={reasonId}
             aria-describedby={hintId}
-            className="min-h-24 rounded-md border border-zinc-600 bg-zinc-900 p-3 text-zinc-100"
+            className="min-h-24 rounded-md border border-line-strong bg-zinc-900 p-3 text-zinc-100"
             value={reason}
             onChange={(e) => setReason(e.target.value)}
           />
-          <p id={hintId} className="text-sm text-zinc-400">
+          <p id={hintId} className="text-sm text-muted">
             {`${T.reasonHint} ${T.reasonCount(length, REASON_MAX)}`}
           </p>
         </div>

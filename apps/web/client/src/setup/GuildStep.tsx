@@ -88,7 +88,7 @@ export function GuildStep({
       {setupData && !editing && (
         <div className="flex flex-col gap-1">
           <p className="text-lg font-medium break-words">{setupData.guild.name}</p>
-          <p className="text-sm text-zinc-400">{zoneLabel(setupData.guild.timezone)}</p>
+          <p className="text-sm text-muted">{zoneLabel(setupData.guild.timezone)}</p>
           {setupData.can.mapLeaderRoles && (
             <button type="button" className={`${secondaryClass} mt-2 self-start`} onClick={() => setEditing(true)}>
               {T.edit}
@@ -145,7 +145,7 @@ export function GuildForm({
       {title && <h4 className="font-medium">{title}</h4>}
       <label className="flex flex-col gap-1 text-sm font-medium text-zinc-300">
         {T.guildName}
-        <span className="font-normal text-zinc-400">{T.guildNameHint}</span>
+        <span className="font-normal text-muted">{T.guildNameHint}</span>
         <input
           type="text"
           required
@@ -153,7 +153,7 @@ export function GuildForm({
           maxLength={50}
           value={name}
           onChange={(e) => setName(e.target.value)}
-          className="min-h-11 rounded-md border border-zinc-600 bg-zinc-900 px-3 text-base text-zinc-100"
+          className="min-h-11 rounded-md border border-line-strong bg-zinc-900 px-3 text-base text-zinc-100"
         />
       </label>
       <div className="flex flex-col gap-1">
@@ -164,8 +164,8 @@ export function GuildForm({
           onPick={(o) => setZone(o.id)}
           strongPlaceholder
         />
-        <p className="text-sm text-zinc-400">{zoneNow(zone)}</p>
-        <p className="text-sm text-zinc-400">{T.timezoneHint}</p>
+        <p className="text-sm text-muted">{zoneNow(zone)}</p>
+        <p className="text-sm text-muted">{T.timezoneHint}</p>
       </div>
       <div className="flex flex-wrap gap-3">
         <button type="submit" className={buttonClass} disabled={saving}>
