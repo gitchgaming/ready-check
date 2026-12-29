@@ -21,6 +21,8 @@ export type RosterPlace = {
   /** Null for a guild Freelancer with no place on this team (feature 3). */
   teamMemberId: string | null;
   guildFreelancerId: string | null;
+  /** The listed row's version, which Manage's buttons carry (feature 4). */
+  version: number;
   personId: string;
   displayName: string;
   type: PlaceType;
@@ -76,3 +78,59 @@ export async function pickTeams(guildId: string, guildFreelancerId: string, vers
   noteOwnChange(guildId);
   return { status: "ok", teams: json.teams ?? null };
 }
+
+// Feature 4, slice 1: Add, Take off, Make and Remove a Freelancer, and Undo.
+export type MemberName = { displayName: string; username: string } | null;
+export type CandidateCharacter = { id: string; firstName: string; lastName: string; class: WowClass; mainOn?: string };
+export type AddCandidate = { personId: string; member: MemberName; freelancer: boolean; characters: CandidateCharacter[]; canAdd: boolean };
+export type FreelancerCandidate = { personId: string; member: MemberName; characters: { id: string; firstName: string; lastName: string; class: WowClass }[] };
+export type PlaceRefusal = { code: string; team?: string; character?: string };
+export type Change = { id: string; version: number; at: string };
+export type ChangeResult = { status: "ok"; change: Change } | { status: "refused"; refusal: PlaceRefusal } | { status: "signedOut" } | { status: "unreachable" };
+export type UndoCheck = { ok: true } | { ok: false; refusal: PlaceRefusal };
+
+export const getCandidates = (teamId: string): Promise<ApiResult<{ people: AddCandidate[] }>> =>
+  fetchApi<{ people: AddCandidate[] }>(`/api/teams/${encodeURIComponent(teamId)}/candidates`);
+export const getFreelancerCandidates = (guildId: string): Promise<ApiResult<{ people: FreelancerCandidate[] }>> =>
+  fetchApi<{ people: FreelancerCandidate[] }>(`/api/guilds/${encodeURIComponent(guildId)}/freelancers/candidates`);
+export const checkPlaceUndo = (teamMemberId: string, kind: "restore" | "add", version: number): Promise<ApiResult<UndoCheck>> =>
+  fetchApi<UndoCheck>(`/api/places/${encodeURIComponent(teamMemberId)}/undo?kind=${kind}&version=${version}`);
+export const checkFreelancerUndo = (guildFreelancerId: string, version: number): Promise<ApiResult<UndoCheck>> =>
+  fetchApi<UndoCheck>(`/api/freelancers/${encodeURIComponent(guildFreelancerId)}/undo?version=${version}`);
+
+/** POSTs a change: its answer, or core's refusal (a PLACE_REFUSALS code). */
+export async function postChange(guildId: string, path: string, body: object): Promise<ChangeResult> {
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    return { status: "unreachable" };
+  }
+  const json = (await res.json().catch(() => ({}))) as Partial<Change> & { error?: string; team?: string; character?: string };
+  if (res.status === 401) return { status: "signedOut" };
+  if (!res.ok) {
+    if (typeof json.error !== "string" || res.status === 403) return { status: "unreachable" };
+    return { status: "refused", refusal: { code: json.error, ...(json.team ? { team: json.team } : {}), ...(json.character ? { character: json.character } : {}) } };
+  }
+  noteOwnChange(guildId);
+  return { status: "ok", change: { id: json.id ?? "", version: json.version ?? 0, at: json.at ?? new Date().toISOString() } };
+}
+
+export const addPlace = (guildId: string, teamId: string, body: { personId: string; type: "RAIDER" | "TRIAL"; mainId?: string; alsoFreelances?: boolean }) =>
+  postChange(guildId, `/api/teams/${encodeURIComponent(teamId)}/places`, body);
+export const takeOff = (guildId: string, teamMemberId: string, reason: string) =>
+  postChange(guildId, `/api/places/${encodeURIComponent(teamMemberId)}/end`, reason ? { reason } : {});
+export const undoTakeOff = (guildId: string, teamMemberId: string, version: number) =>
+  postChange(guildId, `/api/places/${encodeURIComponent(teamMemberId)}/restore`, { version });
+export const undoAddPlace = (guildId: string, teamMemberId: string, version: number) =>
+  postChange(guildId, `/api/places/${encodeURIComponent(teamMemberId)}/undo-add`, { version });
+export const makeFreelancer = (guildId: string, personId: string) => postChange(guildId, `/api/guilds/${encodeURIComponent(guildId)}/freelancers`, { personId });
+export const removeFreelancer = (guildId: string, guildFreelancerId: string, reason: string) =>
+  postChange(guildId, `/api/freelancers/${encodeURIComponent(guildFreelancerId)}/end`, reason ? { reason } : {});
+export const undoRemoveFreelancer = (guildId: string, guildFreelancerId: string, version: number) =>
+  postChange(guildId, `/api/freelancers/${encodeURIComponent(guildFreelancerId)}/restore`, { version });

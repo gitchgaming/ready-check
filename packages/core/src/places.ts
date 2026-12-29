@@ -325,7 +325,9 @@ export async function addCandidates(directory: MemberDirectory, actor: Actor, te
         canAdd: characters.some((c) => !c.mainOn),
       };
     })
+    // Who can be picked first, A to Z; then, apart, those with no free character.
     .sort((a, b) => {
+      if (a.canAdd !== b.canAdd) return a.canAdd ? -1 : 1;
       const an = `${a.characters[0]!.firstName} ${a.characters[0]!.lastName}`;
       const bn = `${b.characters[0]!.firstName} ${b.characters[0]!.lastName}`;
       return an.localeCompare(bn) || a.personId.localeCompare(b.personId);

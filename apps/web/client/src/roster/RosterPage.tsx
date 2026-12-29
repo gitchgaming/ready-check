@@ -1,4 +1,4 @@
-import { useEffect, useId, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Gate, SignedInBar, type GateControl } from "../App.js";
@@ -9,6 +9,7 @@ import { text } from "../text.js";
 import { getRoster, getTeams, type PlaceType, type RosterData, type RosterPlace, type TeamsData } from "./api.js";
 import { getRequests } from "../requests/api.js";
 import { NoTeamFreelancers } from "./NoTeamFreelancers.js";
+import { AddPanel, MakeFreelancerPanel, ManageRow, UndoLine, type LastChange } from "./Manage.js";
 import { alsoOnLine, altLine, limitedLine, rolesLine, summaryLine, trialWeek } from "./wording.js";
 
 // E6.1: a team's roster, for officers (roster.view) until E10. The guild and
@@ -136,7 +137,7 @@ function GuildRoster({ guildId, teamId, control }: { guildId: string; teamId: st
       />
       <UpdatedJustNow guildId={guildId} />
       {known ? (
-        <TeamRoster guildId={guildId} teamId={picked} control={control} />
+        <TeamRoster key={picked} guildId={guildId} guildName={data.guild.name} teamId={picked} control={control} />
       ) : (
         <TeamGone guildId={guildId} firstTeamId={first.id} />
       )}
@@ -157,7 +158,8 @@ function TeamGone({ guildId, firstTeamId }: { guildId: string; firstTeamId: stri
   );
 }
 
-function TeamRoster({ guildId, teamId, control }: { guildId: string; teamId: string; control: GateControl }) {
+function TeamRoster({ guildId, guildName, teamId, control }: { guildId: string; guildName: string; teamId: string; control: GateControl }) {
+  const [last, setLast] = useState<LastChange | null>(null);
   const roster = useQuery({ queryKey: ["guild", guildId, "roster", teamId], queryFn: () => getRoster(teamId) });
   useGateOn(roster.data, control, true);
   const result = roster.data;
@@ -177,12 +179,18 @@ function TeamRoster({ guildId, teamId, control }: { guildId: string; teamId: str
       </h3>
       <p className="text-zinc-300">{summaryLine(team.counts, team.name)}</p>
       {placed.length > 0 && <p className="text-zinc-300">{rolesLine(placed.map((p) => mainOf(p)?.mainRole ?? null))}</p>}
+      {last && <UndoLine key={`${last.kind}-${last.at}`} guildId={guildId} change={last} onDone={() => undefined} />}
+      <AddPanel guildId={guildId} teamId={team.id} teamName={team.name} onChange={setLast} />
       {GROUPS.map((type) => {
         // Trials with a review due first: they're what an officer opens that group for.
         const group = places.filter((p) => p.type === type).sort((a, b) => Number(b.reviewDue) - Number(a.reviewDue));
         if (group.length === 0) return null;
         const headingId = `group-${team.id}-${type}`;
-        const items = group.map((place) => <Place key={place.teamMemberId ?? `f-${place.personId}`} place={place} now={now} sharedFirstNames={sharedFirstNames} />);
+        const items = group.map((place) => (
+          <Place key={place.teamMemberId ?? `f-${place.personId}`} place={place} now={now} sharedFirstNames={sharedFirstNames}>
+            <ManageRow guildId={guildId} guildName={guildName} place={place} name={nameOf(place)} onChange={setLast} />
+          </Place>
+        ));
         if (type === "FREE_LANCER") {
           // Feature 3: the guild's Freelancers, last and folded, with their count in the heading.
           return (
@@ -191,6 +199,7 @@ function TeamRoster({ guildId, teamId, control }: { guildId: string; teamId: str
                 {T.freelancersHeading(group.length)}
               </summary>
               <p className="text-sm text-zinc-300">{T.freelancersLine}</p>
+              <MakeFreelancerPanel guildId={guildId} onChange={setLast} />
               <ul className="gap-x-8 lg:columns-2" aria-labelledby={headingId}>
                 {items}
               </ul>
@@ -213,8 +222,12 @@ function TeamRoster({ guildId, teamId, control }: { guildId: string; teamId: str
 }
 
 const mainOf = (place: RosterPlace) => place.characters.find((c) => c.isMain) ?? place.characters[0];
+const nameOf = (place: RosterPlace) => {
+  const main = mainOf(place);
+  return main ? T.characterName(main.firstName, main.lastName) : place.displayName;
+};
 
-function Place({ place, now, sharedFirstNames }: { place: RosterPlace; now: Date; sharedFirstNames: Set<string> }) {
+function Place({ place, now, sharedFirstNames, children }: { place: RosterPlace; now: Date; sharedFirstNames: Set<string>; children?: ReactNode }) {
   const main = mainOf(place);
   const alts = place.characters.filter((c) => c !== main);
   return (
@@ -238,6 +251,7 @@ function Place({ place, now, sharedFirstNames }: { place: RosterPlace; now: Date
           {alsoOnLine(a)}
         </p>
       ))}
+      {children}
     </li>
   );
 }
