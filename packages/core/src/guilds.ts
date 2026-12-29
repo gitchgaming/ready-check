@@ -1,7 +1,7 @@
 import { prisma } from "./db.js";
 import { FeatureOff, featureOn } from "./features.js";
 import { AccessDenied, authorize, type AccessOptions, type Actor, type MemberDirectory } from "./accessControl.js";
-import { withAudit } from "./audit.js";
+import { withAudit, writeAudit, type Tx } from "./audit.js";
 import type { Guild } from "./generated/prisma/client.js";
 
 /** The advisory lock class for one server's guild creates (two-key form, apart from the person lock's). */
@@ -139,7 +139,11 @@ export async function createGuild(
           await tx.$executeRaw`SELECT pg_advisory_xact_lock(${GUILD_SERVER_LOCK}::int, hashtext(${input.serverId}))`;
           if ((await tx.guild.count({ where: { serverId: input.serverId } })) > 0) throw new FeatureOff("multipleGuilds");
         }
-        return tx.guild.create({ data: { serverId: input.serverId, name, timezone } });
+        const guild = await tx.guild.create({ data: { serverId: input.serverId, name, timezone } });
+        // While several teams are switched off, the guild's one team comes with
+        // it, named after the guild; officers can rename it.
+        if (!featureOn("multipleTeams")) await createOneTeamInTx(tx, actor, guild);
+        return guild;
       },
     );
   } catch (err) {
@@ -226,4 +230,10 @@ export async function updateGuildSettings(
     },
     (tx) => tx.guild.update({ where: { id: guild.id }, data: { alertsChannelId, autoApprove } }),
   );
+}
+
+/** The guild's one team (while several teams are switched off), named after it, audited as team.create in the caller's transaction. */
+export async function createOneTeamInTx(tx: Tx, actor: Actor, guild: Guild): Promise<void> {
+  const team = await tx.team.create({ data: { guildId: guild.id, name: guild.name, nameKey: guildNameKey(guild.name) } });
+  await writeAudit(tx, actor, { action: "team.create", guildId: guild.id, teamId: team.id, targetIds: [team.id], texts: [{ kind: "teamName", text: team.name }] });
 }

@@ -271,7 +271,9 @@ export function pickerMessage(input: PickerInput) {
   // While Freelancers are switched off, Place is Raider or Trial only.
   container.addActionRowComponents(rows(ORDER.filter((p) => p !== "FREE_LANCER" || featureOn("freelancers")).map((p) => box(LETTER[p], PICKER_TEXT.place[p], pick.place === p))));
   // Pick now or Decide later: only with teams, and above the picker's size only for a Freelancer (a Raider or Trial's team is then the site's).
-  if (teams.length > 0 && (fits || free)) {
+  // While several teams are switched off, a guild's one team needs no choosing: a Raider or Trial goes straight onto it.
+  const oneTeam = !featureOn("multipleTeams") && teams.length === 1 && !free;
+  if (teams.length > 0 && (fits || free) && !oneTeam) {
     container.addTextDisplayComponents((t) => t.setContent(PICKER_TEXT.teamLabel));
     container.addActionRowComponents(rows([box("p", PICKER_TEXT.pickNow, pick.mode === "now"), box("l", PICKER_TEXT.decideLater, pick.mode === "later")]));
     if (fits && pick.mode === "now") {

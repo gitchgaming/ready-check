@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@ready-check/core/db.js";
 import type { Actor } from "@ready-check/core/accessControl.js";
 import { FeatureOff, readFeatures, setFeatures } from "@ready-check/core/features.js";
-import { featureLines } from "@ready-check/core/featureChecks.js";
+import { ensureOneTeams, featureLines } from "@ready-check/core/featureChecks.js";
 import { approveRequest, decisionRefusal, requestToJoin, resetJoinAttempts } from "@ready-check/core/joins.js";
 import { addFreelancer, endFreelancer, restoreFreelancer } from "@ready-check/core/freelancers.js";
 import { addToTeam, createTeam, removeTeam, restoreTeam, setRosterCharacters } from "@ready-check/core/teams.js";
@@ -104,6 +104,32 @@ describe("several teams off", () => {
     setFeatures({ multipleTeams: true });
     await createTeam(directory, as(p.officer), { guildId: guild.id, name: "Main Raid" });
     await createTeam(directory, as(p.officer), { guildId: guild.id, name: "Alt Raid" });
+  });
+});
+
+describe("the guild's one team (several teams off)", () => {
+  it("setup makes it with the guild, named after it, and approving a Raider or Trial puts them straight onto it", async () => {
+    const OTHER = "444444444444444444";
+    directory.join(OTHER, p.owner.discordId).setOwner(OTHER, p.owner.discordId);
+    const made = await createGuild(directory, as(p.owner), { serverId: OTHER, name: "Valor", timezone: "UTC" }, { allowedServerIds: [OTHER] });
+    const teams = await prisma.team.findMany({ where: { guildId: made.id } });
+    expect(teams.map((t) => t.name)).toEqual(["Valor"]);
+    expect(await prisma.auditLog.count({ where: { action: "team.create", guildId: made.id } })).toBe(1);
+
+    const team = await createTeam(directory, as(p.officer), { guildId: guild.id, name: "Main Raid" });
+    await requestToJoin(directory, as(p.maelis), { guildId: guild.id, fromServerId: SERVER, commitment: "EVERY_RAID" });
+    const row = await prisma.guildMember.findFirstOrThrow({ where: { personId: p.maelis.id } });
+    await approveRequest(directory, as(p.officer), { memberId: row.id, requestedAt: row.requestedAt.getTime(), type: "TRIAL" } as never);
+    expect((await prisma.teamMember.findFirstOrThrow({ where: { personId: p.maelis.id } })).teamId).toBe(team.id);
+  });
+
+  it("boot gives a guild with no live team its one team, once", async () => {
+    expect(await ensureOneTeams()).toBe(1);
+    expect((await prisma.team.findMany({ where: { guildId: guild.id } })).map((t) => t.name)).toEqual(["Ascend"]);
+    expect(await ensureOneTeams()).toBe(0);
+    setFeatures({ multipleTeams: true });
+    await makeGuild({ serverId: SERVER, name: "Valor" });
+    expect(await ensureOneTeams()).toBe(0);
   });
 });
 

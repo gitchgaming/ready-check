@@ -1,4 +1,5 @@
 import { InteractionContextType, MessageFlags, SlashCommandBuilder, type AutocompleteInteraction, type BaseInteraction, type ChatInputCommandInteraction, type MessageComponentInteraction } from "discord.js";
+import { featureOn } from "@ready-check/core/features.js";
 import { prisma } from "@ready-check/core/db.js";
 import { AccessDenied, checkAccess, type Actor, type MemberDirectory } from "@ready-check/core/accessControl.js";
 import { freelancersWithNoTeam } from "@ready-check/core/freelancers.js";
@@ -12,11 +13,13 @@ import { directoryOf, serverGuilds } from "./join.js";
 // Every press and pick reruns core as the presser; nothing is trusted from
 // the ids but which team and page to try.
 
-export const data = new SlashCommandBuilder()
+const base = new SlashCommandBuilder()
   .setName("roster")
   .setDescription("See a team's roster (officers)")
-  .setContexts(InteractionContextType.Guild)
-  .addStringOption((o) => o.setName("team").setDescription("Which team").setAutocomplete(true));
+  .setContexts(InteractionContextType.Guild);
+// While several teams are switched off, a guild has one team: no team to pick
+// (registered as the process starts, with the switches it reads).
+export const data = featureOn("multipleTeams") ? base.addStringOption((o) => o.setName("team").setDescription("Which team").setAutocomplete(true)) : base;
 
 type Visible = { id: string; label: string; guildName: string; counts: RosterTeam["counts"] };
 type Refusal = "officersOnly" | "starting";

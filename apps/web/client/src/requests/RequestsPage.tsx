@@ -462,7 +462,9 @@ function ApprovePanel({
   const whichId = useId();
   const firstTeam = useRef<HTMLInputElement>(null);
   // Pick now or Decide later shows only when the guild has teams; the boxes only under Pick now.
-  const showChoice = loaded && showsTeamChoice(ids);
+  // While several teams are switched off, a guild's one team needs no choosing: a Raider or Trial goes straight onto it.
+  const oneTeam = !siteFeatures().multipleTeams && ids.length === 1 && !free;
+  const showChoice = loaded && showsTeamChoice(ids) && !oneTeam;
   const showBoxes = showChoice && !(current.mode === "later");
   const ready = canApprove(current, ids);
   const all = ids.every((id) => shownTeams.includes(id));

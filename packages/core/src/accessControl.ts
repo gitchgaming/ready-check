@@ -54,7 +54,8 @@ export type Actor =
 
 /** The background jobs the system actor runs. */
 // join.notify (E4): the bot reads a request to draw its officer post and DM the outcome.
-export const SYSTEM_JOBS = ["raid.sync", "person.forget", "join.notify"] as const;
+// team.one (the plan's switches): at boot, while several teams are switched off, a guild with no live team gets its one team.
+export const SYSTEM_JOBS = ["raid.sync", "person.forget", "join.notify", "team.one"] as const;
 export type SystemJob = (typeof SYSTEM_JOBS)[number];
 
 type Rule =

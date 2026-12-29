@@ -25,6 +25,15 @@ describe("with Freelancers off", () => {
     expect(buttonLabels(draw() as never).map((b: { label: string }) => b.label).some((l: string) => l.includes("Freelancer"))).toBe(true);
   });
 
+  it("with several teams off and one team, Approve asks no team: a Raider or Trial goes straight onto it", () => {
+    setFeatures({ freelancers: false, multipleTeams: false });
+    const labels = buttonLabels(draw() as never).map((b: { label: string }) => b.label).join(" | ");
+    expect(labels).not.toMatch(/Pick now|Decide later|Main Raid/);
+    expect(payloadText(draw() as never)).toContain("Main Raid");
+    setFeatures({ multipleTeams: true });
+    expect(buttonLabels(draw() as never).map((b: { label: string }) => b.label).join(" | ")).toMatch(/Pick now/);
+  });
+
   it("/roster lists and counts none of the guild's Freelancers", () => {
     const base = {
       version: 1, displayName: "x", alsoOn: [], limitedTo: null, addedAt: new Date("2026-12-01T00:00:00Z"), reviewBy: null, reviewDue: false,

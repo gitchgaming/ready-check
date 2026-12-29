@@ -4,7 +4,7 @@ import { BOT_INTENTS } from "./lib/intents.js";
 import { routeInteraction } from "./interactions/router.js";
 import { backupConfig, dailyKeys, runBackup } from "./lib/backup.js";
 import { loadAppEmojis } from "@ready-check/core/emojis.js";
-import { featureLines } from "@ready-check/core/featureChecks.js";
+import { ensureOneTeams, featureLines } from "@ready-check/core/featureChecks.js";
 import { assertNoGhostsOutsideStaging } from "@ready-check/core/ghosts.js";
 import { pruneExpiredSessions } from "@ready-check/core/sessions.js";
 import { describeGuild, describeGuilds } from "./lib/guilds.js";
@@ -43,9 +43,11 @@ const allowedServerIds = allowedServerIdsFromEnv(process.env);
 for (const warning of siteAccessWarnings(process.env)) console.warn(warning);
 // The plan's switches: say which are on, and warn (never stop) when one is off over data that has it.
 featureLines()
-  .then(({ info, warnings }) => {
+  .then(async ({ info, warnings }) => {
     console.log(info);
     for (const warning of warnings) console.warn(warning);
+    const made = await ensureOneTeams();
+    if (made) console.log(`Gave ${made} guild(s) with no team their one team.`);
   })
   .catch((err) => console.error("Couldn't check the switches against the database:", err));
 const site = await startSite({ directory, allowedServerIds });

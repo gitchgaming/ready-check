@@ -588,7 +588,14 @@ export interface ApproveInput {
  */
 export async function approveRequest(directory: MemberDirectory, actor: Actor, input: ApproveInput): Promise<GuildMember> {
   const memberId = asUuid(input.memberId);
-  const teamId = input.teamId === undefined || input.teamId === null ? undefined : asUuid(input.teamId);
+  let teamId = input.teamId === undefined || input.teamId === null ? undefined : asUuid(input.teamId);
+  // While several teams are switched off, a Raider or Trial goes straight onto
+  // the guild's one team: there's no Decide later.
+  if (!teamId && input.type !== "FREE_LANCER" && !featureOn("multipleTeams")) {
+    const row = await prisma.guildMember.findUnique({ where: { id: memberId }, select: { guildId: true } });
+    const live = row ? await prisma.team.findMany({ where: { guildId: row.guildId, removedAt: null }, select: { id: true }, take: 2 }) : [];
+    if (live.length === 1) teamId = live[0]!.id;
+  }
   await authorize(directory, actor, "join.decide", { memberId, ...(teamId ? { teamId } : {}) });
   if (typeof input.type !== "string" || !TYPES.includes(input.type as TeamMemberType)) throw new InvalidPlaceType();
   const type = input.type as TeamMemberType;
