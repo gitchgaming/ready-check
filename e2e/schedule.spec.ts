@@ -57,6 +57,20 @@ test("an officer adds a raid night and an off-night raid, then opens the night",
   await expect(offNight.getByText(/7:00–9:00 PM/)).toBeVisible();
   await shots(page, "coming");
 
+  // Calendar: a legend, the week's days, and the off-night raid among them.
+  await page.getByRole("button", { name: "Calendar" }).click();
+  await expect(page.getByRole("button", { name: "Calendar" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText("Off-night raid: opt-in, never counts")).toBeVisible();
+  if (test.info().project.name === "phone") {
+    await page.getByRole("radio", { name: /^Thursday, .+Barrow Deeps \(10\), Off-night raid · opt-in$/ }).first().check();
+    await expect(page.getByText("0 signed up").locator("visible=true").first()).toBeVisible();
+  } else {
+    await expect(page.getByText("0 signed up").first()).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Add raid on / }).first()).toBeVisible();
+  }
+  await shots(page, "calendar");
+  await page.getByRole("button", { name: "List" }).click();
+
   // The raid night's page: one list, by role, with a switch on each row.
   await night.getByRole("link", { name: "Open night" }).click();
   await expect(page.getByText("Night · ", { exact: false })).toBeVisible();

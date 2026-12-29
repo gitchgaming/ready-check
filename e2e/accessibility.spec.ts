@@ -39,6 +39,7 @@ const states = (guild: string): State[] => [
   // E6.3: the requests page, its queue and both panels.
   { name: "officer schedule", who: "officer", path: "/schedule", ready: "+ Add raid" },
   { name: "officer night, gone", who: "officer", path: "/night", ready: "That night isn't there any more." },
+  { name: "officer schedule, calendar", who: "officer", path: "/schedule?view=calendar", ready: "Off-night raid: opt-in, never counts" },
   { name: "officer schedule, weekly", who: "officer", path: "/schedule?tab=weekly", ready: "+ Add a raid night" },
   { name: "requests, signed out", path: "/requests", ready: "Sign in with Discord" },
   { name: "officer requests", who: "officer", path: "/requests", ready: "6 waiting to join" },

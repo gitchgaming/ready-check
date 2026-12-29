@@ -35,6 +35,7 @@ import {
   type Settle,
 } from "./api.js";
 import { AddRaidDialog, type AddStart } from "./AddRaid.js";
+import { CalendarWeeks, Legend } from "./Calendar.js";
 import { ChangeNightDialog, weekDaysOf } from "./Changes.js";
 import { RaidTile, Range, Tag, ToastLine, raidLabel, useToast, type Toast } from "./parts.js";
 
@@ -166,6 +167,7 @@ function TeamSchedule({ guildId, teamId, control }: { guildId: string; teamId: s
   if (result.status !== "ok") return <p className="text-zinc-300">{result.status === "closed" ? S.noAccess : text.unreachable}</p>;
   const data = result.data;
   const tab = search.tab ?? "coming";
+  const view = search.view ?? "list";
   const refresh = () => queries.invalidateQueries({ queryKey: key });
   const settle = async (sent: Sent, done: string) => {
     const code = refusedCode(sent);
@@ -215,11 +217,33 @@ function TeamSchedule({ guildId, teamId, control }: { guildId: string; teamId: s
             </button>
           ))}
         </div>
+        {tab === "coming" && (
+          <div role="group" aria-label={S.views.label} className="mb-2 flex gap-1 self-start rounded-lg border border-line-strong p-1 sm:self-auto">
+            {(["list", "calendar"] as const).map((v) => (
+              <button
+                key={v}
+                type="button"
+                aria-pressed={view === v}
+                onClick={() => void navigate({ search: { ...search, view: v === "list" ? undefined : v } })}
+                className={`min-h-11 rounded-md px-4 text-sm font-medium ${view === v ? "bg-accent-soft text-zinc-50" : "text-muted hover:text-zinc-100"}`}
+              >
+                {v === "list" ? S.views.list : S.views.calendar}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       <div role="tabpanel" id={`${tablist}-${tab}-panel`} aria-labelledby={`${tablist}-${tab}`} className="flex flex-col gap-6">
         {tab === "coming" ? (
-          <ComingWeeks data={data} onOpen={setOpen} onSettle={settle} />
+          view === "calendar" ? (
+            <>
+              <Legend />
+              <CalendarWeeks data={data} onAdd={(date) => setOpen({ kind: "add", start: { date } })} />
+            </>
+          ) : (
+            <ComingWeeks data={data} onOpen={setOpen} onSettle={settle} />
+          )
         ) : (
           <Weekly data={data} onSettle={settle} />
         )}

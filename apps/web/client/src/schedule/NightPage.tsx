@@ -191,7 +191,7 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
                   <RaidTile raid={raid} />
                   <div className={`flex min-w-0 flex-1 flex-col ${raid.cancelled ? "text-muted line-through" : ""}`}>
                     <span className="font-medium">{raid.title ?? `${raid.name} (${raid.size})`}</span>
-                    <span className="text-sm text-muted">{raid.title ? `${raid.name} (${raid.size})` : N.lineupLater}</span>
+                    {raid.title && <span className="text-sm text-muted">{`${raid.name} (${raid.size})`}</span>}
                   </div>
                   {raid.cancelled && <Tag tone="muted">{S.cancelledTag}</Tag>}
                   <Menu label={N.raidMenu(raidLabel(raid))} items={items} />
