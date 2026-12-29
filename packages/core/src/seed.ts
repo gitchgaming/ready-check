@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { featureOn } from "./features.js";
 import { prisma } from "./db.js";
 import { authorize, AccessDenied, type Actor, type MemberDirectory } from "./accessControl.js";
 import { withAudit, type AuditEntry, type Tx } from "./audit.js";
@@ -275,7 +276,8 @@ export async function seedGuild(
         await requestToJoin(asking, { kind: "person", person }, {
           guildId: guild.id,
           fromServerId: input.serverId,
-          commitment: plan.commitment,
+          // While Freelancers are switched off, the pending ones ask as Raiders.
+          commitment: featureOn("freelancers") ? plan.commitment : "EVERY_RAID",
           ...(plan.note ? { note: plan.note } : {}),
         });
       } catch (err) {

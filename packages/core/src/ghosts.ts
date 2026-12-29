@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { featureOn } from "./features.js";
 import { existsSync } from "node:fs";
 import { prisma } from "./db.js";
 import { authorize, checkAccess, type Actor, type MemberDirectory } from "./accessControl.js";
@@ -696,7 +697,8 @@ export async function ghostsAskToJoin(
       await requestToJoin(withGhosts(directory, env), { kind: "person", person }, {
         guildId: input.guildId,
         fromServerId: input.serverId,
-        commitment: i % 3 === 2 ? "WHEN_FREE" : "EVERY_RAID",
+        // While Freelancers are switched off, every ghost asks as a Raider.
+        commitment: i % 3 === 2 && featureOn("freelancers") ? "WHEN_FREE" : "EVERY_RAID",
         note: i % 2 === 0 ? GHOST_NOTES[(i / 2) % GHOST_NOTES.length] : undefined,
         character: { ...name, wowClass: plan.wowClass, main: plan.mainSpec, off: plan.offSpec },
       });
