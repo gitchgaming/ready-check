@@ -473,6 +473,14 @@ export const text = {
     nameTaken: "Another guild in this server already has that name.",
     invalidName: "A guild name needs 2 to 50 characters, with no line breaks or hidden characters.",
     invalidTimezone: "Pick a timezone from the list.",
+    /** A new timezone keeps every coming night at its local time; these are why it can't. The date is yyyy-MM-dd. */
+    nightsWontMove: (why: "clash" | "other_week" | "past", team: string, date: string) => {
+      const day = new Date(`${date}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+      const what = `${team}'s night on ${day}`;
+      if (why === "clash") return `That timezone would move ${what} onto another of its nights. Move or remove one of them first, then change the timezone.`;
+      if (why === "other_week") return `That timezone would move ${what} into another lockout week. Move or remove it first, then change the timezone.`;
+      return `That timezone would move ${what} to a time that has already passed. Cancel or remove it first, then change the timezone.`;
+    },
     notAllowed: "You can't change that. The page now shows the latest.",
     failed: "That didn't save. Check your connection and try again.",
   },

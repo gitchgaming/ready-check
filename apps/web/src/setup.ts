@@ -11,6 +11,7 @@ import {
   personIdsHolding,
   unmapGuildRole,
 } from "@ready-check/core/guildRoles.js";
+import { NightsWontMove } from "@ready-check/core/raidNights.js";
 import { accessAfterUnmap, endSessionsIfRefused, errorName } from "@ready-check/core/siteAccess.js";
 import type { Guild, GuildRoleLevel } from "@ready-check/core/generated/prisma/client.js";
 import { actorFor, guardedRoute, signedIn, siteContext, siteReason } from "./access.js";
@@ -71,6 +72,8 @@ function answerError(c: Context, err: unknown) {
   if (err instanceof GuildNameTaken) return c.json({ error: "name_taken" }, 409);
   if (err instanceof RoleNotMappable) return c.json({ error: "not_mappable", reason: err.reason }, 422);
   if (err instanceof MappingConflict) return c.json({ error: "conflict" }, 409);
+  // A new timezone that would move a coming night onto another, out of its lockout week, or into the past.
+  if (err instanceof NightsWontMove) return c.json({ error: "nights_wont_move", why: err.why, team: err.teamName, date: err.date }, 409);
   throw err;
 }
 

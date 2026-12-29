@@ -674,3 +674,63 @@ export async function removedTeamPost(teamId: string): Promise<{ channelId: stri
   if (!team?.removedAt || !team.channelId || !team.messageId) return undefined;
   return { channelId: team.channelId, messageId: team.messageId, serverId: team.guild.serverId, teamName: team.name };
 }
+
+// ---------------------------------------------------------------- a guild's timezone changes
+
+/** Why a new guild timezone can't move the coming nights: the first night that couldn't move. */
+export class NightsWontMove extends Error {
+  constructor(
+    readonly why: "clash" | "other_week" | "past",
+    readonly teamName: string,
+    /** The night's date, yyyy-MM-dd, in the guild's calendar. */
+    readonly date: string,
+  ) {
+    super(`A night of ${teamName} on ${date} can't move to the new timezone (${why}).`);
+    this.name = "NightsWontMove";
+  }
+}
+
+/**
+ * Inside updateGuildBasics' transaction, after the guild row is locked: moves
+ * every coming night (not started, not removed) so it keeps its local date
+ * and time in the new timezone. A weekly night keeps its weekly time; a
+ * one-off keeps the local time it had in the old one. Refused, moving
+ * nothing, if a night would land on another of its team's nights, leave its
+ * lockout week (its raids belong to that week), or start in the past.
+ * Started nights stay where they were, as history. Returns how many moved.
+ */
+export async function retimeNightsInTx(tx: Tx, guildId: string, oldTz: string, newTz: string, now = new Date()): Promise<number> {
+  const guild = await tx.guild.findUniqueOrThrow({ where: { id: guildId } });
+  const coming = await tx.raidNight.findMany({
+    where: { guildId, removedAt: null, startsAt: { gt: now } },
+    include: { weekly: true, team: { select: { name: true, removedAt: true } } },
+    orderBy: [{ startsAt: "asc" }, { id: "asc" }],
+  });
+  if (coming.length === 0) return 0;
+  await lockNights(tx, coming.map((n) => n.id));
+  const moves = coming.map((n) => {
+    const date = isoDate(n.date);
+    const was = DateTime.fromJSDate(n.startsAt).setZone(oldTz);
+    const hour = n.weekly ? n.weekly.hour : was.hour;
+    const minute = n.weekly ? n.weekly.minute : was.minute;
+    const startsAt = nightStart(newTz, date, hour, minute);
+    return { night: n, date, startsAt };
+  });
+  for (const m of moves) {
+    if (m.startsAt <= now) throw new NightsWontMove("past", m.night.team.name, m.date);
+    if (weekStartOf(guild, m.startsAt).getTime() !== m.night.weekStart.getTime()) throw new NightsWontMove("other_week", m.night.team.name, m.date);
+  }
+  // Two nights of a team at one moment: the moved ones against each other and against the started ones that stay.
+  const staying = await tx.raidNight.findMany({ where: { guildId, removedAt: null, startsAt: { lte: now } }, select: { teamId: true, startsAt: true } });
+  const taken = new Set(staying.map((n) => `${n.teamId}|${n.startsAt.getTime()}`));
+  for (const m of moves) {
+    const key = `${m.night.teamId}|${m.startsAt.getTime()}`;
+    if (taken.has(key)) throw new NightsWontMove("clash", m.night.team.name, m.date);
+    taken.add(key);
+  }
+  const changed = moves.filter((m) => m.startsAt.getTime() !== m.night.startsAt.getTime());
+  // Out of the way first (a year on), so two nights swapping times never meet in the live index.
+  for (const m of changed) await tx.raidNight.update({ where: { id: m.night.id }, data: { startsAt: new Date(m.night.startsAt.getTime() + 366 * 86_400_000) } });
+  for (const m of changed) await tx.raidNight.update({ where: { id: m.night.id }, data: { startsAt: m.startsAt, version: { increment: 1 } } });
+  return changed.length;
+}

@@ -1,6 +1,7 @@
 import { prisma } from "./db.js";
 import { FeatureOff, featureOn } from "./features.js";
 import { AccessDenied, authorize, type AccessOptions, type Actor, type MemberDirectory } from "./accessControl.js";
+import { retimeNightsInTx } from "./raidNights.js";
 import { withAudit, writeAudit, type Tx } from "./audit.js";
 import type { Guild } from "./generated/prisma/client.js";
 
@@ -183,7 +184,12 @@ export async function updateGuildBasics(
         },
         texts: nameChanged ? [{ kind: "guildName", text: name }] : [],
       },
-      (tx) => tx.guild.update({ where: { id: guild.id }, data: { name, timezone } }),
+      async (tx) => {
+        // The guild row first (lock order), then its coming nights keep their local times (piece 4's follow-up).
+        await tx.$queryRaw`SELECT "id" FROM "Guild" WHERE "id" = ${guild.id}::uuid FOR UPDATE`;
+        if (timezoneChanged) await retimeNightsInTx(tx, guild.id, guild.timezone, timezone);
+        return tx.guild.update({ where: { id: guild.id }, data: { name, timezone } });
+      },
     );
   } catch (err) {
     nameRace(err);

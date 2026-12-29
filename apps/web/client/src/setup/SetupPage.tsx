@@ -36,6 +36,8 @@ function failureMessage(result: Exclude<ChangeResult<unknown>, { status: "ok" }>
       return T.reason[result.reason];
     case "nameTaken":
       return T.nameTaken;
+    case "nightsWontMove":
+      return T.nightsWontMove(result.why, result.team, result.date);
     case "invalid":
       return result.field === "name"
         ? T.invalidName

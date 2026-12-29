@@ -4,7 +4,7 @@ import { prisma } from "@ready-check/core/db.js";
 import { createSession } from "@ready-check/core/sessions.js";
 import { createSite } from "../../src/app.js";
 import { ROUTE_ACTIONS } from "../../src/access.js";
-import { makeGuild, makeGuildMember, makeGuildRole, makePerson, resetForever } from "../../../../test/forever.js";
+import { makeForeverTeam, makeGuild, makeGuildMember, makeGuildRole, makePerson, resetForever } from "../../../../test/forever.js";
 import { FakeSiteDirectory } from "../siteDirectory.js";
 
 // D5 through the API: the setup page's routes. Each one is guarded (401,
@@ -496,6 +496,17 @@ describe("PATCH /api/guilds/:guildId", () => {
     expect((await patch("leader", { timezone: "Mars/Olympus" })).json).toEqual({ error: "invalid", field: "timezone" });
     await makeGuild({ serverId: S1, name: "Taken" });
     expect((await patch("leader", { name: "taken" })).json).toEqual({ error: "name_taken" });
+  });
+
+  it("answers 409 nights_wont_move, saying which night, when a coming night can't keep its local time", async () => {
+    const team = await makeForeverTeam(one, { name: "Main Raid" });
+    // A one-off tomorrow at 10:00 AM Central would be in the past in Tokyo.
+    const soon = new Date(Date.now() + 2 * 3_600_000);
+    await prisma.raidNight.create({ data: { guildId: one.id, teamId: team.id, date: new Date(`${soon.toISOString().slice(0, 10)}T00:00:00Z`), startsAt: soon, weekStart: new Date(0) } });
+    const answer = await patch("leader", { timezone: "Pacific/Kiritimati" });
+    expect(answer.status).toBe(409);
+    expect(answer.json).toMatchObject({ error: "nights_wont_move", team: "Main Raid" });
+    expect((await prisma.guild.findUniqueOrThrow({ where: { id: one.id } })).timezone).toBe("America/Chicago");
   });
 
   it("answers 403 for a malformed or unknown guild id", async () => {

@@ -5,10 +5,11 @@ attendance, being rebuilt for Forever raiding: guilds with mapped officer
 and guild leader roles, teams of Raiders, Trials and Free Lancers, and each
 player's characters. The plan is the "Forever raiding: attendance and
 roster rework" doc (linked from `docs/future-features.md`). Phase 0 removed
-today's raid commands and views (C4), so `main`'s bot has only `/site` (a
-link to the website), `/join`, `/raidlead join-post` (E3), `/raidlead
-requests` (E6.4) and `/roster` (E6.2) until phase 2
-rebuilds the rest; production keeps its last release until a new one.
+today's raid commands and views (C4); the rebuilt bot has `/site` (a
+link to the website), `/join`, `/raidlead` (join post, requests, raid
+nights and raids, the schedule post, officers' call-outs), `/roster`,
+`/attendance`, `/schedule`, `/timezone`, `/profile` and `/howitworks`.
+Production keeps its last release until a new one.
 
 ## Stack and commands
 
@@ -93,7 +94,14 @@ Vite 8 with Tailwind 4, in the bot's own process.
   `manage.ts` is feature 4's Add, Take off, Make and Remove a Freelancer
   and their Undos (`client/src/roster/Manage.tsx`, words in
   `text.manage`), behind `roster.manage` and `freelancer.manage`, with
-  `GET …/undo` answering whether an Undo would still work (core's dry run).
+  `GET …/undo` answering whether an Undo would still work (core's dry run);
+  slice 2's Change between Raider and Trial and its Undo
+  (`POST /api/places/:id/type|undo-type`, `kind=type` for the check) and
+  slice 3's Remove from the guild (`GET /api/guilds/:guildId/members/:personId/removal`,
+  what it ends, then `POST …/remove` with that preview's `version` and
+  `fingerprint`, `member.remove`). The setup page's `PATCH /api/guilds/:guildId`
+  answers 409 `nights_wont_move` (with `why`, `team`, `date`) when a new
+  timezone can't keep a coming night at its local time.
   `/api/session` names the menu's pages (`pages`: home, roster where
   `roster.view` passes, requests where `join.decide` does, setup) and the
   number `waiting` in those guilds, which every signed-in page shows
@@ -135,14 +143,24 @@ Vite 8 with Tailwind 4, in the bot's own process.
   officers, drawn by `lib/rosterView.ts` in the site's words and order,
   paged by text length; Previous, Next, Refresh and a team dropdown,
   `rc-roster:<prev|next|refresh|team>:<teamId>:<page>`, rerun core on every
-  press) everywhere, and on staging `/ghosts` (`ghosts.ts`).
+  press); the raid commands of pieces 4 to 6: `/raidlead nights|raid|weeks|team post`
+  (`raidleadNights.ts`) and `/raidlead attendance` (`raidleadAttendance.ts`,
+  an officer's call-out for someone, with Undo `rc-att:of:<nightId>:<teamMemberId>:<in|out>`),
+  `/attendance` (`attendance.ts`: a raider's coming nights, `night:` toggles
+  one; the post's Status button `rc-att:status:<teamId>` and Undo
+  `rc-att:set:<nightId>:<in|out>`, which sets the state it names),
+  `/schedule` (`schedule.ts`: a team's nights, or with `night:` its roster),
+  `/timezone`, `/profile` (fix a character's name or specs) and
+  `/howitworks` (its lines follow the switches) everywhere, and on staging
+  `/ghosts` (`ghosts.ts`). A `team` option shows only while several teams is on.
 - `apps/bot/src/interactions/router.ts` — routes slash commands and
   autocomplete by command name (`index.ts` only sets up the client). Every
   button, select or form gets `RETIRED_VIEW_REPLY` privately (the old
   views' posts are still in channels), except `/join`'s (`rc-join:` ids),
   `/roster`'s (`rc-roster:`), `/raidlead requests`' (`rc-reqlist:`) and the
   officers' Approve and Decline (`rc-req:` ids, `interactions/joinRequests.ts`,
-  E4; parsed strictly, the `:list:<page>` mark included). It also puts a person's waiting
+  E4; parsed strictly, the `:list:<page>` mark included) and the call-outs'
+  buttons (`rc-att:`, `commands/attendance.ts`). It also puts a person's waiting
   join outcomes on their next private `reply` (`carryOutcomes`).
 - `packages/core/` — `prisma/` (schema and migrations) and, in `src/`, `db.ts`,
   `accessControl.ts`, `audit.ts`, `guildRoles.ts`, `guilds.ts` (D5:
@@ -165,6 +183,13 @@ Vite 8 with Tailwind 4, in the bot's own process.
   `undoCheck`, `PLACE_REFUSALS`/`placeRefusal`), `notices.ts` (feature 4's
   `PersonNotice`s, written by `AuditEntry.notify`; the bot's
   `lib/personNotices.ts` sends them),
+  `raidInstances.ts` (the raids and sizes, `raidLabel`: "Onyxia's Lair (40)"),
+  `raidNights.ts` (pieces 4 and 5: weekly and one-off nights and raids,
+  moving, cancelling, the sync `syncTeam`/`syncAll`, the post's
+  `schedulePostState`, and `retimeNightsInTx` for a timezone change),
+  `callOuts.ts` (piece 6: `setAttendance`, `setAttendanceFor`,
+  `myAttendance`), `nightRoster.ts` (`nightRoster`, `viewSchedule`,
+  `countedPlaces`),
   `specs.ts` (each class's specs and their roles), `emojis.ts`
   (loads application emojis by name) and `time.ts` (Discord timestamps,
   time parsing, zone names; kept for phase 2).
@@ -172,7 +197,9 @@ Vite 8 with Tailwind 4, in the bot's own process.
   `GuildRole`, `GuildMember`, `Team`, `TeamMember` (one player's place on a
   team), `RosterCharacter` (one of their characters on it, main or alt),
   `Character`, `CharacterSpec`, `CharacterNameClaim` (E1), `GuildCharacterNote`, `AuditLog`,
-  `AuditText`. C4 dropped today's six tables (`20261224000000_drop_old_views`).
+  `AuditText`, and for raids `TeamNight` and `TeamRaid` (weekly), `RaidNight`
+  and `Raid` (dated) and `CallOut` (`20261231000000_raid_nights`,
+  `20270101000000_call_outs`). C4 dropped today's six tables (`20261224000000_drop_old_views`).
   Rules Prisma can't express are hand-written SQL at the end of their
   migration (`20261223000000_forever_core`), each named in a `Rule` comment
   in the schema; the partial unique indexes use Prisma's `partialIndexes`
@@ -203,6 +230,10 @@ Vite 8 with Tailwind 4, in the bot's own process.
   only the owner may, such as emptying the audit tables. Their tests are in
   `packages/core/test/integration/audit/`.
 - `apps/bot/src/lib/` — `memberDirectory.ts` (also `siteDirectory`),
+  `schedulePosts.ts` (piece 5: each team's schedule post, drawn by
+  `drawSchedulePost`, redrawn per team on changes in its guild, batched to
+  one edit per `REDRAW_MS` and every `TICK_MS`; an unchanged text isn't
+  edited; a removed team's post says so once and is forgotten),
   `joinPosts.ts` (E4: each join request's post in the officer channel,
   redrawn from current state, the outcome DM and the reply notice;
   `escapeNote` and `escapeName`, which escape what people type and every
@@ -424,6 +455,61 @@ Vite 8 with Tailwind 4, in the bot's own process.
   guild's one team can't be removed (`LastTeam`; rename it instead), and
   removing or restoring a team locks the guild row before the team, as
   Approve does.
+- **Raid nights and raids** (piece 4, `raidNights.ts`,
+  `/mnt/project-files/rework/raid-nights-contract.md`). A team's weekly
+  night (`TeamNight`, a weekday and time in the guild's timezone) holds
+  weekly raids (`TeamRaid`); the sync makes the next `WEEKS_AHEAD` weeks'
+  dated nights (`RaidNight`) and raids (`Raid`) once each, never again
+  (`(teamRaidId, weekStart)` unique over every row, so a moved raid is
+  never remade on its old night). One-off nights and raids are added
+  directly. A raid moves only to a live, uncancelled night of its own team
+  in its own lockout week (Tuesday to Monday from the guild's reset
+  columns; both links carry the week). Raids are written "Onyxia's Lair
+  (40)" everywhere. Attendance belongs to the night: a night with no raids
+  expects nobody. Night times on a clock change: a time that doesn't exist
+  moves forward an hour; one that happens twice takes the first. Changing
+  the guild's timezone moves every coming night to keep its local date and
+  time (started ones stay), and is refused in words, moving nothing, if one
+  would land on another night of its team, leave its lockout week, or start
+  in the past (`NightsWontMove`). `raid.view`, `raid.manage` and
+  `raid.removeOneOff` (agent refused) are officers'.
+- **The schedule post** (piece 5, `/raidlead team post`, `lib/schedulePosts.ts`).
+  One per team (`Team.channelId`, `messageId`, audited as `team.post`;
+  posting again moves it and deletes the old one). Next Up (still Next Up
+  for `POST_GRACE_HOURS` after it starts) and Coming Up (`COMING_UP_MAX`
+  nights): each night's raids, cancelled in words, and "N Raiders and M
+  Trials in · K out". It names nobody, so no ghost or forgotten person can
+  show, and has one Status button. Counts are `countedPlaces`: active
+  Raider and Trial places of approved, unforgotten members.
+- **Call-outs** (piece 6, `callOuts.ts`). Raiders and Trials are in unless
+  they call out (`CallOut`, one live row per place and night, ended rows
+  kept); one call-out covers every raid that night, and it points at the
+  place, so a new place starts in. A raider changes their own until the
+  night starts (`signup.own`, agent refused); a cancelled night or one with
+  no raids can't be called out of, but someone out can come back in. An
+  officer (`attendance.manage`, agent refused) can change someone's even
+  after it starts, audited with the officer as actor. Freelancers don't call
+  out; they'll sign up. Every change answers privately with an Undo that
+  sets the state it names.
+- **What raiders see** (piece 6). `night.view` (rule `teamMemberOrOfficer`)
+  lets a team's own people and officers see its schedule and a night's
+  roster (`/schedule night:`): who's in by role, then class, by roster
+  main's name, and who called out. Never the whole server, and nothing
+  officers-only (notes, join notes, decline reasons, waiting requests,
+  review dates, the audit log). `/timezone` sets the zone pickers use;
+  messages use Discord timestamps.
+- **Change type and Remove from the guild** (feature 4 slices 2 and 3, the
+  site first; Discord's Manage doesn't have them yet). Change type takes the
+  place's version, tells the person, and its Undo puts the old type and
+  review date back (`undoChangeType`, from the audit row's `reviewByBefore`,
+  24 hours, latest change only). Remove is offered only where
+  `removalBlock` passes, lists what it ends, and Confirm sends the
+  membership's version and a fingerprint of their places and Freelancer
+  place: a change since does nothing (`removal_changed` or `stale`) and the
+  new list shows. Locks go guild, their teams sorted, the person, then the
+  rows. Every `GuildMember` write bumps its `version`. The person hears
+  "You were removed from Ascend." with the reason; they drop out of coming
+  nights' counts and rosters at once.
 - **Characters** (E1, `characters.ts`). Every Forever character has a first
   and a last name, 2 to 12 letters each from `NAME_LETTERS` (A–Z, Latin-1
   and Latin Extended-A letters, minus look-alikes), stored as the game
