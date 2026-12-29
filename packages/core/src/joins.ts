@@ -357,12 +357,15 @@ export async function requestToJoin(directory: MemberDirectory, actor: Actor, in
           commitment,
           hasNote: note !== undefined,
           newCharacter: row.newCharacter,
-          ...(row.status === "APPROVED" ? { auto: true, type: row.decidedType } : {}),
+          ...(row.status === "APPROVED" ? { auto: true, type: row.decidedType, ...(row.decidedTeamId ? { teamId: row.decidedTeamId } : {}) } : {}),
         },
       },
     }),
     async (tx) => {
       const { autoApprove } = await lockGuild(tx, guild.id);
+      // While several teams are off, auto-approve puts a Raider or Trial on the
+      // guild's one team, as Approve does: locked after the guild, before the person.
+      const autoTeamId = autoApprove && autoType(commitment) !== "FREE_LANCER" ? await lockOneTeam(tx, guild.id) : undefined;
       await lockPersonCharacters(tx, personId);
       const existing = await tx.guildMember.findUnique({ where: { guildId_personId: { guildId: guild.id, personId } } });
       if (existing?.status === "PENDING") throw new AlreadyPending();
@@ -389,7 +392,7 @@ export async function requestToJoin(directory: MemberDirectory, actor: Actor, in
         decidedById: null,
         decidedAt: autoApprove ? now : null,
         decidedType: autoApprove ? autoType(commitment) : null,
-        decidedTeamId: null,
+        decidedTeamId: autoTeamId ?? null,
         leftAt: null,
         removedById: null,
         confirmedAsOfficerAt: null,
@@ -406,6 +409,11 @@ export async function requestToJoin(directory: MemberDirectory, actor: Actor, in
       else await claimNamesInGuild(tx, personId, guild.id);
       // Feature 3: auto-approved as Freelancer is a guild place, added by Ready Check.
       if (autoApprove && autoType(commitment) === "FREE_LANCER") await startFreelancerInTx(tx, guild.id, personId, null, now);
+      if (autoTeamId) {
+        // Their main alone: the oldest live character (with alts off, their only one).
+        const main = await tx.character.findFirstOrThrow({ where: { personId, removedAt: null }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { id: true } });
+        await placeInTx(tx, null, { teamId: autoTeamId, personId, type: autoType(commitment), characterIds: [main.id], mainId: main.id }, now);
+      }
       return { ...row, newCharacter: character !== undefined };
     },
   ).then(({ newCharacter: _, ...row }) => row);
@@ -537,6 +545,20 @@ function cleanRequestedAt(raw: unknown): number {
  * the row; refuses a request already decided, a newer request, and an
  * officer deciding their own.
  */
+/**
+ * While several teams are switched off, the guild's one live team, locked FOR
+ * SHARE. Called after the guild row's lock, so the team can't be removed or
+ * joined by another while this runs. Undefined with none, or with more than
+ * one (a guild from before the switch): nothing guesses a team.
+ */
+async function lockOneTeam(tx: Tx, guildId: string): Promise<string | undefined> {
+  if (featureOn("multipleTeams")) return undefined;
+  const live = await tx.team.findMany({ where: { guildId, removedAt: null }, select: { id: true }, take: 2 });
+  if (live.length !== 1) return undefined;
+  await tx.$queryRaw`SELECT "id" FROM "Team" WHERE "id" = ${live[0]!.id}::uuid FOR SHARE`;
+  return live[0]!.id;
+}
+
 async function lockRequest(
   tx: Tx,
   directory: MemberDirectory,
@@ -546,10 +568,13 @@ async function lockRequest(
   teamId?: string,
   /** Freelancer team limit: the chosen teams are locked after the guild, before the person. */
   freelancerChoice?: FreelancerLimit,
-): Promise<GuildMember & { limit?: FreelancerLimit }> {
+  /** No team named for a Raider or Trial: use the guild's one team, if several teams are off. */
+  oneTeam = false,
+): Promise<GuildMember & { limit?: FreelancerLimit; oneTeamId?: string }> {
   const peek = await tx.guildMember.findUnique({ where: { id: memberId }, select: { guildId: true, personId: true } });
   if (!peek) throw new AccessDenied("join.decide", "member-missing");
   await lockGuild(tx, peek.guildId);
+  const oneTeamId = !teamId && oneTeam ? await lockOneTeam(tx, peek.guildId) : undefined;
   if (teamId) {
     const team = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "Team" WHERE "id" = ${teamId}::uuid FOR SHARE`;
     if (team.length === 0) throw new TeamRemoved();
@@ -565,7 +590,7 @@ async function lockRequest(
     const { standing } = await guildStanding(directory, actor, row.guildId);
     if (standing !== "GUILD_LEADER") throw new OwnRequest();
   }
-  return limit ? { ...row, limit } : row;
+  return { ...row, ...(limit ? { limit } : {}), ...(oneTeamId ? { oneTeamId } : {}) };
 }
 
 export interface ApproveInput {
@@ -590,12 +615,9 @@ export async function approveRequest(directory: MemberDirectory, actor: Actor, i
   const memberId = asUuid(input.memberId);
   let teamId = input.teamId === undefined || input.teamId === null ? undefined : asUuid(input.teamId);
   // While several teams are switched off, a Raider or Trial goes straight onto
-  // the guild's one team: there's no Decide later.
-  if (!teamId && input.type !== "FREE_LANCER" && !featureOn("multipleTeams")) {
-    const row = await prisma.guildMember.findUnique({ where: { id: memberId }, select: { guildId: true } });
-    const live = row ? await prisma.team.findMany({ where: { guildId: row.guildId, removedAt: null }, select: { id: true }, take: 2 }) : [];
-    if (live.length === 1) teamId = live[0]!.id;
-  }
+  // the guild's one team: there's no Decide later. It's looked up under the
+  // guild's lock (lockRequest), and is the guild's by that lookup.
+  const oneTeam = !teamId && input.type !== "FREE_LANCER" && !featureOn("multipleTeams");
   await authorize(directory, actor, "join.decide", { memberId, ...(teamId ? { teamId } : {}) });
   if (typeof input.type !== "string" || !TYPES.includes(input.type as TeamMemberType)) throw new InvalidPlaceType();
   const type = input.type as TeamMemberType;
@@ -625,8 +647,9 @@ export async function approveRequest(directory: MemberDirectory, actor: Actor, i
       },
     }),
     async (tx) => {
-      const locked = await lockRequest(tx, directory, actor, memberId, requestedAt, teamId, choice);
-      const { limit: chosen, ...row } = locked;
+      const locked = await lockRequest(tx, directory, actor, memberId, requestedAt, teamId, choice, oneTeam);
+      const { limit: chosen, oneTeamId, ...row } = locked;
+      if (oneTeamId) teamId = oneTeamId;
       if (chosen) limit = chosen;
       if (type === "FREE_LANCER" && teamId) throw new FreelancerNoTeam();
       const [guild, person] = await Promise.all([

@@ -724,7 +724,8 @@ export interface PlaceInput {
  * again. Exported for joins.ts (E4's approve), which has authorized and
  * locked the guild and team rows first; an import-guard test keeps it there.
  */
-export async function placeInTx(tx: Tx, by: string, input: PlaceInput, now: Date): Promise<TeamMember> {
+/** by null means Ready Check placed them (auto-approve). */
+export async function placeInTx(tx: Tx, by: string | null, input: PlaceInput, now: Date): Promise<TeamMember> {
   const team = await lockTeam(tx, input.teamId, "share");
   if (team.removedAt) throw new TeamRemoved();
   await lockPersonCharacters(tx, input.personId);
