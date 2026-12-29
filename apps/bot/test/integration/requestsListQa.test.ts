@@ -383,11 +383,11 @@ describe("deciding from the list", () => {
     const picker = latest(opened);
     expect(opened.updates).toHaveLength(1);
     for (const b of buttonLabels(picker)) {
-      expect(b.id).toMatch(/^rc-req:b[a-z0-9]+:.*:list:\d+$/);
+      expect(b.id).toMatch(/^rc-req:c[a-z0-9]+:.*:list:\d+$/);
       expect(b.id.length).toBeLessThanOrEqual(100);
     }
-    const undecided = latest(await press(buttonId(picker, "Team to be decided")));
-    const onTeam = latest(await press(buttonId(undecided, "Main Raid")));
+    const undecided = latest(await press(buttonId(picker, "Decide later")));
+    const onTeam = latest(await press(buttonId(undecided, "Pick now")));
     const done = await press(buttonId(onTeam, "Approve"));
     await settle();
     const drawn = latest(done);

@@ -257,22 +257,24 @@ describe("QA: the post", () => {
 // ---------------------------------------------------------------- the forms
 
 describe("QA: the forms", () => {
-  it("Approve's picker: Trial picked, Team to be decided first, only live teams, and the only team picked", async () => {
+  it("Approve's picker: Trial picked, Pick now with the only team, only live teams; with two teams, Decide later", async () => {
     setup();
     const gone = await makeForeverTeam(guild, { name: "Old Raid" });
     await prisma.team.update({ where: { id: gone.id }, data: { removedAt: new Date() } });
     await ask();
     const labels = buttonLabels(await picker()).map((b) => b.label);
-    expect(labels).toEqual(["Raider", "✓ Trial", "Freelancer", "Team to be decided", "✓ Main Raid", "Approve", "Cancel"]);
+    expect(labels).toEqual(["Raider", "✓ Trial", "Freelancer", "✓ Pick now", "Decide later", "✓ Main Raid", "Approve", "Cancel"]);
     await makeForeverTeam(guild, { name: "Alt Raid" });
-    expect(buttonLabels(await picker()).map((b) => b.label)).toEqual(["Raider", "✓ Trial", "Freelancer", "✓ Team to be decided", "Alt Raid", "Main Raid", "Approve", "Cancel"]);
+    const two = await picker();
+    expect(buttonLabels(two).map((b) => b.label)).toEqual(["Raider", "✓ Trial", "Freelancer", "Pick now", "✓ Decide later", "Approve", "Cancel"]);
+    expect(buttonLabels(await tap(two, "Pick now")).map((b) => b.label)).toEqual(["Raider", "✓ Trial", "Freelancer", "✓ Pick now", "Decide later", "Alt Raid", "Main Raid", "Approve", "Cancel"]);
   });
 
   it("20 teams fit Discord's limits; a 21st sends team choices to the site", async () => {
     setup();
     for (let i = 2; i <= 20; i++) await makeForeverTeam(guild, { name: `Team ${String(i).padStart(2, "0")}` });
     await ask();
-    const full = await picker();
+    const full = await tap(await picker(), "Pick now");
     expect(buttonLabels(full).filter((b) => /^(?:✓ )?Team \d/.test(b.label)).length).toBe(19);
     const all = flattenComponents(full);
     expect(all.length).toBeLessThanOrEqual(40);
@@ -365,11 +367,11 @@ describe("QA: refusals", () => {
     await ask();
     const view = await picker();
     const ok = buttonId(view, "Approve");
-    const bad = ok.replace(/:t[0-9a-f]+:/, ":tff:");
+    const bad = ok.replace(/:t[nNlL][0-9a-f]+:/, ":tNff:");
     const b = fakeButton(bad, base(OFFICER));
     await handleRequest(b);
     expect(payloadText(b.updates[0] as never)).toContain("The guild's teams changed, so the picks were reset.");
-    const odd = fakeButton(ok.replace("rc-req:bok:", "rc-req:bzz:"), base(OFFICER));
+    const odd = fakeButton(ok.replace("rc-req:cok:", "rc-req:czz:"), base(OFFICER));
     await handleRequest(odd);
     expect(payloadText(odd.replies[0])).toContain("Something went wrong handling that.");
     expect((await row()).status).toBe("PENDING");
@@ -497,7 +499,7 @@ describe("QA: the outcome", () => {
   it("an approval with no team says an officer will place them", async () => {
     setup();
     await ask();
-    await approveVia(["Team to be decided"]);
+    await approveVia(["Decide later"]);
     const dm = payloadText(dmsOf(client).get(ASKER)![0] as never);
     expect(dm).toContain("You're in **Ascend** as a Trial. An officer will place you on a team soon.");
     expect(payloadText(latest())).toContain("Trial · team to be decided");
@@ -507,7 +509,7 @@ describe("QA: the outcome", () => {
     setup();
     await ask();
     let view = await picker();
-    view = await tap(view, "Team to be decided");
+    view = await tap(view, "Decide later");
     const approveId = buttonId(view, "Approve");
     const first = fakeButton(approveId, base(OFFICER));
     await handleRequest(first);

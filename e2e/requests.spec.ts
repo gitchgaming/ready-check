@@ -28,6 +28,7 @@ test("approve onto Main Raid as a Trial: the line takes focus, and the roster ga
   const card = cards(page).first();
   await card.getByRole("button", { name: /^Approve / }).click();
   await card.getByRole("group", { name: "Place" }).getByRole("radio", { name: "Trial" }).check();
+  await card.getByRole("radio", { name: "Pick now" }).check();
   await card.getByRole("group", { name: "Teams" }).getByRole("radio", { name: "Main Raid" }).check();
   await expect(card.getByText("Joins Main Raid as a Trial.")).toBeVisible();
   await card.getByRole("group", { name: /^Approve / }).getByRole("button", { name: /^Approve / }).click();
@@ -117,6 +118,7 @@ test("a Trial's picked team removed while the panel is open resets the picks wit
   const card = cards(page).first();
   await card.getByRole("button", { name: /^Approve / }).click();
   await card.getByRole("group", { name: "Place" }).getByRole("radio", { name: "Trial" }).check();
+  await card.getByRole("radio", { name: "Pick now" }).check();
   const teams = card.getByRole("group", { name: "Teams" });
   await teams.getByRole("radio", { name: "Alt Raid" }).check();
   await expect(card.getByText("Joins Alt Raid as a Trial.")).toBeVisible();
@@ -227,12 +229,13 @@ test("request times name the time zone", async ({ page, request, baseURL }) => {
   await expect(cards(page).first().locator("time")).toHaveText(/\bC[SD]T$/);
 });
 
-test("with two teams a Trial starts on Team to be decided, and the line says what that means", async ({ page, request, baseURL }) => {
+test("with two teams a Trial starts on Decide later, and the line says what that means", async ({ page, request, baseURL }) => {
   await reset(request, baseURL!);
   await signInAs(page, "officer", "/requests");
   const card = cards(page).first();
   await card.getByRole("button", { name: /^Approve / }).click();
-  await expect(card.getByRole("group", { name: "Teams" }).getByRole("radio", { name: "Team to be decided" })).toBeChecked();
+  await expect(card.getByRole("group", { name: "Teams" }).getByRole("radio", { name: "Decide later" })).toBeChecked();
+  await expect(card.getByRole("group", { name: "Teams" }).getByRole("radio", { name: "Main Raid" })).toHaveCount(0);
   await expect(card.getByText("Welcome in the guild now. The officers pick a team soon.")).toBeVisible();
 });
 

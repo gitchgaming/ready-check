@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Gate, SignedInBar, buttonClass, secondaryClass, type GateControl } from "../App.js";
@@ -8,7 +8,8 @@ import { fetchHome, type ApiResult, type Person } from "../session.js";
 import { text } from "../text.js";
 import { getTeams, type PlaceType } from "../roster/api.js";
 import { approve, decline, getRequests, type DecisionResult, type RequestCard, type RequestsData } from "./api.js";
-import { pickTeam, setPlace, startPick, teamsToSend, type Pick } from "./approveTeams.js";
+import { Chip } from "../components/Chip.js";
+import { approvePayload, canApprove, pickTeam, setMode, setPlace, showsTeamChoice, startPick, type Pick } from "./approveTeams.js";
 
 // E6.3: a guild's join requests, oldest first, for officers and guild
 // leaders (join.decide). Approve and Decline open a panel inside the card;
@@ -369,7 +370,15 @@ function PanelFrame({ label, onClose, children }: { label: string; onClose: () =
 }
 
 /** The submit row, or once the request can't be decided here any more, why and Close. */
-function SubmitRow({ busy, refusal, final, submitLabel, onCancel }: { busy: boolean; refusal?: string; final: boolean; submitLabel: string; onCancel: () => void }) {
+function SubmitRow({ busy, refusal, final, submitLabel, onCancel, blockedBy }: {
+  busy: boolean;
+  refusal?: string | undefined;
+  final: boolean;
+  submitLabel: string;
+  onCancel: () => void;
+  /** When set, submit is aria-disabled (still focusable), described by the line with this id saying why. */
+  blockedBy?: string | undefined;
+}) {
   return (
     <>
       {refusal && (
@@ -379,7 +388,7 @@ function SubmitRow({ busy, refusal, final, submitLabel, onCancel }: { busy: bool
       )}
       <div className="flex flex-wrap gap-2">
         {!final && (
-          <button type="submit" className={buttonClass} disabled={busy}>
+          <button type="submit" className={blockedBy ? `${buttonClass} opacity-60` : buttonClass} disabled={busy} aria-disabled={blockedBy ? true : undefined} aria-describedby={blockedBy}>
             {busy ? T.deciding : submitLabel}
           </button>
         )}
@@ -388,30 +397,6 @@ function SubmitRow({ busy, refusal, final, submitLabel, onCancel }: { busy: bool
         </button>
       </div>
     </>
-  );
-}
-
-/** A box in option B's rows: a native radio or checkbox, drawn as a 44 px chip; blue with a check mark when selected. */
-const chipClass =
-  "relative flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border border-zinc-600 bg-zinc-900 px-3 text-zinc-200 has-checked:border-indigo-400 has-checked:bg-indigo-950 has-checked:text-indigo-50 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-indigo-300";
-
-function Chip({ type, name, checked, onChange, label, describedBy, inputRef, dim = false }: {
-  type: "radio" | "checkbox";
-  name: string;
-  checked: boolean;
-  onChange: () => void;
-  label: string;
-  describedBy?: string | undefined;
-  inputRef?: Ref<HTMLInputElement> | undefined;
-  /** A Freelancer's last selected team, which stays selected: dimmed slightly, as on Discord. */
-  dim?: boolean;
-}) {
-  return (
-    <label className={dim ? `${chipClass} opacity-75` : chipClass}>
-      <input ref={inputRef} className="absolute inset-0 m-0 size-full cursor-pointer appearance-none rounded-full opacity-0" type={type} name={name} checked={checked} onChange={onChange} aria-describedby={describedBy} />
-      {checked && <span aria-hidden="true">✓</span>}
-      {label}
-    </label>
   );
 }
 
@@ -472,22 +457,34 @@ function ApprovePanel({
   const firstChip = useRef<HTMLInputElement>(null);
   useEffect(() => firstChip.current?.focus(), []);
   const free = current.place === "FREE_LANCER";
-  // A Freelancer in a guild with no teams has nothing to pick; a Raider or Trial still has Team to be decided.
-  const showTeams = loaded && (!free || ids.length > 0);
+  const laterName = useId();
+  const blockedId = useId();
+  const whichId = useId();
+  const firstTeam = useRef<HTMLInputElement>(null);
+  // Pick now or Decide later shows only when the guild has teams; the boxes only under Pick now.
+  const showChoice = loaded && showsTeamChoice(ids);
+  const showBoxes = showChoice && !(current.mode === "later");
+  const ready = canApprove(current, ids);
   const all = ids.every((id) => shownTeams.includes(id));
   const line = free
     ? ids.length === 0
       ? T.noTeamsLine
-      : all
-        ? T.anyTeamLine
-        : T.someTeamsLine(shownTeams.map(nameOf))
-    : shownTeams[0]
+      : (current.mode === "later")
+        ? T.freelancerLaterLine
+        : all
+          ? T.anyTeamLine
+          : T.someTeamsLine(shownTeams.map(nameOf))
+    : !(current.mode === "later") && shownTeams[0]
       ? T.joinsLine(nameOf(shownTeams[0]), T.place[current.place])
-      : T.tbdLine;
+      : (current.mode === "later")
+        ? T.tbdLine
+        : T.pickATeam;
 
   const submit = async () => {
     // An empty or failed team list never sends "all", and teams that changed since they were drawn send nothing.
     if (!loaded || drawn === null || drawn.key !== liveKey) return;
+    // Pick now with no team picked: nothing is sent; the team boxes take focus.
+    if (!ready) return firstTeam.current?.focus();
     setBusy(true);
     // Check the teams once more before sending, in case a live update hasn't arrived yet.
     const fresh = await teams.refetch();
@@ -498,7 +495,7 @@ function ApprovePanel({
       if (freshKey === null) setRefusal({ text: T.unreachable, final: false });
       return;
     }
-    const result = await approve(guildId, card, current.place, free ? { teams: teamsToSend({ shown: ids, checked: shownTeams }) } : { teamId: shownTeams[0] ?? null });
+    const result = await approve(guildId, card, current.place, approvePayload(current, ids));
     setBusy(false);
     if (result.status === "signedOut") return control.signedOut();
     if (result.status === "ok") {
@@ -543,14 +540,21 @@ function ApprovePanel({
             ))}
           </div>
         </fieldset>
-        {showTeams && (
+        {showChoice && (
           <fieldset className="flex flex-col gap-2">
             <legend className="mb-2 text-sm text-zinc-300">{T.teamLabel}</legend>
+            <div className="flex flex-wrap gap-1.5">
+              <Chip type="radio" name={laterName} checked={!(current.mode === "later")} onChange={() => setPick(setMode(current, "now", ids))} label={T.pickNow} />
+              <Chip type="radio" name={laterName} checked={(current.mode === "later")} onChange={() => setPick(setMode(current, "later", ids))} label={T.decideLater} />
+            </div>
+            {showBoxes && (
+            <div role="group" aria-labelledby={whichId} className="mt-2 flex flex-col gap-2 border-l-2 border-zinc-700 pl-3">
+            <p id={whichId} className="text-sm text-zinc-400">{free ? T.whichTeams : T.whichTeam}</p>
             <div className="flex flex-wrap gap-2">
-              {!free && <Chip type="radio" name={teamName} checked={!shownTeams[0]} onChange={() => setPick(pickTeam(current, null, ids))} label={T.tbd} />}
-              {list.map((t) => (
+              {list.map((t, i) => (
                 <Chip
                   key={t.id}
+                  inputRef={i === 0 ? firstTeam : undefined}
                   type={free ? "checkbox" : "radio"}
                   name={teamName}
                   checked={shownTeams.includes(t.id)}
@@ -566,6 +570,8 @@ function ApprovePanel({
                 {T.lastTeam}
               </p>
             )}
+            </div>
+            )}
           </fieldset>
         )}
         {notice && (
@@ -574,13 +580,13 @@ function ApprovePanel({
           </p>
         )}
         {loaded ? (
-          <p id={lineId} className="text-indigo-200" aria-live="polite">
+          <p id={ready ? lineId : blockedId} className="text-indigo-200" aria-live="polite">
             {line}
           </p>
         ) : (
           <Loading />
         )}
-        <SubmitRow busy={busy} refusal={refusal?.text} final={refusal?.final ?? false} submitLabel={T.approve(first)} onCancel={close} />
+        <SubmitRow busy={busy} refusal={refusal?.text} final={refusal?.final ?? false} submitLabel={T.approve(first)} onCancel={close} blockedBy={ready ? undefined : blockedId} />
       </form>
     </PanelFrame>
   );

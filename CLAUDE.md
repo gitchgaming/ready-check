@@ -356,16 +356,16 @@ Vite 8 with Tailwind 4, in the bot's own process.
   the boot sweep redraws the last day's.
   **Approve is option B** (`approve-team-checkboxes-contract.md` → Option
   B): Place (Raider, Trial, Freelancer) and Teams (A to Z) as boxes, on
-  both doors; a Raider or Trial takes one team or "Team to be decided", a
+  both doors; a Raider or Trial takes one team, a
   Freelancer any number, at least one, all to start. The rules are
   `client/src/requests/approveTeams.ts` on the site (native radios and
   checkboxes drawn as chips) and `lib/approvePicker.ts` on Discord, which a
   test runs as one table; the words are `text.requests` and `PICKER_TEXT`.
   On Discord, Approve answers with one private message that each tap
   updates (from the list, the list message itself); its state lives in the
-  ids, `rc-req:b<tap>:<memberId>:<ms>:<place><hex mask>:<fingerprint>[:list:<page>]`,
+  ids, `rc-req:c<tap>:<memberId>:<ms>:<place><mode><hex mask>:<fingerprint>[:list:<page>]`,
   the mask over the live teams sorted by id and the fingerprint 6 hex of
-  their ids' SHA-256, so changed teams reset the picks (the site does the same: teams that change while the panel is open reset it with the same notice, and it rechecks the teams just before sending, so a limit never becomes `"all"`). On Discord a Raider or Trial's selected team tapped again is Team to be decided (the site's radios can't be unticked, so it has its own chip), and a second Approve tap by the officer who approved shows the result line again. Every tap reruns
+  their ids' SHA-256, so changed teams reset the picks (the site does the same: teams that change while the panel is open reset it with the same notice, and it rechecks the teams just before sending, so a limit never becomes `"all"`). A second Approve tap by the officer who approved shows the result line again. **Pick now or Decide later** (the same contract, its last sections): after Place, every place chooses Pick now (the team boxes, today's rules) or Decide later (no team; a Freelancer is `teams: "later"`, limited with no team rows, on no roster, never any team); until the officer chooses, a place switch moves to that place's start; Approve is `aria-disabled` on the site and disabled on Discord with Pick now and no team. Discord's ids are `rc-req:c…` with state `<place><mode><mask>`; an old `rc-req:b…` press redraws from the start and decides nothing. `GuildFreelancer.version` goes up in every write to the row or its team rows, and `limitSetAt` keeps `restoreTeam` from widening a newer pick. Freelancers with no team to sign up for (decided later, or every team removed) are one state: listed last on every roster (site: a fold with Pick their teams, `setFreelancerTeams`, behind `freelancer.manage`, only for them; Discord's `/roster` lists them and points to the site until slice 6), counted on the home page. Every tap reruns
   every check. Up to 20 teams fit Discord's 40 components; above that,
   teams are chosen on the site. The post changes only from core's
   announcement; `rc-req:approve-free:` (old posts) says it was replaced.

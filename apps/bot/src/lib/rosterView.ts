@@ -131,7 +131,13 @@ export function rosterHeader(team: RosterTeam, entries: RosterEntry[]): string {
 /** Room left on a page for the footer ("Drawn <t:…:R> · Page 10 of 10"). */
 const FOOTER_ROOM = 64;
 
-export function rosterPages(team: RosterTeam, entries: RosterEntry[], now: Date): string[] {
+/** Pick now or Decide later: Freelancers with no team to sign up for, listed last; their teams are picked on the site until slice 6. */
+export const NO_TEAM_TEXT = {
+  heading: (n: number) => `Freelancers with no team yet (${n})`,
+  line: "They can't sign up for a team until an officer picks their teams. Pick their teams on the site's Roster page.",
+} as const;
+
+export function rosterPages(team: RosterTeam, entries: RosterEntry[], now: Date, noTeam: string[] = []): string[] {
   const header = rosterHeader(team, entries);
   // Every page sends header + body + footer; all of it counts, emoji codes included.
   const bodyMax = PAGE_TEXT_MAX - header.length - FOOTER_ROOM;
@@ -165,6 +171,20 @@ export function rosterPages(team: RosterTeam, entries: RosterEntry[], now: Date)
       headingOnPage = true;
     }
   }
+  if (noTeam.length > 0) {
+    const title = `**${NO_TEAM_TEXT.heading(noTeam.length)}**\n${NO_TEAM_TEXT.line}`;
+    let headingOnPage = false;
+    for (const name of noTeam) {
+      const line = `- ${escapeName(name)}`;
+      if (headingOnPage ? add(line, "\n") : add(`${title}\n${line}`, "\n\n")) {
+        headingOnPage = true;
+        continue;
+      }
+      pages.push(page);
+      page = `${headingOnPage ? `**${NO_TEAM_TEXT.heading(noTeam.length)} (continued)**` : title}\n${line}`;
+      headingOnPage = true;
+    }
+  }
   pages.push(page);
   return pages.map((body) => (body ? `${header}\n\n${body}` : header));
 }
@@ -174,8 +194,8 @@ export type RosterAction = "prev" | "next" | "refresh" | "team";
 export const rosterId = (action: RosterAction, teamId: string, page: number) => `${ROSTER_PREFIX}${action}:${teamId}:${page}`;
 
 /** A page of the roster as a private Components V2 message, with Previous, Next and Refresh. */
-export function rosterMessage(team: RosterTeam, entries: RosterEntry[], requestedPage: number, now: Date, teams: { id: string; label: string }[] = []) {
-  const pages = rosterPages(team, entries, now);
+export function rosterMessage(team: RosterTeam, entries: RosterEntry[], requestedPage: number, now: Date, teams: { id: string; label: string }[] = [], noTeam: string[] = []) {
+  const pages = rosterPages(team, entries, now, noTeam);
   const page = Math.min(Math.max(0, Math.trunc(requestedPage) || 0), pages.length - 1);
   const stamp = Math.floor(now.getTime() / 1000);
   const footer = [`Drawn <t:${stamp}:R>`, pages.length > 1 ? `Page ${page + 1} of ${pages.length}` : null].filter(Boolean).join(" · ");

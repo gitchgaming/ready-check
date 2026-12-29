@@ -37,7 +37,7 @@ export const REQ_LIST_TEXT = {
   /** The site's text.requests.approved, with a Discord timestamp for the review date; limit is a Freelancer's chosen teams, null for any. */
   approved: (name: string, place: string, team: string | null, review: string | null, ghost: boolean, limit: string[] | null = null) =>
     `${name} approved as ${place}${
-      place === "Freelancer" ? ` for ${limit ? `${listNames(limit)} only` : "any team"}.` : team ? ` on ${team}${review ? `, review ${review}` : ""}.` : ". Team to be decided."
+      place === "Freelancer" ? (limit && limit.length === 0 ? ". Teams to be decided." : ` for ${limit ? `${listNames(limit)} only` : "any team"}.`) : team ? ` on ${team}${review ? `, review ${review}` : ""}.` : ". Team to be decided."
     }${ghost ? "" : " We'll let them know."}`,
   declined: (name: string, now: boolean, ghost: boolean) =>
     `${name} declined.${now ? " They can ask again straight away." : ""}${ghost ? "" : " We'll let them know."}`,

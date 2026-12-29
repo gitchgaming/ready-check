@@ -66,6 +66,7 @@ export type HomeGuild = {
   canDecide: boolean;
   /** Limited Freelancers left with no live chosen team (a count). */
   freelancersWithNoTeam?: number;
+  hasTeams?: boolean;
 };
 export type HomeData = { guilds: HomeGuild[]; ownedServersWithoutGuild: { id: string; name: string | null }[] };
 

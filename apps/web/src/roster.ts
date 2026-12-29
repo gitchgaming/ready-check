@@ -3,7 +3,9 @@ import { z } from "zod";
 import { prisma } from "@ready-check/core/db.js";
 import { getRoster, listTeams, TeamRemoved, type RosterEntry, type TeamSummary } from "@ready-check/core/teams.js";
 import type { Target } from "@ready-check/core/accessControl.js";
-import { actorFor, guardedRoute, signedIn, siteContext } from "./access.js";
+import { AccessDenied } from "@ready-check/core/accessControl.js";
+import { freelancersWithNoTeam, pickTeamsRefusal, setFreelancerTeams, type FreelancerWithNoTeam } from "@ready-check/core/freelancers.js";
+import { actorFor, guardedRoute, signedIn, siteContext, siteReason } from "./access.js";
 
 // E6.1: the roster page's reads, behind roster.view (officers until E10).
 // Every rule is core's (listTeams, getRoster); the guild is always resolved
@@ -25,6 +27,11 @@ async function teamTarget(c: Context): Promise<Target> {
 
 export type TeamsResponse = { guild: { id: string; name: string }; teams: TeamSummary[] };
 export type RosterResponse = { team: TeamSummary & { guildId: string }; roster: RosterEntry[] };
+/** Freelancers with no team to sign up for, named from the member cache (never stored names beyond the person's own). */
+export type NoTeamResponse = {
+  freelancers: (Omit<FreelancerWithNoTeam, "discordId" | "personId" | "displayName"> & { member: { displayName: string; username: string } | null })[];
+};
+export type PickTeamsResponse = { teams: string[] | null };
 
 export function rosterRoutes(app: Hono): void {
   guardedRoute(
@@ -63,5 +70,53 @@ export function rosterRoutes(app: Hono): void {
       return c.json(body);
     },
     { target: teamTarget },
+  );
+
+  guardedRoute(
+    app,
+    "GET",
+    "/api/guilds/:guildId/freelancers/no-team",
+    async (c) => {
+      const { directory } = siteContext(c);
+      const guildId = idParam(c, "guildId");
+      const guild = await prisma.guild.findUniqueOrThrow({ where: { id: guildId }, select: { serverId: true } });
+      const rows = await freelancersWithNoTeam(directory, actorFor(signedIn(c)), guildId);
+      const body: NoTeamResponse = {
+        freelancers: rows.map(({ discordId, personId: _p, displayName: _d, ...r }) => ({ ...r, member: directory.memberName(guild.serverId, discordId) ?? null })),
+      };
+      return c.json(body);
+    },
+    { target: (c) => ({ guildId: idParam(c, "guildId") }) },
+  );
+
+  guardedRoute(
+    app,
+    "POST",
+    "/api/freelancers/:guildFreelancerId/teams",
+    async (c) => {
+      let body: unknown;
+      try {
+        body = await c.req.json();
+      } catch {
+        return c.json({ error: "bad_request" }, 400);
+      }
+      if (!body || typeof body !== "object" || Array.isArray(body)) return c.json({ error: "bad_request" }, 400);
+      const { version, teams } = body as Record<string, unknown>;
+      const { directory } = siteContext(c);
+      try {
+        const { teamIds } = await setFreelancerTeams(directory, actorFor(signedIn(c)), idParam(c, "guildFreelancerId"), version, teams);
+        const names = teamIds
+          ? (await prisma.team.findMany({ where: { id: { in: teamIds } }, select: { name: true, nameKey: true } })).sort((a, b) => a.nameKey.localeCompare(b.nameKey, "en")).map((t) => t.name)
+          : null;
+        const answer: PickTeamsResponse = { teams: names };
+        return c.json(answer);
+      } catch (err) {
+        if (err instanceof AccessDenied) return c.json({ error: "not_allowed", reason: siteReason(err.rule) }, 403);
+        const code = pickTeamsRefusal(err);
+        if (!code) throw err;
+        return c.json({ error: code }, code === "bad_request" ? 400 : 409);
+      }
+    },
+    { target: (c) => ({ guildFreelancerId: idParam(c, "guildFreelancerId") }) },
   );
 }

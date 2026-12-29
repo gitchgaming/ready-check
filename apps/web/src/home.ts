@@ -16,6 +16,8 @@ export type HomeGuild = {
   canDecide: boolean;
   /** The team limit: limited Freelancers left with no live chosen team, who show on no roster (a count, never names); 0 without roster.view. */
   freelancersWithNoTeam: number;
+  /** Whether the guild has a live team, so the warning says to pick their teams or to add a team first. */
+  hasTeams: boolean;
 };
 
 /**
@@ -60,12 +62,15 @@ export function homeRoutes(app: Hono): void {
           canViewRoster: await checkAccess(directory, actor, "roster.view", { guildId: guild.id }),
           canDecide: await checkAccess(directory, actor, "join.decide", { guildId: guild.id }),
           freelancersWithNoTeam: 0,
+          hasTeams: true,
         });
         const shown = guilds.at(-1)!;
-        if (shown.canViewRoster) {
+        // Freelancers with no team to sign up for (decided later, or every chosen team removed), for those who can pick their teams.
+        if (shown.canViewRoster && (await checkAccess(directory, actor, "freelancer.manage", { guildId: guild.id }))) {
           shown.freelancersWithNoTeam = await prisma.guildFreelancer.count({
-            where: { guildId: guild.id, endedAt: null, limited: true, teams: { none: { endedAt: null, team: { removedAt: null } } } },
+            where: { guildId: guild.id, endedAt: null, limited: true, person: { forgottenAt: null }, teams: { none: { endedAt: null, team: { removedAt: null } } } },
           });
+          shown.hasTeams = (await prisma.team.count({ where: { guildId: guild.id, removedAt: null } })) > 0;
         }
       }
     }

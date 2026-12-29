@@ -402,7 +402,7 @@ describe("Approve and Decline", () => {
     await setup();
     await ask();
     const { button, view } = await approveVia(["Raider"]); // the only team stays selected from the start
-    expect(JSON.stringify(button.replies[0])).toContain("Team to be decided");
+    expect(JSON.stringify(button.replies[0])).toContain("Decide later");
     expect(payloadText(view)).toContain("Zul Ky approved as Raider on Main Raid");
     expect(payloadText(latest())).toContain(`**Approved** by <@${OFFICER}> · Raider on Main Raid`);
     expect(payloadText(latest())).not.toContain("couldn't be reached");
@@ -417,7 +417,7 @@ describe("Approve and Decline", () => {
     await ask(undefined, "WHEN_FREE");
     const button = await press("approve");
     const labels = buttonLabels(button.replies[0] as never).map((b) => b.label);
-    expect(labels).toEqual(["Raider", "Trial", "✓ Freelancer", "✓ Main Raid", "Approve", "Cancel"]);
+    expect(labels).toEqual(["Raider", "Trial", "✓ Freelancer", "✓ Pick now", "Decide later", "✓ Main Raid", "Approve", "Cancel"]);
     expect(payloadText(button.replies[0] as never)).toContain("Wants to join as Freelancer");
     expect(payloadText(button.replies[0] as never)).toContain("At least one team stays selected.");
     expect(buttonLabels(button.replies[0] as never).find((b) => b.label === "✓ Main Raid")!.disabled).toBe(true);
@@ -429,11 +429,11 @@ describe("Approve and Decline", () => {
     await ask();
     const before = post().payloads.length;
     const button = await press("approve");
-    // The only team starts selected; Team to be decided, then the team again.
-    const tbd = fakeButton(buttonId(button.replies[0] as never, "Team to be decided"), base(OFFICER));
+    // The only team starts selected; Decide later, then Pick now brings it back.
+    const tbd = fakeButton(buttonId(button.replies[0] as never, "Decide later"), base(OFFICER));
     await handleRequest(tbd);
-    expect(buttonLabels(tbd.updates[0] as never).map((b) => b.label)).toContain("✓ Team to be decided");
-    const tap = fakeButton(buttonId(tbd.updates[0] as never, "Main Raid"), base(OFFICER));
+    expect(buttonLabels(tbd.updates[0] as never).map((b) => b.label)).toContain("✓ Decide later");
+    const tap = fakeButton(buttonId(tbd.updates[0] as never, "Pick now"), base(OFFICER));
     await handleRequest(tap);
     expect(buttonLabels(tap.updates[0] as never).map((b) => b.label)).toContain("✓ Main Raid");
     expect(payloadText(tap.updates[0] as never)).toContain("Joins Main Raid as a Trial.");
