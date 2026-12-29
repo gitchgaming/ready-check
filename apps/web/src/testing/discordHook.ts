@@ -4,6 +4,7 @@
 // who left, ends the sessions the allowlist now refuses. It answers only once
 // all of that is done. `reset` puts the world and the database back as they
 // started and answers the seeded ids.
+import { setFeatures } from "@ready-check/core/features.js";
 import type { Hono } from "hono";
 import { z } from "zod";
 import { announce } from "@ready-check/core/changes.js";
@@ -29,6 +30,8 @@ export const HookBody = z.discriminatedUnion("op", [
   z.object({ op: z.literal("declineOldest") }).strict(),
   z.object({ op: z.literal("reaskOldest") }).strict(),
   z.object({ op: z.literal("removeAltRaid") }).strict(),
+  // The plan's switches: all four off over the seeded world (which has Freelancers, alts and two teams); reset turns them back on.
+  z.object({ op: z.literal("switchesOff") }).strict(),
 ]);
 export type HookBody = z.infer<typeof HookBody>;
 
@@ -46,7 +49,13 @@ export function discordHookRoutes(app: Hono, world: World): void {
       if (!parsed.success) return c.json({ error: "invalid" }, 400);
       const body = parsed.data;
       const directory = world.directory();
+      if (body.op === "switchesOff") {
+        setFeatures({ freelancers: false, multipleGuilds: false, multipleTeams: false, alts: false });
+        return c.json({ ok: true });
+      }
       if (body.op === "reset") {
+        // The world is seeded with every switch as the environment sets them (all on here).
+        setFeatures();
         world.reset();
         const seeded = await resetAndSeed(directory);
         return c.json(seeded);
