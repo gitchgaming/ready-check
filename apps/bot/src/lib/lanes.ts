@@ -59,6 +59,12 @@ export interface CopyOptions {
   /** How long to keep retrying while staging's database still has sessions (the previous deployment draining). */
   waitMs?: number;
   retryMs?: number;
+  /**
+   * KEEP_BRANCH_DATA=1 on staging: keep the branch database as it is across
+   * deploys (only its migrations move on), so a setup done by hand survives.
+   * It's still copied when it doesn't exist yet.
+   */
+  keep?: boolean;
 }
 
 /**
@@ -75,7 +81,7 @@ export async function prepareBranchDb(
   stagingUrl: string,
   migrationsDir: string,
   deploymentId?: string,
-  { waitMs = 60_000, retryMs = 2_000 }: CopyOptions = {},
+  { waitMs = 60_000, retryMs = 2_000, keep = false }: CopyOptions = {},
 ): Promise<string> {
   const branchUrl = branchDatabaseUrl(stagingUrl);
   const staging = databaseName(stagingUrl);
@@ -84,12 +90,21 @@ export async function prepareBranchDb(
   const id = pg.escapeIdentifier;
 
   return withClient(maintenanceUrl(stagingUrl), async (server) => {
-    if (deploymentId) {
-      const { rows } = await server.query<{ comment: string | null }>(
-        "SELECT shobj_description(oid, 'pg_database') AS comment FROM pg_database WHERE datname = $1",
-        [branch],
+    const { rows } = await server.query<{ comment: string | null }>(
+      "SELECT shobj_description(oid, 'pg_database') AS comment FROM pg_database WHERE datname = $1",
+      [branch],
+    );
+    if (deploymentId && rows[0]?.comment === deploymentId) return `kept ${branch} (same deployment restarted)`;
+    if (keep && rows.length > 0) {
+      const ahead = await withClient(branchUrl, (db) => migrationsMissingHere(db, migrationsDir));
+      if (ahead.length === 0) {
+        if (deploymentId) await server.query(`COMMENT ON DATABASE ${id(branch)} IS ${pg.escapeLiteral(deploymentId)}`);
+        return `kept ${branch} (KEEP_BRANCH_DATA=1)`;
+      }
+      throw new Error(
+        `KEEP_BRANCH_DATA=1, but ${branch} has migrations this branch lacks (${ahead.join(", ")}). ` +
+          "Merge main into the branch, or unset KEEP_BRANCH_DATA to start from a fresh copy.",
       );
-      if (rows[0]?.comment === deploymentId) return `kept ${branch} (same deployment restarted)`;
     }
 
     const missing = await withClient(stagingUrl, (db) => migrationsMissingHere(db, migrationsDir));

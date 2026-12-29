@@ -186,6 +186,13 @@ value never wipes again; leave it set or remove it. It refuses to start
 anywhere but staging with lanes on. Earlier backups stay in staging's bucket.
 Discord isn't touched: old bot posts stay in the test server's channels.
 
+To keep a setup done by hand on the branch lane, set `KEEP_BRANCH_DATA=1` on
+the same service: branch deploys then keep `<staging database>_branch` as it
+is (only new migrations apply) instead of copying staging's again. A branch
+that lacks a migration that database already has stops at boot rather than
+lose it; merge `main` into the branch, or unset the setting for a fresh copy.
+A deploy of `main` still runs on staging's own database.
+
 ### Ghost test raiders (staging only)
 
 Ghosts are pretend players for trying views at full size (C6,

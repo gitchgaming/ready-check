@@ -157,3 +157,29 @@ describe("wipeStagingOnce", () => {
     expect(await tables(stagingUrl)).toBe("0");
   });
 });
+
+describe("prepareBranchDb with keep", () => {
+  it("keeps the branch database's data across deploys", async () => {
+    await prepareBranchDb(stagingUrl, MIGRATIONS, "dep-1", { keep: true }); // first time: a copy
+    const branchUrl = branchDatabaseUrl(stagingUrl);
+    await query(branchUrl, `INSERT INTO "Guild" (id, "serverId", name, timezone) VALUES (gen_random_uuid(), 'g', 'Set Up By Hand', 'UTC')`);
+    expect(await prepareBranchDb(stagingUrl, MIGRATIONS, "dep-2", { keep: true })).toMatch(/kept .*KEEP_BRANCH_DATA/);
+    expect(await teams(branchUrl)).toEqual(["Set Up By Hand", "Staging Team"]);
+    // Without it, the next deploy copies staging again.
+    await prepareBranchDb(stagingUrl, MIGRATIONS, "dep-3");
+    expect(await teams(branchUrl)).toEqual(["Staging Team"]);
+  });
+
+  it("refuses, keeping the data, when the branch database has migrations this tree lacks", async () => {
+    await prepareBranchDb(stagingUrl, MIGRATIONS, "dep-1", { keep: true });
+    const branchUrl = branchDatabaseUrl(stagingUrl);
+    const dir = mkdtempSync(join(tmpdir(), "migrations-"));
+    try {
+      for (const name of readdirSync(MIGRATIONS).filter((n) => n !== "20270101000000_call_outs")) cpSync(join(MIGRATIONS, name), join(dir, name), { recursive: true });
+      await expect(prepareBranchDb(stagingUrl, dir, "dep-2", { keep: true })).rejects.toThrow(/KEEP_BRANCH_DATA/);
+      expect(await teams(branchUrl)).toEqual(["Staging Team"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

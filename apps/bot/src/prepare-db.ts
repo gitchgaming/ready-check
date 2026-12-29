@@ -34,7 +34,9 @@ async function main() {
     return;
   }
 
-  const note = await prepareBranchDb(url, "packages/core/prisma/migrations", process.env.RAILWAY_DEPLOYMENT_ID);
+  const note = await prepareBranchDb(url, "packages/core/prisma/migrations", process.env.RAILWAY_DEPLOYMENT_ID, {
+    keep: process.env.KEEP_BRANCH_DATA === "1",
+  });
   console.error(`Branch lane (${label}): ${note}`);
   process.stdout.write(branchDatabaseUrl(url));
 }
