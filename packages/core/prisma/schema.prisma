@@ -272,7 +272,8 @@ model TeamMember {
   // The name shown on this team's views (today's /name); null means their
   // display name.
   nameOnTeam String?
-  addedById  String          @db.Uuid
+  // Null means Ready Check placed them (auto-approve on the guild's one team).
+  addedById  String?         @db.Uuid
   addedAt    DateTime        @default(now())
   // A Trial's review date (E2): 28 days by default; nothing happens when it
   // passes, officers see "Review due".
@@ -286,7 +287,7 @@ model TeamMember {
 
   team       Team              @relation(fields: [teamId], references: [id], onDelete: Cascade)
   person     Person            @relation("member", fields: [personId], references: [id])
-  addedBy    Person            @relation("addedBy", fields: [addedById], references: [id])
+  addedBy    Person?           @relation("addedBy", fields: [addedById], references: [id], onDelete: Restrict)
   endedBy    Person?           @relation("endedBy", fields: [endedById], references: [id])
   characters RosterCharacter[]
 
