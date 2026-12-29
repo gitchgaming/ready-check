@@ -5,6 +5,7 @@ import { routeInteraction } from "./interactions/router.js";
 import { backupConfig, dailyKeys, runBackup } from "./lib/backup.js";
 import { loadAppEmojis } from "@ready-check/core/emojis.js";
 import { ensureOneTeams, featureLines } from "@ready-check/core/featureChecks.js";
+import { syncAll as syncRaidNights } from "@ready-check/core/raidNights.js";
 import { assertNoGhostsOutsideStaging } from "@ready-check/core/ghosts.js";
 import { pruneExpiredSessions } from "@ready-check/core/sessions.js";
 import { describeGuild, describeGuilds } from "./lib/guilds.js";
@@ -58,6 +59,19 @@ announceServerChanges(client, { allowedServerIds, isWarm: membersCached });
 // Join requests reach their guild's officer channel, and decisions the person (E4).
 startJoinPosts(client);
 startPersonNotices(client);
+const RAID_SYNC_INTERVAL_MS = 60 * 60 * 1000;
+startRaidSync();
+
+// Piece 4: the coming weeks' raid nights and raids, made at boot and every hour
+// (v0.7.0's sync). A team's own changes sync it straight away.
+function startRaidSync() {
+  const sync = () =>
+    syncRaidNights()
+      .then(({ nights, raids }) => (nights || raids) && console.log(`Raid sync made ${nights} night(s) and ${raids} raid(s)`))
+      .catch((err) => console.error("Raid sync failed:", err));
+  void sync();
+  setInterval(sync, RAID_SYNC_INTERVAL_MS);
+}
 // On a deploy, open pages are told the site is restarting (so they
 // reconnect calmly) before the process ends; never more than 3 seconds.
 process.once("SIGTERM", () => {

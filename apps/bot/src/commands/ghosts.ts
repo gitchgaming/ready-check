@@ -6,6 +6,7 @@ import {
   type ChatInputCommandInteraction,
   type Client,
 } from "discord.js";
+import { featureOn } from "@ready-check/core/features.js";
 import { AccessDenied, type Actor } from "@ready-check/core/accessControl.js";
 import { prisma } from "@ready-check/core/db.js";
 import {
@@ -125,7 +126,12 @@ export function seedReply(result: SeedResult, officerChannelId: string | null): 
         ? ` ${result.pending} join request${result.pending === 1 ? " was" : "s were"} posted in <#${officerChannelId}>.`
         : ` ${result.pending} join request${result.pending === 1 ? " is" : "s are"} waiting; set an officer channel on the site to get them posted.`;
   return (
-    `👻 Added ${result.added} test people to ${guild}: ${result.mainRaid} on Main Raid, ${result.altRaid} on Alt Raid, ${result.freelancers} guild Freelancers, ${result.noTeam} with no team.` +
+    `👻 Added ${result.added} test people to ${guild}: ${[
+      // With the switches off, everyone's on the guild's one team and nobody freelances.
+      featureOn("multipleTeams") ? `${result.mainRaid} on Main Raid, ${result.altRaid} on Alt Raid` : `${result.mainRaid} on the team`,
+      ...(featureOn("freelancers") ? [`${result.freelancers} guild Freelancers`] : []),
+      `${result.noTeam} with no team`,
+    ].join(", ")}.` +
     `${requests} \`/ghosts remove\` takes it all away.`
   );
 }

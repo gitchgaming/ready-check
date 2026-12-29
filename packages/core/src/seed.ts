@@ -218,6 +218,40 @@ export async function seedMemberInTx(
   };
 }
 
+/**
+ * The plan as the switches allow it (piece 4: trying raid nights should look
+ * like launch day). With several teams off, every place goes on the guild's
+ * one team (one per person, an active one first). With alts off, each
+ * person has their first place's main alone (or their first character),
+ * and only it is on the roster. With Freelancers off, nobody freelances and
+ * nobody asks as one: a Freelancer with no place becomes a Raider on the
+ * team, placed when they became a Freelancer.
+ */
+export function plannedWithSwitches(plan: SeedPerson): SeedPerson {
+  let places = [...plan.places];
+  if (!featureOn("multipleTeams")) {
+    const active = places.find((p) => !p.ended);
+    const first = active ?? places[0];
+    places = first ? [{ ...first, team: "Main Raid" }] : [];
+  }
+  let freelancerDaysAgo = plan.freelancerDaysAgo;
+  let commitment = plan.commitment;
+  if (!featureOn("freelancers")) {
+    commitment = "EVERY_RAID";
+    if (freelancerDaysAgo !== undefined && plan.status === "APPROVED" && places.filter((p) => !p.ended).length === 0) {
+      places = [{ team: "Main Raid", type: "RAIDER", placedDaysAgo: freelancerDaysAgo, characters: [0], main: 0 }];
+    }
+    freelancerDaysAgo = undefined;
+  }
+  let characters = plan.characters;
+  if (!featureOn("alts") && characters.length > 1) {
+    const keep = places[0]?.main ?? 0;
+    characters = [characters[keep]!];
+    places = places.map((p) => ({ ...p, characters: [0], main: 0 }));
+  }
+  return { ...plan, places, commitment, characters, ...(freelancerDaysAgo !== undefined ? { freelancerDaysAgo } : { freelancerDaysAgo: undefined }) };
+}
+
 const running = new Set<string>();
 
 /**
@@ -247,7 +281,8 @@ export async function seedGuild(
     const discordIdFor = (key: string) => (mode.kind === "ghosts" ? seedGhostId(guild.id, key) : mode.discordIdFor(key));
     const teams = await seedTeams(actor, guild.id);
     let added = 0;
-    for (const plan of SEED_PLAN) {
+    for (const planned of SEED_PLAN) {
+      const plan = plannedWithSwitches(planned);
       const discordId = discordIdFor(plan.key);
       try {
         await withAudit(
@@ -308,6 +343,13 @@ function isUniqueClash(err: unknown): boolean {
 /** The seed's teams, made where the guild has no live team of that name (ignoring capitals), audited with change.seed. */
 async function seedTeams(actor: Actor, guildId: string): Promise<Record<SeedTeam, string>> {
   const ids = {} as Record<SeedTeam, string>;
+  // While several teams is off, everyone goes on the guild's one live team (any
+  // name), made as Main Raid only when the guild has none.
+  if (!featureOn("multipleTeams")) {
+    const live = await prisma.team.findFirst({ where: { guildId, removedAt: null }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
+    const one = live ?? (await createSeedTeam(actor, guildId, "Main Raid"));
+    return { "Main Raid": one.id, "Alt Raid": one.id };
+  }
   for (const name of SEED_TEAMS) {
     const nameKey = guildNameKey(name);
     const live = await prisma.team.findFirst({ where: { guildId, nameKey, removedAt: null } });
@@ -315,14 +357,17 @@ async function seedTeams(actor: Actor, guildId: string): Promise<Record<SeedTeam
       ids[name] = live.id;
       continue;
     }
-    const team = await withAudit(
-      actor,
-      (t: { id: string }) => ({ action: "team.create", guildId, teamId: t.id, targetIds: [t.id], change: { seed: true }, texts: [{ kind: "teamName", text: name }] }),
-      (tx) => tx.team.create({ data: { guildId, name, nameKey } }),
-    );
-    ids[name] = team.id;
+    ids[name] = (await createSeedTeam(actor, guildId, name)).id;
   }
   return ids;
+}
+
+function createSeedTeam(actor: Actor, guildId: string, name: string) {
+  return withAudit(
+    actor,
+    (t: { id: string }) => ({ action: "team.create", guildId, teamId: t.id, targetIds: [t.id], change: { seed: true }, texts: [{ kind: "teamName", text: name }] }),
+    (tx) => tx.team.create({ data: { guildId, name, nameKey: guildNameKey(name) } }),
+  );
 }
 
 async function seedCounts(guildId: string, teams: Record<SeedTeam, string>, discordIds: string[]) {
@@ -330,7 +375,7 @@ async function seedCounts(guildId: string, teams: Record<SeedTeam, string>, disc
   const onTeam = (teamId: string) => prisma.teamMember.count({ where: { teamId, endedAt: null } });
   return {
     mainRaid: await onTeam(teams["Main Raid"]),
-    altRaid: await onTeam(teams["Alt Raid"]),
+    altRaid: teams["Alt Raid"] === teams["Main Raid"] ? 0 : await onTeam(teams["Alt Raid"]),
     // Feature 3: guild Freelancers, and approved people with neither a team place nor a guild one.
     freelancers: await prisma.guildFreelancer.count({ where: { guildId, endedAt: null, person: people } }),
     noTeam: await prisma.guildMember.count({
