@@ -100,6 +100,12 @@ export const ACTION_RULES = {
   "team.manage": { atLeast: "OFFICER" },
   // Removing a team ends every place on it at once (E2): removing, its preview and restoring.
   "team.remove": { atLeast: "OFFICER" },
+  // Piece 4: a team's raid nights and raids. Viewing and changing are separate,
+  // so raiders can be given view later (in the row's own guild) without edit.
+  "raid.view": { atLeast: "OFFICER" },
+  "raid.manage": { atLeast: "OFFICER" },
+  // Removing a one-off raid can't be restored, so it's its own action (refused to the agent).
+  "raid.removeOneOff": { atLeast: "OFFICER" },
   "note.view": { atLeast: "OFFICER" },
   "note.write": { atLeast: "OFFICER" },
   // Staging only (ghosts.ts checks ghostsAllowed first): ghost test raiders.
@@ -150,6 +156,8 @@ export interface Target {
  */
 export const AGENT_REFUSED: readonly Action[] = [
   "guild.create",
+  // Piece 4: removing a one-off raid can't be undone.
+  "raid.removeOneOff",
   "guild.mapLeaderRole",
   "guild.mapOfficerRole",
   "officer.confirm",

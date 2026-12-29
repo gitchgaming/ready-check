@@ -35,6 +35,10 @@ export const ALLOWED: Record<(typeof ACTIONS)[number], readonly Persona[]> = {
   "freelancer.manage": officers,
   "team.manage": officers,
   "team.remove": officers,
+  // Piece 4: raid nights and raids (officers until raiders get view).
+  "raid.view": officers,
+  "raid.manage": officers,
+  "raid.removeOneOff": officers,
   "note.view": officers,
   "note.write": officers,
   "ghosts.manage": officers,
@@ -67,6 +71,9 @@ export function targetFor(world: World, action: string, self: Persona) {
     case "signup.own":
     case "team.manage":
     case "team.remove":
+    case "raid.view":
+    case "raid.manage":
+    case "raid.removeOneOff":
     case "ghosts.manage":
       return { guildId: guildA.id, teamId: teamA1.id };
     case "join.decide":
