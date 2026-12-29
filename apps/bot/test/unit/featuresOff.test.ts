@@ -6,6 +6,7 @@ import { setFeatures } from "@ready-check/core/features.js";
 import type { RosterEntry } from "@ready-check/core/teams.js";
 import * as bot from "../../src/lib/approvePicker.js";
 import { rosterMessage } from "../../src/lib/rosterView.js";
+import { TEXT as JOIN_TEXT } from "../../src/commands/join.js";
 import { buttonLabels, payloadText } from "../../../../test/discord.js";
 
 const TEAMS = [{ id: "00000000-0000-4000-8000-000000000001", name: "Main Raid" }];
@@ -49,5 +50,16 @@ describe("with Freelancers off", () => {
     expect(off).not.toMatch(/Niamh|Freelancer|Brena/);
     setFeatures({ freelancers: true });
     expect(payloadText(rosterMessage(team, [raider, freelancer], 0, new Date()) as never)).toContain("Niamh");
+  });
+});
+
+describe("with alts off", () => {
+  it("/join points nobody to adding alts", () => {
+    setFeatures({ alts: false });
+    expect(JOIN_TEXT.sent).not.toContain("alts");
+    expect(JOIN_TEXT.autoApproved("Main Guild", "Trial")).not.toContain("alts");
+    setFeatures({ alts: true });
+    expect(JOIN_TEXT.sent).toContain("Add alts with /profile");
+    expect(JOIN_TEXT.autoApproved("Main Guild", "Trial")).toContain("add your alts");
   });
 });

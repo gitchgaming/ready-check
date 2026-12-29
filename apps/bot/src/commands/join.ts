@@ -103,12 +103,11 @@ export const TEXT = {
   cooldown: (guild: string, until: Date) =>
     `Your last request to join ${guild} was declined. You can ask again <t:${Math.floor(until.getTime() / 1000)}:R>.`,
   autoApproved: (guild: string, type: string) =>
-    [`## You're in ${guild} as a ${type}.`, "Say hi in the server, and add your alts with /profile (coming soon)."].join("\n"),
-  sent: [
-    "## Request sent",
-    "An officer will review it. You'll get a DM from Ready Check when it's decided.",
-    "-# Add alts with /profile (coming soon).",
-  ].join("\n"),
+    [`## You're in ${guild} as a ${type}.`, `Say hi in the server${featureOn("alts") ? ", and add your alts with /profile (coming soon)" : ""}.`].join("\n"),
+  // While alts are switched off, there's nothing to add: no alts line.
+  get sent() {
+    return ["## Request sent", "An officer will review it. You'll get a DM from Ready Check when it's decided.", ...(featureOn("alts") ? ["-# Add alts with /profile (coming soon)."] : [])].join("\n");
+  },
 } as const;
 
 // ---------------------------------------------------------------- the draft, in custom ids

@@ -70,11 +70,12 @@ export async function routeInteraction(
       return;
     }
 
-    // /roster's Previous, Next, Refresh and team dropdown (E6.2).
+    // /roster's Manage message (feature 4).
     if ((interaction.isMessageComponent() || interaction.isModalSubmit()) && interaction.customId.startsWith(MANAGE_PREFIX)) {
       await handleManage(interaction);
       return;
     }
+    // /roster's Previous, Next, Refresh and team dropdown (E6.2).
     if (interaction.isMessageComponent() && interaction.customId.startsWith(roster.ROSTER_PREFIX)) {
       await roster.handleComponent(interaction);
       return;

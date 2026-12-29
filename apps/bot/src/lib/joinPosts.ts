@@ -7,6 +7,7 @@ import {
   escapeMarkdown,
   type Client,
 } from "discord.js";
+import { featureOn } from "@ready-check/core/features.js";
 import { onChange } from "@ready-check/core/changes.js";
 import {
   LIMIT_ACTIONS,
@@ -176,7 +177,8 @@ export function outcomeText(r: RequestForPost): string | undefined {
           ? `You're in ${guild} as a Freelancer. You can sign up for ${listNames(r.decidedLimit.map(escapeName))}.`
           : `You're in ${guild} as a Freelancer. You can sign up for any of the guild's teams.`
         : `You're in ${guild}${r.decidedType ? ` as a ${TYPE_LABELS[r.decidedType]}` : ""}. An officer will place you on a team soon.`;
-    return `${where}\nSay hi in the server, and add your alts with /profile (coming soon).`;
+    // While alts are switched off, there's nothing to add: no alts line.
+    return `${where}\nSay hi in the server${featureOn("alts") ? ", and add your alts with /profile (coming soon)" : ""}.`;
   }
   if (r.status === "DECLINED") {
     const lines = [`Your request to join ${guild} was declined.`];
