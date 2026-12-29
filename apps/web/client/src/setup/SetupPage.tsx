@@ -10,6 +10,7 @@ import { GuildStep } from "./GuildStep.js";
 import { ApiProblem, Loading, Select, Step, type Server } from "./parts.js";
 import { GuildRoles } from "./RoleSteps.js";
 import { JoinSettings } from "./JoinSettings.js";
+import { Teams } from "./Teams.js";
 
 // D5: the guild setup page, one column of numbered steps that works at
 // 360 px. 1: the server. 2: the guild (the owner creates it; the owner or
@@ -162,6 +163,7 @@ function Setup({ person, control }: { person: Person; control: GateControl }) {
       {server && guildChoice && (
         <GuildRoles key={guildChoice.id} guildId={guildChoice.id} control={control} settle={settle} onToast={setToast} undoWith={undoWith} onLockedOut={() => setLockedOut(true)} />
       )}
+      {server && guildChoice && <Teams key={`teams-${guildChoice.id}`} guildId={guildChoice.id} settle={settle} onToast={setToast} undoWith={undoWith} />}
       {server && guildChoice && <JoinSettings key={`joins-${guildChoice.id}`} guildId={guildChoice.id} settle={settle} onToast={setToast} />}
       {toast && (
         <div

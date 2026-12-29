@@ -129,6 +129,7 @@ export function setupRoutes(app: Hono, endSessions: EndSessions = endSessionsIfR
         mapLeaderRoles: await checkAccess(directory, actor, "guild.mapLeaderRole", target),
         mapOfficerRoles: await checkAccess(directory, actor, "guild.mapOfficerRole", target),
         editSettings: await checkAccess(directory, actor, "guild.settings", target),
+        manageTeams: await checkAccess(directory, actor, "team.manage", target),
       };
       const channels = directory.listChannels(serverId);
       const current = guild.alertsChannelId ? channels.find((ch) => ch.id === guild.alertsChannelId) : undefined;

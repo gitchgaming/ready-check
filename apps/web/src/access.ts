@@ -38,6 +38,9 @@ export const ROUTE_ACTIONS: Readonly<Record<string, RouteAction>> = Object.freez
   // E6.1: the roster page (officers until E10).
   "GET /api/guilds/:guildId/teams": "roster.view",
   "GET /api/teams/:teamId/roster": "roster.view",
+  // The plan's piece 2: create and rename teams on the setup page.
+  "POST /api/guilds/:guildId/teams": "team.manage",
+  "PATCH /api/teams/:teamId": "team.manage",
   // E6.3: the requests page.
   "GET /api/guilds/:guildId/requests": "join.decide",
   "POST /api/requests/:memberId/approve": "join.decide",

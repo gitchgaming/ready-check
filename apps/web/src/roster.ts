@@ -1,10 +1,11 @@
 import type { Context, Hono } from "hono";
 import { z } from "zod";
 import { prisma } from "@ready-check/core/db.js";
-import { getRoster, listTeams, TeamRemoved, type RosterEntry, type TeamSummary } from "@ready-check/core/teams.js";
+import { createTeam, getRoster, listTeams, renameTeam, TeamNameTaken, TeamRemoved, type RosterEntry, type TeamSummary } from "@ready-check/core/teams.js";
 import type { Target } from "@ready-check/core/accessControl.js";
 import { AccessDenied } from "@ready-check/core/accessControl.js";
 import { freelancersWithNoTeam, pickTeamsRefusal, setFreelancerTeams, type FreelancerWithNoTeam } from "@ready-check/core/freelancers.js";
+import { InvalidGuildInput } from "@ready-check/core/guilds.js";
 import { actorFor, guardedRoute, signedIn, siteContext, siteReason } from "./access.js";
 
 // E6.1: the roster page's reads, behind roster.view (officers until E10).
@@ -32,8 +33,64 @@ export type NoTeamResponse = {
   freelancers: (Omit<FreelancerWithNoTeam, "discordId" | "personId" | "displayName"> & { member: { displayName: string; username: string } | null })[];
 };
 export type PickTeamsResponse = { teams: string[] | null };
+export type TeamResponse = { team: { id: string; name: string } };
+
+/** The body's name, or undefined for a body that isn't an object. */
+async function nameIn(c: Context): Promise<{ name: unknown } | undefined> {
+  const body: unknown = await c.req.json().catch(() => undefined);
+  if (!body || typeof body !== "object" || Array.isArray(body)) return undefined;
+  return { name: (body as Record<string, unknown>).name };
+}
+
+/** A create's or rename's refusal; anything else throws. */
+function teamRefusal(c: Context, err: unknown) {
+  if (err instanceof AccessDenied) return c.json({ error: "not_allowed", reason: siteReason(err.rule) }, 403);
+  if (err instanceof InvalidGuildInput) return c.json({ error: "invalid", field: "name" }, 400);
+  if (err instanceof TeamNameTaken) return c.json({ error: "name_taken" }, 409);
+  if (err instanceof TeamRemoved) return c.json({ error: "team_removed" }, 404);
+  throw err;
+}
 
 export function rosterRoutes(app: Hono): void {
+  // The plan's piece 2: create and rename teams on the setup page
+  // (team.manage). Core holds every rule: guild names' rules, unique among
+  // the guild's live teams ignoring capitals, audited and announced.
+  guardedRoute(
+    app,
+    "POST",
+    "/api/guilds/:guildId/teams",
+    async (c) => {
+      const body = await nameIn(c);
+      if (!body) return c.json({ error: "bad_request" }, 400);
+      try {
+        const team = await createTeam(siteContext(c).directory, actorFor(signedIn(c)), { guildId: idParam(c, "guildId"), name: body.name });
+        const answer: TeamResponse = { team: { id: team.id, name: team.name } };
+        return c.json(answer, 201);
+      } catch (err) {
+        return teamRefusal(c, err);
+      }
+    },
+    { target: (c) => ({ guildId: idParam(c, "guildId") }) },
+  );
+
+  guardedRoute(
+    app,
+    "PATCH",
+    "/api/teams/:teamId",
+    async (c) => {
+      const body = await nameIn(c);
+      if (!body) return c.json({ error: "bad_request" }, 400);
+      try {
+        const team = await renameTeam(siteContext(c).directory, actorFor(signedIn(c)), idParam(c, "teamId"), body.name);
+        const answer: TeamResponse = { team: { id: team.id, name: team.name } };
+        return c.json(answer);
+      } catch (err) {
+        return teamRefusal(c, err);
+      }
+    },
+    { target: teamTarget },
+  );
+
   guardedRoute(
     app,
     "GET",

@@ -1,5 +1,6 @@
 import {
   fetchApi,
+  sendApi,
   type ChangeResult,
   type GuildSetup,
   type Holders,
@@ -35,3 +36,13 @@ export type UndoWith = (call: Call, done: string) => Run;
 export type MapRole = (level: Level, role: ServerRole) => Promise<void>;
 export type UnmapRole = (level: Level, mapped: MappedRole, includesYou: boolean) => Promise<void>;
 export type Unmap = (includesYou: boolean) => Promise<void>;
+
+// The plan's piece 2: create and rename teams.
+export type SavedTeam = { team: { id: string; name: string } };
+export const createTeamCall = (guildId: string, name: string) => sendApi<SavedTeam>("POST", `/api/guilds/${guildId}/teams`, { name });
+export const renameTeamCall = (teamId: string, name: string) => sendApi<SavedTeam>("PATCH", `/api/teams/${teamId}`, { name });
+/** A name form's answer: true when it went through, or the words saying why not. */
+export type NameAnswer = Promise<string | true>;
+export type NameSubmit = (name: string) => NameAnswer;
+export type TeamCall = () => Promise<ChangeResult<SavedTeam>>;
+export type TeamDone = (saved: SavedTeam) => Toast;

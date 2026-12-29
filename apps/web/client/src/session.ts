@@ -201,7 +201,7 @@ export type SetupChannel = {
 };
 export type GuildSetup = {
   guild: { id: string; name: string; timezone: string; serverId: string; serverName: string | null };
-  can: { mapLeaderRoles: boolean; mapOfficerRoles: boolean; editSettings: boolean };
+  can: { mapLeaderRoles: boolean; mapOfficerRoles: boolean; editSettings: boolean; manageTeams: boolean };
   mappings: { leader: MappedRole[]; officer: MappedRole[] };
   roles: ServerRole[];
   settings: { autoApprove: boolean; channel: SetupChannel | null };
