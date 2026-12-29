@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@ready-check/core/db.js";
 import { loadAppEmojis } from "@ready-check/core/emojis.js";
 import { resetJoinAttempts } from "@ready-check/core/joins.js";
+import { addToTeam } from "@ready-check/core/teams.js";
+import { FakeDirectory } from "../../../../packages/core/test/integration/access/directory.js";
 import { PLACE_REFUSALS } from "@ready-check/core/places.js";
 import type { Guild, Person } from "@ready-check/core/generated/prisma/client.js";
 import { commandList } from "../../src/commands/index.js";
@@ -213,6 +215,50 @@ describe("Make a Freelancer, Remove as Freelancer and Keep freelancing", () => {
     const kept = await press(manageId("addk", t.id, people.newbie.id, "r0s"));
     expect(payloadText(last(kept))).toContain("added to Main Raid as a Raider");
     expect(await prisma.guildFreelancer.count({ where: { personId: people.newbie.id, endedAt: null } })).toBe(0);
+  });
+});
+
+describe("long lists, 25 a page", () => {
+  /** 30 more approved members with a character each; `placed` of them on Main Raid. */
+  async function crowd(placed: number) {
+    const t = await team();
+    const officer = await prisma.person.findUniqueOrThrow({ where: { discordId: OFFICER } });
+    const directory = new FakeDirectory().join(SERVER, OFFICER, [OFFICER_ROLE.id]);
+    for (let i = 0; i < 30; i++) {
+      const id = `36000000000000${String(1000 + i)}`;
+      const p = await makePerson({ discordId: id, displayName: `P${i}` });
+      await makeGuildMember(guild, p);
+      await makeCharacter(p, { firstName: `Zed${String.fromCharCode(97 + (i % 26))}${String.fromCharCode(97 + Math.floor(i / 26))}`, lastName: "Crowd" });
+      directory.join(SERVER, id);
+      if (i < placed) await addToTeam(directory, { kind: "person", person: officer }, { teamId: t.id, personId: p.id, type: "RAIDER" });
+    }
+    return t;
+  }
+
+  it("the people select pages past 25, with Previous and Next in the ids, and each page lists its own", async () => {
+    const t = await crowd(30);
+    const first = last(await press(manageId("open", t.id, 0)));
+    expect(ids(first)).toContain(manageId("people", t.id, 0));
+    expect(ids(first)).toContain(manageId("ppage", t.id, 1));
+    const options = (p: unknown) => flattenComponents(p as never).flatMap((c: { options?: { value: string }[] }) => c.options ?? []);
+    expect(options(first)).toHaveLength(25);
+    const second = last(await press(manageId("ppage", t.id, 1)));
+    expect(ids(second)).toContain(manageId("people", t.id, 1));
+    expect(options(second)).toHaveLength(5);
+    expect(new Set([...options(first), ...options(second)].map((o) => o.value)).size).toBe(30);
+  });
+
+  it("Add someone's who pages past 25 too, and a pick from the second page adds them", async () => {
+    const t = await crowd(0);
+    const first = last(await press(manageId("add", t.id, 0)));
+    expect(ids(first)).toContain(manageId("add", t.id, 1));
+    const second = last(await press(manageId("add", t.id, 1)));
+    const options = flattenComponents(second as never).flatMap((c: { options?: { value: string }[] }) => c.options ?? []);
+    expect(options.length).toBe(33 - 25);
+    const personId = options[0]!.value;
+    await pick(manageId("addp", t.id, 1), personId);
+    const done = await press(manageId("addt", t.id, personId, "r"));
+    expect(payloadText(last(done))).toContain("added to Main Raid as a Raider");
   });
 });
 
