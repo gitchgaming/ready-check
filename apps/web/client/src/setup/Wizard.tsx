@@ -11,6 +11,7 @@ import { getTeams, type TeamSummary } from "../roster/api.js";
 import { getGuild, getNights, type WeeklyNights } from "./api.js";
 import { GuildStep } from "./GuildStep.js";
 import { JoinSettings } from "./JoinSettings.js";
+import { PostsStep } from "./PostsStep.js";
 import { NightsStep, RaidsStep, nightName, zoneShort } from "./RaidSteps.js";
 import { InWizard, Select, Step } from "./parts.js";
 import { GuildRoles } from "./RoleSteps.js";
@@ -24,7 +25,7 @@ import { Teams } from "./Teams.js";
 // is in the link (?step=), so a reload or a shared link opens the same one.
 
 const W = text.wizard;
-const OPTIONAL: ReadonlySet<WizardStep> = new Set(["nights", "raids"]);
+const OPTIONAL: ReadonlySet<WizardStep> = new Set(["posts", "nights", "raids"]);
 
 /** The team the raid steps work on: the one in the link, else the first A to Z. */
 function pickTeam(teams: TeamSummary[], fromLink: string | undefined): TeamSummary | undefined {
@@ -59,6 +60,7 @@ export function Wizard({ person, control }: { person: Person; control: GateContr
     roles: !!data && data.mappings.leader.length + data.mappings.officer.length > 0,
     team: teamList.length > 0,
     joins: !!data?.settings.channel,
+    posts: !!data && (data.posts.join.channel !== null || data.posts.teams.some((t) => t.channel !== null)),
     nights: !!weekly?.nights.length,
     raids: raidCount > 0,
     done: false,
@@ -92,6 +94,7 @@ export function Wizard({ person, control }: { person: Person; control: GateContr
     roles: data ? W.sub.roles(data.mappings.leader.length, data.mappings.officer.length) : "",
     team: teamList.length ? teamList.map((t) => t.name).join(", ") : "",
     joins: data ? W.sub.joins(data.settings.channel?.name ?? null, data.settings.autoApprove) : "",
+    posts: data ? W.sub.posts([data.posts.join, ...data.posts.teams].filter((p) => p.channel).length, data.posts.teams.length + 1) : "",
     nights: weekly ? W.sub.nights(weekly.nights.length) : "",
     raids: weekly && raidCount ? W.sub.raids(raidCount) : "",
     done: W.sub.done,
@@ -102,6 +105,7 @@ export function Wizard({ person, control }: { person: Person; control: GateContr
     roles: S.roles,
     team: S.team,
     joins: S.joins,
+    posts: S.posts,
     nights: { title: S.nights.title(teamName || S.team.label), intro: S.nights.intro(zone ? zoneLabel(zone) : "") },
     raids: S.raids,
     done: { title: S.done.title(data?.guild.name ?? ""), intro: S.done.intro },
@@ -138,6 +142,7 @@ export function Wizard({ person, control }: { person: Person; control: GateContr
     body = <GuildRoles key={guildId} guildId={guildId} control={control} settle={settle} onToast={setToast} undoWith={undoWith} onLockedOut={() => setLockedOut(true)} />;
   else if (guildId && step === "team") body = <Teams key={guildId} guildId={guildId} settle={settle} onToast={setToast} undoWith={undoWith} />;
   else if (guildId && step === "joins") body = <JoinSettings key={guildId} guildId={guildId} settle={settle} onToast={setToast} />;
+  else if (step === "posts" && data) body = <PostsStep key={guildId} data={data} settle={settle} onToast={setToast} />;
   else if (step === "nights" && team && weekly)
     body = (
       <>
@@ -305,6 +310,8 @@ function Summary({
       step: "joins",
       empty: !data.settings.channel,
     },
+    ...data.posts.teams.map((t) => ({ label: W.summary.schedulePost(t.name), value: W.summary.channelValue(t.channel?.name ?? null), step: "posts" as const, empty: !t.channel })),
+    { label: W.summary.joinPost, value: W.summary.channelValue(data.posts.join.channel?.name ?? null), step: "posts", empty: !data.posts.join.channel },
     { label: W.summary.nights, value: nights.map((n) => nightName(n, zone)).join("; ") || W.noneYet, step: "nights", empty: !nights.length },
     { label: W.summary.raids, value: raids.join("; ") || W.noneYet, step: "raids", empty: !raids.length },
   ];

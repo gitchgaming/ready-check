@@ -7,7 +7,7 @@ test("an officer goes through the wizard and adds a raid night with two raids", 
   const { guildIds } = await reset(request, baseURL!);
   await signInAs(page, "officer", `/setup?guild=${guildIds.main}&step=guild`);
   await expect(page.getByRole("heading", { name: "Name your guild" })).toBeVisible();
-  await expect(page.getByText("Step 1 of 7")).toBeVisible();
+  await expect(page.getByText("Step 1 of 8")).toBeVisible();
   if (process.env.WIZARD_SHOTS) await page.screenshot({ path: `/tmp/wizard-guild-${test.info().project.name}.png`, fullPage: true });
 
   await page.getByRole("button", { name: "Continue" }).click();
@@ -17,9 +17,11 @@ test("an officer goes through the wizard and adds a raid night with two raids", 
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("heading", { name: "Where should join requests go?" })).toBeVisible();
   await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("heading", { name: "Where should Ready Check post?" })).toBeVisible();
+  await page.getByRole("button", { name: "Continue" }).click();
 
   // Raid nights, optional: the zone is named on the time.
-  await expect(page.getByText("Step 5 of 7 · Optional")).toBeVisible();
+  await expect(page.getByText("Step 6 of 8 · Optional")).toBeVisible();
   await expect(page.getByRole("heading", { name: /^When does .+ raid\?$/ })).toBeVisible();
   await page.getByLabel("Day").selectOption({ label: "Wednesday" });
   await page.getByLabel(/^Time \(/).selectOption({ label: "8:00 PM" });
@@ -47,7 +49,7 @@ test("an officer goes through the wizard and adds a raid night with two raids", 
   await expect(page.getByText(/Wednesdays at 8:00 PM \S+: Main group \(10\)/)).toBeVisible();
   if (process.env.WIZARD_SHOTS) await page.screenshot({ path: `/tmp/wizard-done-${test.info().project.name}.png`, fullPage: true });
   await page.getByRole("button", { name: "Edit: Raid nights" }).click();
-  await expect(page.getByText("Step 5 of 7 · Optional")).toBeVisible();
+  await expect(page.getByText("Step 6 of 8 · Optional")).toBeVisible();
 });
 
 test("the raid steps can be skipped", async ({ page, request, baseURL }) => {

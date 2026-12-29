@@ -1,0 +1,127 @@
+import type { Client } from "discord.js";
+import { onChange } from "@ready-check/core/changes.js";
+import {
+  dropRetiredPost,
+  forgetJoinPost,
+  postsToKeep,
+  recordBotJoinPost,
+  recordBotSchedulePost,
+  retiredPosts,
+  type JoinPostToKeep,
+  type SchedulePostToMake,
+} from "@ready-check/core/discordPosts.js";
+import { schedulePostState } from "@ready-check/core/raidNights.js";
+import { joinPost } from "../commands/join.js";
+import { drawSchedulePost, rememberPosted, TICK_MS } from "./schedulePosts.js";
+
+// Discord posts: the bot posts by itself where officers chose on the site.
+// A team's schedule post with a channel and no message is posted (then
+// schedulePosts.ts keeps it up to date); the guild's Ask to join post is
+// posted, and redrawn when its message changes; an old post whose channel
+// was changed is deleted. Every sweep runs one at a time, from core's
+// records, on a change in a guild and every TICK_MS, so a restart catches
+// up. A channel must be in the guild's own server; failures only log.
+
+interface Postable {
+  guildId?: string;
+  send(payload: unknown): Promise<{ id: string; delete(): Promise<unknown> }>;
+  messages: { fetch(id: string): Promise<{ edit(p: unknown): Promise<unknown>; delete(): Promise<unknown> }> };
+}
+
+/** What each Ask to join post last held, so an unchanged one isn't edited. */
+const drawnJoin = new Map<string, string>();
+let queue: Promise<void> = Promise.resolve();
+
+async function channelIn(client: Client, channelId: string, serverId: string): Promise<Postable | null> {
+  const channel = (await client.channels.fetch(channelId).catch(() => null)) as unknown as Postable | null;
+  if (!channel || !("send" in channel) || typeof channel.send !== "function" || !("messages" in channel)) return null;
+  return channel.guildId === serverId ? channel : null;
+}
+
+const isUnknownMessage = (err: unknown) => !!err && typeof err === "object" && "code" in err && err.code === 10008;
+
+async function makeSchedulePost(client: Client, post: SchedulePostToMake): Promise<void> {
+  const channel = await channelIn(client, post.channelId, post.serverId);
+  if (!channel) return;
+  const state = await schedulePostState(post.teamId);
+  if (!state) return;
+  const payload = drawSchedulePost(state);
+  const sent = await channel.send(payload);
+  if (await recordBotSchedulePost(post.teamId, post.channelId, sent.id)) rememberPosted(post.teamId, sent.id, payload.content);
+  else await sent.delete().catch(() => undefined); // the channel changed meanwhile
+}
+
+async function keepJoinPost(client: Client, post: JoinPostToKeep): Promise<void> {
+  const payload = joinPost({ id: post.guildId, name: post.guildName }, post.message ?? undefined);
+  const key = JSON.stringify(payload.components.map((c) => c.toJSON()));
+  if (post.messageId && drawnJoin.get(post.guildId) === `${post.messageId}:${key}`) return;
+  const channel = await channelIn(client, post.channelId, post.serverId);
+  if (!channel) return;
+  if (post.messageId) {
+    const message = await channel.messages.fetch(post.messageId).catch((err: unknown) => {
+      // Deleted by hand: post it again on this sweep's next round.
+      if (isUnknownMessage(err)) void forgetJoinPost(post.guildId, post.messageId!);
+      return null;
+    });
+    if (!message) return;
+    await message.edit(payload);
+    drawnJoin.set(post.guildId, `${post.messageId}:${key}`);
+    return;
+  }
+  const sent = await channel.send(payload);
+  if (await recordBotJoinPost(post.guildId, post.channelId, sent.id)) drawnJoin.set(post.guildId, `${sent.id}:${key}`);
+  else await sent.delete().catch(() => undefined);
+}
+
+async function deleteRetired(client: Client): Promise<void> {
+  for (const old of await retiredPosts()) {
+    const channel = await channelIn(client, old.channelId, old.serverId);
+    const message = await channel?.messages.fetch(old.messageId).catch(() => null);
+    await message?.delete().catch(() => undefined);
+    await dropRetiredPost(old.id);
+  }
+}
+
+async function sweep(client: Client, guildId?: string): Promise<void> {
+  await deleteRetired(client);
+  for (const post of await postsToKeep(guildId)) {
+    try {
+      if (post.kind === "schedule") await makeSchedulePost(client, post);
+      else await keepJoinPost(client, post);
+    } catch (err) {
+      console.error(`Discord post (${post.kind}) failed: ${err instanceof Error ? err.name : typeof err}`);
+    }
+  }
+}
+
+/** Queues a sweep after the ones before it. */
+export function queueSweep(client: Client, guildId?: string): Promise<void> {
+  queue = queue.then(() => sweep(client, guildId)).catch((err: unknown) => console.error("Discord posts sweep failed:", err instanceof Error ? err.name : typeof err));
+  return queue;
+}
+
+/** Waits for queued sweeps (tests). */
+export const discordPostsIdle = async () => {
+  await new Promise((r) => setTimeout(r, 10)); // announcements run on the next tick
+  await queue;
+};
+
+/** Forgets what was drawn (tests). */
+export function resetDiscordPosts(): void {
+  drawnJoin.clear();
+  queue = Promise.resolve();
+}
+
+/** Sweeps on every change in a guild and every TICK_MS. Returns a stop. */
+export function startDiscordPosts(client: Client): () => void {
+  const stop = onChange((event) => {
+    if (event.kind !== "record" || !event.guildId) return;
+    void queueSweep(client, event.guildId);
+  });
+  void queueSweep(client);
+  const interval = setInterval(() => void queueSweep(client), TICK_MS);
+  return () => {
+    stop();
+    clearInterval(interval);
+  };
+}

@@ -7,6 +7,7 @@ import { loadAppEmojis } from "@ready-check/core/emojis.js";
 import { ensureOneTeams, featureLines } from "@ready-check/core/featureChecks.js";
 import { retiredRaidsLine, syncAll as syncRaidNights } from "@ready-check/core/raidNights.js";
 import { startSchedulePosts } from "./lib/schedulePosts.js";
+import { startDiscordPosts } from "./lib/discordPosts.js";
 import { assertNoGhostsOutsideStaging } from "@ready-check/core/ghosts.js";
 import { pruneExpiredSessions } from "@ready-check/core/sessions.js";
 import { describeGuild, describeGuilds } from "./lib/guilds.js";
@@ -64,6 +65,7 @@ startJoinPosts(client);
 startPersonNotices(client);
 // Piece 5: each team's schedule post, redrawn on changes in its guild.
 startSchedulePosts(client);
+startDiscordPosts(client);
 const RAID_SYNC_INTERVAL_MS = 60 * 60 * 1000;
 startRaidSync();
 

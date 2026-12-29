@@ -32,6 +32,8 @@ export const ROUTE_ACTIONS: Readonly<Record<string, RouteAction>> = Object.freez
   "DELETE /api/guilds/:guildId/officer-roles/:roleId": "guild.mapOfficerRole",
   // E4: the officer channel and auto-approve.
   "PUT /api/guilds/:guildId/settings": "guild.settings",
+  "PUT /api/guilds/:guildId/join-post": "join.post",
+  "PUT /api/teams/:teamId/schedule-post": "raid.manage",
   // D6: live updates. "session" here, and site.enter in the handler, so a
   // cold cache still opens the stream (it answers 403 for anything else).
   "GET /api/events": "session",

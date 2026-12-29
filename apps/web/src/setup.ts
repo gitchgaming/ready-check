@@ -133,6 +133,8 @@ export function setupRoutes(app: Hono, endSessions: EndSessions = endSessionsIfR
         mapOfficerRoles: await checkAccess(directory, actor, "guild.mapOfficerRole", target),
         editSettings: await checkAccess(directory, actor, "guild.settings", target),
         manageTeams: await checkAccess(directory, actor, "team.manage", target),
+        // Discord posts: officers choose where the bot posts.
+        editPosts: await checkAccess(directory, actor, "join.post", target),
       };
       const channels = directory.listChannels(serverId);
       const current = guild.alertsChannelId ? channels.find((ch) => ch.id === guild.alertsChannelId) : undefined;
@@ -163,7 +165,18 @@ export function setupRoutes(app: Hono, endSessions: EndSessions = endSessionsIfR
               : { id: guild.alertsChannelId, name: null, missing: ["view", "send", "history"], everyoneCanView: false, hiddenFrom: [] }
             : null,
         },
-        ...(can.editSettings ? { channels: channels.map(channelJson) } : {}),
+        // Discord posts: the Ask to join post and each live team's schedule post.
+        posts: {
+          join: { channel: chosenChannel(channels, guild.joinChannelId), message: guild.joinMessage, posted: guild.joinMessageId !== null },
+          teams: (
+            await prisma.team.findMany({
+              where: { guildId: guild.id, removedAt: null },
+              orderBy: { nameKey: "asc" },
+              select: { id: true, name: true, channelId: true, messageId: true },
+            })
+          ).map((t) => ({ id: t.id, name: t.name, channel: chosenChannel(channels, t.channelId), posted: t.messageId !== null })),
+        },
+        ...(can.editSettings || can.editPosts ? { channels: channels.map(channelJson) } : {}),
         roles: roles.map((role) => {
           const reason = mappingRefusal(directory, serverId, role.id);
           return {
@@ -376,12 +389,19 @@ export function setupRoutes(app: Hono, endSessions: EndSessions = endSessionsIfR
   }
 }
 
+/** A chosen channel as the page shows it; one that's gone, or the bot can't see, reads as missing everything. */
+function chosenChannel(channels: SiteChannel[], id: string | null) {
+  if (!id) return null;
+  const found = channels.find((ch) => ch.id === id);
+  return found ? channelJson(found) : { id, name: null, missing: ["view", "send", "history"] as const, everyoneCanView: false };
+}
+
 /** What the bot is missing in a channel to post join requests and edit them later. */
-function missingPermissions(channel: SiteChannel): ("view" | "send" | "history")[] {
+export function missingPermissions(channel: SiteChannel): ("view" | "send" | "history")[] {
   return (["view", "send", "history"] as const).filter((p) => !channel.botCan[p]);
 }
 
-const channelJson = (channel: SiteChannel) => ({
+export const channelJson = (channel: SiteChannel) => ({
   id: channel.id,
   name: channel.name,
   missing: missingPermissions(channel),

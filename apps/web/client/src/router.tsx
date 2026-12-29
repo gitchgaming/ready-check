@@ -22,7 +22,7 @@ function NotFound() {
 
 const root = createRootRoute({ component: Outlet, notFoundComponent: NotFound });
 
-export const WIZARD_STEPS = ["guild", "roles", "team", "joins", "nights", "raids", "done"] as const;
+export const WIZARD_STEPS = ["guild", "roles", "team", "joins", "posts", "nights", "raids", "done"] as const;
 export type WizardStep = (typeof WIZARD_STEPS)[number];
 export type SetupSearch = { guild?: string; step?: WizardStep; team?: string };
 export type RosterSearch = { guild?: string; team?: string };

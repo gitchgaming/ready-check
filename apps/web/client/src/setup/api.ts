@@ -62,3 +62,9 @@ export const addRaidCall = (nightId: string, instance: string) =>
 export const titleRaidCall = (raidId: string, title: string | null) => sendApi<{ ok: true }>("PATCH", `/api/raids/${raidId}`, { title });
 export const removeRaidCall = (raidId: string) => sendApi<{ ok: true }>("DELETE", `/api/raids/${raidId}`);
 export type OnProblem = (words: string) => void;
+
+// The Discord posts step.
+export const schedulePostCall = (teamId: string, channelId: string | null) =>
+  sendApi<{ ok: true }>("PUT", `/api/teams/${teamId}/schedule-post`, { channelId });
+export const joinPostCall = (guildId: string, channelId: string | null, message: string) =>
+  sendApi<{ ok: true }>("PUT", `/api/guilds/${guildId}/join-post`, { channelId, message: message.trim() === "" ? null : message });

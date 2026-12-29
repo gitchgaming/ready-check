@@ -108,7 +108,7 @@ Vite 8 with Tailwind 4, in the bot's own process.
   the PATCH setting a title), behind `raid.view` and `raid.manage`, with
   core's `RaidRefused` codes. The wizard is `/setup?step=` (`setup/Wizard.tsx`,
   `RaidSteps.tsx`, words in `text.wizard`): guild, roles, team, join
-  requests, then optional raid nights and raids, then a summary; each step
+  requests, then optional Discord posts, raid nights and raids, then a summary; each step
   is the one-page setup's own part (`InWizard` drops their boxes and
   numbers), and `/setup` without a step is still that one page.
   `/api/session` names the menu's pages (`pages`: home, roster where
@@ -503,6 +503,21 @@ Vite 8 with Tailwind 4, in the bot's own process.
   Trials in · K out". It names nobody, so no ghost or forgotten person can
   show, and has one Status button. Counts are `countedPlaces`: active
   Raider and Trial places of approved, unforgotten members.
+- **Discord posts** (core's `discordPosts.ts`, the bot's `lib/discordPosts.ts`,
+  the site's `posts.ts` and the wizard's `setup/PostsStep.tsx`). The bot
+  posts by itself: officers choose where on the site (`PUT
+  /api/teams/:teamId/schedule-post`, `raid.manage`; `PUT
+  /api/guilds/:guildId/join-post` with an optional message, `join.post`),
+  and the site checks the channel is the guild server's and the bot can
+  post there. A chosen channel with no message is posted by the bot's sweep
+  (on every change in the guild and every `TICK_MS`); the record lands
+  only while that channel is still chosen and nothing is posted, else the
+  new message is deleted. A new channel retires the old post
+  (`RetiredPost`, which the sweep deletes). A post deleted by hand is
+  posted again, since the channel stays chosen; choosing none stops it.
+  The Ask to join post's message is in `Guild.joinMessage` and only in
+  `AuditText` (`guild.joinPost`), and a new message alone is an edit.
+  `/raidlead team post` and `join-post` still work.
 - **Call-outs** (piece 6, `callOuts.ts`). Raiders and Trials are in unless
   they call out (`CallOut`, one live row per place and night, ended rows
   kept); one call-out covers every raid that night, and it points at the

@@ -100,6 +100,11 @@ model Guild {
   alertsChannelId        String?
   // Settings, all off by default.
   autoApprove            Boolean  @default(false)
+  // The Ask to join post the bot keeps (Discord posts): its channel, the
+  // officers' optional message (markdown, no pings) and, once posted, the message.
+  joinChannelId          String?
+  joinMessage            String?
+  joinMessageId          String?
   // A Discord role given to approved members; null means off.
   approvedRoleId         String?
   membersSeeAuditLog     Boolean  @default(false)
@@ -207,7 +212,9 @@ model Team {
   name      String
   // guildNameKey(name): NFC, lower case, computed in core (E2).
   nameKey   String
-  // Where its schedule is posted.
+  // Where its schedule post goes (chosen on the site or by /raidlead team
+  // post) and, once the bot has posted it, the message. A chosen channel
+  // with no message is posted by the bot by itself.
   channelId String?
   messageId String?
   createdAt DateTime  @default(now())
@@ -747,4 +754,14 @@ model CallOut {
   @@unique([raidNightId, teamMemberId], map: "call_out_live_key", where: raw("\"endedAt\" IS NULL"))
   @@index([raidNightId])
   @@index([personId])
+}
+
+// A Discord post the bot should delete: an old schedule or Ask to join post
+// whose channel was changed. The bot deletes it, then the row.
+model RetiredPost {
+  id        String   @id @default(uuid()) @db.Uuid
+  serverId  String
+  channelId String
+  messageId String
+  createdAt DateTime @default(now())
 }

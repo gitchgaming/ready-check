@@ -214,10 +214,15 @@ export type SetupChannel = {
 };
 export type GuildSetup = {
   guild: { id: string; name: string; timezone: string; serverId: string; serverName: string | null };
-  can: { mapLeaderRoles: boolean; mapOfficerRoles: boolean; editSettings: boolean; manageTeams: boolean };
+  can: { mapLeaderRoles: boolean; mapOfficerRoles: boolean; editSettings: boolean; manageTeams: boolean; editPosts: boolean };
   mappings: { leader: MappedRole[]; officer: MappedRole[] };
   roles: ServerRole[];
   settings: { autoApprove: boolean; channel: SetupChannel | null };
+  /** Discord posts: where the bot keeps the Ask to join post and each team's schedule post. */
+  posts: {
+    join: { channel: SetupChannel | null; message: string | null; posted: boolean };
+    teams: { id: string; name: string; channel: SetupChannel | null; posted: boolean }[];
+  };
   /** Only for those who may change the settings. */
   channels?: SetupChannel[];
 };

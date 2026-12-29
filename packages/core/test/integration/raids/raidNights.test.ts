@@ -299,8 +299,8 @@ describe("raid titles", () => {
   it("numbers two untitled raids of one kind on a night, and a title takes the coming weeks along", async () => {
     const wed = await addWeeklyNight(directory, as(officer), { teamId: team.id, weekday: 3, hour: 20, minute: 0 });
     const first = await addWeeklyRaid(directory, as(officer), { teamNightId: wed.id, instance: "BARROW" });
-    // Raids on a night are in the order they were added; two in the same millisecond would be in either order.
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    // Raids on a night are in the order they were added; the clock is frozen here, so move it on.
+    vi.setSystemTime(new Date(NOW.getTime() + 1000));
     await addWeeklyRaid(directory, as(officer), { teamNightId: wed.id, instance: "BARROW", title: "  Alt   group " });
     let view = await weeklyNights(directory, as(officer), team.id);
     expect(view.nights[0]!.raids.map((r) => r.name)).toEqual(["Barrow Deeps", "Alt group"]);

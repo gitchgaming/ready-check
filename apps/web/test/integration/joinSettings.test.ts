@@ -99,13 +99,14 @@ describe("PUT /api/guilds/:guildId/settings", () => {
     expect((await setup(leader)).json.settings.channel).toBeNull();
   });
 
-  it("refuses officers and the server owner; they see the settings but not the channel list", async () => {
+  it("refuses officers and the server owner; they see the settings, and only officers the channel list (for Discord posts)", async () => {
     for (const who of [officer, owner]) {
       expect((await put(who, { autoApprove: true })).status).toBe(403);
       const { json } = await setup(who);
       expect(json.can.editSettings).toBe(false);
       expect(json.settings).toEqual({ autoApprove: false, channel: null });
-      expect(json.channels).toBeUndefined();
+      if (who === owner) expect(json.channels).toBeUndefined();
+      else expect(json.channels).toHaveLength(3);
     }
   });
 
