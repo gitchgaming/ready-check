@@ -9,7 +9,7 @@ import { mapGuildRole } from "@ready-check/core/guildRoles.js";
 import { personForDiscordUser } from "@ready-check/core/sessions.js";
 import { seedGuild } from "@ready-check/core/seed.js";
 import { SEED_PLAN } from "@ready-check/core/seedPool.js";
-import { addToTeam } from "@ready-check/core/teams.js";
+import { addToTeam, removeTeam } from "@ready-check/core/teams.js";
 import { declineRequest, requestToJoin, withdrawRequest } from "@ready-check/core/joins.js";
 import { ALLOWED_SERVER_IDS, GUILD, PEOPLE, ROLE, SERVER, seedDiscordId, type Who } from "./world.js";
 
@@ -64,6 +64,13 @@ export async function placeOnAltRaid(directory: MemberDirectory): Promise<void> 
   const person = await prisma.person.findFirstOrThrow({ where: { discordId: { in: keys }, teamMembers: { none: { endedAt: null } }, freelancerIn: { none: { endedAt: null } } }, include: { characters: { where: { removedAt: null }, orderBy: { createdAt: "asc" } } } });
   const ids = person.characters.map((c) => c.id);
   await addToTeam(directory, { kind: "person", person: { id: leader.id, discordId: leader.discordId } }, { teamId: team.id, personId: person.id, type: "RAIDER", characterIds: ids, mainId: ids[0] });
+}
+
+/** Option B: the guild leader removes Alt Raid, as if from Discord (teams changing under an open Approve panel). */
+export async function removeAltRaid(directory: MemberDirectory): Promise<void> {
+  const leader = await prisma.person.findUniqueOrThrow({ where: { discordId: PEOPLE.leader.discordId } });
+  const team = await prisma.team.findFirstOrThrow({ where: { name: "Alt Raid", removedAt: null, guild: { serverId: SERVER.main } } });
+  await removeTeam(directory, { kind: "person", person: { id: leader.id, discordId: leader.discordId } }, team.id);
 }
 
 /** E6.3: the guild leader declines the oldest waiting request, as if from Discord (a decision made elsewhere). */

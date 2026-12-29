@@ -168,6 +168,7 @@ describe("GET /api/home", () => {
     ]),
     canViewRoster,
     canDecide,
+    freelancersWithNoTeam: 0,
   });
   const normalise = (body: Record<string, unknown>) => {
     const guilds = byId(body.guilds as { id: string; officerRoles: { id: string }[]; leaderRoles: { id: string }[] }[]).map(
@@ -187,7 +188,7 @@ describe("GET /api/home", () => {
     expect(normalise(body)).toEqual({
       guilds: byId([
         guildOneCard(),
-        { id: guildThree.id, name: "Guild Three", serverName: "Main Server", leaderRoles: [], officerRoles: [], canViewRoster: false, canDecide: false },
+        { id: guildThree.id, name: "Guild Three", serverName: "Main Server", leaderRoles: [], officerRoles: [], canViewRoster: false, canDecide: false, freelancersWithNoTeam: 0 },
       ]),
       ownedServersWithoutGuild: [{ id: S3, name: "New Server" }],
     });

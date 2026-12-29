@@ -226,3 +226,17 @@ export async function restoreFreelancer(directory: MemberDirectory, actor: Actor
     };
   });
 }
+
+/**
+ * For a decision's result line (both doors), after it commits: a guild
+ * Freelancer's live chosen team names, A to Z, or null for any team (and
+ * when they hold no active Freelancer place).
+ */
+export async function freelancerLimitOf(guildId: string, personId: string): Promise<string[] | null> {
+  const row = await prisma.guildFreelancer.findFirst({
+    where: { guildId, personId, endedAt: null },
+    select: { limited: true, teams: { where: { endedAt: null, team: { removedAt: null } }, select: { team: { select: { name: true, nameKey: true } } } } },
+  });
+  if (!row?.limited) return null;
+  return row.teams.map((t) => t.team).sort((a, b) => a.nameKey.localeCompare(b.nameKey, "en")).map((t) => t.name);
+}

@@ -64,6 +64,8 @@ export type HomeGuild = {
   canViewRoster: boolean;
   /** E6.3: whether this person can decide this guild's join requests (join.decide). */
   canDecide: boolean;
+  /** Limited Freelancers left with no live chosen team (a count). */
+  freelancersWithNoTeam?: number;
 };
 export type HomeData = { guilds: HomeGuild[]; ownedServersWithoutGuild: { id: string; name: string | null }[] };
 

@@ -733,6 +733,8 @@ export interface RequestForPost {
   removedBy: { id: string; displayName: string; discordId: string } | null;
   decidedType: TeamMemberType | null;
   decidedTeam: { id: string; name: string } | null;
+  /** A Freelancer approved for some teams: their names as decided, A to Z (removed teams too); null for any team. */
+  decidedLimit: string[] | null;
   /** True when approved with no officer (auto-approve). */
   auto: boolean;
   mayAskAgainAt: Date | null;
@@ -769,7 +771,21 @@ export async function requestForPost(memberIdRaw: unknown): Promise<RequestForPo
     const p = await prisma.person.findUnique({ where: { id }, select: { id: true, displayName: true, discordId: true, forgottenAt: true } });
     return p && !p.forgottenAt ? { id: p.id, displayName: p.displayName, discordId: p.discordId } : null;
   };
-  const [decider, remover, team, decision] = await Promise.all([
+  const limitOf = async (): Promise<string[] | null> => {
+    if (row.decidedType !== "FREE_LANCER" || !row.decidedAt) return null;
+    // The limit as decided, from the decision's own audit entry, so the post keeps it as it was.
+    const entry = await prisma.auditLog.findFirst({
+      where: { action: "join.approve", targetIds: { has: row.id }, at: { gte: new Date(row.decidedAt.getTime() - 60_000) } },
+      orderBy: { at: "desc" },
+      select: { change: true },
+    });
+    const after = (entry?.change as { after?: { limited?: unknown; teamIds?: unknown } } | null)?.after;
+    if (after?.limited !== true || !Array.isArray(after.teamIds)) return null;
+    const ids = after.teamIds.filter((id): id is string => typeof id === "string");
+    const teams = await prisma.team.findMany({ where: { id: { in: ids } }, select: { name: true, nameKey: true } });
+    return teams.sort((a, b) => a.nameKey.localeCompare(b.nameKey, "en")).map((t) => t.name);
+  };
+  const [decider, remover, team, decision, decidedLimit] = await Promise.all([
     officer(row.decidedById),
     // Only for a request that ended undecided: a decided post keeps its decision.
     row.status === "LEFT" && row.decidedType === null ? officer(row.removedById) : null,
@@ -781,6 +797,7 @@ export async function requestForPost(memberIdRaw: unknown): Promise<RequestForPo
           include: { texts: { where: { kind: "reason" } } },
         })
       : null,
+    limitOf(),
   ]);
   return {
     memberId: row.id,
@@ -803,6 +820,7 @@ export async function requestForPost(memberIdRaw: unknown): Promise<RequestForPo
     removedBy: remover,
     decidedType: row.decidedType,
     decidedTeam: team,
+    decidedLimit,
     auto: (row.status === "APPROVED" || row.status === "LEFT") && row.decidedType !== null && row.decidedById === null && row.decidedAt !== null,
     mayAskAgainAt: row.mayAskAgainAt,
     reason: forgotten ? null : (decision?.texts[0]?.text ?? null),

@@ -2,6 +2,7 @@ import { ActionRowBuilder, ButtonBuilder, ButtonStyle, ContainerBuilder, Message
 import type { RosterEntry } from "@ready-check/core/teams.js";
 import { appEmoji } from "@ready-check/core/emojis.js";
 import { escapeName } from "./joinPosts.js";
+import { listNames } from "./words.js";
 
 // E6.2: /roster's reply, drawn from getRoster's entries (pure: entries in,
 // pages out). The words match the site's (client/src/roster/wording.ts and
@@ -47,7 +48,7 @@ export function rolesLine(roles: (Char["mainRole"] | null)[]): string {
     .join(" · ");
 }
 
-export const FREELANCERS_LINE = "Freelancers can join any of the guild's teams.";
+export const FREELANCERS_LINE = "Guild Freelancers who can sign up for this team.";
 const PLACE_NAME = { RAIDER: "Raider", TRIAL: "Trial", FREE_LANCER: "Freelancer" } as const;
 
 /** "Also Raider on Alt Raid (Healbot Stormborn)": a place on another of the guild's teams (feature 3). */
@@ -55,11 +56,7 @@ export function alsoOnLine(a: { type: keyof typeof PLACE_NAME; teamName: string;
   return `Also ${PLACE_NAME[a.type]} on ${a.teamName}${a.mainName ? ` (${a.mainName})` : ""}`;
 }
 
-/** "A", "A and B", "A, B and C", as the site's listNames. */
-export function listNames(names: string[]): string {
-  if (names.length <= 1) return names[0] ?? "";
-  return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
-}
+export { listNames };
 
 /** "Freelancer · Main Raid only": a limited Freelancer's chosen teams, as the site's limitedLine. */
 export function limitedLine(teams: string[]): string {

@@ -482,3 +482,17 @@ export function payloadText(payload: { components?: unknown[] }): string {
     .map((c) => c.content as string)
     .join("\n");
 }
+
+/** Option B's picker: the custom id of the button whose label is this, with or without its ✓. */
+export function buttonId(payload: { components?: unknown[] }, label: string): string {
+  const found = flattenComponents(payload).find((c) => c.type === 2 && typeof c.label === "string" && c.label.replace(/^✓ /, "") === label);
+  if (!found) throw new Error(`No button "${label}" in: ${flattenComponents(payload).filter((c) => c.type === 2).map((c) => c.label).join(", ")}`);
+  return found.custom_id as string;
+}
+
+/** The picker's buttons as they read: "✓ Trial", "Main Raid", and whether each is disabled. */
+export function buttonLabels(payload: { components?: unknown[] }): { label: string; disabled: boolean; id: string }[] {
+  return flattenComponents(payload)
+    .filter((c) => c.type === 2)
+    .map((c) => ({ label: c.label as string, disabled: c.disabled === true, id: c.custom_id as string }));
+}

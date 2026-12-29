@@ -15,6 +15,8 @@ import { makeForeverTeam, makeGuild, makeGuildMember, makeGuildRole, makePerson,
 import {
   dmsOf,
   fakeAutocomplete,
+  buttonId,
+  buttonLabels,
   fakeButton,
   fakeChannel,
   fakeChatInput,
@@ -68,7 +70,7 @@ beforeEach(async () => {
   guild = await makeGuild({ serverId: SERVER, name: "Ascend" });
   leader = await makePerson({ discordId: LEADER, displayName: "Kael" });
   officer = await makePerson({ discordId: OFFICER, displayName: "Mira" });
-  asker = await makePerson({ discordId: ASKER, displayName: "Gitch" });
+  asker = await makePerson({ discordId: ASKER, displayName: "Lyra" });
   await makeGuildRole(guild, leader, { roleId: LEADER_ROLE, level: "GUILD_LEADER" });
   await makeGuildRole(guild, leader, { roleId: OFFICER_ROLE, level: "OFFICER" });
   await makeGuildMember(guild, leader);
@@ -119,6 +121,31 @@ async function press(action: "approve" | "decline", userId = OFFICER, id = idFor
 /** The form's fields by custom id (each label's component). */
 const fieldsOf = (form: { components: { component?: { custom_id?: string } }[] }) =>
   new Map(form.components.map((c) => c.component).filter(Boolean).map((c) => [c!.custom_id!, c as any]));
+
+// Option B (2026-12-28): Approve answers with a private picker, not a form.
+// The form tests below were rewritten for it, keeping what each checked.
+
+/** Approve's picker, as the post's press answers it. */
+async function picker(userId = OFFICER) {
+  const button = await press("approve", userId);
+  const view = button.replies[0] as never;
+  expect(view, "Approve answered with the picker").toBeTruthy();
+  return view;
+}
+
+/** One tap on the picker by its label; returns the redrawn message. */
+async function tap(view: never, label: string, userId = OFFICER) {
+  const b = fakeButton(buttonId(view, label), base(userId));
+  await handleRequest(b);
+  await settle();
+  return b.updates[0] as never;
+}
+
+async function approveVia(taps: string[], userId = OFFICER) {
+  let view = await picker(userId);
+  for (const label of [...taps, "Approve"]) view = await tap(view, label, userId);
+  return view;
+}
 
 async function submit(action: "approve" | "decline", values: Record<string, string | null>, userId = OFFICER, fromMessage = true) {
   const button = await press(action, userId);
@@ -230,31 +257,30 @@ describe("QA: the post", () => {
 // ---------------------------------------------------------------- the forms
 
 describe("QA: the forms", () => {
-  it("Approve's team select has No team yet first and picked, and only live teams", async () => {
+  it("Approve's picker: Trial picked, Team to be decided first, only live teams, and the only team picked", async () => {
     setup();
     const gone = await makeForeverTeam(guild, { name: "Old Raid" });
     await prisma.team.update({ where: { id: gone.id }, data: { removedAt: new Date() } });
     await ask();
-    const button = await press("approve");
-    const select = fieldsOf(button.modals[0]).get("team");
-    expect(select.options[0]).toMatchObject({ label: "No team yet", value: "none", default: true });
-    const labels = select.options.map((o: { label: string }) => o.label);
-    expect(labels).toContain("Main Raid");
-    expect(labels).not.toContain("Old Raid");
-    expect(fieldsOf(button.modals[0]).get("type").options.find((o: { default?: boolean }) => o.default).value).toBe("TRIAL");
+    const labels = buttonLabels(await picker()).map((b) => b.label);
+    expect(labels).toEqual(["Raider", "✓ Trial", "Freelancer", "Team to be decided", "✓ Main Raid", "Approve", "Cancel"]);
+    await makeForeverTeam(guild, { name: "Alt Raid" });
+    expect(buttonLabels(await picker()).map((b) => b.label)).toEqual(["Raider", "✓ Trial", "Freelancer", "✓ Team to be decided", "Alt Raid", "Main Raid", "Approve", "Cancel"]);
   });
 
-  it("24 teams all fit; a 25th leaves only No team yet and says to place them on the site", async () => {
+  it("20 teams fit Discord's limits; a 21st sends team choices to the site", async () => {
     setup();
-    for (let i = 2; i <= 24; i++) await makeForeverTeam(guild, { name: `Team ${String(i).padStart(2, "0")}` });
+    for (let i = 2; i <= 20; i++) await makeForeverTeam(guild, { name: `Team ${String(i).padStart(2, "0")}` });
     await ask();
-    let select = fieldsOf((await press("approve")).modals[0]).get("team");
-    expect(select.options).toHaveLength(25);
-    await makeForeverTeam(guild, { name: "Team 25" });
-    const button = await press("approve");
-    select = fieldsOf(button.modals[0]).get("team");
-    expect(select.options).toHaveLength(1);
-    expect(JSON.stringify(button.modals[0])).toContain("more teams than fit here");
+    const full = await picker();
+    expect(buttonLabels(full).filter((b) => /^(?:✓ )?Team \d/.test(b.label)).length).toBe(19);
+    const all = flattenComponents(full);
+    expect(all.length).toBeLessThanOrEqual(40);
+    for (const b of buttonLabels(full)) expect(b.id.length).toBeLessThanOrEqual(100);
+    await makeForeverTeam(guild, { name: "Team 21" });
+    const over = await picker();
+    expect(buttonLabels(over).map((b) => b.label)).toEqual(["Raider", "✓ Trial", "Freelancer", "Approve", "Cancel"]);
+    expect(payloadText(over)).toContain("more teams than fit here. To choose teams, approve on the site.");
   });
 
   it("Decline's form: an optional reason and the ask-again choice, a week picked", async () => {
@@ -293,28 +319,23 @@ describe("QA: refusals", () => {
     expect(button.modals).toHaveLength(0);
   });
 
-  it("a non-officer's submit is refused and decides nothing", async () => {
+  it("a non-officer's tap is refused and decides nothing", async () => {
     setup();
     await ask();
-    const form = (await press("approve")).modals[0];
-    const done = fakeModalSubmit(form.custom_id, { type: "RAIDER", team: "none" }, base(OTHER));
-    await handleRequest(done);
-    expect(payloadText(done.replies[0])).toContain("Only officers and guild leaders of Ascend");
+    const view = await picker();
+    expect(payloadText(await tap(view, "Approve", OTHER))).toContain("Only officers and guild leaders of Ascend");
     expect((await row()).status).toBe("PENDING");
   });
 
-  it("a form submitted after they asked again says it was replaced and decides nothing", async () => {
+  it("an Approve tapped after they asked again says it was replaced and decides nothing", async () => {
     setup();
     await ask();
-    const form = (await press("approve")).modals[0];
+    const view = await picker();
     await withdrawRequest(directory, as(asker), guild.id);
     await new Promise((r) => setTimeout(r, 5));
     await requestToJoin(directory, as(asker), { guildId: guild.id, fromServerId: SERVER, commitment: "EVERY_RAID" });
     await settle();
-    const done = fakeModalSubmit(form.custom_id, { type: "RAIDER", team: "none" }, base(OFFICER));
-    await handleRequest(done);
-    expect(payloadText(done.updates[0])).toContain("replaced by a newer one");
-    expect(payloadText(done.followUps[0] as never)).toContain("replaced by a newer one");
+    expect(payloadText(await tap(view, "Approve"))).toContain("replaced by a newer one");
     expect((await row()).status).toBe("PENDING");
   });
 
@@ -322,33 +343,35 @@ describe("QA: refusals", () => {
     setup();
     await ask();
     directory.leave(SERVER, ASKER);
-    const approve = await submit("approve", { type: "RAIDER", team: "none" });
-    expect(payloadText(approve.done.replies[0])).toContain("no longer in the server");
+    expect(payloadText(await approveVia(["Raider"]))).toContain("no longer in the server");
     expect((await row()).status).toBe("PENDING");
     await submit("decline", { reason: null, askAgain: "now" });
     expect((await row()).status).toBe("DECLINED");
   });
 
-  it("a team removed while the form was open says so and decides nothing", async () => {
+  it("a team removed while the picker was open resets the picks and decides nothing", async () => {
     setup();
     await ask();
-    const form = (await press("approve")).modals[0];
+    const view = await tap(await picker(), "Main Raid");
     await prisma.team.update({ where: { id: team.id }, data: { removedAt: new Date() } });
-    const done = fakeModalSubmit(form.custom_id, { type: "RAIDER", team: team.id }, base(OFFICER));
-    await handleRequest(done);
-    expect(payloadText(done.replies[0])).toContain("That team was removed.");
+    const after = await tap(view, "Approve");
+    expect(payloadText(after)).toContain("The guild's teams changed, so the picks were reset.");
+    expect(buttonLabels(after).map((b) => b.label)).not.toContain("Main Raid");
     expect((await row()).status).toBe("PENDING");
   });
 
-  it("a team of another guild is refused", async () => {
+  it("a tampered pick decides nothing: a team bit that isn't there, or a tap that isn't one", async () => {
     setup();
-    const other = await makeGuild({ serverId: SERVER, name: "Elsewhere" });
-    const theirs = await makeForeverTeam(other, { name: "Their Raid" });
     await ask();
-    const form = (await press("approve")).modals[0];
-    const done = fakeModalSubmit(form.custom_id, { type: "RAIDER", team: theirs.id }, base(OFFICER));
-    await handleRequest(done);
-    expect(done.updates).toHaveLength(0);
+    const view = await picker();
+    const ok = buttonId(view, "Approve");
+    const bad = ok.replace(/:t[0-9a-f]+:/, ":tff:");
+    const b = fakeButton(bad, base(OFFICER));
+    await handleRequest(b);
+    expect(payloadText(b.updates[0] as never)).toContain("The guild's teams changed, so the picks were reset.");
+    const odd = fakeButton(ok.replace("rc-req:bok:", "rc-req:bzz:"), base(OFFICER));
+    await handleRequest(odd);
+    expect(payloadText(odd.replies[0])).toContain("Something went wrong handling that.");
     expect((await row()).status).toBe("PENDING");
   });
 
@@ -361,11 +384,9 @@ describe("QA: refusals", () => {
   });
 
   // E6.3: a tampered value is core's bad_request refusal, worded like the site's, rather than an error.
-  it("a tampered type or ask-again value decides nothing", async () => {
+  it("a tampered ask-again value decides nothing", async () => {
     setup();
     await ask();
-    const approved = await submit("approve", { type: "OFFICER", team: "none" });
-    expect(payloadText(approved.done.replies[0])).toContain("Something went wrong handling that.");
     const declined = await submit("decline", { reason: null, askAgain: "never" });
     expect(payloadText(declined.done.replies[0])).toContain("Something went wrong handling that.");
     expect((await row()).status).toBe("PENDING");
@@ -476,16 +497,34 @@ describe("QA: the outcome", () => {
   it("an approval with no team says an officer will place them", async () => {
     setup();
     await ask();
-    await submit("approve", { type: "TRIAL", team: "none" });
+    await approveVia(["Team to be decided"]);
     const dm = payloadText(dmsOf(client).get(ASKER)![0] as never);
     expect(dm).toContain("You're in **Ascend** as a Trial. An officer will place you on a team soon.");
-    expect(payloadText(latest())).toContain("Trial · no team yet");
+    expect(payloadText(latest())).toContain("Trial · team to be decided");
+  });
+
+  it("a double tap on Approve shows the result line again, not already approved", async () => {
+    setup();
+    await ask();
+    let view = await picker();
+    view = await tap(view, "Team to be decided");
+    const approveId = buttonId(view, "Approve");
+    const first = fakeButton(approveId, base(OFFICER));
+    await handleRequest(first);
+    await settle();
+    const second = fakeButton(approveId, base(OFFICER));
+    await handleRequest(second);
+    await settle();
+    const firstLine = payloadText(first.updates[0] as never);
+    expect(firstLine).toContain("approved as Trial");
+    expect(payloadText(second.updates[0] as never)).toBe(firstLine);
+    expect(dmsOf(client).get(ASKER)).toHaveLength(1);
   });
 
   it("sends one DM per decision, even when the sweep redraws the post", async () => {
     setup();
     await ask();
-    await submit("approve", { type: "TRIAL", team: "none" });
+    await approveVia([]);
     await sweepJoinPosts(client, SERVER);
     await settle();
     expect(dmsOf(client).get(ASKER)).toHaveLength(1);

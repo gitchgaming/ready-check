@@ -10,7 +10,7 @@ import { announce } from "@ready-check/core/changes.js";
 import { endSessionsIfRefused } from "@ready-check/core/siteAccess.js";
 import { prisma } from "@ready-check/core/db.js";
 import { ROUTE_ACTIONS, guardedRoute } from "../access.js";
-import { declineOldest, reaskOldest, placeOnAltRaid, resetAndSeed } from "./seed.js";
+import { declineOldest, reaskOldest, placeOnAltRaid, removeAltRaid, resetAndSeed } from "./seed.js";
 import { ALLOWED_SERVER_IDS, PEOPLE, ROLE, SERVER, extraRaiderIds, type World } from "./world.js";
 
 const serverId = z.enum(Object.values(SERVER) as [string, ...string[]]);
@@ -28,6 +28,7 @@ export const HookBody = z.discriminatedUnion("op", [
   z.object({ op: z.literal("placeOnAltRaid") }).strict(),
   z.object({ op: z.literal("declineOldest") }).strict(),
   z.object({ op: z.literal("reaskOldest") }).strict(),
+  z.object({ op: z.literal("removeAltRaid") }).strict(),
 ]);
 export type HookBody = z.infer<typeof HookBody>;
 
@@ -50,8 +51,8 @@ export function discordHookRoutes(app: Hono, world: World): void {
         const seeded = await resetAndSeed(directory);
         return c.json(seeded);
       }
-      if (body.op === "placeOnAltRaid" || body.op === "declineOldest" || body.op === "reaskOldest") {
-        await { placeOnAltRaid, declineOldest, reaskOldest }[body.op](directory);
+      if (body.op === "placeOnAltRaid" || body.op === "declineOldest" || body.op === "reaskOldest" || body.op === "removeAltRaid") {
+        await { placeOnAltRaid, declineOldest, reaskOldest, removeAltRaid }[body.op](directory);
         await nextTick();
         return c.json({ ok: true });
       }

@@ -275,8 +275,7 @@ Vite 8 with Tailwind 4, in the bot's own process.
   `roster_main_per_guild`; `MainElsewhere` with the team's name, from the
   check after the person's lock or that index's P2002 only). Approving as
   Freelancer makes the guild place, and with a team is refused
-  (`freelancer_no_team`; Discord offers "Approve as Freelancer",
-  `rc-req:approve-free:`); auto-approve makes one too. Placing a guild
+  (`freelancer_no_team`); auto-approve makes one too. Placing a guild
   Freelancer on a team keeps their guild place (feature 4 adds the
   choice). `removeFromGuild` ends it, and `restoreTeam` switches a main
   that's the main elsewhere to a free character or leaves the person out,
@@ -289,9 +288,8 @@ Vite 8 with Tailwind 4, in the bot's own process.
   duplicates count once, at most `TEAMS_MAX`). A list is a limit
   (`GuildFreelancer.limited`, one active `GuildFreelancerTeam` per team)
   even when it names every team; an empty list or a gone team is
-  `team_removed`. Each door sends `"all"` exactly when every team its form
-  showed comes back checked, or there were none; today's forms send nothing,
-  which is any team. A limited Freelancer shows only on their chosen teams'
+  `team_removed`. Each door sends `"all"` exactly when every team it showed
+  is still selected, or there were none; no `teams` is any team. A limited Freelancer shows only on their chosen teams'
   rosters and counts, with `limitedTo` (live names, A to Z; "Freelancer ·
   Main Raid and Alt Raid only" on both doors). Removing a team ends its rows
   (`TEAM_REMOVED`) and `restoreTeam` reopens them for still-active limited
@@ -356,6 +354,21 @@ Vite 8 with Tailwind 4, in the bot's own process.
   they're forgotten); a forgotten person's post shows no name, note,
   character or mention (`FORGOTTEN_POST`; `discordId` comes back blank), and
   the boot sweep redraws the last day's.
+  **Approve is option B** (`approve-team-checkboxes-contract.md` → Option
+  B): Place (Raider, Trial, Freelancer) and Teams (A to Z) as boxes, on
+  both doors; a Raider or Trial takes one team or "Team to be decided", a
+  Freelancer any number, at least one, all to start. The rules are
+  `client/src/requests/approveTeams.ts` on the site (native radios and
+  checkboxes drawn as chips) and `lib/approvePicker.ts` on Discord, which a
+  test runs as one table; the words are `text.requests` and `PICKER_TEXT`.
+  On Discord, Approve answers with one private message that each tap
+  updates (from the list, the list message itself); its state lives in the
+  ids, `rc-req:b<tap>:<memberId>:<ms>:<place><hex mask>:<fingerprint>[:list:<page>]`,
+  the mask over the live teams sorted by id and the fingerprint 6 hex of
+  their ids' SHA-256, so changed teams reset the picks (the site does the same: teams that change while the panel is open reset it with the same notice, and it rechecks the teams just before sending, so a limit never becomes `"all"`). On Discord a Raider or Trial's selected team tapped again is Team to be decided (the site's radios can't be unticked, so it has its own chip), and a second Approve tap by the officer who approved shows the result line again. Every tap reruns
+  every check. Up to 20 teams fit Discord's 40 components; above that,
+  teams are chosen on the site. The post changes only from core's
+  announcement; `rc-req:approve-free:` (old posts) says it was replaced.
   From `/raidlead requests` (E6.4) the same buttons and forms carry
   `:list:<page>`: a stale press, a refused submit and a decision redraw
   the list (`update`, then a private `followUp` for a refusal), and the

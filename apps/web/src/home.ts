@@ -14,6 +14,8 @@ export type HomeGuild = {
   canViewRoster: boolean;
   /** E6.3: whether they can decide this guild's join requests (join.decide). */
   canDecide: boolean;
+  /** The team limit: limited Freelancers left with no live chosen team, who show on no roster (a count, never names); 0 without roster.view. */
+  freelancersWithNoTeam: number;
 };
 
 /**
@@ -57,7 +59,14 @@ export function homeRoutes(app: Hono): void {
           // The roster routes' own check (E6.1).
           canViewRoster: await checkAccess(directory, actor, "roster.view", { guildId: guild.id }),
           canDecide: await checkAccess(directory, actor, "join.decide", { guildId: guild.id }),
+          freelancersWithNoTeam: 0,
         });
+        const shown = guilds.at(-1)!;
+        if (shown.canViewRoster) {
+          shown.freelancersWithNoTeam = await prisma.guildFreelancer.count({
+            where: { guildId: guild.id, endedAt: null, limited: true, teams: { none: { endedAt: null, team: { removedAt: null } } } },
+          });
+        }
       }
     }
     return c.json({ guilds, ownedServersWithoutGuild });
