@@ -37,7 +37,7 @@ describe("text.ts", () => {
     "Ready Check is starting up. Try again in a minute.",
     // D5, the guild setup page.
     "Ask the server owner to create the guild",
-    "Everyone has this role",
+    "everyone has it",
     "Managed by a bot or integration",
     "Only a guild leader can map officer roles.",
     "Someone else changed this just now. Here's the latest.",
@@ -49,7 +49,7 @@ describe("text.ts", () => {
     "You'll lose access right away and can't undo this. The server owner can map the role again.",
     "Anyone signed out by this will need to sign in again.",
     "You no longer have access, so this can't be undone here. The server owner can map the role again.",
-    "Currently an Officer role. Picking it here moves it.",
+    "an Officer role now",
     "Nobody has this role yet.",
     "Don't see your server? Ready Check must be in it, and the server must be allowed.",
     "Map a Guild Leader role in step 3. Its holders can then map officer roles.",

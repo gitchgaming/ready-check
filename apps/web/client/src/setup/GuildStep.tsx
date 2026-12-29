@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useContext, useMemo, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { buttonClass, secondaryClass } from "../App.js";
 import { Combobox, type ComboOption } from "../components/Combobox.js";
@@ -6,7 +6,10 @@ import { sendApi } from "../session.js";
 import { text } from "../text.js";
 import { browserZone, zoneLabel, zones } from "../timezones.js";
 import { getGuild, type CreatedGuild, type Settle, type Submit, type Toast } from "./api.js";
-import { ApiProblem, Loading, Select, Step, type Server } from "./parts.js";
+import { ApiProblem, InWizard, Loading, Select, Step, type Server } from "./parts.js";
+
+/** The create form's id in the wizard, which the footer's Create guild submits. */
+export const WIZARD_GUILD_FORM = "wizard-guild-form";
 import { UpdatedJustNow } from "../LiveUpdates.js";
 
 // Step 2: the guild. The owner creates one; the owner or a guild leader
@@ -33,6 +36,7 @@ export function GuildStep({
   settle: Settle;
   onToast: (toast: Toast | undefined) => void;
 }) {
+  const inWizard = useContext(InWizard);
   const guild = useQuery({
     queryKey: ["guild", guildId],
     queryFn: () => getGuild(guildId!),
@@ -107,7 +111,7 @@ export function GuildStep({
       )}
       {/* A second guild in a server waits until guilds can be deleted (product's review). */}
       {server.youOwn && noGuild && (
-        <GuildForm title={T.createTitle} initialName="" initialZone={browserZone()} submitLabel={T.create} onSubmit={create} />
+        <GuildForm title={T.createTitle} initialName="" initialZone={browserZone()} submitLabel={T.create} onSubmit={create} formId={inWizard ? WIZARD_GUILD_FORM : undefined} />
       )}
     </Step>
   );
@@ -120,7 +124,10 @@ export function GuildForm({
   submitLabel,
   onSubmit,
   onCancel,
+  formId,
 }: {
+  /** In the wizard, the footer's Create guild submits this form, so it has no button of its own. */
+  formId?: string;
   title?: string;
   initialName: string;
   initialZone: string;
@@ -141,7 +148,7 @@ export function GuildForm({
     await onSubmit(name, zone).finally(() => setSaving(false));
   };
   return (
-    <form className="flex flex-col gap-3" onSubmit={submit}>
+    <form id={formId} className="flex flex-col gap-3" onSubmit={submit}>
       {title && <h4 className="font-medium">{title}</h4>}
       <label className="flex flex-col gap-1 text-sm font-medium text-zinc-300">
         {T.guildName}
@@ -167,7 +174,7 @@ export function GuildForm({
         <p className="text-sm text-muted">{zoneNow(zone)}</p>
         <p className="text-sm text-muted">{T.timezoneHint}</p>
       </div>
-      <div className="flex flex-wrap gap-3">
+      <div className={`flex flex-wrap gap-3 ${formId ? "hidden" : ""}`}>
         <button type="submit" className={buttonClass} disabled={saving}>
           {saving ? T.saving : submitLabel}
         </button>

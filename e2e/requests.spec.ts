@@ -25,7 +25,6 @@ test("approve onto Main Raid as a Trial: the line takes focus, and the roster ga
   await reset(request, baseURL!);
   await signInAs(page, "officer", "/requests");
   const card = (await openRequest(page));
-  await card.getByRole("button", { name: /^Approve / }).click();
   await card.getByRole("group", { name: "Place" }).getByRole("radio", { name: "Trial" }).check();
   await card.getByRole("radio", { name: "Pick now" }).check();
   await card.getByRole("group", { name: "Teams" }).getByRole("radio", { name: "Main Raid" }).check();
@@ -46,7 +45,6 @@ test("approve as Freelancer for any team: every team starts selected, and the fo
   await reset(request, baseURL!);
   await signInAs(page, "officer", "/requests");
   const card = (await openRequest(page));
-  await card.getByRole("button", { name: /^Approve / }).click();
   await card.getByRole("group", { name: "Place" }).getByRole("radio", { name: "Freelancer" }).check();
   const teams = card.getByRole("group", { name: "Teams" });
   for (const box of await teams.getByRole("checkbox").all()) await expect(box).toBeChecked();
@@ -62,7 +60,6 @@ test("approve as Freelancer for one team, by keyboard: Space unselects, the last
   await reset(request, baseURL!);
   await signInAs(page, "officer", "/requests");
   const card = (await openRequest(page));
-  await card.getByRole("button", { name: /^Approve / }).click();
   await card.getByRole("group", { name: "Place" }).getByRole("radio", { name: "Freelancer" }).check();
   const teams = card.getByRole("group", { name: "Teams" });
   const boxes = await teams.getByRole("checkbox").all();
@@ -90,7 +87,6 @@ test("teams changing while the panel is open reset the picks and send nothing", 
   await signInAs(page, "officer", "/requests");
   const card = (await openRequest(page));
   const name = (await card.getByRole("heading", { level: 4 }).textContent())!.split(" · ")[0]!;
-  await card.getByRole("button", { name: /^Approve / }).click();
   await card.getByRole("group", { name: "Place" }).getByRole("radio", { name: "Freelancer" }).check();
   const teams = card.getByRole("group", { name: "Teams" });
   await teams.getByRole("checkbox", { name: "Alt Raid" }).uncheck();
@@ -115,7 +111,6 @@ test("a Trial's picked team removed while the panel is open resets the picks wit
   await reset(request, baseURL!);
   await signInAs(page, "officer", "/requests");
   const card = (await openRequest(page));
-  await card.getByRole("button", { name: /^Approve / }).click();
   await card.getByRole("group", { name: "Place" }).getByRole("radio", { name: "Trial" }).check();
   await card.getByRole("radio", { name: "Pick now" }).check();
   const teams = card.getByRole("group", { name: "Teams" });
@@ -132,7 +127,6 @@ test("the Place boxes fit one row at 360px", async ({ page, request, baseURL }) 
   await reset(request, baseURL!);
   await signInAs(page, "officer", "/requests");
   const card = (await openRequest(page));
-  await card.getByRole("button", { name: /^Approve / }).click();
   const place = card.getByRole("group", { name: "Place" });
   for (const which of ["Raider", "Trial", "Freelancer"]) {
     await place.getByRole("radio", { name: which }).check();
@@ -171,18 +165,18 @@ test("radios are drawn at their usual size, and tapping the row's words picks on
   await expect(radio).toBeChecked();
 });
 
-test("one panel at a time, Esc closes it and gives focus back", async ({ page, request, baseURL }) => {
+test("the Place chips show straight away; Decline swaps in its panel, and Esc brings them back", async ({ page, request, baseURL }) => {
   await reset(request, baseURL!);
   await signInAs(page, "officer", "/requests");
   const card = (await openRequest(page));
-  const approve = card.getByRole("button", { name: /^Approve / }).first();
-  await approve.click();
   await expect(card.getByRole("group", { name: /^Approve / })).toBeVisible();
+  await expect(card.getByRole("radio", { name: "Trial" })).toBeChecked();
   await card.getByRole("button", { name: /^Decline / }).first().click();
   await expect(card.getByRole("group", { name: /^Approve / })).toHaveCount(0);
   await card.getByLabel("Reason").fill("Typed before an update");
   await page.keyboard.press("Escape");
   await expect(card.getByRole("group", { name: /^Decline / })).toHaveCount(0);
+  await expect(card.getByRole("group", { name: /^Approve / })).toBeVisible();
   await expect(card.getByRole("button", { name: /^Decline / })).toBeFocused();
 });
 
@@ -211,7 +205,6 @@ test("asked again while a panel is open: submitting says it was replaced, and de
   await reset(request, baseURL!);
   await signInAs(page, "officer", "/requests");
   const first = (await openRequest(page));
-  await first.getByRole("button", { name: /^Approve / }).click();
   await discord(request, baseURL!, { op: "reaskOldest" });
   // The new request goes to the end of the queue; the held card stays open, as it was.
   await first.getByRole("group", { name: /^Approve / }).getByRole("button", { name: /^Approve / }).click();
@@ -234,7 +227,6 @@ test("with two teams a Trial starts on Decide later, and the line says what that
   await reset(request, baseURL!);
   await signInAs(page, "officer", "/requests");
   const card = (await openRequest(page));
-  await card.getByRole("button", { name: /^Approve / }).click();
   await expect(card.getByRole("group", { name: "Teams" }).getByRole("radio", { name: "Decide later" })).toBeChecked();
   await expect(card.getByRole("group", { name: "Teams" }).getByRole("radio", { name: "Main Raid" })).toHaveCount(0);
   await expect(card.getByText("Welcome in the guild now. The officers pick a team soon.")).toBeVisible();

@@ -10,7 +10,6 @@ test("QA: a team removed just before Approve, with no live update yet: nothing i
   await reset(request, baseURL!);
   await signInAs(page, "officer", "/requests");
   const card = (await openRequest(page));
-  await card.getByRole("button", { name: /^Approve / }).click();
   await card.getByRole("group", { name: "Place" }).getByRole("radio", { name: "Freelancer" }).check();
   const teams = card.getByRole("group", { name: "Teams" });
   await teams.getByRole("checkbox", { name: "Alt Raid" }).uncheck();
@@ -32,7 +31,6 @@ test("QA: a Trial's team removed just before Approve: not approved with Team to 
   await reset(request, baseURL!);
   await signInAs(page, "officer", "/requests");
   const card = (await openRequest(page));
-  await card.getByRole("button", { name: /^Approve / }).click();
   await card.getByRole("group", { name: "Place" }).getByRole("radio", { name: "Trial" }).check();
   await card.getByRole("radio", { name: "Pick now" }).check();
   await card.getByRole("group", { name: "Teams" }).getByRole("radio", { name: "Alt Raid" }).check();

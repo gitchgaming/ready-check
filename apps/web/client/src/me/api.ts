@@ -14,7 +14,6 @@ export type MyTeam = {
   timezone: string;
   type: "RAIDER" | "TRIAL";
   nights: PageNight[];
-  pastCallOuts: { id: string; startsAt: string; raids: string[] }[];
   /** Officers only: their own attendance card. */
   attendance?: AttendanceData;
 };

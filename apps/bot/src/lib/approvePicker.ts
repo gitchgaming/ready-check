@@ -40,7 +40,7 @@ const OLD_PICKER_ID = "b";
 /** The site's words (text.requests), which a test checks for the same inputs. */
 export const PICKER_TEXT = {
   title: (name: string) => `**Approve ${name}**`,
-  wants: { EVERY_RAID: "Wants to join as Raider", WHEN_FREE: "Wants to join as Freelancer" } as const,
+  wants: { EVERY_RAID: "Wants to join as a Raider", WHEN_FREE: "Wants to join as a Freelancer" } as const,
   place: { RAIDER: "Raider", TRIAL: "Trial", FREE_LANCER: "Freelancer" } as const,
   placeLabel: "Place",
   teamLabel: "Teams",

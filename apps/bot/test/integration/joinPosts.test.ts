@@ -418,7 +418,7 @@ describe("Approve and Decline", () => {
     const button = await press("approve");
     const labels = buttonLabels(button.replies[0] as never).map((b) => b.label);
     expect(labels).toEqual(["Raider", "Trial", "✓ Freelancer", "✓ Pick now", "Decide later", "✓ Main Raid", "Approve", "Cancel"]);
-    expect(payloadText(button.replies[0] as never)).toContain("Wants to join as Freelancer");
+    expect(payloadText(button.replies[0] as never)).toContain("Wants to join as a Freelancer");
     expect(payloadText(button.replies[0] as never)).toContain("At least one team stays selected.");
     expect(buttonLabels(button.replies[0] as never).find((b) => b.label === "✓ Main Raid")!.disabled).toBe(true);
     expect((button.replies[0] as { flags?: number }).flags! & 64).toBe(64);

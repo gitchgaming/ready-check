@@ -54,7 +54,7 @@ test("a role many people hold asks first, with Cancel focused, and Cancel maps n
   await page.keyboard.press("Enter");
 
   const confirm = page.getByRole("alertdialog");
-  await expect(confirm).toContainText(`Mapping ${ROLE_NAME.raider}: ${MANY_HOLDERS} people will become officers.`);
+  await expect(confirm).toContainText(`${ROLE_NAME.raider} has ${MANY_HOLDERS} people. All of them will become officers. Is that what you meant?`);
   await expect(confirm.getByRole("button", { name: "Cancel" })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(confirm).toHaveCount(0);
@@ -100,7 +100,7 @@ test("@everyone and the bot's role can't be picked", async ({ page }) => {
   const picker = page.getByRole("combobox", { name: "Add an Officer role" });
   for (const [name, reason] of [
     [ROLE_NAME.bot, "Managed by a bot or integration"],
-    [ROLE_NAME.everyone, "Everyone has this role"],
+    [ROLE_NAME.everyone, "everyone has it"],
   ] as const) {
     await picker.fill(name.replace("@", ""));
     const option = page.getByRole("option", { name: new RegExp(name) });

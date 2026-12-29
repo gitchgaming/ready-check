@@ -87,7 +87,7 @@ export type HomeToday = {
   onTeam: boolean;
   next: PageNight | null;
   mine: PageNight[];
-  needs: { waiting: number; trialsDue: number; freelancersWithNoTeam: number; warnings: HomeWarning[] } | null;
+  needs: { waiting: number; oldestWaitingSince: string | null; trialsDue: number; trialsDueNames: string[]; freelancersWithNoTeam: number; warnings: HomeWarning[] } | null;
 };
 export type HomeData = { guilds: HomeGuild[]; ownedServersWithoutGuild: { id: string; name: string | null }[]; today: HomeToday | null };
 

@@ -14,7 +14,7 @@ import {
   type NewCharacter,
   type PreparedCharacter,
 } from "./characters.js";
-import type { Commitment, GuildMember, MembershipStatus, TeamMemberType } from "./generated/prisma/client.js";
+import type { Commitment, GuildMember, MembershipStatus, SpecRole, TeamMemberType } from "./generated/prisma/client.js";
 
 // E3 of phase 1: asking to join a guild, from Discord. A visitor asks with
 // their characters (making their first one if they have none), how often
@@ -469,7 +469,7 @@ export interface WaitingRequest {
   isTest: boolean;
   /** False only for the officer's own request when they aren't a guild leader (OwnRequest). */
   mayDecide: boolean;
-  characters: { id: string; firstName: string; lastName: string; class: string; main: string | null; off: string | null }[];
+  characters: { id: string; firstName: string; lastName: string; class: string; main: string | null; off: string | null; mainRole: SpecRole | null; offRole: SpecRole | null }[];
 }
 
 const SNOWFLAKE = /^\d{17,20}$/;
@@ -524,6 +524,8 @@ export async function listJoinRequests(directory: MemberDirectory, actor: Actor,
       class: c.class,
       main: c.specs.find((s) => s.slot === "MAIN")?.spec ?? null,
       off: c.specs.find((s) => s.slot === "OFF")?.spec ?? null,
+      mainRole: c.specs.find((s) => s.slot === "MAIN")?.role ?? null,
+      offRole: c.specs.find((s) => s.slot === "OFF")?.role ?? null,
     })),
   }));
 }

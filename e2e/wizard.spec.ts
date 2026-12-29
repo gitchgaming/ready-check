@@ -10,15 +10,18 @@ test("an officer goes through the wizard and adds a raid night with two raids", 
   await expect(page.getByText("Step 1 of 8")).toBeVisible();
   if (process.env.WIZARD_SHOTS) await page.screenshot({ path: `/tmp/wizard-guild-${test.info().project.name}.png`, fullPage: true });
 
-  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("link", { name: "Save and exit" })).toBeVisible();
+  await page.getByRole("button", { name: "Save and continue" }).click();
   await expect(page.getByRole("heading", { name: "Who runs the guild?" })).toBeVisible();
-  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Save and continue" }).click();
   await expect(page.getByRole("heading", { name: "Name your team" })).toBeVisible();
-  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Save and continue" }).click();
   await expect(page.getByRole("heading", { name: "Where should join requests go?" })).toBeVisible();
-  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Save and continue" }).click();
   await expect(page.getByRole("heading", { name: "Where should Ready Check post?" })).toBeVisible();
-  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Save and continue" }).click();
+  // With no nights yet, it's Continue.
+  await expect(page.getByRole("button", { name: "Continue", exact: true })).toBeVisible();
 
   // Raid nights, optional: the zone is named on the time.
   await expect(page.getByText("Step 6 of 8 · Optional")).toBeVisible();
@@ -28,7 +31,7 @@ test("an officer goes through the wizard and adds a raid night with two raids", 
   await page.getByRole("button", { name: "Add a night" }).click();
   await expect(page.getByRole("status").filter({ hasText: /Wednesdays at 8:00 PM \S+ added\./ })).toBeVisible();
   if (process.env.WIZARD_SHOTS) await page.screenshot({ path: `/tmp/wizard-nights-${test.info().project.name}.png`, fullPage: true });
-  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Save nights" }).click();
 
   // Raids: two Barrow Deeps are numbered until one has a title.
   await expect(page.getByRole("heading", { name: "What do you run each night?" })).toBeVisible();
@@ -45,7 +48,7 @@ test("an officer goes through the wizard and adds a raid night with two raids", 
   await page.getByRole("button", { name: "Finish setup" }).click();
 
   // Done: everything, with Edit.
-  await expect(page.getByRole("heading", { name: /is set up$/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /is ready$/ })).toBeVisible();
   await expect(page.getByText(/Wednesdays at 8:00 PM \S+: Main group \(10\)/)).toBeVisible();
   if (process.env.WIZARD_SHOTS) await page.screenshot({ path: `/tmp/wizard-done-${test.info().project.name}.png`, fullPage: true });
   await page.getByRole("button", { name: "Edit: Raid nights" }).click();
@@ -58,5 +61,5 @@ test("the raid steps can be skipped", async ({ page, request, baseURL }) => {
   await page.getByRole("button", { name: "Skip for now" }).click();
   await expect(page.getByText("Raids go on raid nights, and there are none yet.", { exact: false })).toBeVisible();
   await page.getByRole("button", { name: "Skip for now" }).click();
-  await expect(page.getByRole("heading", { name: /is set up$/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /is ready$/ })).toBeVisible();
 });

@@ -14,7 +14,8 @@ export type HomeWarning = "no_officer_channel" | "officer_channel_perms" | "join
 /**
  * Home's own view: the person's team (their first place, else for officers
  * the guild's first team), its next night, their own next four, and for
- * officers what needs them. Counts only, never names.
+ * officers what needs them: counts, the oldest request's wait, and the
+ * Trials due for review by their roster main's name (officers only).
  */
 export type HomeToday = {
   guild: { id: string; name: string };
@@ -23,7 +24,7 @@ export type HomeToday = {
   onTeam: boolean;
   next: PageNight | null;
   mine: PageNight[];
-  needs: { waiting: number; trialsDue: number; freelancersWithNoTeam: number; warnings: HomeWarning[] } | null;
+  needs: { waiting: number; oldestWaitingSince: Date | null; trialsDue: number; trialsDueNames: string[]; freelancersWithNoTeam: number; warnings: HomeWarning[] } | null;
 };
 
 export type HomeRole = { id: string; name: string | null };
@@ -143,11 +144,19 @@ async function homeToday(directory: SiteDirectory, found: SignedIn, servers: str
     }
     const posted = await prisma.team.findMany({ where: { guildId: guild.id, removedAt: null, channelId: { not: null } }, select: { channelId: true } });
     if (posted.some((t) => lacks(t.channelId))) warnings.push("schedule_post_perms");
+    const due = await prisma.teamMember.findMany({
+      where: { endedAt: null, type: "TRIAL", reviewBy: { lte: endOfToday }, team: { guildId: guild.id, removedAt: null }, person: { forgottenAt: null } },
+      orderBy: [{ reviewBy: "asc" }, { id: "asc" }],
+      select: { characters: { where: { endedAt: null, isMain: true }, select: { character: { select: { firstName: true, lastName: true } } } } },
+    });
+    const oldest = decide
+      ? await prisma.guildMember.findFirst({ where: { guildId: guild.id, status: "PENDING" }, orderBy: { requestedAt: "asc" }, select: { requestedAt: true } })
+      : null;
     needs = {
       waiting: decide ? await prisma.guildMember.count({ where: { guildId: guild.id, status: "PENDING" } }) : 0,
-      trialsDue: await prisma.teamMember.count({
-        where: { endedAt: null, type: "TRIAL", reviewBy: { lte: endOfToday }, team: { guildId: guild.id, removedAt: null }, person: { forgottenAt: null } },
-      }),
+      oldestWaitingSince: oldest?.requestedAt ?? null,
+      trialsDue: due.length,
+      trialsDueNames: due.flatMap((t) => t.characters.slice(0, 1).map((c) => `${c.character.firstName} ${c.character.lastName}`)),
       freelancersWithNoTeam: featureOn("freelancers") && (await checkAccess(directory, actor, "freelancer.manage", { guildId: guild.id }))
         ? await prisma.guildFreelancer.count({
             where: { guildId: guild.id, endedAt: null, limited: true, person: { forgottenAt: null }, teams: { none: { endedAt: null, team: { removedAt: null } } } },

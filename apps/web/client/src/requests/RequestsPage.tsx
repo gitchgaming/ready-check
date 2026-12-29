@@ -1,3 +1,6 @@
+import { ROLE_STYLE, RoleBadge } from "../components/RoleBadge.js";
+import { classBg } from "../components/classColors.js";
+import type { SpecRole } from "../schedule/api.js";
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -166,23 +169,29 @@ function GuildRequests({ guildId, control }: { guildId: string; control: GateCon
       ) : (
         <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[380px_minmax(0,1fr)] lg:items-start">
           {/* The list: always beside the request from 1024 px; on a phone, until one is picked. */}
-          <nav aria-label={T.listLabel} className={picked ? "hidden lg:block" : ""}>
-            <ul className="flex flex-col overflow-hidden rounded-xl border border-line bg-surface">
+          <nav aria-label={T.listLabel} className={`flex-col gap-2 ${picked ? "hidden lg:flex" : "flex"}`}>
+            <p className="text-[15px] font-semibold">{T.waitingHeader(cards.length)}</p>
+            <ul className="flex flex-col gap-1">
               {cards.map((card) => {
                 const main = card.characters[0];
                 const on = detail?.memberId === card.memberId;
                 return (
-                  <li key={card.memberId} className="border-t border-line first:border-t-0">
+                  <li key={card.memberId}>
                     <button
                       type="button"
                       aria-current={on ? "true" : undefined}
                       onClick={() => setPicked(card.memberId)}
-                      className={`flex min-h-14 w-full flex-col items-start gap-0.5 px-4 py-3 text-left hover:bg-zinc-800 ${on ? "lg:bg-zinc-800" : ""}`}
+                      className={`flex min-h-14 w-full items-center gap-3 rounded-lg border border-line px-3 py-2 text-left ${on ? "lg:bg-indigo-950" : "bg-surface hover:bg-zinc-800"}`}
                     >
-                      <span className="font-semibold">{main ? fullName(main) : card.displayName}</span>
-                      <span className="text-sm text-muted">
-                        {[main ? R.className[main.class] : null, siteFeatures().freelancers ? T.listWants[card.commitment] : null, ago(card.requestedAtMs, Date.now())].filter(Boolean).join(" · ")}
-                        {kept.get(card.memberId)?.done ? ` · ${T.decidedMark}` : ""}
+                      {main?.mainRole && <RoleBadge role={main.mainRole} off={main.offRole && main.offRole !== main.mainRole ? main.offRole : null} />}
+                      <span className="flex min-w-0 flex-col gap-0.5">
+                        <span className="font-semibold">{main ? fullName(main) : card.displayName}</span>
+                        {main?.mainRole && <RoleWords role={main.mainRole} off={main.offRole} />}
+                        <span className="flex items-center gap-2 text-sm text-muted">
+                          {main && <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${classBg(main.class)}`} />}
+                          {[main ? R.className[main.class] : null, T.listWants[siteFeatures().freelancers ? card.commitment : "EVERY_RAID"], ago(card.requestedAtMs, Date.now())].filter(Boolean).join(" · ")}
+                          {kept.get(card.memberId)?.done ? ` · ${T.decidedMark}` : ""}
+                        </span>
                       </span>
                     </button>
                   </li>
@@ -282,8 +291,9 @@ function Card({
   done: (line: string) => void;
   control: GateControl;
 }) {
-  const [panel, setPanel] = useState<Panel>(null);
-  const approveButton = useRef<HTMLButtonElement>(null);
+  // The Place chips show straight away (Trial picked to start); Decline swaps in its own panel.
+  const [panel, setPanel] = useState<Panel>("approve");
+  const [held, setHeld] = useState(false);
   const declineButton = useRef<HTMLButtonElement>(null);
   const headingId = useId();
   const main = card.characters[0];
@@ -291,43 +301,61 @@ function Card({
   const named = main ? fullName(main) : card.displayName;
   const many = card.characters.length > 1;
 
-  const open = (p: Panel) => {
-    setPanel(p);
+  // Held once the officer starts on it, so a change elsewhere doesn't take it away mid-decision.
+  const touch = () => {
+    if (held) return;
+    setHeld(true);
     hold();
   };
-  const close = () => {
-    const back = panel === "decline" ? declineButton : approveButton;
-    setPanel(null);
+  const openDecline = () => {
+    setPanel("decline");
+    touch();
+  };
+  const closeDecline = () => {
+    setPanel("approve");
+    setHeld(false);
     release();
-    back.current?.focus();
+    // Back to the Decline button the panel came from.
+    setTimeout(() => declineButton.current?.focus());
+  };
+  const close = () => {
+    setPanel("approve");
+    setHeld(false);
+    release();
   };
 
   return (
     <article className="flex flex-col gap-2 rounded-xl border border-line bg-surface p-3 sm:p-4" aria-labelledby={headingId}>
-      <h4 id={headingId} className="text-lg font-semibold">
-        {main ? `${fullName(main)} · ${R.className[main.class]}` : card.displayName}
-      </h4>
+      <div className="flex items-center gap-3">
+        {main?.mainRole && <RoleBadge role={main.mainRole} off={main.offRole && main.offRole !== main.mainRole ? main.offRole : null} />}
+        <div className="flex min-w-0 flex-col">
+          <h4 id={headingId} className="text-lg font-semibold">
+            {main ? fullName(main) : card.displayName}
+          </h4>
+          {main?.mainRole && <RoleWords role={main.mainRole} off={main.offRole} spec={main.main} offSpec={main.off} />}
+        </div>
+      </div>
       <p className="text-sm text-muted">{card.isTest ? T.testRaider : T.who(card.member?.displayName ?? card.displayName, card.member?.username ?? null)}</p>
-      <p className="text-sm text-zinc-300">
+      {/* The class with its dot, then when they asked. */}
+      <p className="flex flex-wrap items-center gap-2 text-sm text-zinc-300">
+        {main && <span aria-hidden="true" className={`size-2 rounded-full ${classBg(main.class)}`} />}
+        {main && <span>{`${R.className[main.class]} · `}</span>}
         <time dateTime={card.requestedAt}>{T.asked(ago(card.requestedAtMs, Date.now()), when(card.requestedAtMs, timezone))}</time>
       </p>
-      {siteFeatures().freelancers && <p className="text-zinc-300">{T.wants[card.commitment]}</p>}
-      {many ? (
+      {many && (
         <ul className="flex flex-col gap-1">
-          {card.characters.map((c, i) => (
-            <li key={c.id} className="text-sm text-zinc-300">
-              {`${fullName(c)}${i === 0 ? T.mainMark : ""} · ${R.specs(R.className[c.class], c.main, c.off)}`}
+          {card.characters.slice(1).map((c) => (
+            <li key={c.id} className="text-sm text-muted">
+              {`${fullName(c)} · ${R.specs(R.className[c.class], c.main, c.off)}`}
             </li>
           ))}
         </ul>
-      ) : (
-        // One character: the heading already names it and its class, so only its specs.
-        main && (main.main || main.off) && <p className="text-sm text-zinc-300">{R.specs("", main.main, main.off)}</p>
       )}
+      {siteFeatures().freelancers && <p className="text-zinc-300">{T.wants[card.commitment]}</p>}
       {card.note && (
         <div className="flex flex-col gap-1">
           <p className="text-sm font-medium text-zinc-300">{T.noteLabel}</p>
-          <p className="whitespace-pre-wrap break-words text-zinc-200">{card.note}</p>
+          <blockquote className="whitespace-pre-wrap break-words rounded-lg border border-line bg-zinc-900 p-3 text-zinc-200">{card.note}</blockquote>
         </div>
       )}
       {card.post && (
@@ -344,35 +372,42 @@ function Card({
         <p className="text-zinc-300">{T.ownRequest}</p>
       ) : (
         <>
-          <div className="sticky bottom-16 z-20 -mx-3 flex flex-wrap gap-2 border-t border-line bg-surface p-3 sm:-mx-4 sm:px-4 lg:static lg:mx-0 lg:border-0 lg:p-0">
-            <button
-              ref={approveButton}
-              type="button"
-              className={buttonClass}
-              aria-expanded={panel === "approve"}
-              disabled={gone && panel === null}
-              onClick={() => open("approve")}
-            >
-              {T.approve(first)}
-            </button>
-            <button
-              ref={declineButton}
-              type="button"
-              className={secondaryClass}
-              aria-expanded={panel === "decline"}
-              disabled={gone && panel === null}
-              onClick={() => open("decline")}
-            >
-              {T.decline(first)}
-            </button>
-          </div>
           {panel === "approve" && (
-            <ApprovePanel guildId={guildId} timezone={timezone} card={card} first={first} named={named} close={close} done={done} control={control} />
+            <ApprovePanel
+              guildId={guildId}
+              timezone={timezone}
+              card={card}
+              first={first}
+              named={named}
+              close={close}
+              done={done}
+              control={control}
+              gone={gone && !held}
+              onTouch={touch}
+              decline={
+                <button ref={declineButton} type="button" className={secondaryClass} disabled={gone && !held} onClick={openDecline}>
+                  {T.decline(first)}
+                </button>
+              }
+            />
           )}
-          {panel === "decline" && <DeclinePanel guildId={guildId} card={card} first={first} named={named} close={close} done={done} control={control} />}
+          {panel === "decline" && <DeclinePanel guildId={guildId} card={card} first={first} named={named} close={closeDecline} done={done} control={control} />}
         </>
       )}
     </article>
+  );
+}
+
+/** "Tank · Feral (bear) · off-spec Healer (Restoration)": the role in its colour, specs when given. */
+function RoleWords({ role, off, spec, offSpec }: { role: SpecRole; off: SpecRole | null; spec?: string | null; offSpec?: string | null }) {
+  const N = text.night;
+  const offWords = off ? ` · OS ${N.role[off]}${offSpec ? ` (${offSpec})` : ""}` : "";
+  return (
+    <span className="text-sm">
+      <span className={ROLE_STYLE[role].words}>{N.role[role]}</span>
+      {spec && <span className="text-muted">{` · ${spec}`}</span>}
+      {off && (off !== role || offSpec) && <span className="text-muted">{offWords}</span>}
+    </span>
   );
 }
 
@@ -410,7 +445,10 @@ function PanelFrame({ label, onClose, children }: { label: string; onClose: () =
 }
 
 /** The submit row, or once the request can't be decided here any more, why and Close. */
-function SubmitRow({ busy, refusal, final, submitLabel, onCancel, blockedBy }: {
+function SubmitRow({ busy, refusal, final, submitLabel, onCancel, blockedBy, disabled, instead }: {
+  /** In place of Cancel (Approve's Decline), on a bar that sticks to the bottom on phones. */
+  instead?: ReactNode;
+  disabled?: boolean;
   busy: boolean;
   refusal?: string | undefined;
   final: boolean;
@@ -426,15 +464,19 @@ function SubmitRow({ busy, refusal, final, submitLabel, onCancel, blockedBy }: {
           {refusal}
         </p>
       )}
-      <div className="flex flex-wrap gap-2">
+      <div className={`flex flex-wrap gap-2 ${instead ? "sticky bottom-16 z-20 -mx-3 border-t border-line bg-surface p-3 lg:static lg:mx-0 lg:border-0 lg:bg-transparent lg:p-0" : ""}`}>
         {!final && (
-          <button type="submit" className={blockedBy ? `${buttonClass} opacity-60` : buttonClass} disabled={busy} aria-disabled={blockedBy ? true : undefined} aria-describedby={blockedBy}>
+          <button type="submit" className={blockedBy ? `${buttonClass} opacity-60` : buttonClass} disabled={busy || disabled} aria-disabled={blockedBy ? true : undefined} aria-describedby={blockedBy}>
             {busy ? T.deciding : submitLabel}
           </button>
         )}
-        <button type="button" className={secondaryClass} onClick={onCancel}>
-          {final ? T.close : T.cancel}
-        </button>
+        {instead && !final ? (
+          instead
+        ) : (
+          <button type="button" className={secondaryClass} onClick={onCancel}>
+            {final ? T.close : T.cancel}
+          </button>
+        )}
       </div>
     </>
   );
@@ -449,6 +491,9 @@ function ApprovePanel({
   close,
   done,
   control,
+  gone,
+  onTouch,
+  decline,
 }: {
   guildId: string;
   timezone: string;
@@ -458,6 +503,11 @@ function ApprovePanel({
   close: () => void;
   done: (line: string) => void;
   control: GateControl;
+  /** Decided or replaced elsewhere before the officer started on it. */
+  gone: boolean;
+  onTouch: () => void;
+  /** The Decline button, beside Approve. */
+  decline: ReactNode;
 }) {
   const queries = useQueryClient();
   const teams = useQuery({ queryKey: ["guild", guildId, "teams"], queryFn: () => getTeams(guildId) });
@@ -495,7 +545,6 @@ function ApprovePanel({
   const lineId = useId();
   const hintId = useId();
   const firstChip = useRef<HTMLInputElement>(null);
-  useEffect(() => firstChip.current?.focus(), []);
   const free = current.place === "FREE_LANCER";
   const laterName = useId();
   const blockedId = useId();
@@ -562,8 +611,10 @@ function ApprovePanel({
     <PanelFrame label={T.approve(first)} onClose={close}>
       <form
         className="flex flex-col gap-4"
+        onChangeCapture={onTouch}
         onSubmit={(e) => {
           e.preventDefault();
+          onTouch();
           void submit();
         }}
       >
@@ -630,7 +681,16 @@ function ApprovePanel({
         ) : (
           <Loading />
         )}
-        <SubmitRow busy={busy} refusal={refusal?.text} final={refusal?.final ?? false} submitLabel={T.approve(first)} onCancel={close} blockedBy={ready ? undefined : blockedId} />
+        <SubmitRow
+          busy={busy}
+          refusal={refusal?.text}
+          final={refusal?.final ?? false}
+          submitLabel={T.approve(first)}
+          onCancel={close}
+          blockedBy={ready ? undefined : blockedId}
+          disabled={gone}
+          instead={decline}
+        />
       </form>
     </PanelFrame>
   );

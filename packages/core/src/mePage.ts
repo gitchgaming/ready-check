@@ -2,16 +2,15 @@ import { prisma } from "./db.js";
 import { actingPerson, authorize, checkAccess, type Actor, type MemberDirectory } from "./accessControl.js";
 import { SPECS } from "./specs.js";
 import { comingNightsFor, type PageNight } from "./schedulePage.js";
-import { raidNames } from "./raidInstances.js";
 import { attendanceCard, type AttendanceCard } from "./nightMarks.js";
 import type { SpecRole, WowClass } from "./generated/prisma/client.js";
 
 // The site's My character page: the person's own characters with their
-// specs, and their nights on each team they're placed on (night.view), with
-// the past four weeks' call-outs. Only their own data.
+// specs, and their next 4 nights on each team they're placed on (night.view),
+// with one button each. Only their own data; attendance history is the
+// officers' card.
 
-export const MY_NIGHTS = 8;
-export const PAST_DAYS = 28;
+export const MY_NIGHTS = 4;
 
 export interface MyCharacter {
   id: string;
@@ -33,8 +32,6 @@ export interface MyTeamNights {
   timezone: string;
   type: "RAIDER" | "TRIAL";
   nights: PageNight[];
-  /** Raid nights of the past four weeks they called out of, newest first. */
-  pastCallOuts: { id: string; startsAt: Date; raids: string[] }[];
   /** Officers only (attendance.manage on the team): their own attendance card. Never sent to a Raider, even about themselves. */
   attendance?: AttendanceCard;
 }
@@ -64,12 +61,6 @@ export async function mePage(directory: MemberDirectory, actor: Actor, now = new
   const teams: MyTeamNights[] = [];
   for (const place of places) {
     if (!(await checkAccess(directory, actor, "night.view", { teamId: place.teamId }))) continue;
-    const since = new Date(now.getTime() - PAST_DAYS * 86_400_000);
-    const past = await prisma.callOut.findMany({
-      where: { teamMemberId: place.id, endedAt: null, night: { removedAt: null, kind: "MANDATORY", startsAt: { gte: since, lte: now } } },
-      include: { night: { include: { raids: { where: { removedAt: null }, orderBy: [{ size: "desc" }, { instance: "asc" }, { createdAt: "asc" }] } } } },
-      orderBy: { night: { startsAt: "desc" } },
-    });
     const card = (await checkAccess(directory, actor, "attendance.manage", { teamId: place.teamId })) ? await attendanceCard(place.id, now) : null;
     teams.push({
       teamId: place.teamId,
@@ -78,7 +69,6 @@ export async function mePage(directory: MemberDirectory, actor: Actor, now = new
       timezone: place.team.guild.timezone,
       type: place.type as "RAIDER" | "TRIAL",
       nights: await comingNightsFor(place, place.team.guildId, MY_NIGHTS, now),
-      pastCallOuts: past.map((c) => ({ id: c.night.id, startsAt: c.night.startsAt, raids: raidNames(c.night.raids).map((r) => r.name) })),
       ...(card ? { attendance: card } : {}),
     });
   }

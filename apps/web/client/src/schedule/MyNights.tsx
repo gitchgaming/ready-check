@@ -6,9 +6,10 @@ import type { Saving } from "../me/api.js";
 import { dayOf, mineCall, type PageNight } from "./api.js";
 import { Range, Tag, raidLabel } from "./parts.js";
 
-// Someone's own coming nights as rows, each with their state and a toggle:
-// In or Called out on a raid night, Signed up or not on an off-night raid.
-// Home's "Your next nights" and My character's "Your nights" use it.
+// Someone's own coming nights as rows, each with their state: In or Called
+// out on a raid night, Signed up or not on an off-night raid. My character's
+// "Your nights" adds one button to change it; Home's "Your next nights" only
+// shows the state (calling out is on the Next night card).
 
 const N = text.night;
 const S = text.schedule;
@@ -28,7 +29,7 @@ export async function toggleMine(night: PageNight) {
   return done;
 }
 
-export function MyNightRow({ night, zone, onToggle }: { night: PageNight; zone: string; onToggle: (night: PageNight) => void }) {
+export function MyNightRow({ night, zone, onToggle }: { night: PageNight; zone: string; onToggle?: (night: PageNight) => void }) {
   const off = night.kind === "OFF_NIGHT";
   const mine = night.mine ?? { out: false, signedUp: false };
   const state = off ? (mine.signedUp ? M.states.up : M.states.notUp) : mine.out ? M.states.out : M.states.in;
@@ -48,7 +49,7 @@ export function MyNightRow({ night, zone, onToggle }: { night: PageNight; zone: 
         </span>
       </div>
       <span className={`text-sm font-semibold ${tone}`}>{state}</span>
-      {canChange && (
+      {canChange && onToggle && (
         <button type="button" className={`${secondaryClass} min-h-11`} onClick={() => onToggle(night)}>
           {action}
         </button>

@@ -1,3 +1,4 @@
+import { ClassColorsButton, rowTint, useClassColors } from "../components/ClassColors.js";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -175,6 +176,7 @@ function TeamRoster({ guildId, guildName, teamId, control }: { guildId: string; 
   const [last, setLast] = useState<LastChange | null>(null);
   const [tile, setTile] = useState<Tile>("everyone");
   const [query, setQuery] = useState("");
+  const [classMode, toggleClassMode] = useClassColors();
   const searchId = useId();
   const roster = useQuery({ queryKey: ["guild", guildId, "roster", teamId], queryFn: () => getRoster(teamId) });
   useGateOn(roster.data, control, true);
@@ -225,9 +227,15 @@ function TeamRoster({ guildId, guildName, teamId, control }: { guildId: string; 
         </label>
         <input id={searchId} type="search" className="min-h-11 rounded-md border border-line-strong bg-zinc-900 px-3 text-base text-zinc-100" value={query} onChange={(e) => setQuery(e.target.value)} autoComplete="off" />
       </div>
-      <h4 className="text-[15px] font-semibold" aria-live="polite">
-        {T.showing(tileLabel, shown.length)}
-      </h4>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h4 className="text-[15px] font-semibold" aria-live="polite">
+          {T.showing(tileLabel, shown.length)}
+        </h4>
+        <div className="flex flex-wrap items-center gap-3">
+          {canManage && <span className="text-sm text-muted">{T.pickSomeone}</span>}
+          <ClassColorsButton on={classMode} onToggle={toggleClassMode} />
+        </div>
+      </div>
       {!placed.length && <p className="rounded-xl border border-dashed border-line-strong p-5 text-center text-muted">{T.empty(team.name)}</p>}
       {placed.length !== 0 && !shown.length && <p className="text-muted">{T.noMatch}</p>}
       {shown.length !== 0 && (
@@ -243,7 +251,7 @@ function TeamRoster({ guildId, guildName, teamId, control }: { guildId: string; 
                 </p>
                 <ul className="flex flex-col gap-1" aria-labelledby={headingId}>
                   {group.map((place) => (
-                    <RosterRow key={place.teamMemberId ?? place.personId} place={place} canManage={canManage} sharedFirstNames={sharedFirstNames} />
+                    <RosterRow key={place.teamMemberId ?? place.personId} place={place} canManage={canManage} sharedFirstNames={sharedFirstNames} classMode={classMode} />
                   ))}
                 </ul>
               </section>
@@ -273,7 +281,7 @@ function TeamRoster({ guildId, guildName, teamId, control }: { guildId: string; 
 }
 
 /** One person: a link to their player page for officers (no Manage buttons on rows), plain for everyone else. */
-function RosterRow({ place, canManage, sharedFirstNames }: { place: RosterPlace; canManage: boolean; sharedFirstNames: Set<string> }) {
+function RosterRow({ place, canManage, sharedFirstNames, classMode }: { place: RosterPlace; canManage: boolean; sharedFirstNames: Set<string>; classMode: boolean }) {
   const main = mainOf(place);
   const name = nameOf(place);
   const alts = siteFeatures().alts && main ? place.characters.filter((c) => c !== main) : [];
@@ -282,7 +290,13 @@ function RosterRow({ place, canManage, sharedFirstNames }: { place: RosterPlace;
     <>
       <RoleBadge role={roleOf(place)} off={off && off !== roleOf(place) ? off : null} />
       <span className="flex min-w-0 grow flex-col lg:flex-row lg:items-center lg:gap-4">
-        <span className="truncate font-semibold lg:w-56 lg:shrink-0">{name}</span>
+        <span className="flex min-w-0 flex-col lg:w-56 lg:shrink-0">
+          <span className="truncate font-semibold">{name}</span>
+          <span className="truncate text-sm">
+            <span className={ROLE_STYLE[roleOf(place)].words}>{text.night.role[roleOf(place)]}</span>
+            {off && off !== roleOf(place) && <span className="text-muted">{` · OS ${text.night.role[off]}`}</span>}
+          </span>
+        </span>
         <span className="truncate text-sm text-muted lg:grow">
           {[main ? T.className[main.class] : T.noCharacter, main?.main, text.manage.place[place.type as "RAIDER" | "TRIAL"]].filter(Boolean).join(" · ")}
         </span>
@@ -304,7 +318,7 @@ function RosterRow({ place, canManage, sharedFirstNames }: { place: RosterPlace;
       )}
     </>
   );
-  const row = `flex min-h-14 items-center gap-3 rounded-lg px-2 py-2 ${ROLE_STYLE[roleOf(place)].row}`;
+  const row = `flex min-h-14 items-center gap-3 rounded-lg px-2 py-2 ${rowTint(classMode, main?.class, ROLE_STYLE[roleOf(place)].row)}`;
   return (
     <li>
       {canManage && place.teamMemberId ? (

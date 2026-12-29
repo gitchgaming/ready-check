@@ -90,7 +90,7 @@ test("the tiles filter the list, search narrows it, and the header says what it 
   await expect(page.getByRole("heading", { name: "Showing Trials · 5" })).toBeVisible();
   await tile(page, "Trials").click();
   await expect(tile(page, "Everyone")).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByRole("heading", { name: "Showing Everyone · 39" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Everyone · 39" })).toBeVisible();
   await page.getByLabel("Search by name").fill("zzzz");
   await expect(page.getByText("No one matches.")).toBeVisible();
   // No Manage buttons: each row is one link to the player page.

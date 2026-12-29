@@ -79,7 +79,7 @@ export function Today({ person, today }: { person: Person; today: HomeToday }) {
             {today.mine.length !== 0 && (
               <ul>
                 {today.mine.map((n) => (
-                  <MyNightRow key={n.id} night={n} zone={zone} onToggle={(night) => void onToggle(night)} />
+                  <MyNightRow key={n.id} night={n} zone={zone} />
                 ))}
               </ul>
             )}
@@ -114,7 +114,7 @@ function NextNight({ today, onToggle }: { today: HomeToday; onToggle: (night: Pa
   const off = night.kind === "OFF_NIGHT";
   const mine = night.mine;
   const canChange = mine !== null && !night.cancelled && !night.started && night.raids.length > 0;
-  const action = off ? (mine?.signedUp ? N.mine.cancelSignUp : N.mine.signUp) : mine?.out ? N.mine.imIn : N.mine.callOut;
+  const action = off ? (mine?.signedUp ? N.mine.cancelSignUp : N.mine.signUp) : mine?.out ? N.mine.imIn : T.callMeOut;
   return (
     <section className={card} aria-labelledby={`${id}-h`}>
       <h3 id={`${id}-h`} className={cardHead}>
@@ -191,7 +191,10 @@ function NeedsYou({ guildId, needs }: { guildId: string; needs: NonNullable<Home
         <ul>
           {needs.waiting > 0 && (
             <li className={row}>
-              <span>{T.waiting(needs.waiting)}</span>
+              <span className="flex flex-col">
+                <span>{T.waiting(needs.waiting)}</span>
+                {needs.oldestWaitingSince && <span className="text-sm text-muted">{T.oldest(fromNow(needs.oldestWaitingSince))}</span>}
+              </span>
               <Link to={PAGES.requests} search={{ guild: guildId }} className={secondaryClass}>
                 {T.review}
               </Link>
@@ -199,7 +202,10 @@ function NeedsYou({ guildId, needs }: { guildId: string; needs: NonNullable<Home
           )}
           {needs.trialsDue > 0 && (
             <li className={row}>
-              <span>{T.trialsDue(needs.trialsDue)}</span>
+              <span className="flex flex-col">
+                <span>{T.trialsDue(needs.trialsDue)}</span>
+                {needs.trialsDueNames.length !== 0 && <span className="text-sm text-muted">{T.trialsNamed(needs.trialsDueNames.slice(0, 5).join(", "), needs.trialsDue - Math.min(5, needs.trialsDueNames.length))}</span>}
+              </span>
               <Link to={PAGES.roster} search={{ guild: guildId }} className={secondaryClass}>
                 {T.rosterLink}
               </Link>

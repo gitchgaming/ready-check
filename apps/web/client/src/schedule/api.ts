@@ -46,6 +46,7 @@ export type NightPerson = {
   offSpec: string | null;
   out: boolean;
   outAt: string | null;
+  outByMe: boolean;
   signedUp: boolean;
   signedUpAt: string | null;
   me: boolean;

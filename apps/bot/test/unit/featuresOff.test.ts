@@ -82,7 +82,7 @@ describe("words that follow the Freelancers switch", () => {
     setFeatures({ freelancers: false });
     expect(payloadText(draw() as never)).not.toContain("Wants to join");
     setFeatures({ freelancers: true });
-    expect(payloadText(draw() as never)).toContain("Wants to join as Freelancer");
+    expect(payloadText(draw() as never)).toContain("Wants to join as a Freelancer");
   });
 });
 

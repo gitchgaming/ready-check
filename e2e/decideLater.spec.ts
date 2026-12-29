@@ -7,7 +7,6 @@ test("a Freelancer approved with Decide later shows in the roster's fold; Pick t
   await reset(request, baseURL!);
   await signInAs(page, "officer", "/requests");
   const card = (await openRequest(page));
-  await card.getByRole("button", { name: /^Approve / }).click();
   await card.getByRole("group", { name: "Place" }).getByRole("radio", { name: "Freelancer" }).check();
   await card.getByRole("radio", { name: "Decide later" }).check();
   await expect(card.getByRole("group", { name: "Teams" }).getByRole("checkbox")).toHaveCount(0);
@@ -46,7 +45,6 @@ test("Pick their teams: an unchecked team removed while it's open never saves as
   await reset(request, baseURL!);
   await signInAs(page, "officer", "/requests");
   const card = (await openRequest(page));
-  await card.getByRole("button", { name: /^Approve / }).click();
   await card.getByRole("group", { name: "Place" }).getByRole("radio", { name: "Freelancer" }).check();
   await card.getByRole("radio", { name: "Decide later" }).check();
   await card.getByRole("group", { name: /^Approve / }).getByRole("button", { name: /^Approve / }).click();
@@ -68,7 +66,6 @@ test("Pick now with no team: Approve is aria-disabled, says why, sends nothing a
   await reset(request, baseURL!);
   await signInAs(page, "officer", "/requests");
   const card = (await openRequest(page));
-  await card.getByRole("button", { name: /^Approve / }).click();
   await card.getByRole("group", { name: "Place" }).getByRole("radio", { name: "Trial" }).check();
   await card.getByRole("radio", { name: "Pick now" }).check();
   const submit = card.getByRole("group", { name: /^Approve / }).getByRole("button", { name: /^Approve / });
@@ -89,7 +86,6 @@ test("until the officer chooses, switching place moves to that place's start", a
   await reset(request, baseURL!);
   await signInAs(page, "officer", "/requests");
   const card = (await openRequest(page));
-  await card.getByRole("button", { name: /^Approve / }).click();
   // A Raider request with two teams starts on Trial, Decide later; Freelancer starts on Pick now with every team.
   await expect(card.getByRole("radio", { name: "Decide later" })).toBeChecked();
   await card.getByRole("group", { name: "Place" }).getByRole("radio", { name: "Freelancer" }).check();

@@ -26,7 +26,6 @@ test("the roster shows no Freelancers, and setup offers no second team", async (
 test("Approve offers Raider and Trial only, and approving as a Trial works", async ({ page }) => {
   await signInAs(page, "officer", "/requests");
   const card = await openRequest(page);
-  await card.getByRole("button", { name: /^Approve / }).click();
   const place = card.getByRole("group", { name: "Place" });
   await expect(place.getByRole("radio")).toHaveCount(2);
   await expect(place.getByRole("radio", { name: "Freelancer" })).toHaveCount(0);

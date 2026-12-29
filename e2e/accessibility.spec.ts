@@ -34,7 +34,7 @@ const states = (guild: string): State[] => [
   { name: "leader wizard, done", who: "leader", path: `/setup?guild=${guild}&step=done`, ready: "Guild Leader roles" },
   // E6.1: the roster page, on the seed's full Main Raid and its Trials.
   { name: "roster, signed out", path: "/roster", ready: "Sign in with Discord" },
-  { name: "officer roster, Main Raid", who: "officer", path: "/roster", ready: "Showing Everyone · 39" },
+  { name: "officer roster, Main Raid", who: "officer", path: "/roster", ready: "Everyone · 39" },
   // The spec's player page (a gone place, without an id), My character and Settings.
   { name: "officer player, gone", who: "officer", path: "/player", ready: "That player isn't on this roster any more." },
   { name: "officer my character", who: "officer", path: "/me", ready: "Your character on the roster, and your coming nights." },
@@ -55,7 +55,6 @@ const states = (guild: string): State[] => [
     ready: "6 waiting to join",
     after: async (page) => {
       await requestItems(page).first().click();
-      await page.getByRole("button", { name: /^Approve / }).first().click();
       await expect(page.getByRole("group", { name: /^Approve / })).toBeVisible();
     },
   },

@@ -308,16 +308,6 @@ function TeamNights({ team, several, onToggle }: { team: MyTeam; several: boolea
           ))}
         </ul>
       )}
-      <h4 className="mt-3 border-t border-line pt-3 text-sm font-semibold text-muted">{M.past}</h4>
-      {team.pastCallOuts.length === 0 ? (
-        <p className="pt-2 text-sm text-muted">{M.pastNone}</p>
-      ) : (
-        <ul className="flex flex-col gap-1 pt-2 text-sm text-muted">
-          {team.pastCallOuts.map((p) => (
-            <li key={p.id}>{M.pastLine(shortDate(p.startsAt, team.timezone))}</li>
-          ))}
-        </ul>
-      )}
     </section>
   );
 }

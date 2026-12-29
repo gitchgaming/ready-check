@@ -94,7 +94,7 @@ describe("the message", () => {
     const view = draw(later("TRIAL"));
     expect(buttonLabels(view).map((b) => b.label)).toEqual(["Raider", "✓ Trial", "Freelancer", "Pick now", "✓ Decide later", "Approve", "Cancel"]);
     expect(payloadText(view)).toContain("Welcome in the guild now. The officers pick a team soon.");
-    expect(payloadText(view)).toContain("Wants to join as Raider");
+    expect(payloadText(view)).toContain("Wants to join as a Raider");
   });
 
   it("Pick now: the teams A to Z; with none picked Approve is disabled and the line says why", () => {

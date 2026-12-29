@@ -199,6 +199,8 @@ export interface NightPerson {
   /** Raid nights: called out, and when. */
   out: boolean;
   outAt: Date | null;
+  /** The viewer marked them out (an officer's switch): "Marked out by you". */
+  outByMe: boolean;
   /** Off-night raids: signed up, and when. */
   signedUp: boolean;
   signedUpAt: Date | null;
@@ -235,12 +237,21 @@ export async function nightPage(directory: MemberDirectory, actor: Actor, input:
     include: {
       team: { include: { guild: true } },
       raids: { where: { removedAt: null }, orderBy: RAID_ORDER },
-      callOuts: { where: { endedAt: null }, select: { teamMemberId: true, createdAt: true } },
+      callOuts: { where: { endedAt: null }, select: { id: true, teamMemberId: true, createdAt: true } },
       signUps: { where: { endedAt: null }, select: { teamMemberId: true, createdAt: true } },
     },
   });
   if (night.removedAt || night.team.removedAt) throw new NightNotFound();
   const person = actingPerson(actor);
+  // Call-outs the viewer made for someone else (the audit row names them as actor).
+  const byMe = new Set<string>();
+  if (person && night.callOuts.length !== 0) {
+    const rows = await prisma.auditLog.findMany({
+      where: { action: "attendance.out", actorPersonId: person.id, targetIds: { hasSome: night.callOuts.map((c) => c.id) } },
+      select: { targetIds: true, subjectIds: true },
+    });
+    for (const r of rows) if (!r.subjectIds.includes(person.id)) for (const t of r.targetIds) byMe.add(t);
+  }
   const now = new Date();
   const [people, place, manage, attendance, removeOffNight, others] = await Promise.all([
     countedPlaces(night.teamId, night.guildId),
@@ -269,6 +280,7 @@ export async function nightPage(directory: MemberDirectory, actor: Actor, input:
       offSpec: p.offRole && p.offRole !== p.role ? p.offSpec : null,
       out: outAt.has(p.teamMemberId),
       outAt: outAt.get(p.teamMemberId) ?? null,
+      outByMe: night.callOuts.some((c) => c.teamMemberId === p.teamMemberId && byMe.has(c.id)),
       signedUp: upAt.has(p.teamMemberId),
       signedUpAt: upAt.get(p.teamMemberId) ?? null,
       me: place?.id === p.teamMemberId,

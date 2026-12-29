@@ -9,7 +9,7 @@ import { text } from "../text.js";
 import { zoneLabel } from "../timezones.js";
 import { getTeams, type TeamSummary } from "../roster/api.js";
 import { getGuild, getNights, type WeeklyNights } from "./api.js";
-import { GuildStep } from "./GuildStep.js";
+import { GuildStep, WIZARD_GUILD_FORM } from "./GuildStep.js";
 import { JoinSettings } from "./JoinSettings.js";
 import { PostsStep } from "./PostsStep.js";
 import { NightsStep, RaidsStep, nightName, zoneShort } from "./RaidSteps.js";
@@ -161,13 +161,26 @@ export function Wizard({ person, control }: { person: Person; control: GateContr
     body = <Summary data={data} teams={teamList} weekly={weekly} zone={zoneName} onEdit={go} />;
 
   const last = step === "done";
-  const nextLabel = step === "raids" ? W.finish : W.next;
+  // The primary button names what it does, and waits (aria-disabled, saying why) until the step can be saved.
+  const nextLabel =
+    step === "guild"
+      ? W.saveContinue
+      : step === "nights"
+        ? weekly?.nights.length
+          ? W.saveNights
+          : W.next
+        : step === "raids"
+          ? W.finish
+          : W.saveContinue;
+  const waitsFor: string | undefined =
+    step === "roles" && data && data.mappings.leader.length === 0 ? W.needsLeader : step === "team" && teams.data?.status === "ok" && teamList.length === 0 ? W.needsTeamName : undefined;
+  const creating = step === "guild" && !guildId && !!server?.youOwn;
 
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Link to={PAGES.home} className="min-h-11 min-w-11 content-center pr-2 text-sm text-indigo-300 underline">
-          {text.setup.home}
+          {W.saveExit}
         </Link>
         <Link
           to={PAGES.setup}
@@ -206,12 +219,23 @@ export function Wizard({ person, control }: { person: Person; control: GateContr
                 {W.skip}
               </button>
             )}
-            {last ? (
+            {last && (
               <Link to={PAGES.roster} search={guildId ? { guild: guildId } : {}} className={buttonClass}>
                 {W.toRoster}
               </Link>
-            ) : (
-              <button type="button" className={buttonClass} onClick={() => go(WIZARD_STEPS[index + 1]!)}>
+            )}
+            {!last && creating && (
+              <button type="submit" form={WIZARD_GUILD_FORM} className={buttonClass}>
+                {W.createGuild}
+              </button>
+            )}
+            {!last && !creating && (
+              <button
+                type="button"
+                className={buttonClass}
+                aria-disabled={waitsFor ? "true" : undefined}
+                onClick={() => (waitsFor ? setBlocked(waitsFor) : go(WIZARD_STEPS[index + 1]!))}
+              >
                 {nextLabel}
               </button>
             )}
@@ -335,8 +359,16 @@ export function Summary({
       {!settings && (
       <Step title={W.whatsNext}>
         <ul className="list-disc pl-5 text-zinc-300">
-          <li>{W.nextJoinPost}</li>
-          <li>{W.nextRaids}</li>
+          <li>
+            <Link to={PAGES.settings} className="inline-flex min-h-11 items-center text-indigo-300 underline">
+              {W.nextJoinPost}
+            </Link>
+          </li>
+          <li>
+            <Link to={PAGES.schedule} search={{ tab: "weekly" }} className="inline-flex min-h-11 items-center text-indigo-300 underline">
+              {W.nextRaids}
+            </Link>
+          </li>
         </ul>
       </Step>
       )}

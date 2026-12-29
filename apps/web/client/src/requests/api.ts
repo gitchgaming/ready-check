@@ -1,3 +1,4 @@
+import type { SpecRole } from "../schedule/api.js";
 import { fetchApi, retryAfterSeconds, type ApiResult, type ClosedReason } from "../session.js";
 import { noteOwnChange } from "../live.js";
 import type { PlaceType, WowClass } from "../roster/api.js";
@@ -5,7 +6,7 @@ import type { PlaceType, WowClass } from "../roster/api.js";
 // E6.3: the requests page's calls and shapes, out of the .tsx so their
 // generics never read as words on the page.
 
-export type RequestCharacter = { id: string; firstName: string; lastName: string; class: WowClass; main: string | null; off: string | null };
+export type RequestCharacter = { id: string; firstName: string; lastName: string; class: WowClass; main: string | null; off: string | null; mainRole: SpecRole | null; offRole: SpecRole | null };
 export type RequestCard = {
   memberId: string;
   displayName: string;
