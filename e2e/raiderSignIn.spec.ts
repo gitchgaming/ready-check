@@ -47,3 +47,44 @@ test("an officer may change it too", async ({ page, request, baseURL }) => {
   const card = page.getByRole("region", { name: "Raiders on the website" });
   await expect(card.getByRole("switch", { name: "Let raiders sign in" })).toBeEnabled();
 });
+
+test("a raider sees themselves in their role section on a night, marked You, and in Called out once out", async ({ page, browser, request, baseURL }) => {
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "leader", `/schedule?guild=${guildIds.main}`);
+  const call = (method: string, path: string, body?: unknown) =>
+    page.evaluate(
+      async ([m, p, b]) => {
+        const res = await fetch(p as string, { method: m as string, headers: { "content-type": "application/json" }, body: b === undefined ? undefined : JSON.stringify(b) });
+        return res.json() as Promise<Record<string, unknown>>;
+      },
+      [method, path, body] as const,
+    );
+  await call("PUT", `/api/guilds/${guildIds.main}/raider-sign-in`, { on: true });
+  const teams = (await call("GET", `/api/guilds/${guildIds.main}/teams`)) as { teams: { id: string; name: string }[] };
+  const team = teams.teams.find((t) => t.name === "Main Raid")!;
+  const { night } = (await call("POST", `/api/teams/${team.id}/nights`, { weekday: 3, hour: 20, minute: 0 })) as { night: { id: string } };
+  await call("POST", `/api/nights/${night.id}/raids`, { instance: "BARROW" });
+
+  const member = await browser.newContext().then(async (ctx) => ({ ctx, page: await ctx.newPage() }));
+  try {
+    await signInAsMember(member.page, "/schedule");
+    await member.page.getByRole("article", { name: /^Wednesday/ }).first().getByRole("link", { name: /^Wednesday/ }).click();
+    const name = `${MEMBER.character.firstName} ${MEMBER.character.lastName}`;
+    const sections = member.page.locator("section[data-role]");
+    const mine = sections.filter({ hasText: name });
+    await expect(mine).toHaveCount(1);
+    await expect(mine.getByText("You", { exact: true })).toBeVisible();
+    // The search finds them too.
+    await member.page.getByRole("searchbox").fill(MEMBER.character.lastName);
+    await expect(mine.getByText("You", { exact: true })).toBeVisible();
+    await member.page.getByRole("searchbox").fill("");
+    // Called out: they leave their role section and show in Called out.
+    await member.page.getByRole("button", { name: "Call out" }).first().click();
+    const out = member.page.getByRole("region", { name: /^Called out/ });
+    await expect(out.getByText(name)).toBeVisible();
+    await expect(out.getByText("You", { exact: true })).toBeVisible();
+    await expect(sections.filter({ hasText: name })).toHaveCount(0);
+  } finally {
+    await member.ctx.close();
+  }
+});

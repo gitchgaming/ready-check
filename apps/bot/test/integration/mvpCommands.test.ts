@@ -349,13 +349,13 @@ describe("/help", () => {
     }
   });
 
-  it("links the privacy page, and the site only while raiders can sign in there", () => {
+  it("links the site only while raiders can sign in there, and never Privacy (that's on the Ask to join post)", () => {
     const without = JSON.stringify(helpReply("#x", false, "https://example.test/"));
     expect(without).not.toContain('"url":"https://example.test/"');
-    expect(without).toContain('"url":"https://example.test/privacy"');
+    expect(without).not.toContain("privacy");
     const links = JSON.stringify(helpReply("#x", true, "https://example.test/"));
     expect(links).toContain('"url":"https://example.test/"');
-    expect(links).toContain('"url":"https://example.test/privacy"');
+    expect(links).not.toContain("privacy");
     setFeatures();
   });
 });

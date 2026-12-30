@@ -143,9 +143,10 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
   const inPeople = data.people.filter(yes);
   const roleCount = (r: SpecRole) => inPeople.filter((p) => p.role === r).length;
   const counts = { everyone: data.people.length, yes: inPeople.length, no: data.people.length - inPeople.length };
-  // Your own row is on top; the rail and the roles hold everyone else.
-  const notIn = data.people.filter((p) => !yes(p) && !p.me);
-  const others = inPeople.filter((p) => !p.me);
+  // Your own row is on top for a quick Call out, and you're listed with everyone else too, marked You,
+  // so the sections add up to the counts and search finds you (owner, 2026-12-30).
+  const notIn = data.people.filter((p) => !yes(p));
+  const others = inPeople;
   const expects = !n.cancelled && n.raids.some((r) => !r.cancelled);
   const manage = data.can.manage && live;
   const nightItems: MenuItem[] = !manage

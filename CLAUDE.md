@@ -179,7 +179,7 @@ Vite 8 with Tailwind 4, in the bot's own process.
   `/character` (`character.ts`: their character card, MS and OS dropdowns
   with Undo, and a Rename form, `rc-char:` ids), `/site` (`site.ts`: a link
   to the site) and `/help` (`help.ts`: how it works, naming the schedule
-  channel, with Open the site and Privacy; also the post's How it works,
+  channel, with Open the site while raiders can sign in, and no Privacy button; also the post's How it works,
   `rc-help:post`), and on staging `/ghosts` (`ghosts.ts`).
 - `apps/bot/src/interactions/router.ts` — routes slash commands and
   autocomplete by command name (`index.ts` only sets up the client). Every
@@ -733,8 +733,8 @@ Vite 8 with Tailwind 4, in the bot's own process.
   raiders can sign in.
 - **Rank badges** (owner, 2026-12-30; `components/RankBadge.tsx`, words in
   `text.rank`): Guild Leader (gold crown), Officer (slate pip), Raider
-  (fuchsia chevrons), Trial (teal sprout, dashed edge so it never reads as
-  Healers' green), beside every person's name the site shows (owner,
+  (fuchsia chevrons), Trial (teal sprout, solid edge like the rest, owner
+  2026-12-30; the sprout tells it from Healers' green), beside every person's name the site shows (owner,
   2026-12-30): roster rows, the player page, join requests, Approve's Place
   chips, the Night page (`RankMark`), My character and Home's greeting (their
   own, `HomeToday.rank`). A Freelancer has none unless they hold a mapped

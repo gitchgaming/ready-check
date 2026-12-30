@@ -3,7 +3,7 @@ import { text } from "../text.js";
 /**
  * A person's rank badge (UX's "Rank badges", locked by the owner 2026-12-30):
  * Guild Leader (gold crown), Officer (slate pip), Raider (fuchsia chevrons)
- * and Trial (teal sprout, dashed edge, so it never reads as Healers' green).
+ * and Trial (teal sprout; the sprout, not the colour, tells it from Healers' green).
  * Leaders and officers count as Raiders: their badge replaces Raider's.
  */
 export type Rank = "GUILD_LEADER" | "OFFICER" | "RAIDER" | "TRIAL";
@@ -19,7 +19,7 @@ export const RANK_STYLE: Record<Rank, { box: string; words: string }> = {
   GUILD_LEADER: { box: "border border-[#854d0e] bg-[#2e2306] text-[#fde047]", words: "text-[#fde047]" },
   OFFICER: { box: "border border-[#475569] bg-[#1e2530] text-[#cbd5e1]", words: "text-[#cbd5e1]" },
   RAIDER: { box: "border border-[#86198f] bg-[#34103a] text-[#f0abfc]", words: "text-[#f0abfc]" },
-  TRIAL: { box: "border border-dashed border-[#115e59] bg-[#0b2b29] text-[#5eead4]", words: "text-[#5eead4]" },
+  TRIAL: { box: "border border-[#115e59] bg-[#0b2b29] text-[#5eead4]", words: "text-[#5eead4]" },
 };
 
 /** The badge a team place shows: a leader's or officer's replaces Raider's (a Trial stays a Trial). */

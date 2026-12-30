@@ -114,6 +114,7 @@ export function PersonLine({ person, data, expects, onSettle, q, out }: { person
             <Highlight words={nameOf(person)} q={q} />
           </span>
           <RankMark rank={rankOf(person.type, person.lead)} />
+          {person.me && <span className="ml-1.5 shrink-0 rounded-full border border-indigo-400/60 px-1.5 text-[11px] leading-4 font-semibold text-indigo-200">{N.you}</span>}
         </span>
         <span className="truncate text-xs text-muted" title={title ?? specClass(person)}>
           {state && <span className={off ? "text-zinc-300" : "text-amber-300"}>{state}</span>}

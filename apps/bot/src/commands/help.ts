@@ -28,7 +28,6 @@ export const HELP_TEXT = {
   site: "-# Everything works right here in Discord, no sign-in needed.",
   theSchedule: "the schedule channel",
   openSite: "Open the site",
-  privacy: "Privacy",
 } as const;
 
 export const data = new SlashCommandBuilder().setName("help").setDescription("How Ready Check works, and its commands");
@@ -50,14 +49,10 @@ export function helpReply(where: string, raiders: boolean, site = frontPage()) {
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent([HELP_TEXT.title, HELP_TEXT.nights(where), HELP_TEXT.ahead, HELP_TEXT.offNights, HELP_TEXT.character, HELP_TEXT.site].join("\n")),
     );
-  if (site)
-    box.addActionRowComponents(
-      new ActionRowBuilder<ButtonBuilder>().addComponents(
-        // Open the site only once raiders can sign in there (the coordinator, 2026-12-30); Privacy always.
-        ...(raiders ? [new ButtonBuilder().setURL(site).setLabel(HELP_TEXT.openSite).setStyle(ButtonStyle.Link)] : []),
-        new ButtonBuilder().setURL(`${site}privacy`).setLabel(HELP_TEXT.privacy).setStyle(ButtonStyle.Link),
-      ),
-    );
+  // Open the site only once raiders can sign in there (the coordinator, 2026-12-30). No Privacy button
+  // (owner, 2026-12-30): the policy is on the Ask to join post, where people first give their details, and the site.
+  if (site && raiders)
+    box.addActionRowComponents(new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setURL(site).setLabel(HELP_TEXT.openSite).setStyle(ButtonStyle.Link)));
   return { flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral, components: [box], allowedMentions: { parse: [] as [] } };
 }
 
