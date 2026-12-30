@@ -1364,7 +1364,7 @@ export const text = {
     changeSpecs: "Change specs",
     rename: "Rename",
     done: "Done",
-    specHint: "Officers see a change on the roster and in lineups straight away. Your class can't change while you're on a roster.",
+    specHint: "Officers see a change on the roster straight away. Your class can't change while you're on a roster.",
     specChip: (spec: string, role: string) => `${spec} (${role})`,
     mainSaved: (spec: string) => `MS is now ${spec}`,
     offSaved: (spec: string | null) => (spec ? `OS is now ${spec}` : "OS cleared"),

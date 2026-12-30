@@ -60,7 +60,7 @@ export const CHAR_TEXT = {
   osPick: "OS",
   none: "None",
   noOff: "No off-spec",
-  saved: "-# Saved. Officers see it on the roster and in lineups straight away.",
+  saved: "-# Saved. Officers see it on the roster straight away.",
   renamed: (name: string) => `Saved. Your character is now **${name}**.`,
   formTitle: "Rename your character",
   first: "First name",
