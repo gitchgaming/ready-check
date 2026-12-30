@@ -33,6 +33,7 @@ import {
   type ScheduleData,
   type Sent,
   type Settle,
+  type UndoCall,
 } from "./api.js";
 import { AddRaidDialog, type AddStart } from "./AddRaid.js";
 import { CalendarWeeks, Legend } from "./Calendar.js";
@@ -169,9 +170,25 @@ function TeamSchedule({ guildId, teamId, control }: { guildId: string; teamId: s
   const tab = search.tab ?? "coming";
   const view = search.view ?? "list";
   const refresh = () => queries.invalidateQueries({ queryKey: key });
-  const settle = async (sent: Sent, done: string) => {
+  // A change's toast; a cancel's comes with Undo, which restores it.
+  const settle = async (sent: Sent, done: string, undo?: UndoCall) => {
     const code = refusedCode(sent);
-    setToast(code ? { words: S.refusal(code), tone: "problem" } : { words: done, tone: "done" });
+    setToast(
+      code
+        ? { words: S.refusal(code), tone: "problem" }
+        : {
+            words: done,
+            tone: "done",
+            ...(undo
+              ? {
+                  undo: () => {
+                    setToast(undefined);
+                    void undo().then(refresh);
+                  },
+                }
+              : {}),
+          },
+    );
     await refresh();
   };
   const finish = async (words: string) => {
@@ -313,7 +330,7 @@ function NightCard({ data, night, weekStart, onOpen, onSettle }: { data: Schedul
           ...(off
             ? [{ label: S.menu.editOffNight, onPick: () => onOpen({ kind: "change", night, weekStart }) }]
             : [{ label: S.menu.addToNight, onPick: () => onOpen({ kind: "add", start: { kind: "MANDATORY", date: localDate(night.startsAt, zone) } }) }]),
-          { label: S.menu.cancelNight, onPick: () => void nightStateCall(night.id, "cancel").then((r) => onSettle(r, S.done.cancelled)) },
+          { label: S.menu.cancelNight, onPick: () => void nightStateCall(night.id, "cancel").then((r) => onSettle(r, S.done.cancelled, () => nightStateCall(night.id, "restore"))) },
           ...(off && data.can.removeOffNight ? [{ label: S.menu.removeOffNight, danger: true, onPick: () => void removeNightCall(night.id).then((r) => onSettle(r, S.done.removed)) }] : []),
         ];
   // The spec's night card: the night's day and time is the link to it, its tags and menu beside it, then its raids.
@@ -368,7 +385,7 @@ function RaidRow({
       : raid.cancelled
         ? [{ label: S.menu.restoreRaid, onPick: restore }]
         : [
-            { label: S.menu.cancelRaid, onPick: () => void raidStateCall(raid.id, "cancel").then((r) => onSettle(r, S.done.cancelled)) },
+            { label: S.menu.cancelRaid, onPick: () => void raidStateCall(raid.id, "cancel").then((r) => onSettle(r, S.done.cancelled, () => raidStateCall(raid.id, "restore"))) },
             ...(!raid.weekly && data.can.removeOffNight
               ? [{ label: off ? S.menu.removeRaid : S.menu.removeOneOff, danger: true, onPick: () => void removeRaidCall(raid.id).then((r) => onSettle(r, S.done.removed)) }]
               : []),

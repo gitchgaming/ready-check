@@ -78,7 +78,9 @@ export const getNight = (nightId: string) => fetchApiOrMissing<NightData>(`/api/
 export type NewRaid = { kind: NightKind; date: string; hour: number; minute: number; lengthMinutes: number; instance: string; title?: string };
 export type Sent = ChangeResult<unknown>;
 /** Says how a change went (a toast), then refetches. */
-export type Settle = (sent: Sent, done: string) => Promise<void>;
+/** What an Undo calls: the change that puts it back. */
+export type UndoCall = () => Promise<unknown>;
+export type Settle = (sent: Sent, done: string, undo?: UndoCall) => Promise<void>;
 
 export const addRaidCall = (teamId: string, raid: NewRaid): Promise<Sent> => sendApi("POST", `/api/teams/${teamId}/raids`, raid);
 export const moveNightCall = (nightId: string, to: { date: string; hour: number; minute: number; lengthMinutes: number }): Promise<Sent> =>

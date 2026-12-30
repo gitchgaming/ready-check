@@ -25,6 +25,7 @@ import {
   type NightPerson,
   type Sent,
   type Settle,
+  type UndoCall,
   type SpecRole,
 } from "./api.js";
 import { ChangeNightDialog } from "./Changes.js";
@@ -110,9 +111,25 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
   const off = n.kind === "OFF_NIGHT";
   const live = !n.started;
   const refresh = () => queries.invalidateQueries({ queryKey: key });
-  const settle = async (sent: Sent, done: string) => {
+  // A change's toast; a cancel's comes with Undo, which restores it.
+  const settle = async (sent: Sent, done: string, undo?: UndoCall) => {
     const code = refusedCode(sent);
-    setToast(code ? { words: S.refusal(code), tone: "problem" } : { words: done, tone: "done" });
+    setToast(
+      code
+        ? { words: S.refusal(code), tone: "problem" }
+        : {
+            words: done,
+            tone: "done",
+            ...(undo
+              ? {
+                  undo: () => {
+                    setToast(undefined);
+                    void undo().then(refresh);
+                  },
+                }
+              : {}),
+          },
+    );
     await refresh();
   };
   const finish = async (words: string) => {
@@ -133,7 +150,7 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
     : n.cancelled
       ? [{ label: N.restoreNight, onPick: () => void nightStateCall(n.id, "restore").then((r) => settle(r, N.done.restored)) }]
       : [
-          { label: N.cancelNight, onPick: () => void nightStateCall(n.id, "cancel").then((r) => settle(r, N.done.cancelled)) },
+          { label: N.cancelNight, onPick: () => void nightStateCall(n.id, "cancel").then((r) => settle(r, N.done.cancelled, () => nightStateCall(n.id, "restore"))) },
           ...(off && data.can.removeOffNight ? [{ label: N.removeOffNight, danger: true, onPick: () => void removeNightCall(n.id).then((r) => settle(r, N.done.removed)) }] : []),
         ];
   const title = `${dayOf(n.startsAt, zone)}`;
@@ -196,18 +213,30 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
                   : raid.cancelled
                     ? [{ label: N.restoreRaid, onPick: () => void raidStateCall(raid.id, "restore").then((r) => settle(r, N.done.restored)) }]
                     : [
-                        { label: N.cancelRaid, onPick: () => void raidStateCall(raid.id, "cancel").then((r) => settle(r, N.done.cancelled)) },
+                        { label: N.cancelRaid, onPick: () => void raidStateCall(raid.id, "cancel").then((r) => settle(r, N.done.cancelled, () => raidStateCall(raid.id, "restore"))) },
                       ];
               return (
-                <article key={raid.id} aria-label={raidLabel(raid)} className={`flex items-center gap-3 rounded-xl border border-line bg-surface px-3 py-2.5 ${raid.cancelled ? "opacity-60" : ""}`}>
-                  <RaidTile raid={raid} />
-                  <div className="flex min-w-0 flex-1 flex-col">
+                <article key={raid.id} aria-label={raidLabel(raid)} className="flex items-center gap-3 rounded-xl border border-line bg-surface px-3 py-2.5">
+                  {/* As on Schedule: a cancelled raid is dimmed, with Restore on its row, not dimmed. */}
+                  <span className={raid.cancelled ? "opacity-60" : ""}>
+                    <RaidTile raid={raid} />
+                  </span>
+                  <div className={`flex min-w-0 flex-1 flex-col ${raid.cancelled ? "opacity-60" : ""}`}>
                     <span className={`font-semibold ${raid.cancelled ? "line-through" : ""}`}>
                       {raidTitle(raid)}
                       <span className="sr-only"> ({raid.size})</span>
                     </span>
                     <span className="text-[13px] text-muted">{raid.cancelled ? S.raidSub(raid.size, true) : N.raidPlayers(raid.size)}</span>
                   </div>
+                  {raid.cancelled && manage && !n.cancelled && (
+                    <button
+                      type="button"
+                      className="inline-flex min-h-11 shrink-0 items-center rounded-lg border border-line-strong px-3 text-sm whitespace-nowrap hover:bg-zinc-800"
+                      onClick={() => void raidStateCall(raid.id, "restore").then((r) => settle(r, N.done.restored))}
+                    >
+                      {S.restore}
+                    </button>
+                  )}
                   <Menu label={N.raidMenu(raidLabel(raid))} items={items} />
                 </article>
               );

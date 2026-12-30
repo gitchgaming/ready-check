@@ -951,7 +951,7 @@ export const text = {
         case "other_kind":
           return "Raid nights and off-night raids don't mix. Move an off-night raid by changing its night's day or time.";
         case "overlap":
-          return "There's already a raid night then. Move its raids one at a time instead.";
+          return "There's already a raid night then. Pick another day or time.";
         case "started":
           return "That night has already started, so it can't change.";
         case "other_week":
