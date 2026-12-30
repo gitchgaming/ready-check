@@ -34,8 +34,19 @@ export function Tag({ tone, children }: { tone: "off" | "muted" | "warn"; childr
   return <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${cls}`}>{children}</span>;
 }
 
+/** A raid's name beside its size tile, which already says the size: "Main group: Barrow Deeps". */
+export const raidTitle = (r: Pick<PageRaid, "name" | "kind" | "title">) => (r.title ? `${r.title}: ${r.kind}` : r.name);
+
+/** A night's raids in a few words: "2 × Barrow Deeps · Onyxia's Lair". */
+export function raidsSummary(raids: Pick<PageRaid, "kind" | "cancelled">[]): string {
+  const counts = new Map<string, number>();
+  for (const r of raids) if (!r.cancelled) counts.set(r.kind, (counts.get(r.kind) ?? 0) + 1);
+  return [...counts].map(([kind, n]) => (n > 1 ? `${n} × ${kind}` : kind)).join(" · ");
+}
+
 /** A raid's name, with its title first when it has one ("Main group: Barrow Deeps (10)"). */
-export const raidLabel = (r: Pick<PageRaid, "name" | "title" | "size">) => (r.title ? `${r.title}: ${r.name} (${r.size})` : `${r.name} (${r.size})`);
+// A titled raid's name is its title, and its kind the raid ("Barrow Deeps").
+export const raidLabel = (r: Pick<PageRaid, "name" | "kind" | "title" | "size">) => `${raidTitle(r)} (${r.size})`;
 
 export type Toast = { words: string; tone: "done" | "problem"; undo?: () => void };
 

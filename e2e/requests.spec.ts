@@ -7,9 +7,9 @@ test("the menu shows Requests with its count, and opens the queue oldest first",
   await reset(request, baseURL!);
   await signInAs(page, "officer");
   await (await menuLink(page, "Requests (6)")).click();
-  await expect(page.getByRole("heading", { name: "6 waiting to join", level: 3 })).toBeVisible();
+  await expect(page.getByText("6 people are waiting, oldest first.")).toBeVisible();
   await expect(requestItems(page)).toHaveCount(6);
-  await expect((await openRequest(page)).getByText(/^Asked /)).toBeVisible();
+  await expect((await openRequest(page)).getByText(/^asked /)).toBeVisible();
 });
 
 test("the owner, who isn't an officer, has no Requests in the menu", async ({ page, request, baseURL }) => {
@@ -34,7 +34,7 @@ test("approve onto Main Raid as a Trial: the line takes focus, and the roster ga
   const line = page.getByText(new RegExp(`^${name} approved as Trial on Main Raid, review .+\\. We'll let them know\\.$`));
   await expect(line).toBeVisible();
   await expect(line).toBeFocused();
-  await expect(page.getByRole("heading", { name: "5 waiting to join", level: 3 })).toBeVisible();
+  await expect(page.getByText("5 people are waiting, oldest first.")).toBeVisible();
   await expect(line).toBeVisible();
   await (await menuLink(page, "Roster")).click();
   await expect(tile(page, "Trials")).toHaveAccessibleName("6 Trials");
@@ -146,7 +146,7 @@ test("decline with a reason and Straight away; the count drops", async ({ page, 
   await card.getByRole("radio", { name: "Straight away" }).check();
   await card.getByRole("group", { name: /^Decline / }).getByRole("button", { name: /^Decline / }).click();
   await expect(page.getByText(`${name} declined. They can ask again straight away. We'll let them know.`)).toBeVisible();
-  await expect(page.getByRole("heading", { name: "5 waiting to join", level: 3 })).toBeVisible();
+  await expect(page.getByText("5 people are waiting, oldest first.")).toBeVisible();
   await expect(await menuLink(page, "Requests (5)")).toBeVisible({ timeout: 4000 });
 });
 
@@ -187,7 +187,7 @@ test("decided elsewhere: an open panel keeps what's typed and says who; a closed
   await first.getByRole("button", { name: /^Decline / }).click();
   await first.getByLabel("Reason").fill("Still here");
   await discord(request, baseURL!, { op: "declineOldest" });
-  await expect(page.getByRole("heading", { name: "5 waiting to join", level: 3 })).toBeVisible({ timeout: 4000 });
+  await expect(page.getByText("5 people are waiting, oldest first.")).toBeVisible({ timeout: 4000 });
   await expect(first.getByLabel("Reason")).toHaveValue("Still here");
   await first.getByRole("group", { name: /^Decline / }).getByRole("button", { name: /^Decline / }).click();
   await expect(first.getByText("Lara Leader already declined them.")).toBeVisible();
@@ -211,7 +211,7 @@ test("asked again while a panel is open: submitting says it was replaced, and de
   await expect(first.getByText("That request was replaced by a newer one.")).toBeVisible();
   await first.getByRole("button", { name: "Close" }).click();
   // Still waiting, now as their new request.
-  await expect(page.getByRole("heading", { name: "6 waiting to join", level: 3 })).toBeVisible();
+  await expect(page.getByText("6 people are waiting, oldest first.")).toBeVisible();
   await backToList(page);
   await expect(requestItems(page)).toHaveCount(6);
 });
@@ -220,7 +220,7 @@ test("request times name the time zone", async ({ page, request, baseURL }) => {
   await reset(request, baseURL!);
   await signInAs(page, "officer", "/requests");
   // The world's guild is in America/Chicago.
-  await expect((await openRequest(page)).locator("time")).toHaveText(/\bC[SD]T$/);
+  await expect((await openRequest(page)).locator("time")).toHaveAttribute("title", /\bC[SD]T$/);
 });
 
 test("with two teams a Trial starts on Decide later, and the line says what that means", async ({ page, request, baseURL }) => {

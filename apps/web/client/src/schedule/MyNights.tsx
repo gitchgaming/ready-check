@@ -4,7 +4,7 @@ import { PAGES } from "../pages.js";
 import { text } from "../text.js";
 import type { Saving } from "../me/api.js";
 import { dayOf, mineCall, type PageNight } from "./api.js";
-import { Range, Tag, raidLabel } from "./parts.js";
+import { Range, Tag, raidsSummary } from "./parts.js";
 
 // Someone's own coming nights as rows, each with their state: In or Called
 // out on a raid night, Signed up or not on an off-night raid. My character's
@@ -33,22 +33,21 @@ export function MyNightRow({ night, zone, onToggle }: { night: PageNight; zone: 
   const off = night.kind === "OFF_NIGHT";
   const mine = night.mine ?? { out: false, signedUp: false };
   const state = off ? (mine.signedUp ? M.states.up : M.states.notUp) : mine.out ? M.states.out : M.states.in;
-  const tone = off ? (mine.signedUp ? "text-green-300" : "text-muted") : mine.out ? "text-amber-200" : "text-green-300";
+  const tone = off ? (mine.signedUp ? "text-indigo-300" : "text-muted") : mine.out ? "text-amber-300" : "text-green-300";
   const action = off ? (mine.signedUp ? N.mine.cancelSignUp : N.mine.signUp) : mine.out ? N.mine.imIn : N.mine.callOut;
   const canChange = !night.cancelled && !night.started && night.raids.length > 0;
   return (
-    <li className="flex flex-wrap items-center gap-3 border-t border-line py-3 first:border-t-0">
-      <div className="flex min-w-0 grow flex-col gap-0.5">
-        <Link to={PAGES.night} search={{ id: night.id }} className="font-semibold text-zinc-100 underline-offset-4 hover:underline">
-          {dayOf(night.startsAt, zone)} · <Range startsAt={night.startsAt} endsAt={night.endsAt} zone={zone} />
+    <li className="flex flex-wrap items-center gap-3 border-t border-line py-2.5 first:border-t-0">
+      <div className="flex min-w-0 grow flex-col">
+        <Link to={PAGES.night} search={{ id: night.id }} className="font-medium text-zinc-100 underline-offset-4 hover:underline">
+          {dayOf(night.startsAt, zone, "short")} · <Range startsAt={night.startsAt} endsAt={night.endsAt} zone={zone} />
         </Link>
-        <span className="flex flex-wrap items-center gap-2 text-sm text-muted">
-          {off && <Tag tone="off">{S.offNightTag}</Tag>}
+        <span className="flex flex-wrap items-center gap-2 text-[13px] text-muted">
           {night.cancelled && <Tag tone="warn">{S.cancelledTag}</Tag>}
-          <span>{night.raids.length ? night.raids.map(raidLabel).join(" · ") : M.noRaids}</span>
+          <span>{[night.raids.length ? raidsSummary(night.raids) || M.noRaids : M.noRaids, off ? M.offNightOptIn : ""].filter(Boolean).join(" · ")}</span>
         </span>
       </div>
-      <span className={`text-sm font-semibold ${tone}`}>{state}</span>
+      <span className={`text-[13px] font-semibold ${tone}`}>{state}</span>
       {canChange && onToggle && (
         <button type="button" className={`${secondaryClass} min-h-11`} onClick={() => onToggle(night)}>
           {action}

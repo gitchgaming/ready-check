@@ -30,9 +30,9 @@ export function Layout({ children }: { children: ReactNode }) {
   return (
     <main className="flex min-h-dvh items-center justify-center px-5 py-12">
       <div className="flex w-full max-w-[440px] flex-col gap-5 rounded-2xl border border-line bg-surface p-6 sm:p-8">
-        <header className="flex items-center gap-3">
-          <img src="/icon.svg" alt="" width={40} height={40} className="rounded-lg" />
-          <h1 className="text-2xl font-bold">{text.appName}</h1>
+        <header className="flex flex-col items-start gap-3">
+          <BrandCheck size={40} />
+          <h1 className="text-[28px] leading-tight font-bold">{text.appName}</h1>
         </header>
         {children}
       </div>
@@ -46,6 +46,8 @@ export const buttonClass = `${buttonBase} min-h-12 bg-accent text-white hover:bg
 export const secondaryClass = `${buttonBase} border border-line-strong text-zinc-100 hover:bg-zinc-800`;
 export const ghostClass = `${buttonBase} text-indigo-200 hover:bg-zinc-800`;
 export const dangerClass = `${buttonBase} bg-red-600 text-white hover:bg-red-500`;
+/** An outlined red button that opens a confirm (Remove from guild). */
+export const dangerOutlineClass = `${buttonBase} border border-red-900 text-red-300 hover:bg-red-950`;
 
 export function Home() {
   return <Gate open={(person, control) => <OfficerHome person={person} busy={control.busy} onSignedOut={control.signedOut} onClosed={control.reload} />} />;
@@ -60,13 +62,13 @@ export type GateControl = { busy: BusyControl; signedOut: () => void; reload: ()
  */
 export function Gate({
   open,
-  wide = false,
+  narrow = false,
   focus = false,
   bare = false,
 }: {
   open: (person: Person, control: GateControl) => ReactNode;
-  /** A list page, up to 1040 px wide; forms stay at 640 px. */
-  wide?: boolean;
+  /** Settings and My character: up to 880 px wide; every other page 1040 px (the spec's column). */
+  narrow?: boolean;
   /** A focused flow (the setup wizard): no side menu or tab bar. */
   focus?: boolean;
   /** The page draws its own frame (the setup wizard's header, stepper and footer). */
@@ -126,7 +128,7 @@ export function Gate({
   if (session.status === "open" && bare) return <>{content}</>;
   if (session.status === "open")
     return (
-      <Shell person={session.person} pages={session.pages} waiting={session.waiting} pill={session.pill} wide={wide} focus={focus}>
+      <Shell person={session.person} pages={session.pages} waiting={session.waiting} pill={session.pill} narrow={narrow} focus={focus}>
         {content}
       </Shell>
     );
@@ -164,7 +166,7 @@ function SessionView({
     case "signedOut":
       return (
         <>
-          <p className="text-lg text-zinc-300">{text.tagline}</p>
+          <p className="-mt-2 text-muted">{text.tagline}</p>
           {session.ended && (
             <p className="text-zinc-300" role="status">
               {text.ended}
@@ -173,7 +175,12 @@ function SessionView({
           <a className={buttonClass} href={signInHref(currentPath())}>
             {text.signIn}
           </a>
-          <p className="text-sm text-muted">{text.closedRebuilding}</p>
+          <p className="text-sm text-muted">
+            {text.onlyName}{" "}
+            <a href={PAGES.privacy} className="text-indigo-300 underline">
+              {text.privacyLink}
+            </a>
+          </p>
         </>
       );
     case "closed":
@@ -453,9 +460,9 @@ function sectionOf(path: string): MenuPage | undefined {
 }
 
 /** The brand check (the design spec's top bar): a green ring with a check, beside "Ready Check". */
-export function BrandCheck() {
+export function BrandCheck({ size = 28 }: { size?: number }) {
   return (
-    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
+    <svg width={size} height={size} viewBox="0 0 28 28" aria-hidden="true">
       <circle cx="14" cy="14" r="12" fill="none" stroke="#22c55e" strokeWidth="3" />
       <path d="M8.5 14.5l3.5 3.5 7.5-8" fill="none" stroke="#f4f4f5" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
@@ -497,7 +504,7 @@ function Shell({
   pages,
   waiting: first = 0,
   pill = null,
-  wide,
+  narrow,
   focus,
   children,
 }: {
@@ -505,7 +512,7 @@ function Shell({
   pages: MenuPage[];
   waiting?: number;
   pill?: string | null;
-  wide: boolean;
+  narrow: boolean;
   focus: boolean;
   children: ReactNode;
 }) {
@@ -558,7 +565,7 @@ function Shell({
             </ul>
           </nav>
         )}
-        <main className={`mx-auto flex w-full min-w-0 flex-col gap-6 px-5 pt-6 lg:px-10 lg:pt-12 ${menu ? "pb-28 lg:pb-12" : "pb-12"} ${wide || focus ? "max-w-[1040px]" : "max-w-[640px]"}`}>
+        <main className={`mx-auto flex w-full min-w-0 flex-col gap-6 px-4 pt-6 lg:px-10 lg:pt-10 ${menu ? "pb-28 lg:pb-14" : "pb-14"} ${narrow ? "max-w-[880px]" : "max-w-[1040px]"}`}>
           {children}
         </main>
       </div>
@@ -674,13 +681,16 @@ function Account({ name }: { name: string }) {
         onClick={() => setOpen((o) => !o)}
         className="flex min-h-11 max-w-48 items-center gap-2 rounded-[10px] px-2 font-medium hover:bg-zinc-900 sm:max-w-64"
       >
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent-soft text-sm font-semibold text-indigo-200" aria-hidden="true">
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-800 text-sm font-bold text-white" aria-hidden="true">
           {[...name][0]?.toUpperCase()}
         </span>
-        <span className="truncate">
+        <span className="truncate text-sm">
           <span className="sr-only">{text.account} </span>
           {name}
         </span>
+        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" className="shrink-0">
+          <path d="M3 4.5l3 3 3-3" fill="none" stroke="#a1a1aa" strokeWidth="1.6" strokeLinecap="round" />
+        </svg>
       </button>
       {open && (
         <div className="absolute right-0 z-30 mt-2 flex w-72 flex-col gap-3 rounded-xl border border-line bg-surface p-4 shadow-xl">

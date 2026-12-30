@@ -201,3 +201,12 @@ export function refusedCode(result: Sent): string | undefined {
   if (result.status === "notFound") return "not_found";
   return result.status;
 }
+
+/** "in a day", "in 3 hours", from now. */
+export function fromNow(iso: string): string {
+  const minutes = (new Date(iso).getTime() - Date.now()) / 60_000;
+  const words = new Intl.RelativeTimeFormat("en-US", { numeric: "auto" });
+  if (Math.abs(minutes) < 60) return words.format(Math.round(minutes), "minute");
+  if (Math.abs(minutes) < 24 * 60) return words.format(Math.round(minutes / 60), "hour");
+  return words.format(Math.round(minutes / (24 * 60)), "day");
+}

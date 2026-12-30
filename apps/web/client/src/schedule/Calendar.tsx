@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { ghostClass } from "../App.js";
+import { buttonClass, ghostClass } from "../App.js";
 import { PAGES } from "../pages.js";
 import { text } from "../text.js";
 import { clockOf, dateLabel, localDate, shortDate, weekdayOf, zoneName, type PageNight, type ScheduleData } from "./api.js";
 import { weekDaysOf } from "./Changes.js";
-import { RaidTile, Range, sizeTile, Tag } from "./parts.js";
+import { Range, raidTitle, sizeTile, Tag } from "./parts.js";
 
 // The Schedule's calendar: each lockout week as a row of its 7 days,
 // Tuesday to Monday. From 1024 px a day with raids is a wide column (never
@@ -21,6 +21,7 @@ const S = text.schedule;
 const C = S.calendar;
 
 const dayNumber = (date: string) => Number(date.slice(8, 10));
+const monthDay = (date: string) => new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", day: "numeric" }).format(new Date(`${date}T12:00:00Z`));
 const shortDay = (date: string) => new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "short" }).format(new Date(`${date}T12:00:00Z`));
 const RAID_DAY = 150;
 const EMPTY_DAY = 56;
@@ -68,7 +69,8 @@ export function Legend() {
 export function CalendarWeeks({ data, onAdd }: { data: ScheduleData; onAdd: (date: string) => void }) {
   const zone = data.timezone;
   const today = localDate(new Date().toISOString(), zone);
-  const heading = (weekStart: string) => S.weekHeading(shortDate(weekStart, zone), `${weekdayOf(weekStart, zone)} ${clockOf(weekStart, zone)} ${zoneName(zone)}`);
+  const reset = (weekStart: string) => `${weekdayOf(weekStart, zone)} ${clockOf(weekStart, zone)} ${zoneName(zone)}`;
+  const heading = (weekStart: string) => S.weekHeading(shortDate(weekStart, zone), reset(weekStart));
   const weeks = data.weeks.map((week) => ({
     weekStart: week.weekStart,
     days: weekDaysOf(week.weekStart, zone).map((date) => ({ date, nights: week.nights.filter((n) => localDate(n.startsAt, zone) === date) })),
@@ -79,9 +81,11 @@ export function CalendarWeeks({ data, onAdd }: { data: ScheduleData; onAdd: (dat
     <div ref={ref} className="flex flex-col gap-6" data-calendar={busy ? "tiles" : "columns"}>
       {weeks.map(({ weekStart, days }) => (
         <section key={weekStart} aria-label={heading(weekStart)} className="flex flex-col gap-2">
-          <h3 className="text-sm font-semibold uppercase tracking-wide text-muted">{heading(weekStart)}</h3>
+          <h3 className="text-[15px] font-semibold">
+            {S.weekTitle(shortDate(weekStart, zone))} <span className="font-normal text-muted">{S.weekResets(reset(weekStart))}</span>
+          </h3>
           {!busy && (
-            <ol className="hidden gap-2 lg:flex">
+            <ol className="hidden gap-1.5 lg:flex">
               {days.map((d) => (
                 <DesktopDay key={d.date} data={data} date={d.date} nights={d.nights} today={d.date === today} past={d.date.localeCompare(today) < 0} onAdd={onAdd} />
               ))}
@@ -96,67 +100,71 @@ export function CalendarWeeks({ data, onAdd }: { data: ScheduleData; onAdd: (dat
 
 function DesktopDay({ data, date, nights, today, past, onAdd }: { data: ScheduleData; date: string; nights: PageNight[]; today: boolean; past: boolean; onAdd: (date: string) => void }) {
   const add = data.can.manage && !past;
-  const ring = today ? "border-indigo-400" : "border-line";
-  if (nights.length === 0)
-    return (
-      <li className={`flex min-h-40 min-w-14 flex-[1_1_0%] flex-col items-center gap-2 rounded-xl border border-dashed p-2 ${ring}`}>
-        <span className="text-center text-xs text-muted">
-          {shortDay(date)}
-          <br />
-          {dayNumber(date)}
-        </span>
-        {add && (
-          <button type="button" onClick={() => onAdd(date)} aria-label={C.addOn(dateLabel(date))} className="flex min-h-11 w-full flex-1 items-center justify-center rounded-lg text-2xl text-muted hover:bg-zinc-800">
-            <span aria-hidden="true">+</span>
-          </button>
-        )}
-      </li>
-    );
+  const empty = nights.length === 0;
+  // The spec's day: today has a solid indigo border; an empty day is darker, with a dashed + filling it.
+  const ring = today ? "border-[1.5px] border-indigo-600" : "border border-line";
   return (
-    <li className={`flex min-w-[150px] flex-[3_1_0%] flex-col gap-2 rounded-xl border p-2 ${ring}`}>
-      <div className="flex items-center justify-between gap-1">
-        <span className="text-sm font-semibold">
-          {`${shortDay(date)} ${dayNumber(date)}`}
-          {today && <span className="ml-2 text-xs font-medium text-indigo-300">{C.today}</span>}
+    <li className={`flex min-h-[196px] flex-col gap-1.5 rounded-xl p-2 ${ring} ${empty ? "min-w-14 flex-[1_1_0%] bg-[#0f0f12]" : "min-w-[150px] flex-[3_1_0%] bg-surface"}`}>
+      <div className="flex min-h-6 items-center gap-1">
+        <span className="flex min-w-0 grow flex-wrap items-baseline gap-x-1 text-xs">
+          <span className={`font-semibold whitespace-nowrap ${today ? "text-indigo-300" : "text-zinc-300"}`}>{today ? C.today : shortDay(date)}</span>
+          <span className="whitespace-nowrap text-muted">{monthDay(date)}</span>
         </span>
-        {add && (
-          <button type="button" onClick={() => onAdd(date)} aria-label={C.addOn(dateLabel(date))} className="inline-flex size-11 items-center justify-center rounded-md text-lg text-muted hover:bg-zinc-800">
-            <span aria-hidden="true">+</span>
+        {add && !empty && (
+          <button type="button" onClick={() => onAdd(date)} aria-label={C.addOn(dateLabel(date))} className="-m-2.5 inline-flex size-11 shrink-0 items-center justify-center">
+            <span aria-hidden="true" className="inline-flex size-6 items-center justify-center rounded-md border border-line-strong text-[15px] leading-none text-muted hover:bg-zinc-800">
+              +
+            </span>
           </button>
         )}
       </div>
       {nights.map((n) => (
         <NightBlock key={n.id} data={data} night={n} />
       ))}
+      {empty && add && (
+        <button type="button" onClick={() => onAdd(date)} aria-label={C.addOn(dateLabel(date))} className="flex min-h-11 w-full grow items-center justify-center rounded-[9px] border border-dashed border-line text-xl text-zinc-600 hover:bg-zinc-900">
+          <span aria-hidden="true">+</span>
+        </button>
+      )}
     </li>
   );
 }
 
-/** A night's card in the calendar: its range, then a card per raid, its counts, and Open night. */
+/** A night's card in the calendar: its time (the link to the night), a chip per raid, its bar and count. */
 function NightBlock({ data, night }: { data: ScheduleData; night: PageNight }) {
   const off = night.kind === "OFF_NIGHT";
   const expects = !night.cancelled && night.raids.some((r) => !r.cancelled);
   return (
-    <div className={`flex flex-col gap-2 rounded-lg border p-2 ${off ? "border-accent-line bg-accent-soft" : "border-line bg-surface"} ${night.cancelled ? "opacity-75" : ""}`}>
-      <span className={`text-sm font-medium ${night.cancelled ? "text-muted line-through" : ""}`}>
-        <Range startsAt={night.startsAt} endsAt={night.endsAt} zone={data.timezone} />
-      </span>
-      {(off || night.cancelled) && <span className="flex flex-wrap gap-1">{night.cancelled ? <Tag tone="muted">{S.cancelledTag}</Tag> : <Tag tone="off">{S.offNightTag}</Tag>}</span>}
+    <div className={`flex min-w-0 flex-col gap-[5px] rounded-[9px] border p-2 ${off ? "border-accent-line bg-accent-soft" : "border-line-strong bg-[#1f1f23]"} ${night.cancelled ? "opacity-75" : ""}`}>
+      <Link to={PAGES.night} search={{ id: night.id }} className={`text-[13px] font-semibold hover:text-indigo-200 ${night.cancelled ? "text-muted line-through" : ""}`}>
+        <Range startsAt={night.startsAt} endsAt={night.endsAt} zone={data.timezone} withZone={false} />
+      </Link>
+      {night.cancelled && (
+        <span className="flex flex-wrap gap-1">
+          <Tag tone="muted">{S.cancelledTag}</Tag>
+        </span>
+      )}
       {night.raids.map((r) => (
-        <div key={r.id} className={`flex items-start gap-2 rounded-md border border-line bg-zinc-900 p-2 ${r.cancelled ? "text-muted line-through" : ""}`}>
-          <RaidTile raid={r} small />
-          <span className="min-w-0 break-words text-sm">{r.title ?? `${r.name} (${r.size})`}</span>
+        <div
+          key={r.id}
+          className={`flex min-w-0 items-center gap-1.5 rounded-[7px] border py-1 pr-1.5 pl-0.5 ${off ? "border-accent-line bg-[#262262]" : "border-line-strong bg-zinc-800"} ${r.cancelled ? "opacity-60" : ""}`}
+        >
+          <span aria-hidden="true" className={`inline-flex size-[22px] shrink-0 items-center justify-center rounded-md text-[10px] font-bold text-white ${sizeTile(r.size)}`}>
+            {r.size}
+          </span>
+          <span className={`truncate text-xs ${r.cancelled ? "line-through" : ""}`}>
+            {raidTitle(r)}
+            <span className="sr-only"> ({r.size})</span>
+          </span>
         </div>
       ))}
       {expects && (
         <>
           <CountBar night={night} />
-          <span className="text-xs text-zinc-300">{off ? S.signedUp(night.counts.signedUp) : S.counts(night.counts.in, night.counts.out)}</span>
+          <span className={`text-xs ${off ? "text-indigo-200" : "text-zinc-300"}`}>{off ? S.signedUp(night.counts.signedUp) : C.inOut(night.counts.in, night.counts.out)}</span>
         </>
       )}
-      <Link to={PAGES.night} search={{ id: night.id }} className={`${ghostClass} text-sm`}>
-        {S.openNight}
-      </Link>
+      {off && <span className="text-xs text-indigo-300">{C.offOptIn}</span>}
     </div>
   );
 }
@@ -220,7 +228,18 @@ function PhoneWeek({ data, days, today, onAdd, always }: { data: ScheduleData; d
       </fieldset>
       <div aria-live="polite" className="flex flex-col gap-2">
         <p className="font-medium">{dateLabel(day.date)}</p>
-        {day.nights.length === 0 ? <p className="text-sm text-muted">{C.nothing}</p> : day.nights.map((n) => <NightBlock key={n.id} data={data} night={n} />)}
+        {day.nights.length === 0 ? (
+          <p className="text-sm text-muted">{C.nothing}</p>
+        ) : (
+          day.nights.map((n) => (
+            <div key={n.id} className="flex flex-col gap-2">
+              <NightBlock data={data} night={n} />
+              <Link to={PAGES.night} search={{ id: n.id }} className={buttonClass}>
+                {S.openNight}
+              </Link>
+            </div>
+          ))
+        )}
         {data.can.manage && day.date.localeCompare(today) >= 0 && (
           <button type="button" className={ghostClass} onClick={() => onAdd(day.date)}>
             {C.addOnThisDay}

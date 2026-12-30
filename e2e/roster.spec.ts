@@ -9,7 +9,7 @@ test("the menu opens Roster on Main Raid, a team can be picked, and a reload kee
   await expect(menu.getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page");
   await menu.getByRole("link", { name: "Roster" }).click();
   await expect(menu.getByRole("link", { name: "Roster" })).toHaveAttribute("aria-current", "page");
-  await expect(page.getByRole("heading", { name: "Main Raid", level: 3 })).toBeVisible();
+  await expect(page.getByText("Main Raid", { exact: true }).first()).toBeVisible();
   await expect(tile(page, "Raiders")).toHaveAccessibleName("34 Raiders");
   await expect(tile(page, "Trials")).toHaveAccessibleName("5 Trials");
   await expect(page.getByText("Review due").first()).toBeVisible();
@@ -19,7 +19,7 @@ test("the menu opens Roster on Main Raid, a team can be picked, and a reload kee
   await expect(tile(page, "Raiders")).toHaveAccessibleName("8 Raiders");
   await expect(tile(page, "Trials")).toHaveAccessibleName("1 Trials");
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Alt Raid", level: 3 })).toBeVisible();
+  await expect(page.getByText("Alt Raid", { exact: true }).first()).toBeVisible();
 });
 
 test("a place added elsewhere shows by itself, without moving focus", async ({ page, request, baseURL }) => {
@@ -69,7 +69,7 @@ test("a team that isn't the guild's says so, with a link to the first team", asy
   await signInAs(page, "officer", `/roster?guild=${guildIds.main}&team=00000000-0000-4000-8000-000000000001`);
   await expect(page.locator("p", { hasText: "That team isn't here any more." })).toBeVisible();
   await page.getByRole("link", { name: "Open the guild's first team" }).click();
-  await expect(page.getByRole("heading", { name: "Main Raid", level: 3 })).toBeVisible();
+  await expect(page.getByText("Main Raid", { exact: true }).first()).toBeVisible();
 });
 
 test("the roster leads to the requests page when anyone is waiting", async ({ page, request, baseURL }) => {
@@ -77,7 +77,7 @@ test("the roster leads to the requests page when anyone is waiting", async ({ pa
   await signInAs(page, "officer", "/roster");
   await expect(page.getByText("6 waiting to join")).toBeVisible();
   await page.getByRole("link", { name: "Review requests" }).click();
-  await expect(page.getByRole("heading", { name: "6 waiting to join", level: 3 })).toBeVisible();
+  await expect(page.getByText("6 people are waiting, oldest first.")).toBeVisible();
 });
 
 // The spec's Roster: the tiles are filters, and pressing the picked one again goes back to Everyone.

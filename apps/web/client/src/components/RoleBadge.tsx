@@ -1,13 +1,14 @@
-// A role's badge (a shield, a hollow cross or a sword on its colour, with a
-// small grey off-spec badge), and each role's shades. The badge is
+// A role's badge (the spec's dark tile in its role's shade, with a shield, a
+// hollow cross or a sword outlined in its colour, and a small badge for the
+// off-spec in that role's shades), and each role's shades. The badge is
 // decorative: the role is always written beside it.
 
 export type SpecRole = "TANK" | "HEALER" | "DAMAGE";
 
-export const ROLE_STYLE: Record<SpecRole, { tile: string; row: string; divider: string; words: string }> = {
-  TANK: { tile: "bg-red-600", row: "bg-red-500/6", divider: "border-red-500/60 text-red-300", words: "text-red-300" },
-  HEALER: { tile: "bg-green-600", row: "bg-green-500/6", divider: "border-green-500/60 text-green-300", words: "text-green-300" },
-  DAMAGE: { tile: "bg-blue-600", row: "bg-blue-500/6", divider: "border-blue-500/60 text-blue-300", words: "text-blue-300" },
+export const ROLE_STYLE: Record<SpecRole, { row: string; divider: string; words: string; line: string }> = {
+  TANK: { row: "bg-red-500/6", divider: "border-red-500/60 text-red-300", words: "text-red-300", line: "bg-red-900" },
+  HEALER: { row: "bg-green-500/6", divider: "border-green-500/60 text-green-300", words: "text-green-300", line: "bg-green-800" },
+  DAMAGE: { row: "bg-blue-500/6", divider: "border-blue-500/60 text-blue-300", words: "text-blue-300", line: "bg-blue-800" },
 };
 
 /** A shield, a hollow cross or a sword: never a plain +, which reads as an add button. */
@@ -25,10 +26,10 @@ export const OS_STYLE: Record<SpecRole, { box: string }> = {
 };
 
 /** A full-size badge for an OS spec (My character, the player page): its role's OS colours. */
-export function OsBadge({ role }: { role: SpecRole }) {
+export function OsBadge({ role, small = false }: { role: SpecRole; small?: boolean }) {
   return (
-    <span aria-hidden="true" className={`inline-flex size-[34px] shrink-0 items-center justify-center rounded-lg border ${OS_STYLE[role].box}`}>
-      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round">
+    <span aria-hidden="true" className={`inline-flex shrink-0 items-center justify-center rounded-lg border ${small ? "size-[30px]" : "size-[34px]"} ${OS_STYLE[role].box}`}>
+      <svg viewBox="0 0 24 24" width={small ? 16 : 20} height={small ? 16 : 20} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round">
         <path d={ROLE_PATH[role]} />
       </svg>
     </span>
@@ -37,8 +38,8 @@ export function OsBadge({ role }: { role: SpecRole }) {
 
 export function RoleBadge({ role, off }: { role: SpecRole; off: SpecRole | null }) {
   return (
-    <span aria-hidden="true" className={`relative inline-flex size-[34px] shrink-0 items-center justify-center rounded-lg ${ROLE_STYLE[role].tile}`}>
-      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="white" strokeWidth="1.8" strokeLinejoin="round">
+    <span aria-hidden="true" className={`relative inline-flex size-[34px] shrink-0 items-center justify-center rounded-[9px] border ${OS_STYLE[role].box}`}>
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinejoin="round">
         <path d={ROLE_PATH[role]} />
       </svg>
       {off && (
@@ -52,3 +53,14 @@ export function RoleBadge({ role, off }: { role: SpecRole; off: SpecRole | null 
   );
 }
 
+
+/** A small role tile for the roster's Tanks, Healers and Damage filters: the role's shades, decorative. */
+export function RoleIcon({ role }: { role: SpecRole }) {
+  return (
+    <span aria-hidden="true" className={`inline-flex size-[22px] items-center justify-center rounded-md border ${OS_STYLE[role].box}`}>
+      <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
+        <path d={ROLE_PATH[role]} />
+      </svg>
+    </span>
+  );
+}

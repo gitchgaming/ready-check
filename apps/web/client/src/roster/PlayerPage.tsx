@@ -11,8 +11,8 @@ import { PAGES } from "../pages.js";
 import { sendApi } from "../session.js";
 import type { Saving } from "../me/api.js";
 import { text } from "../text.js";
-import { dayOf } from "../schedule/api.js";
-import { Range, Tag, raidLabel } from "../schedule/parts.js";
+import { MyNightRow } from "../schedule/MyNights.js";
+import { PageHeader } from "../components/PageHeader.js";
 import { changePlaceType, getPlayer, takeOff, type PlayerData, type PlayerSpec as Spec } from "./api.js";
 import { RemoveFromGuild, UndoLine, type LastChange } from "./Manage.js";
 
@@ -28,11 +28,14 @@ const M = text.manage;
 const N = text.night;
 
 const longDate = (iso: string, zone?: string) => new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", ...(zone ? { timeZone: zone } : {}) }).format(new Date(iso));
-const card = "flex flex-col rounded-xl border border-line bg-surface p-4";
+const card = "flex flex-col rounded-[14px] border border-line bg-surface p-4";
 const cardHead = "border-b border-line pb-3 text-[15px] font-semibold";
+const listCard = "flex flex-col rounded-[14px] border border-line bg-surface";
+const listHead = "border-b border-line px-4 py-3.5 text-[15px] font-semibold";
+const shortJoined = (iso: string, zone: string) => new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: zone }).format(new Date(iso));
 
 export function PlayerPage() {
-  return <Gate wide open={(_person, control) => <Player control={control} />} />;
+  return <Gate open={(_person, control) => <Player control={control} />} />;
 }
 
 function Player({ control }: { control: GateControl }) {
@@ -92,12 +95,18 @@ function Loaded({ data, back }: { data: PlayerData; back: ReactNode }) {
   const refetch = () => queries.invalidateQueries({ queryKey: ["player", data.teamMemberId] });
   return (
     <>
-      {back}
-      <header className="flex flex-col gap-1">
-        <p className="text-sm font-medium text-indigo-300">{P.eyebrow(data.team.name, place)}</p>
-        <h2 className={`text-2xl font-semibold ${classText(data.character?.class)}`}>{name}</h2>
-        <UpdatedJustNow guildId={data.guild.id} />
-      </header>
+      <PageHeader
+        above={back}
+        eyebrow={P.eyebrow(data.team.name, place)}
+        title={name}
+        titleClass={classText(data.character?.class)}
+        intro={
+          <>
+            {c?.main && <p>{text.me.roleSpec(R.className[c.class as keyof typeof R.className], c.main.spec)}</p>}
+            <UpdatedJustNow guildId={data.guild.id} />
+          </>
+        }
+      />
       {last && <UndoLine key={`${last.kind}-${last.at}`} guildId={data.guild.id} change={last} onDone={() => void refetch()} />}
       {data.ended ? (
         <p className="text-zinc-300">{P.ended}</p>
@@ -106,10 +115,10 @@ function Loaded({ data, back }: { data: PlayerData; back: ReactNode }) {
           <div className="flex min-w-0 flex-col gap-4 lg:flex-[7_1_0%]">
             <PlaceCard data={data} name={name} onChange={(ch) => (setLast(ch), void refetch())} />
             <NightsCard data={data} />
-            {data.attendance && <AttendanceCard data={data.attendance} zone={data.guild.timezone} />}
           </div>
           <div className="flex min-w-0 flex-col gap-4 lg:flex-[5_1_0%]">
             <CharacterCard data={data} />
+            {data.attendance && <AttendanceCard data={data.attendance} zone={data.guild.timezone} />}
             {data.can.note && <NoteCard data={data} onSaved={refetch} />}
             <LeaveCard data={data} name={name} onChange={(ch) => (setLast(ch), void refetch())} />
           </div>
@@ -154,81 +163,60 @@ function PlaceCard({ data, name, onChange }: { data: PlayerData; name: string; o
   );
 }
 
+/** The spec's Coming nights: their next four, with their state. */
 function NightsCard({ data }: { data: PlayerData }) {
   const zone = data.guild.timezone;
   return (
-    <section className={card} aria-label={P.nights}>
-      <h3 className={cardHead}>{P.nights}</h3>
+    <section className={listCard} aria-label={P.nights}>
+      <h3 className={listHead}>{P.nights}</h3>
       {data.nights.length === 0 ? (
-        <p className="py-3 text-sm text-muted">{P.noNights}</p>
+        <p className="px-4 py-3 text-sm text-muted">{P.noNights}</p>
       ) : (
-        <ul>
-          {data.nights.map((n) => {
-            const off = n.kind === "OFF_NIGHT";
-            const mine = n.mine ?? { out: false, signedUp: false };
-            const state = off ? (mine.signedUp ? text.me.states.up : text.me.states.notUp) : mine.out ? text.me.states.out : text.me.states.in;
-            const tone = off ? (mine.signedUp ? "text-green-300" : "text-muted") : mine.out ? "text-amber-200" : "text-green-300";
-            return (
-              <li key={n.id} className="flex flex-wrap items-center gap-3 border-t border-line py-3 first:border-t-0">
-                <div className="flex min-w-0 grow flex-col gap-0.5">
-                  <Link to={PAGES.night} search={{ id: n.id }} className="font-semibold text-zinc-100 underline-offset-4 hover:underline">
-                    {dayOf(n.startsAt, zone)} · <Range startsAt={n.startsAt} endsAt={n.endsAt} zone={zone} />
-                  </Link>
-                  <span className="flex flex-wrap items-center gap-2 text-sm text-muted">
-                    {off && <Tag tone="off">{text.schedule.offNightTag}</Tag>}
-                    {n.cancelled && <Tag tone="warn">{text.schedule.cancelledTag}</Tag>}
-                    <span>{n.raids.length ? n.raids.map(raidLabel).join(" · ") : text.me.noRaids}</span>
-                  </span>
-                </div>
-                <span className={`text-sm font-semibold ${tone}`}>{state}</span>
-              </li>
-            );
-          })}
+        <ul className="px-4">
+          {data.nights.slice(0, 4).map((n) => (
+            <MyNightRow key={n.id} night={n} zone={zone} />
+          ))}
         </ul>
       )}
-      <p className="border-t border-line pt-3 text-sm text-muted">{P.pastLater}</p>
     </section>
   );
 }
 
-function SpecLine({ label, spec, muted }: { label: string; spec: Spec | null; muted?: boolean }) {
+function SpecLine({ label, spec }: { label: string; spec: Spec | null }) {
   return (
-    <div className="flex items-center gap-3 border-t border-line py-3">
-      <span className="w-24 shrink-0 text-sm text-muted">{label}</span>
-      {spec ? (
-        <span className="flex items-center gap-2">
-          {muted ? <OsBadge role={spec.role} /> : <RoleBadge role={spec.role} off={null} />}
-          <span className="text-zinc-300">{text.me.roleSpec(N.role[spec.role], spec.spec)}</span>
-        </span>
-      ) : (
-        <span className="text-muted">{text.me.none}</span>
-      )}
+    <div className="flex items-center gap-2.5">
+      {spec ? <OsBadge role={spec.role} small /> : <span className="size-[30px] shrink-0 rounded-lg border border-line" aria-hidden="true" />}
+      <span className="flex flex-col">
+        <span className="text-xs text-muted">{label}</span>
+        <span className="text-sm text-zinc-200">{spec ? text.me.roleSpec(N.role[spec.role], spec.spec) : text.me.none}</span>
+      </span>
     </div>
   );
 }
 
+/** The spec's Character card: the name and spec, MS and OS with their role tiles, then Discord and when they joined in one line. */
 function CharacterCard({ data }: { data: PlayerData }) {
   const c = data.character;
   return (
-    <section className={card} aria-label={P.character}>
-      <h3 className={cardHead}>{P.character}</h3>
+    <section className={`${card} gap-2.5`} aria-label={P.character}>
+      <h3 className="text-[15px] font-semibold">{P.character}</h3>
       {c ? (
         <>
-          <p className="py-3 font-semibold">
-            <span className={classText(c.class)}>{`${c.firstName} ${c.lastName}`}</span> <span className="font-normal text-muted">{`· ${R.className[c.class as keyof typeof R.className]}`}</span>
+          <p className="flex flex-col">
+            <span className={`font-semibold ${classText(c.class)}`}>{`${c.firstName} ${c.lastName}`}</span>
+            <span className="text-[13px] text-muted">{[R.className[c.class as keyof typeof R.className], c.main?.spec, P.mainWord].filter(Boolean).join(" · ")}</span>
           </p>
-          <SpecLine label={text.me.mainSpec} spec={c.main} />
-          <SpecLine label={text.me.offSpec} spec={c.off} muted />
+          <div className="flex flex-col gap-2 pt-1">
+            <SpecLine label={P.ms} spec={c.main} />
+            <SpecLine label={P.os} spec={c.off} />
+          </div>
         </>
       ) : (
-        <p className="py-3 text-sm text-muted">{P.noCharacter}</p>
+        <p className="text-sm text-muted">{P.noCharacter}</p>
       )}
-      <dl className="grid grid-cols-[6rem_1fr] gap-y-2 border-t border-line pt-3 text-sm">
-        <dt className="text-muted">{P.discord}</dt>
-        <dd>{data.member ? text.requests.who(data.member.displayName, data.member.username) : data.displayName}</dd>
-        <dt className="text-muted">{P.joined}</dt>
-        <dd>{data.joinedAt ? longDate(data.joinedAt, data.guild.timezone) : P.unknown}</dd>
-      </dl>
+      <p className="text-[13px] text-muted">
+        {P.discordLine(data.member ? data.member.username : data.displayName, data.joinedAt ? shortJoined(data.joinedAt, data.guild.timezone) : null)}
+      </p>
     </section>
   );
 }

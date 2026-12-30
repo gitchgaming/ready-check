@@ -1,14 +1,15 @@
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { buttonClass, secondaryClass } from "../App.js";
+import { PageHeader } from "../components/PageHeader.js";
 import { UpdatedJustNow } from "../LiveUpdates.js";
 import { PAGES } from "../pages.js";
 import { siteFeatures, type HomeToday, type HomeWarning, type Person } from "../session.js";
 import { text } from "../text.js";
-import { dayOf, type PageNight } from "../schedule/api.js";
+import { dayOf, fromNow, type PageNight } from "../schedule/api.js";
 import { MyNightRow, toggleMine } from "../schedule/MyNights.js";
-import { RaidTile, Range, Tag, ToastLine, raidLabel, useToast } from "../schedule/parts.js";
+import { RaidTile, Range, Tag, ToastLine, raidTitle, useToast } from "../schedule/parts.js";
 import type { WizardStep } from "../router.js";
 
 // Home (the spec's Home): the greeting with the guild and team, the Next
@@ -27,17 +28,13 @@ const FIX_STEP: Record<HomeWarning, WizardStep> = {
   schedule_post_perms: "posts",
 };
 
-const card = "flex flex-col rounded-xl border border-line bg-surface p-4";
+const card = "flex flex-col gap-4 rounded-[14px] border border-line bg-surface p-5";
 const cardHead = "border-b border-line pb-3 text-[15px] font-semibold";
+/** A card that's a list: its heading and rows run to the edges (Your next nights, Needs you). */
+const listCard = "flex flex-col rounded-[14px] border border-line bg-surface";
+const listHead = "border-b border-line px-4 py-3.5 text-[15px] font-semibold";
 
-/** "in a day", "in 3 hours", from now. */
-function fromNow(iso: string): string {
-  const minutes = (new Date(iso).getTime() - Date.now()) / 60_000;
-  const words = new Intl.RelativeTimeFormat("en-US", { numeric: "auto" });
-  if (Math.abs(minutes) < 60) return words.format(Math.round(minutes), "minute");
-  if (Math.abs(minutes) < 24 * 60) return words.format(Math.round(minutes / 60), "hour");
-  return words.format(Math.round(minutes / (24 * 60)), "day");
-}
+
 
 export function Today({ person, today }: { person: Person; today: HomeToday }) {
   const queries = useQueryClient();
@@ -60,24 +57,20 @@ export function Today({ person, today }: { person: Person; today: HomeToday }) {
   const needs = today.needs && <NeedsYou guildId={today.guild.id} needs={today.needs} />;
   return (
     <>
-      <header className="flex flex-col gap-1">
-        <h2 className="text-2xl font-semibold">{T.greeting(new Date().getHours(), person.displayName)}</h2>
-        <p className="text-sm text-muted">{T.where(today.guild.name, today.team?.name ?? null)}</p>
-        <UpdatedJustNow guildId={today.guild.id} />
-      </header>
+      <PageHeader eyebrow={T.where(today.guild.name, today.team?.name ?? null)} title={T.greeting(new Date().getHours(), person.displayName)} intro={<UpdatedJustNow guildId={today.guild.id} />} />
       {/* One column on a phone in the spec's order; from 1024 px, 7 to 5 with Needs you on the right. */}
-      <div className="flex flex-col gap-4 lg:grid lg:grid-cols-12 lg:items-start">
+      <div className="flex flex-col gap-5 lg:grid lg:grid-cols-12 lg:items-start">
         <div className="min-w-0 lg:col-span-7">
           <NextNight today={today} onToggle={(n) => void onToggle(n)} />
         </div>
         {needs && <div className="min-w-0 lg:col-span-5 lg:col-start-8 lg:row-span-2 lg:row-start-1">{needs}</div>}
         <div className="min-w-0 lg:col-span-7">
-          <section className={card} aria-label={T.yourNights}>
-            <h3 className={cardHead}>{T.yourNights}</h3>
-            {!today.onTeam && <p className="py-3 text-sm text-muted">{T.notOnTeam}</p>}
-            {today.onTeam && !today.mine.length && <p className="py-3 text-sm text-muted">{T.noYourNights}</p>}
+          <section className={listCard} aria-label={T.yourNights}>
+            <h3 className={listHead}>{T.yourNights}</h3>
+            {!today.onTeam && <p className="px-4 py-3 text-sm text-muted">{T.notOnTeam}</p>}
+            {today.onTeam && !today.mine.length && <p className="px-4 py-3 text-sm text-muted">{T.noYourNights}</p>}
             {today.mine.length !== 0 && (
-              <ul>
+              <ul className="px-4">
                 {today.mine.map((n) => (
                   <MyNightRow key={n.id} night={n} zone={zone} />
                 ))}
@@ -115,51 +108,44 @@ function NextNight({ today, onToggle }: { today: HomeToday; onToggle: (night: Pa
   const mine = night.mine;
   const canChange = mine !== null && !night.cancelled && !night.started && night.raids.length > 0;
   const action = off ? (mine?.signedUp ? N.mine.cancelSignUp : N.mine.signUp) : mine?.out ? N.mine.imIn : T.callMeOut;
+  const stats = off ? [[T.statUp, night.counts.signedUp]] : [[T.statIn, night.counts.in], [T.statOut, night.counts.out]];
   return (
     <section className={card} aria-labelledby={`${id}-h`}>
-      <h3 id={`${id}-h`} className={cardHead}>
-        {T.nextNight}
-      </h3>
-      <div className="flex flex-col gap-1 py-3">
-        <p className="text-lg font-semibold">
-          {dayOf(night.startsAt, zone)} · <Range startsAt={night.startsAt} endsAt={night.endsAt} zone={zone} />
-        </p>
-        <p className="flex flex-wrap items-center gap-2 text-sm text-muted">
-          <span>{fromNow(night.startsAt)}</span>
+      <div className="flex flex-col gap-0.5">
+        <p className="flex flex-wrap items-center gap-2 text-[13px] text-muted">
+          <span>{T.nextNightWhen(fromNow(night.startsAt))}</span>
           {off && <Tag tone="off">{text.schedule.offNightTag}</Tag>}
           {night.cancelled && <Tag tone="warn">{text.schedule.cancelledTag}</Tag>}
         </p>
+        <h3 id={`${id}-h`} className="text-xl font-bold">
+          {dayOf(night.startsAt, zone)} · <Range startsAt={night.startsAt} endsAt={night.endsAt} zone={zone} />
+        </h3>
       </div>
       {night.raids.length > 0 && (
-        <ul className="flex flex-col gap-2 border-t border-line py-3">
+        <ul className="flex flex-col gap-3">
           {night.raids.map((r) => (
             <li key={r.id} className="flex items-center gap-3">
-              <RaidTile raid={r} small />
-              <span className="font-medium">{raidLabel(r)}</span>
+              <RaidTile raid={r} />
+              <span className="flex flex-col">
+                <span className="font-semibold">
+                  {raidTitle(r)}
+                  <span className="sr-only"> ({r.size})</span>
+                </span>
+                <span className="text-[13px] text-muted">{T.players(r.size)}</span>
+              </span>
             </li>
           ))}
         </ul>
       )}
-      <dl className="grid grid-cols-2 gap-3 border-t border-line py-3">
-        {off ? (
-          <div className="flex flex-col">
-            <dt className="text-sm text-muted">{T.statUp}</dt>
-            <dd className="text-2xl font-semibold text-green-300">{night.counts.signedUp}</dd>
+      <dl className="grid grid-cols-2 gap-2">
+        {stats.map(([label, n]) => (
+          <div key={label} className="flex flex-col-reverse rounded-[10px] bg-ground p-3">
+            <dt className="text-[13px] text-muted">{label}</dt>
+            <dd className="text-2xl font-semibold">{n}</dd>
           </div>
-        ) : (
-          <>
-            <div className="flex flex-col">
-              <dt className="text-sm text-muted">{T.statIn}</dt>
-              <dd className="text-2xl font-semibold text-green-300">{night.counts.in}</dd>
-            </div>
-            <div className="flex flex-col">
-              <dt className="text-sm text-muted">{T.statOut}</dt>
-              <dd className="text-2xl font-semibold text-amber-200">{night.counts.out}</dd>
-            </div>
-          </>
-        )}
+        ))}
       </dl>
-      <div className="flex flex-wrap gap-2 border-t border-line pt-3">
+      <div className="flex flex-wrap gap-2.5">
         <Link to={PAGES.night} search={{ id: night.id }} className={buttonClass}>
           {T.openNight}
         </Link>
@@ -177,58 +163,66 @@ function NeedsYou({ guildId, needs }: { guildId: string; needs: NonNullable<Home
   const id = useId();
   const freelancers = siteFeatures().freelancers ? needs.freelancersWithNoTeam : 0;
   const nothing = needs.waiting === 0 && needs.trialsDue === 0 && freelancers === 0 && needs.warnings.length === 0;
-  const row = "flex flex-wrap items-center justify-between gap-3 border-t border-line py-3 first:border-t-0";
   return (
-    <section className={card} aria-labelledby={`${id}-h`}>
-      <h3 id={`${id}-h`} className={cardHead}>
+    <section className={listCard} aria-labelledby={`${id}-h`}>
+      <h3 id={`${id}-h`} className={listHead}>
         {T.needsYou}
       </h3>
       {nothing ? (
-        <p className="flex items-center gap-2 py-3 text-green-300">
+        <p className="flex items-center gap-2 px-4 py-3 text-green-300">
           <span aria-hidden="true">✓</span> {T.nothing}
         </p>
       ) : (
         <ul>
           {needs.waiting > 0 && (
-            <li className={row}>
-              <span className="flex flex-col">
-                <span>{T.waiting(needs.waiting)}</span>
-                {needs.oldestWaitingSince && <span className="text-sm text-muted">{T.oldest(fromNow(needs.oldestWaitingSince))}</span>}
-              </span>
-              <Link to={PAGES.requests} search={{ guild: guildId }} className={secondaryClass}>
+            <Need title={T.waiting(needs.waiting)} sub={needs.oldestWaitingSince ? T.oldest(fromNow(needs.oldestWaitingSince)) : undefined}>
+              <Link to={PAGES.requests} search={{ guild: guildId }} className={needButton}>
                 {T.review}
               </Link>
-            </li>
+            </Need>
           )}
           {needs.trialsDue > 0 && (
-            <li className={row}>
-              <span className="flex flex-col">
-                <span>{T.trialsDue(needs.trialsDue)}</span>
-                {needs.trialsDueNames.length !== 0 && <span className="text-sm text-muted">{T.trialsNamed(needs.trialsDueNames.slice(0, 5).join(", "), needs.trialsDue - Math.min(5, needs.trialsDueNames.length))}</span>}
-              </span>
-              <Link to={PAGES.roster} search={{ guild: guildId }} className={secondaryClass}>
+            <Need
+              title={T.trialsDue(needs.trialsDue)}
+              sub={needs.trialsDueNames.length !== 0 ? T.trialsNamed(needs.trialsDueNames.slice(0, 5).join(", "), needs.trialsDue - Math.min(5, needs.trialsDueNames.length)) : undefined}
+            >
+              <Link to={PAGES.roster} search={{ guild: guildId }} className={needButton}>
                 {T.rosterLink}
               </Link>
-            </li>
+            </Need>
           )}
           {freelancers > 0 && (
-            <li className={row}>
-              <span>{T.freelancers(freelancers)}</span>
-              <Link to={PAGES.roster} search={{ guild: guildId }} className={secondaryClass}>
+            <Need title={T.freelancers(freelancers)}>
+              <Link to={PAGES.roster} search={{ guild: guildId }} className={needButton}>
                 {T.pickTeams}
               </Link>
-            </li>
+            </Need>
           )}
           {needs.warnings.map((w) => (
-            <li key={w} className={row}>
-              <span className="text-amber-200">{T.warning[w]}</span>
-              <Link to={PAGES.setup} search={{ guild: guildId, step: FIX_STEP[w] }} className={secondaryClass}>
+            <Need key={w} title={T.warning[w]} sub={T.warningSub[w]} warn>
+              <Link to={PAGES.setup} search={{ guild: guildId, step: FIX_STEP[w] }} className={needButton}>
                 {T.fix}
               </Link>
-            </li>
+            </Need>
           ))}
         </ul>
       )}
     </section>
+  );
+}
+
+const needButton = "inline-flex min-h-11 shrink-0 items-center rounded-lg border border-line-strong px-3 text-sm whitespace-nowrap text-zinc-100 hover:bg-zinc-800";
+
+/** One Needs you row: a dot (amber for a warning, which also says so in words), the title and line, and its one action. */
+function Need({ title, sub, warn = false, children }: { title: string; sub?: string; warn?: boolean; children: ReactNode }) {
+  return (
+    <li className="flex items-center gap-3 border-t border-line px-4 py-3 first:border-t-0">
+      <span className={`size-2.5 shrink-0 rounded-full ${warn ? "bg-amber-500" : "bg-indigo-400"}`} aria-hidden="true" />
+      <span className="flex min-w-0 grow flex-col">
+        <span className="font-medium">{title}</span>
+        {sub && <span className="text-[13px] text-muted">{sub}</span>}
+      </span>
+      {children}
+    </li>
   );
 }

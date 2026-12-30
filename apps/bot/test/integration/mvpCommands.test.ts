@@ -89,10 +89,10 @@ describe("Call out and I'm in on the post", () => {
   it("calls out of one night with an Undo that brings them back", async () => {
     const [tonight] = await nights();
     const out = await press(`rc-att:out:${tonight!.id}`);
-    expect(said(reply(out))).toMatch(/^You're out for \*\*<t:\d+:F>\*\*\./);
+    expect(said(reply(out))).toMatch(/^❌ You're out for \*\*<t:\d+:F>\*\*\./);
     expect(await outCount()).toBe(1);
     const undo = await press(buttonId(reply(out), CALLOUT_TEXT.undo));
-    expect(said(updated(undo))).toMatch(/^You're back in for/);
+    expect(said(updated(undo))).toMatch(/^✅ You're back in for/);
     expect(await outCount()).toBe(0);
   });
 
@@ -137,7 +137,7 @@ describe("/callout and Future raids", () => {
     expect(options.every((o) => !o.default)).toBe(true);
     const picked = [listed[0]!.id, listed[1]!.id];
     const saved = await run(fakeSelect(selectId(picker), picked, base(LYRA)));
-    expect(said(updated(saved))).toMatch(/^You're out for <t:\d+:F> and <t:\d+:F>\./);
+    expect(said(updated(saved))).toMatch(/^❌ You're out for <t:\d+:F> and <t:\d+:F>\./);
     expect(await outCount()).toBe(2);
 
     // Opening it again ticks what they're out of.
@@ -156,7 +156,7 @@ describe("/callout and Future raids", () => {
     const same = await run(fakeSelect(selectId(picker), [listed[1]!.id], base(LYRA)));
     expect(said(updated(same))).toContain(CALLOUT_TEXT.nothingChanged);
     const back = await run(fakeSelect(selectId(picker), [], base(LYRA)));
-    expect(said(updated(back))).toMatch(/^You're back in for/);
+    expect(said(updated(back))).toMatch(/^✅ You're back in for/);
     expect(await outCount()).toBe(0);
   });
 

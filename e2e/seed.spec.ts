@@ -99,5 +99,5 @@ test("reset gives the main guild the seeded pool every time", async ({ page, req
   }
   const { guildIds } = await reset(request, baseURL!);
   await signInAs(page, "officer", `/roster?guild=${guildIds.main}`);
-  await expect(page.getByRole("heading", { name: "Main Raid" })).toBeVisible();
+  await expect(page.getByText("Main Raid", { exact: true }).first()).toBeVisible();
 });

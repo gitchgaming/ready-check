@@ -10,6 +10,7 @@ import { text } from "../text.js";
 import { getTeams } from "../roster/api.js";
 import { getGuild, getNights } from "./api.js";
 import { ChannelNotes } from "./ChannelNotes.js";
+import { PageHeader } from "../components/PageHeader.js";
 import { zoneShort } from "./RaidSteps.js";
 import { useApiRefusal, useSetupChoice } from "./SetupPage.js";
 import { Summary } from "./Wizard.js";
@@ -21,7 +22,7 @@ import { Summary } from "./Wizard.js";
 const S = text.settings;
 
 export function SettingsPage() {
-  return <Gate wide open={(_person, control) => <Settings control={control} />} />;
+  return <Gate narrow open={(_person, control) => <Settings control={control} />} />;
 }
 
 function Settings({ control }: { control: GateControl }) {
@@ -37,11 +38,16 @@ function Settings({ control }: { control: GateControl }) {
   const nights = useQuery({ queryKey: ["guild", guildId, "nights", team?.id], queryFn: () => getNights(team!.id), enabled: team !== undefined });
   const data: GuildSetup | undefined = guild.data?.status === "ok" ? guild.data.data : undefined;
   const header = (
-    <header className="flex flex-col gap-1">
-      {data && <p className="text-sm font-medium text-indigo-300">{data.guild.name}</p>}
-      <h2 className="text-2xl font-semibold">{S.title}</h2>
-      {guildId && <UpdatedJustNow guildId={guildId} />}
-    </header>
+    <PageHeader
+      eyebrow={data?.guild.name}
+      title={S.title}
+      intro={
+        <>
+          <p>{S.intro}</p>
+          {guildId && <UpdatedJustNow guildId={guildId} />}
+        </>
+      }
+    />
   );
   if (setup.data && !guildChoice)
     return (
@@ -68,7 +74,7 @@ function Settings({ control }: { control: GateControl }) {
   return (
     <>
       {header}
-      <div className="flex max-w-3xl flex-col gap-6">
+      <div className="flex flex-col gap-5">
         <Summary data={data} teams={teamList} weekly={weekly} zone={zoneShort(zone)} onEdit={edit} settings />
         <PostsCard data={data} onEdit={(step) => edit(step)} />
         <Link to={PAGES.setup} search={{ guild: data.guild.id, step: "guild" }} className="min-h-11 content-center self-start text-sm text-indigo-300 underline">
@@ -83,11 +89,11 @@ type PostRow = { key: string; label: string; channel: SetupChannel | null; poste
 
 function PostsCard({ data, onEdit }: { data: GuildSetup; onEdit: (step: "posts" | "joins") => void }) {
   const id = useId();
-  const firstSchedule = data.posts.teams.find((t) => t.channel)?.channel ?? null;
   const rows: PostRow[] = [
     ...data.posts.teams.map((t) => ({
       key: t.id,
-      label: S.schedule(t.name),
+      label: data.posts.teams.length > 1 ? S.schedule(t.name) : S.scheduleOne,
+      note: S.scheduleNote,
       channel: t.channel,
       posted: t.posted,
       postedAt: t.postedAt,
@@ -95,8 +101,6 @@ function PostsCard({ data, onEdit }: { data: GuildSetup; onEdit: (step: "posts" 
       repost: `/api/teams/${encodeURIComponent(t.id)}/schedule-post/repost`,
       step: "posts" as const,
     })),
-    // Lineup posts go under the schedule post, so they follow its channel: nothing to change here.
-    { key: "lineups", label: S.lineups, channel: firstSchedule, posted: false, postedAt: null, join: false, note: S.lineupsNote },
     {
       key: "join",
       label: S.join,
@@ -104,6 +108,7 @@ function PostsCard({ data, onEdit }: { data: GuildSetup; onEdit: (step: "posts" 
       posted: data.posts.join.posted,
       postedAt: data.posts.join.postedAt,
       join: true,
+      note: S.joinNote,
       repost: `/api/guilds/${encodeURIComponent(data.guild.id)}/join-post/repost`,
       step: "posts",
     },
@@ -111,26 +116,28 @@ function PostsCard({ data, onEdit }: { data: GuildSetup; onEdit: (step: "posts" 
     { key: "requests", label: S.requests, channel: data.settings.channel, posted: false, postedAt: null, join: false, step: "joins", note: S.requestsNote },
   ];
   return (
-    <section className="flex flex-col rounded-xl border border-line bg-surface" aria-labelledby={`${id}-h`}>
-      <div className="flex flex-col gap-1 border-b border-line p-4">
+    <section className="flex flex-col rounded-[14px] border border-line bg-surface" aria-labelledby={`${id}-h`}>
+      <div className="flex flex-col gap-0.5 border-b border-line px-4 py-3.5">
         <h3 id={`${id}-h`} className="text-[15px] font-semibold">
           {S.posts}
         </h3>
-        <p className="text-sm text-muted">{S.postsIntro}</p>
+        <p className="text-[13px] text-muted">{S.postsIntro}</p>
       </div>
       <ul className="flex flex-col divide-y divide-line">
         {rows.map((row) => (
-          <li key={row.key} className="flex flex-wrap items-start gap-x-4 gap-y-2 p-4">
-            <div className="flex min-w-0 grow flex-col gap-1">
+          <li key={row.key} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
+            <div className="flex min-w-0 grow flex-col gap-0.5">
               <p className="font-medium">{row.label}</p>
-              <p className={row.channel ? "text-zinc-100" : "text-muted"}>{row.channel ? (row.channel.name ? `#${row.channel.name}` : text.wizard.posts.gone) : S.notPosted}</p>
+              <p className="text-[13px] text-muted">
+                {[row.channel ? (row.channel.name ? `#${row.channel.name}` : text.wizard.posts.gone) : S.notPosted, row.note, row.postedAt ? S.lastPosted(ago(row.postedAt)) : null]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
               {row.channel?.name && row.repost && <ChannelNotes channel={row.channel} posted={row.posted} join={row.join} />}
-              {row.note && <p className="text-sm text-muted">{row.note}</p>}
-              {row.postedAt && <p className="text-sm text-muted">{S.lastPosted(ago(row.postedAt))}</p>}
             </div>
             {row.step && (
               <div className="flex flex-wrap gap-2">
-                <button type="button" className={secondaryClass} onClick={() => onEdit(row.step!)} aria-label={`${row.channel ? S.changeChannel : S.choose}: ${row.label}`}>
+                <button type="button" className={`${secondaryClass} px-3 text-sm`} onClick={() => onEdit(row.step!)} aria-label={`${row.channel ? S.changeChannel : S.choose}: ${row.label}`}>
                   {row.channel ? S.changeChannel : S.choose}
                 </button>
                 {row.posted && row.repost && <Repost label={row.label} path={row.repost} />}
@@ -162,7 +169,7 @@ function Repost({ label, path }: { label: string; path: string }) {
   };
   return (
     <>
-      <button type="button" className={secondaryClass} aria-label={`${S.repost}: ${label}`} disabled={state === "busy"} onClick={() => void send()}>
+      <button type="button" className={`${secondaryClass} px-3 text-sm`} aria-label={`${S.repost}: ${label}`} disabled={state === "busy"} onClick={() => void send()}>
         {state === "busy" ? S.reposting : S.repost}
       </button>
       {(state === "done" || state === "failed") && (

@@ -53,6 +53,16 @@ export function weeklyRange(hour: number, minute: number, length: number): strin
 export const nightHeading = (night: Pick<WeeklyNight, "weekday" | "hour" | "minute" | "lengthMinutes">, zone: string) =>
   W.nightCards.heading(W.days[night.weekday - 1] ?? "", weeklyRange(night.hour, night.minute, night.lengthMinutes), zone);
 
+/** Every weekly night in a line, in lockout order (Tuesday first), nights at the same time together. */
+export function nightsTogether(nights: Pick<WeeklyNight, "weekday" | "hour" | "minute" | "lengthMinutes">[], zone: string): string {
+  const groups = new Map<string, string[]>();
+  for (const n of [...nights].sort((a, b) => ((a.weekday + 5) % 7) - ((b.weekday + 5) % 7) || a.hour * 60 + a.minute - (b.hour * 60 + b.minute))) {
+    const range = weeklyRange(n.hour, n.minute, n.lengthMinutes);
+    groups.set(range, [...(groups.get(range) ?? []), W.days[n.weekday - 1] ?? ""]);
+  }
+  return [...groups].map(([range, days]) => W.nightCards.together(days, range, zone)).join("; ");
+}
+
 const TIMES = Array.from({ length: 48 }, (_, i) => ({ hour: Math.floor(i / 2), minute: (i % 2) * 30 }));
 
 /** A refusal in the wizard's words; true when the change went through. */

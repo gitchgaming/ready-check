@@ -9,7 +9,7 @@ import { text } from "../text.js";
 import { zoneLabel } from "../timezones.js";
 import { getTeams, type TeamSummary } from "../roster/api.js";
 import { getGuild, getNights, type WeeklyNights } from "./api.js";
-import { NightsStep, RaidsStep, nightHeading, zoneShort } from "./RaidSteps.js";
+import { NightsStep, RaidsStep, nightsTogether, zoneShort } from "./RaidSteps.js";
 import { InWizard, Select } from "./parts.js";
 import { LockedOut, Notice, ServerPicker, ToastBar, useApiRefusal, useSetupChoice, useSetupState } from "./SetupPage.js";
 import { Teams } from "./Teams.js";
@@ -424,7 +424,7 @@ export function Summary({
     { label: W.summary.team, value: teams.map((t) => t.name).join(", ") || W.notChosen, step: "team", empty: !teams.length },
     { label: W.summary.joins, value: W.summary.joinsValue(data.settings.channel?.name ?? null, data.settings.autoApprove), step: "joins", empty: !data.settings.channel },
     ...(settings ? [] : [{ label: D.posts, value: D.postsValue(schedule, data.posts.join.channel?.name ?? null), step: "posts" as const, empty: !schedule && !data.posts.join.channel }]),
-    { label: W.summary.nights, value: nights.map((n) => nightHeading(n, zone)).join("; ") || W.noneYet, step: "nights", empty: !nights.length },
+    { label: W.summary.nights, value: nightsTogether(nights, zone) || W.noneYet, step: "nights", empty: !nights.length },
     ...(settings ? [] : [{ label: W.summary.raids, value: raids ? D.raidsValue(raids) : W.noneYet, step: "raids" as const, empty: !raids }]),
   ];
   return (

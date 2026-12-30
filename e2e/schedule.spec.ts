@@ -22,19 +22,24 @@ test("an officer adds a raid night and an off-night raid, then opens the night",
   const card = page.getByRole("article", { name: "Every Wednesday" });
   await expect(card).toBeVisible();
   await expect(card.getByText(/8:00–11:00 PM/)).toBeVisible();
-  await card.getByLabel("+ Add a raid to every Wednesday").selectOption({ label: "Onyxia's Lair (40)" });
-  await card.getByRole("button", { name: "Add", exact: true }).click();
+  await card.getByRole("button", { name: "+ Add a raid to every Wednesday" }).click();
+  await card.getByRole("button", { name: "Add Onyxia's Lair, 40 players, to every Wednesday" }).click();
   await expect(card.getByRole("listitem").filter({ hasText: "Onyxia's Lair (40)" })).toBeVisible();
+  // Edit gives the weekly raid a title.
+  await card.getByRole("button", { name: "Edit Onyxia's Lair (40) on every Wednesday" }).click();
+  await card.getByLabel("Title (optional)").fill("Main group");
+  await card.getByRole("button", { name: "Save" }).click();
+  await expect(card.getByText("Main group: Onyxia's Lair")).toBeVisible();
   await shots(page, "weekly");
 
   // Coming weeks: the dated night, with its range and counts.
   await page.getByRole("tab", { name: "Coming weeks" }).click();
   const night = page.getByRole("article", { name: /^Wednesday/ }).first();
   await expect(night.getByText(/8:00–11:00 PM/)).toBeVisible();
-  await expect(night.getByText(/\d+ in · 0 called out/)).toBeVisible();
+  await expect(night.getByText("40 players")).toBeVisible();
 
   // Add raid: step 1's Continue waits for a kind.
-  await page.getByRole("button", { name: "+ Add raid" }).click();
+  await page.getByRole("button", { name: "Add raid", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Add raid" });
   await expect(dialog.getByText("Step 1 of 2")).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Continue" })).toHaveAttribute("aria-disabled", "true");
@@ -53,7 +58,6 @@ test("an officer adds a raid night and an off-night raid, then opens the night",
   await dialog.getByRole("button", { name: "Add off-night raid" }).click();
   await expect(page.getByRole("status").filter({ hasText: /^Barrow Deeps \(10\) added on/ })).toBeVisible();
   const offNight = page.getByRole("article", { name: /Off-night raid · opt-in$/ });
-  await expect(offNight.getByText("0 signed up")).toBeVisible();
   await expect(offNight.getByText(/7:00–9:00 PM/)).toBeVisible();
   await shots(page, "coming");
 
@@ -72,7 +76,7 @@ test("an officer adds a raid night and an off-night raid, then opens the night",
   await page.getByRole("button", { name: "List" }).click();
 
   // The raid night's page: one list, by role, with a switch on each row.
-  await night.getByRole("link", { name: "Open night" }).click();
+  await night.getByRole("link", { name: /^Wednesday/ }).click();
   await expect(page.getByText("Night · ", { exact: false })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Who's coming" })).toBeVisible();
   await expect(page.getByText("Everyone is in unless they call out.")).toBeVisible();

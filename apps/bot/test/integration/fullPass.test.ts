@@ -137,12 +137,12 @@ describe("the whole stack, every switch off", () => {
     // Lyra calls out with Call out on the post; it names her under Called out, and I'm in brings her back.
     const night = await prisma.raidNight.findFirstOrThrow({ where: { teamId: team.id }, orderBy: { startsAt: "asc" } });
     const out = await run(fakeButton(`rc-att:out:${night.id}`, base(LYRA)));
-    expect(said(out)).toMatch(/^You're out for/);
+    expect(said(out)).toMatch(/^❌ You're out for/);
     await settle();
     expect(post()).toContain("**0 of 1 in** · 1 called out");
     expect(post()).toContain("CALLED OUT · 1");
     expect(post()).toContain("Lyra");
-    expect(said(await run(fakeButton(`rc-att:in:${night.id}`, base(LYRA))))).toMatch(/^You're back in/);
+    expect(said(await run(fakeButton(`rc-att:in:${night.id}`, base(LYRA))))).toMatch(/^✅ You're back in/);
     await settle();
     expect(post()).toContain("**1 of 1 in**");
 

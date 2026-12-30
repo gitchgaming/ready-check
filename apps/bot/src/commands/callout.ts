@@ -43,12 +43,12 @@ import { directoryOf } from "./join.js";
 export const ATT_PREFIX = "rc-att:";
 
 export const CALLOUT_TEXT = {
-  out: (when: string) => `You're out for **${when}**.`,
+  out: (when: string) => `❌ You're out for **${when}**.`,
   outMore: "-# Officers see it straight away. Changed your mind? Undo, or I'm in on the post.",
-  in: (when: string) => `You're back in for **${when}**.`,
+  in: (when: string) => `✅ You're back in for **${when}**.`,
   alreadyOut: (when: string) => `You're already out for **${when}**.`,
   alreadyIn: (when: string) => `You're already in for **${when}**.`,
-  signedUp: (when: string, raids: string) => `You're signed up for **${when}**${raids ? `, ${raids}` : ""}.`,
+  signedUp: (when: string, raids: string) => `✅ You're signed up for **${when}**${raids ? `, ${raids}` : ""}.`,
   signedUpMore: "-# Officers pick the lineup from everyone who signs up.",
   signUpCancelled: (when: string) => `Your sign-up for **${when}** is cancelled.`,
   alreadySignedUp: (when: string) => `You're already signed up for **${when}**.`,
@@ -62,8 +62,8 @@ export const CALLOUT_TEXT = {
   pickTitle: "**Which nights will you miss?**",
   pickHelp: (zone: string) => `-# Tick any number. Times are in the guild's timezone (${zone}). You're in for everything you leave unticked.`,
   placeholder: "Pick the nights you'll miss",
-  nowOut: (whens: string) => `You're out for ${whens}.`,
-  nowIn: (whens: string) => `You're back in for ${whens}.`,
+  nowOut: (whens: string) => `❌ You're out for ${whens}.`,
+  nowIn: (whens: string) => `✅ You're back in for ${whens}.`,
   skipped: (whens: string) => `-# ${whens} started before you saved, so call-outs were closed.`,
   nothingChanged: "Nothing changed.",
   savedMore: "-# Officers see it straight away. Changed your mind? Undo, or Future raids again and untick.",

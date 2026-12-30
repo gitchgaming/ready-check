@@ -3,11 +3,13 @@ import { Link, useSearch } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { buttonClass, Gate, secondaryClass, type GateControl } from "../App.js";
 import { Menu, type MenuItem } from "../components/Menu.js";
+import { PageHeader } from "../components/PageHeader.js";
 import { UpdatedJustNow } from "../LiveUpdates.js";
 import { PAGES } from "../pages.js";
 import { text } from "../text.js";
 import {
   dayOf,
+  fromNow,
   getNight,
   mineCall,
   nightStateCall,
@@ -27,7 +29,7 @@ import {
 } from "./api.js";
 import { ChangeNightDialog } from "./Changes.js";
 import { AfterNightDialog } from "./AfterNight.js";
-import { RaidTile, Range, Tag, ToastLine, raidLabel, useToast } from "./parts.js";
+import { RaidTile, Range, Tag, ToastLine, raidLabel, raidTitle, useToast } from "./parts.js";
 import { ROLE_STYLE, RoleBadge } from "../components/RoleBadge.js";
 import { classText } from "../components/classColors.js";
 
@@ -43,7 +45,7 @@ const ROLES: SpecRole[] = ["TANK", "HEALER", "DAMAGE"];
 type Filter = "everyone" | "yes" | "no";
 
 export function NightPage() {
-  return <Gate wide open={(_person, control) => <Night control={control} />} />;
+  return <Gate open={(_person, control) => <Night control={control} />} />;
 }
 
 function Night({ control }: { control: GateControl }) {
@@ -138,50 +140,52 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
 
   return (
     <section className="flex flex-col gap-5" aria-labelledby="night-title">
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div className="flex flex-col gap-1">
-          <div className="flex flex-wrap items-center gap-3">
-            <p className="text-sm font-medium text-indigo-300">{N.eyebrow(data.teamName)}</p>
+      <PageHeader
+        id="night-title"
+        eyebrow={N.eyebrow(data.teamName)}
+        title={
+          <span className={n.cancelled ? "text-muted line-through" : ""}>
+            {title} · <Range startsAt={n.startsAt} endsAt={n.endsAt} zone={zone} />
+          </span>
+        }
+        intro={
+          <div className="flex flex-col gap-2">
+            {!n.started && <p>{N.soon(fromNow(n.startsAt))}</p>}
+            {(off || n.cancelled || (n.movedFrom && !off) || n.started) && (
+              <div className="flex flex-wrap gap-2">
+                {off && <Tag tone="off">{S.offNightTag}</Tag>}
+                {n.cancelled && <Tag tone="muted">{S.cancelledTag}</Tag>}
+                {n.movedFrom && !off && <Tag tone="warn">{S.movedFrom(weekdayOf(n.movedFrom, zone))}</Tag>}
+                {n.started && <Tag tone="muted">{S.started}</Tag>}
+              </div>
+            )}
             <UpdatedJustNow guildId={data.guildId} />
           </div>
-          <h2 id="night-title" className={`flex flex-wrap items-baseline gap-x-3 text-2xl font-semibold ${n.cancelled ? "text-muted line-through" : ""}`}>
-            <span>{title}</span>
-            <span className="text-xl font-normal text-zinc-300">
-              <Range startsAt={n.startsAt} endsAt={n.endsAt} zone={zone} />
-            </span>
-          </h2>
-          <div className="flex flex-wrap gap-2">
-            {off && <Tag tone="off">{S.offNightTag}</Tag>}
-            {n.cancelled && <Tag tone="muted">{S.cancelledTag}</Tag>}
-            {n.movedFrom && !off && <Tag tone="warn">{S.movedFrom(weekdayOf(n.movedFrom, zone))}</Tag>}
-            {n.started && <Tag tone="muted">{S.started}</Tag>}
-          </div>
-          <Link to={PAGES.schedule} search={{ guild: data.guildId, team: data.teamId }} className="inline-flex min-h-11 items-center text-indigo-300 underline">
-            {N.back}
-          </Link>
-        </div>
-        <div className="flex items-center gap-2">
-          {data.marks && !n.cancelled && expects && (
-            <button type="button" className={secondaryClass} onClick={() => setOpen({ kind: "after" })}>
-              {N.after.button}
-            </button>
-          )}
-          {manage && !n.cancelled && (
-            <button type="button" className={secondaryClass} onClick={() => setOpen({ kind: "change" })}>
-              {off ? N.editOffNight : N.changeDay}
-            </button>
-          )}
-          <Menu label={S.nightMenu(title)} items={nightItems} />
-        </div>
-      </header>
+        }
+        actions={
+          <>
+            {data.marks && !n.cancelled && expects && (
+              <button type="button" className={secondaryClass} onClick={() => setOpen({ kind: "after" })}>
+                {N.after.button}
+              </button>
+            )}
+            {manage && !n.cancelled && (
+              <button type="button" className={secondaryClass} onClick={() => setOpen({ kind: "change" })}>
+                {off ? N.editOffNight : N.changeDay}
+              </button>
+            )}
+            {nightItems.length > 0 && <Menu label={S.nightMenu(title)} items={nightItems} />}
+          </>
+        }
+      />
 
       <div className="grid gap-5 lg:grid-cols-12 lg:items-start">
         <section
           aria-label={N.raidsLabel}
           tabIndex={0}
-          className="flex flex-col gap-3 lg:sticky lg:top-20 lg:col-span-5 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto lg:overscroll-contain"
+          className="flex flex-col gap-2.5 lg:sticky lg:top-20 lg:col-span-5 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto lg:overscroll-contain"
         >
-          <h3 className="text-lg font-semibold">{N.raidsHeading}</h3>
+          <h3 className="sr-only">{N.raidsHeading}</h3>
           {n.raids.length === 0 ? (
             <p className="text-muted">{N.noRaids}</p>
           ) : (
@@ -195,13 +199,15 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
                         { label: N.cancelRaid, onPick: () => void raidStateCall(raid.id, "cancel").then((r) => settle(r, N.done.cancelled)) },
                       ];
               return (
-                <article key={raid.id} aria-label={raidLabel(raid)} className="flex items-center gap-3 rounded-xl border border-line bg-surface p-3">
+                <article key={raid.id} aria-label={raidLabel(raid)} className={`flex items-center gap-3 rounded-xl border border-line bg-surface px-3 py-2.5 ${raid.cancelled ? "opacity-60" : ""}`}>
                   <RaidTile raid={raid} />
-                  <div className={`flex min-w-0 flex-1 flex-col ${raid.cancelled ? "text-muted line-through" : ""}`}>
-                    <span className="font-medium">{raid.title ?? `${raid.name} (${raid.size})`}</span>
-                    {raid.title && <span className="text-sm text-muted">{`${raid.name} (${raid.size})`}</span>}
+                  <div className="flex min-w-0 flex-1 flex-col">
+                    <span className={`font-semibold ${raid.cancelled ? "line-through" : ""}`}>
+                      {raidTitle(raid)}
+                      <span className="sr-only"> ({raid.size})</span>
+                    </span>
+                    <span className="text-[13px] text-muted">{raid.cancelled ? S.raidSub(raid.size, true) : N.raidPlayers(raid.size)}</span>
                   </div>
-                  {raid.cancelled && <Tag tone="muted">{S.cancelledTag}</Tag>}
                   <Menu label={N.raidMenu(raidLabel(raid))} items={items} />
                 </article>
               );
@@ -209,32 +215,43 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
           )}
         </section>
 
-        <section aria-labelledby="who-title" className="flex flex-col gap-4 rounded-xl border border-line bg-surface p-4 lg:col-span-7">
-          <h3 id="who-title" className="text-lg font-semibold">
-            {off ? N.whoOff : N.who}
-          </h3>
-          <div className="flex flex-col gap-2">
+        <section aria-labelledby="who-title" className="flex flex-col rounded-[14px] border border-line bg-surface lg:col-span-7">
+          <div className="flex flex-col gap-2 px-3.5 pt-3.5 pb-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h3 id="who-title" className="text-base font-semibold">
+                {off ? N.whoOff : N.who}
+              </h3>
+              <p className="text-[13px] font-semibold">
+                {off ? (
+                  <span className="text-indigo-200">{N.countUp(counts.yes, counts.everyone)}</span>
+                ) : (
+                  <>
+                    <span className="text-green-300">{N.countIn(counts.yes)}</span>
+                    <span className="text-muted"> · </span>
+                    <span className="text-amber-300">{N.countOut(counts.no)}</span>
+                  </>
+                )}
+              </p>
+            </div>
             <Bar part={counts.yes} whole={counts.everyone} off={off} />
-            <p className="font-medium">{off ? N.barOff(counts.yes, counts.everyone) : N.bar(counts.yes, counts.no)}</p>
-            <p className="text-sm text-zinc-300">{N.roles(roleCount("TANK"), roleCount("HEALER"), roleCount("DAMAGE"))}</p>
-            <p className="text-sm text-muted">{off ? N.ruleOff : N.rule}</p>
-          </div>
-          <div className="flex flex-wrap items-start justify-between gap-2">
-          <fieldset className="flex flex-wrap gap-2">
-            <legend className="sr-only">{N.filters.label}</legend>
-            {(["everyone", "yes", "no"] as const).map((f) => {
-              const label = f === "everyone" ? N.filters.everyone : f === "yes" ? (off ? N.filters.signedUp : N.filters.in) : off ? N.filters.notSignedUp : N.filters.out;
-              return (
-                <label
-                  key={f}
-                  className="relative flex min-h-11 cursor-pointer items-center rounded-full border border-line-strong bg-zinc-900 px-3 has-checked:border-indigo-400 has-checked:bg-accent-soft has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-indigo-300"
-                >
-                  <input type="radio" name={chips} className="absolute inset-0 m-0 size-full cursor-pointer appearance-none rounded-full opacity-0" checked={filter === f} onChange={() => setFilter(f)} />
-                  {N.filterCount(label, counts[f])}
-                </label>
-              );
-            })}
-          </fieldset>
+            <p className="text-[13px] text-muted">
+              {off ? N.ruleOff : `${N.ofThoseIn(N.roles(roleCount("TANK"), roleCount("HEALER"), roleCount("DAMAGE")))} ${N.rule}`}
+            </p>
+            <fieldset className="mt-1 flex flex-wrap gap-2">
+              <legend className="sr-only">{N.filters.label}</legend>
+              {(["everyone", "yes", "no"] as const).map((f) => {
+                const label = f === "everyone" ? N.filters.everyone : f === "yes" ? (off ? N.filters.signedUp : N.filters.in) : off ? N.filters.notSignedUp : N.filters.out;
+                return (
+                  <label
+                    key={f}
+                    className="relative flex min-h-11 cursor-pointer items-center rounded-full border border-line-strong px-3.5 text-sm has-checked:border-indigo-400 has-checked:bg-indigo-900 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-indigo-300 sm:min-h-10"
+                  >
+                    <input type="radio" name={chips} className="absolute inset-0 m-0 size-full cursor-pointer appearance-none rounded-full opacity-0" checked={filter === f} onChange={() => setFilter(f)} />
+                    {N.filterCount(label, counts[f])}
+                  </label>
+                );
+              })}
+            </fieldset>
           </div>
           {me && <MyRow person={me} data={data} onSettle={settle} />}
           {shown.length === 0 ? (
@@ -244,11 +261,13 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
               const group = shown.filter((p) => p.role === role && !p.me);
               if (group.length === 0) return null;
               return (
-                <div key={role} className="flex flex-col gap-2">
-                  <p className={`flex items-center gap-2 border-t pt-2 text-xs font-semibold uppercase tracking-wide ${ROLE_STYLE[role].divider}`}>
-                    {`${N.group[role]} ${group.length}`}
+                <div key={role} className="flex flex-col">
+                  <p className={`flex items-center gap-2 border-t border-line px-3.5 pt-1.5 pb-1 text-[11px] font-semibold tracking-[0.04em] uppercase ${ROLE_STYLE[role].words}`}>
+                    <span>{N.group[role]}</span>
+                    <span className="text-muted">{group.length}</span>
+                    <span className={`h-px grow ${ROLE_STYLE[role].line}`} aria-hidden="true" />
                   </p>
-                  <ul className="flex flex-col gap-2">
+                  <ul className="flex flex-col">
                     {group.map((p) => (
                       <PersonRow key={p.teamMemberId} person={p} data={data} expects={expects} onSettle={settle} />
                     ))}
@@ -299,7 +318,7 @@ function PersonRow({ person, data, expects, onSettle }: { person: NightPerson; d
   const line = stateLine(person, data);
   const detail = N.detail(person.wowClass ? (N.classes[person.wowClass] ?? person.wowClass) : "", person.spec, N.place[person.type]);
   return (
-    <li className="flex flex-wrap items-center gap-3 rounded-lg p-2">
+    <li className="flex flex-wrap items-center gap-3 px-3.5 py-2">
       <RoleBadge role={person.role} off={person.offRole} />
       <div className="flex min-w-0 flex-1 flex-col">
         <span className={`font-medium ${classText(person.wowClass)}`}>{nameOf(person)}</span>
@@ -322,14 +341,14 @@ function StateSwitch({ person, data, onSettle }: { person: NightPerson; data: Ni
         { value: false, label: N.states.notUp, on: "has-checked:bg-zinc-600" },
       ]
     : [
-        { value: true, label: N.states.in, on: "has-checked:bg-green-700" },
-        { value: false, label: N.states.out, on: "has-checked:bg-amber-700" },
+        { value: true, label: N.states.in, on: "has-checked:bg-green-800 has-checked:text-green-50" },
+        { value: false, label: N.states.out, on: "has-checked:bg-amber-900 has-checked:text-amber-100" },
       ];
   return (
-    <fieldset className="flex overflow-hidden rounded-lg border border-line-strong">
+    <fieldset className="flex shrink-0 overflow-hidden rounded-[10px] border border-line-strong">
       <legend className="sr-only">{off ? N.signUpLabel(nameOf(person)) : N.stateLabel(nameOf(person))}</legend>
       {options.map((o) => (
-        <label key={o.label} className={`relative flex min-h-11 cursor-pointer items-center px-3 text-sm font-medium has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-indigo-300 ${o.on}`}>
+        <label key={o.label} className={`relative flex min-h-11 min-w-13 cursor-pointer items-center justify-center px-3 text-sm font-semibold text-muted not-first:border-l not-first:border-line-strong has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-indigo-300 ${o.on}`}>
           <input
             type="radio"
             name={name}

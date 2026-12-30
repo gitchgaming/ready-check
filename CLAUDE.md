@@ -714,8 +714,8 @@ Vite 8 with Tailwind 4, in the bot's own process.
   (`bg-surface`, `border-line`, `text-muted`, `bg-accent`…), Inter is
   self-hosted from `@fontsource-variable/inter`, and every signed-in page
   sits in `App.tsx`'s `Shell` (top bar with the account menu, the pages as a
-  side menu from 1024 px and a tab bar below; `Gate focus` drops the menu,
-  `wide` widens a list page to 1040 px). Pages are dark by default, every colour comes with a word,
+  side menu from 1024 px and a tab bar below, the page in a 1040 px column; `Gate focus` drops the menu,
+  `narrow` keeps Settings and My character to 880 px; each page opens with `components/PageHeader.tsx`). Pages are dark by default, every colour comes with a word,
   focus is always visible, tap targets are at least 44 px, and every word
   they show lives in `client/src/text.ts`.
 - **Sign-in** (D2) is Discord's code flow with PKCE and the `identify` scope

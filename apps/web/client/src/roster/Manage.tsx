@@ -1,6 +1,7 @@
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { buttonClass, dangerClass, secondaryClass } from "../App.js";
+import { PlusIcon } from "../components/PageHeader.js";
+import { buttonClass, dangerClass, dangerOutlineClass, secondaryClass } from "../App.js";
 import { Chip } from "../components/Chip.js";
 import { Combobox, type ComboOption } from "../components/Combobox.js";
 import { siteFeatures } from "../session.js";
@@ -121,22 +122,17 @@ function candidateNote(c: AddCandidate): string | undefined {
 }
 
 /** Add someone: a search by character name, Place, Main (when there's a choice), and Keep freelancing for a guild Freelancer. */
-export function AddPanel({ guildId, teamId, teamName, onChange, primary = false }: { guildId: string; teamId: string; teamName: string; onChange: (c: LastChange) => void; primary?: boolean }) {
-  const [open, setOpen] = useState(false);
-  const panelId = useId();
+/** Add player: the page header's button; its form opens under the header (`AddForm`, in the element `panelId` names). */
+export function AddButton({ open, panelId, onToggle }: { open: boolean; panelId: string; onToggle: () => void }) {
   return (
-    <div className="flex flex-col gap-2">
-      <div>
-        <button type="button" className={primary ? buttonClass : secondaryClass} aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(!open)}>
-          {T.add}
-        </button>
-      </div>
-      <div id={panelId}>{open && <AddForm guildId={guildId} teamId={teamId} teamName={teamName} close={() => setOpen(false)} onChange={onChange} />}</div>
-    </div>
+    <button type="button" className={`${buttonClass} gap-2`} aria-expanded={open} aria-controls={panelId} onClick={onToggle}>
+      <PlusIcon />
+      {T.add}
+    </button>
   );
 }
 
-function AddForm({ guildId, teamId, teamName, close, onChange }: { guildId: string; teamId: string; teamName: string; close: () => void; onChange: (c: LastChange) => void }) {
+export function AddForm({ guildId, teamId, teamName, close, onChange }: { guildId: string; teamId: string; teamName: string; close: () => void; onChange: (c: LastChange) => void }) {
   const candidates = useQuery({ queryKey: ["guild", guildId, "candidates", teamId], queryFn: () => getCandidates(teamId) });
   const [personId, setPersonId] = useState<string | null>(null);
   const [type, setType] = useState<"RAIDER" | "TRIAL">("RAIDER");
@@ -401,7 +397,8 @@ export function RemoveFromGuild({ guildId, guildName, personId, name, onChange }
   return (
     <div className="mt-2 flex flex-col gap-2">
       <div>
-        <button type="button" className={secondaryClass} aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(!open)}>
+        {/* The spec's outlined red opener; the confirm inside is the solid danger button. */}
+        <button type="button" className={dangerOutlineClass} aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(!open)}>
           {T.removeFromGuild}
         </button>
       </div>

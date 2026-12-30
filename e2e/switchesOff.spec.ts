@@ -11,7 +11,7 @@ test.beforeEach(async ({ request, baseURL }) => {
 
 test("the roster shows no Freelancers, and setup offers no second team", async ({ page }) => {
   await signInAs(page, "officer", "/roster");
-  await expect(page.getByRole("heading", { name: "Main Raid", level: 3 })).toBeVisible();
+  await expect(page.getByText("Main Raid", { exact: true }).first()).toBeVisible();
   await expect(tile(page, "Trials")).toHaveAccessibleName("5 Trials");
   await expect(page.getByText(/Freelancer/)).toHaveCount(0);
   const session = await apiGet(page, "/api/session");
@@ -53,7 +53,7 @@ test("no page mentions Freelancers or alts: requests, the roster and auto-approv
   await expect(page.getByText(/Wants to join as|Freelancer/)).toHaveCount(0);
 
   await page.goto("/roster");
-  await expect(page.getByRole("heading", { name: "Main Raid", level: 3 })).toBeVisible();
+  await expect(page.getByText("Main Raid", { exact: true }).first()).toBeVisible();
   await expect(page.getByText(/, alt of /)).toHaveCount(0);
 
   await signInAs(page, "leader", "/setup?step=joins");

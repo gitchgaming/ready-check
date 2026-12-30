@@ -1,4 +1,5 @@
-import { classText } from "../components/classColors.js";
+import { classBg, classText } from "../components/classColors.js";
+import { PageHeader } from "../components/PageHeader.js";
 import { AttendanceCard } from "../components/AttendanceCard.js";
 import { useEffect, useId, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -28,7 +29,7 @@ function refusalWords(sent: ChangeResult<unknown>): string {
 }
 
 export function MePage() {
-  return <Gate wide open={(_person, control) => <Me control={control} />} />;
+  return <Gate narrow open={(_person, control) => <Me control={control} />} />;
 }
 
 function Me({ control }: { control: GateControl }) {
@@ -42,13 +43,7 @@ function Me({ control }: { control: GateControl }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me.data]);
   const refetch = () => queries.invalidateQueries({ queryKey: ["me"] });
-  const header = (
-    <header className="flex flex-col gap-1">
-      <p className="text-sm font-medium text-indigo-300">{M.eyebrow}</p>
-      <h2 className="text-2xl font-semibold">{M.title}</h2>
-      <p className="text-muted">{M.intro}</p>
-    </header>
-  );
+  const header = <PageHeader eyebrow={M.eyebrow} title={M.title} />;
   if (!me.data || me.data.status !== "ok")
     return (
       <>
@@ -83,11 +78,17 @@ function Me({ control }: { control: GateControl }) {
           {data.characters.length === 0 ? (
             <p className="rounded-xl border border-dashed border-line-strong p-5 text-center text-muted">{M.noCharacter}</p>
           ) : (
-            data.characters.map((c) => <CharacterCard key={c.id} character={c} specs={data.specs[c.class] ?? []} onSaved={refetch} setToast={setToast} />)
+            data.characters.map((c) => (
+              <CharacterCard
+                key={c.id}
+                character={c}
+                specs={data.specs[c.class] ?? []}
+                place={c.onRoster && c.isMain && data.teams[0] ? M.placeOn(text.manage.place[data.teams[0].type], data.teams[0].teamName) : null}
+                onSaved={refetch}
+                setToast={setToast}
+              />
+            ))
           )}
-          {cards.map((c) => (
-            <AttendanceCard key={c.teamId} data={c.data} zone={c.zone} heading={c.heading} />
-          ))}
         </div>
         <div className="flex min-w-0 flex-col gap-4 lg:flex-[5_1_0%]">
           {data.teams.length === 0 ? (
@@ -100,6 +101,9 @@ function Me({ control }: { control: GateControl }) {
           )}
         </div>
       </div>
+      {cards.map((c) => (
+        <AttendanceCard key={c.teamId} data={c.data} zone={c.zone} heading={c.heading} />
+      ))}
       <ToastLine toast={toast} onClose={() => setToast(undefined)} />
     </>
   );
@@ -107,16 +111,12 @@ function Me({ control }: { control: GateControl }) {
 
 function SpecRow({ label, spec }: { label: string; spec: Spec | null }) {
   return (
-    <div className="flex items-center gap-3 border-t border-line py-3">
-      <span className="w-24 shrink-0 text-sm text-muted">{label}</span>
-      {spec ? (
-        <span className="flex items-center gap-2">
-          {label === M.offSpec ? <OsBadge role={spec.role} /> : <RoleBadge role={spec.role} off={null} />}
-          <span className="text-zinc-300">{M.roleSpec(N.role[spec.role], spec.spec)}</span>
-        </span>
-      ) : (
-        <span className="text-muted">{M.none}</span>
-      )}
+    <div className="flex items-center gap-2.5">
+      {spec ? <OsBadge role={spec.role} small /> : <span className="size-[30px] shrink-0 rounded-lg border border-line" aria-hidden="true" />}
+      <span className="flex flex-col">
+        <span className="text-xs text-muted">{label}</span>
+        <span className="text-sm text-zinc-200">{spec ? M.roleSpec(N.role[spec.role], spec.spec) : M.none}</span>
+      </span>
     </div>
   );
 }
@@ -124,11 +124,13 @@ function SpecRow({ label, spec }: { label: string; spec: Spec | null }) {
 function CharacterCard({
   character: c,
   specs,
+  place,
   onSaved,
   setToast,
 }: {
   character: MyCharacter;
   specs: Spec[];
+  place: string | null;
   onSaved: Saving;
   setToast: (t: { words: string; tone: "done" | "problem"; undo?: () => void } | undefined) => void;
 }) {
@@ -149,33 +151,33 @@ function CharacterCard({
     });
   };
   return (
-    <section className="flex flex-col rounded-xl border border-line bg-surface p-4" aria-labelledby={`char-${c.id}`}>
-      <div className="flex items-center gap-3 pb-3">
-        <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-accent-soft text-lg font-semibold text-indigo-200" aria-hidden="true">
+    <section className="flex flex-col gap-3 rounded-[14px] border border-line bg-surface p-4" aria-labelledby={`char-${c.id}`}>
+      <div className="flex items-start gap-3">
+        <span className={`flex size-11 shrink-0 items-center justify-center rounded-[10px] text-lg font-bold text-zinc-950 ${classBg(c.class)}`} aria-hidden="true">
           {[...c.firstName][0]}
         </span>
         <div className="flex min-w-0 flex-col">
-          <h3 id={`char-${c.id}`} className={`text-lg font-semibold ${classText(c.class)}`}>
+          <h3 id={`char-${c.id}`} className={`text-[17px] font-semibold ${classText(c.class)}`}>
             {name}
           </h3>
-          <p className="text-sm text-muted">{[cls, c.main?.spec].filter(Boolean).join(" · ")}</p>
+          <p className="text-[13px] text-muted">{[cls, c.main?.spec, place].filter(Boolean).join(" · ")}</p>
         </div>
       </div>
       {mode === "specs" ? (
         <SpecEditor character={c} specs={specs} onSave={save} onDone={() => setMode("view")} />
       ) : (
-        <>
+        <div className="flex flex-col gap-2">
           <SpecRow label={M.mainSpec} spec={c.main} />
           <SpecRow label={M.offSpec} spec={c.off} />
-        </>
+        </div>
       )}
       {mode === "rename" && <Rename character={c} onCancel={() => setMode("view")} onSaved={onSaved} setToast={setToast} done={() => setMode("view")} />}
       {mode === "view" && (
-        <div className="flex flex-wrap gap-2 border-t border-line pt-3">
-          <button type="button" className={secondaryClass} onClick={() => setMode("specs")}>
+        <div className="flex flex-wrap gap-2 pt-1">
+          <button type="button" className={`${secondaryClass} px-3 text-sm`} onClick={() => setMode("specs")}>
             {M.changeSpecs}
           </button>
-          <button type="button" className={secondaryClass} onClick={() => setMode("rename")}>
+          <button type="button" className={`${secondaryClass} px-3 text-sm`} onClick={() => setMode("rename")}>
             {M.rename}
           </button>
         </div>

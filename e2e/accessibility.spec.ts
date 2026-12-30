@@ -42,22 +42,22 @@ const states = (guild: string): State[] => [
   { name: "officer roster, Main Raid", who: "officer", path: "/roster", ready: "Everyone · 39" },
   // The spec's player page (a gone place, without an id), My character and Settings.
   { name: "officer player, gone", who: "officer", path: "/player", ready: "That player isn't on this roster any more." },
-  { name: "officer my character", who: "officer", path: "/me", ready: "Your character on the roster, and your coming nights." },
+  { name: "officer my character", who: "officer", path: "/me", ready: "Your nights" },
   { name: "leader settings", who: "leader", path: "/settings", ready: "Discord posts" },
   { name: "owner roster, officers only", who: "owner", path: "/roster", ready: "Rosters are for officers for now." },
   // E6.3: the requests page, its queue and both panels.
-  { name: "officer schedule", who: "officer", path: "/schedule", ready: "+ Add raid" },
+  { name: "officer schedule", who: "officer", path: "/schedule", ready: "Add raid" },
   { name: "officer night, gone", who: "officer", path: "/night", ready: "That night isn't there any more." },
   { name: "officer schedule, calendar", who: "officer", path: "/schedule?view=calendar", ready: "Off-night raid: opt-in, never counts" },
   { name: "officer schedule, weekly", who: "officer", path: "/schedule?tab=weekly", ready: "+ Add a raid night" },
   { name: "requests, signed out", path: "/requests", ready: "Sign in with Discord" },
-  { name: "officer requests", who: "officer", path: "/requests", ready: "6 waiting to join" },
+  { name: "officer requests", who: "officer", path: "/requests", ready: "6 people are waiting, oldest first." },
   { name: "owner requests, officers only", who: "owner", path: "/requests", ready: "Only officers and guild leaders can decide join requests." },
   {
     name: "officer requests, approve open",
     who: "officer",
     path: "/requests",
-    ready: "6 waiting to join",
+    ready: "6 people are waiting, oldest first.",
     after: async (page) => {
       await requestItems(page).first().click();
       await expect(page.getByRole("group", { name: /^Approve / })).toBeVisible();
@@ -67,7 +67,7 @@ const states = (guild: string): State[] => [
     name: "officer requests, decline open",
     who: "officer",
     path: "/requests",
-    ready: "6 waiting to join",
+    ready: "6 people are waiting, oldest first.",
     after: async (page) => {
       await requestItems(page).first().click();
       await page.getByRole("button", { name: /^Decline / }).first().click();

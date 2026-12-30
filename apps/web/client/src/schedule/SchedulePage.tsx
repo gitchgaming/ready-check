@@ -3,12 +3,13 @@ import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { buttonClass, ghostClass, Gate, secondaryClass, type GateControl } from "../App.js";
 import { Menu, type MenuItem } from "../components/Menu.js";
+import { PageHeader, PlusIcon } from "../components/PageHeader.js";
 import { UpdatedJustNow } from "../LiveUpdates.js";
 import { PAGES } from "../pages.js";
 import { fetchHome, type ApiResult } from "../session.js";
 import { text } from "../text.js";
 import { getTeams } from "../roster/api.js";
-import { addNightCall, addRaidCall as addWeeklyRaidCall, removeNightCall as removeWeeklyNightCall, removeRaidCall as removeWeeklyRaidCall } from "../setup/api.js";
+import { addNightCall, addRaidCall as addWeeklyRaidCall, removeNightCall as removeWeeklyNightCall, removeRaidCall as removeWeeklyRaidCall, titleRaidCall as titleWeeklyRaidCall } from "../setup/api.js";
 import {
   clockAt,
   clockOf,
@@ -16,7 +17,6 @@ import {
   getSchedule,
   LENGTHS,
   localDate,
-  mineCall,
   nightStateCall,
   raidStateCall,
   rangeAt,
@@ -37,7 +37,7 @@ import {
 import { AddRaidDialog, type AddStart } from "./AddRaid.js";
 import { CalendarWeeks, Legend } from "./Calendar.js";
 import { ChangeNightDialog, weekDaysOf } from "./Changes.js";
-import { RaidTile, Range, Tag, ToastLine, raidLabel, useToast, type Toast } from "./parts.js";
+import { RaidTile, Range, Tag, ToastLine, raidLabel, raidTitle, useToast, type Toast } from "./parts.js";
 
 // The Schedule page: a team's coming lockout weeks (one card per dated
 // night, with menus for officers) and its weekly raid nights, with Add
@@ -50,7 +50,7 @@ const S = text.schedule;
 const selectClass = "min-h-11 rounded-md border border-line-strong bg-zinc-900 px-3 text-zinc-100";
 
 export function SchedulePage() {
-  return <Gate wide open={(_person, control) => <Schedule control={control} />} />;
+  return <Gate open={(_person, control) => <Schedule control={control} />} />;
 }
 
 function Loading() {
@@ -182,23 +182,25 @@ function TeamSchedule({ guildId, teamId, control }: { guildId: string; teamId: s
 
   return (
     <section className="flex flex-col gap-5" aria-labelledby="schedule-title">
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div className="flex flex-col gap-1">
-          <div className="flex flex-wrap items-center gap-3">
-            <p className="text-sm font-medium text-indigo-300">{data.teamName}</p>
+      <PageHeader
+        id="schedule-title"
+        eyebrow={data.teamName}
+        title={S.title}
+        intro={
+          <>
+            <p>{S.intro(zoneName(data.timezone, "longGeneric").replace(/ Time$/, ""), zoneName(data.timezone))}</p>
             <UpdatedJustNow guildId={guildId} />
-          </div>
-          <h2 id="schedule-title" className="text-2xl font-semibold">
-            {S.title}
-          </h2>
-          <p className="text-muted">{S.intro(zoneName(data.timezone, "longGeneric").replace(/ Time$/, ""), zoneName(data.timezone))}</p>
-        </div>
-        {data.can.manage && (
-          <button type="button" className={buttonClass} onClick={() => setOpen({ kind: "add", start: {} })}>
-            {S.addRaid}
-          </button>
-        )}
-      </header>
+          </>
+        }
+        actions={
+          data.can.manage && (
+            <button type="button" className={`${buttonClass} gap-2`} onClick={() => setOpen({ kind: "add", start: {} })}>
+              <PlusIcon />
+              {S.addRaid}
+            </button>
+          )
+        }
+      />
 
       <div className="flex flex-col gap-3 border-b border-line sm:flex-row sm:items-end sm:justify-between">
         <div role="tablist" aria-label={S.tabs.label} id={tablist} className="flex gap-1 overflow-x-auto">
@@ -211,22 +213,25 @@ function TeamSchedule({ guildId, teamId, control }: { guildId: string; teamId: s
               aria-selected={tab === t}
               aria-controls={`${tablist}-${t}-panel`}
               onClick={() => void navigate({ search: { ...search, tab: t === "coming" ? undefined : t } })}
-              className={`min-h-11 whitespace-nowrap border-b-2 px-3 font-medium ${tab === t ? "border-indigo-400 text-zinc-50" : "border-transparent text-muted hover:text-zinc-100"}`}
+              className={`min-h-11 whitespace-nowrap border-b-2 px-3.5 ${tab === t ? "border-indigo-400 font-semibold text-zinc-50" : "border-transparent font-medium text-muted hover:text-zinc-100"}`}
             >
               {t === "coming" ? S.tabs.coming : S.tabs.weekly}
             </button>
           ))}
         </div>
         {tab === "coming" && (
-          <div role="group" aria-label={S.views.label} className="mb-2 flex gap-1 self-start rounded-lg border border-line-strong p-1 sm:self-auto">
+          <div role="group" aria-label={S.views.label} className="mb-1.5 inline-flex self-start rounded-[10px] border border-line bg-[#0f0f12] p-[3px] sm:self-auto">
             {(["list", "calendar"] as const).map((v) => (
               <button
                 key={v}
                 type="button"
                 aria-pressed={view === v}
                 onClick={() => void navigate({ search: { ...search, view: v === "list" ? undefined : v } })}
-                className={`min-h-11 rounded-md px-4 text-sm font-medium ${view === v ? "bg-accent-soft text-zinc-50" : "text-muted hover:text-zinc-100"}`}
+                className={`inline-flex min-h-11 items-center gap-1.5 rounded-[7px] px-3 text-[13px] font-semibold ${view === v ? "bg-indigo-900 text-zinc-50" : "text-muted hover:text-zinc-100"}`}
               >
+                <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d={v === "list" ? "M4 5h12 M4 10h12 M4 15h12" : "M3 5h14v12H3z M3 9h14 M7 3v4 M13 3v4"} />
+                </svg>
                 {v === "list" ? S.views.list : S.views.calendar}
               </button>
             ))}
@@ -273,7 +278,9 @@ function ComingWeeks({ data, onOpen, onSettle }: { data: ScheduleData; onOpen: (
         const reset = `${weekdayOf(week.weekStart, zone)} ${clockOf(week.weekStart, zone)} ${zoneName(zone)}`;
         return (
           <section key={week.weekStart} className="flex flex-col gap-3" aria-label={S.weekHeading(shortDate(week.weekStart, zone), reset)}>
-            <h3 className="text-sm font-semibold uppercase tracking-wide text-muted">{S.weekHeading(shortDate(week.weekStart, zone), reset)}</h3>
+            <h3 className="text-[15px] font-semibold">
+              {S.weekTitle(shortDate(week.weekStart, zone))} <span className="font-normal text-muted">{S.weekResets(reset)}</span>
+            </h3>
             {week.nights.length === 0 ? (
               <p className="rounded-xl border border-dashed border-line-strong p-4 text-muted">{S.noNights}</p>
             ) : (
@@ -309,47 +316,28 @@ function NightCard({ data, night, weekStart, onOpen, onSettle }: { data: Schedul
           { label: S.menu.cancelNight, onPick: () => void nightStateCall(night.id, "cancel").then((r) => onSettle(r, S.done.cancelled)) },
           ...(off && data.can.removeOffNight ? [{ label: S.menu.removeOffNight, danger: true, onPick: () => void removeNightCall(night.id).then((r) => onSettle(r, S.done.removed)) }] : []),
         ];
-  const expects = !night.cancelled && night.raids.some((r) => !r.cancelled);
+  // The spec's night card: the night's day and time is the link to it, its tags and menu beside it, then its raids.
   return (
-    <article
-      aria-label={`${when} ${off ? S.offNightTag : ""}`.trim()}
-      className={`flex flex-col gap-3 rounded-xl border p-4 ${off ? "border-accent-line bg-accent-soft/40" : "border-line bg-surface"} ${night.cancelled ? "opacity-75" : ""}`}
-    >
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex flex-col gap-1">
-          <p className={`flex flex-wrap items-baseline gap-x-3 text-lg font-semibold ${night.cancelled ? "text-muted line-through" : ""}`}>
-            <span>{when}</span>
-            <span className="font-normal text-zinc-300">
-              <Range startsAt={night.startsAt} endsAt={night.endsAt} zone={zone} />
-            </span>
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {off && <Tag tone="off">{S.offNightTag}</Tag>}
-            {night.cancelled && <Tag tone="muted">{S.cancelledTag}</Tag>}
-            {night.movedFrom && !off && <Tag tone="warn">{S.movedFrom(weekdayOf(night.movedFrom, zone))}</Tag>}
-            {night.started && <Tag tone="muted">{S.started}</Tag>}
-          </div>
-        </div>
+    <article aria-label={`${when} ${off ? S.offNightTag : ""}`.trim()} className={`rounded-[14px] border ${off ? "border-accent-line bg-accent-soft/40" : "border-line bg-surface"} ${night.cancelled ? "opacity-75" : ""}`}>
+      <div className="flex flex-wrap items-center gap-2.5 border-b border-line py-2.5 pr-2 pl-4">
+        <Link to={PAGES.night} search={{ id: night.id }} className={`flex min-h-10 grow items-center font-semibold hover:text-indigo-200 ${night.cancelled ? "text-muted line-through" : ""}`}>
+          {when} · <Range startsAt={night.startsAt} endsAt={night.endsAt} zone={zone} />
+        </Link>
+        {off && <Tag tone="off">{S.offNightTag}</Tag>}
+        {night.cancelled && <Tag tone="muted">{S.cancelledTag}</Tag>}
+        {night.movedFrom && !off && <Tag tone="warn">{S.movedFrom(weekdayOf(night.movedFrom, zone))}</Tag>}
+        {night.started && <Tag tone="muted">{S.started}</Tag>}
         <Menu label={S.nightMenu(when)} items={items} />
       </div>
       {night.raids.length === 0 ? (
-        <p className="text-sm text-muted">{S.noRaids}</p>
+        <p className="py-3 pr-2 pl-4 text-sm text-muted">{S.noRaids}</p>
       ) : (
-        <ul className="flex flex-col divide-y divide-line">
+        <ul className="flex flex-col gap-1.5 pt-2 pr-2 pb-2.5 pl-4">
           {night.raids.map((raid) => (
             <RaidRow key={raid.id} data={data} raid={raid} night={night} weekStart={weekStart} manage={manage} onOpen={onOpen} onSettle={onSettle} />
           ))}
         </ul>
       )}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-zinc-300">{expects ? (off ? S.signedUp(night.counts.signedUp) : S.counts(night.counts.in, night.counts.out)) : ""}</p>
-        <div className="flex flex-wrap items-center gap-2">
-          {expects && live && night.mine && <Mine night={night} onSettle={onSettle} />}
-          <Link to={PAGES.night} search={{ id: night.id }} className={ghostClass}>
-            {S.openNight}
-          </Link>
-        </div>
-      </div>
     </article>
   );
 }
@@ -358,9 +346,7 @@ function RaidRow({
   data,
   raid,
   night,
-  weekStart,
   manage,
-  onOpen,
   onSettle,
 }: {
   data: ScheduleData;
@@ -372,11 +358,12 @@ function RaidRow({
   onSettle: Settle;
 }) {
   const off = night.kind === "OFF_NIGHT";
+  const restore = () => void raidStateCall(raid.id, "restore").then((r) => onSettle(r, S.done.restored));
   const items: MenuItem[] =
     !manage || night.cancelled
       ? []
       : raid.cancelled
-        ? [{ label: S.menu.restoreRaid, onPick: () => void raidStateCall(raid.id, "restore").then((r) => onSettle(r, S.done.restored)) }]
+        ? [{ label: S.menu.restoreRaid, onPick: restore }]
         : [
             { label: S.menu.cancelRaid, onPick: () => void raidStateCall(raid.id, "cancel").then((r) => onSettle(r, S.done.cancelled)) },
             ...(!raid.weekly && data.can.removeOffNight
@@ -384,32 +371,22 @@ function RaidRow({
               : []),
           ];
   return (
-    <li className="flex items-center gap-3 py-2">
+    <li className={`flex items-center gap-3 ${raid.cancelled ? "opacity-60" : ""}`}>
       <RaidTile raid={raid} />
-      <div className={`flex min-w-0 flex-1 flex-col ${raid.cancelled ? "text-muted line-through" : ""}`}>
-        <span className="font-medium">{raid.title ?? `${raid.name} (${raid.size})`}</span>
-        {raid.title && <span className="text-sm text-muted">{`${raid.name} (${raid.size})`}</span>}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <span className={`font-medium ${raid.cancelled ? "line-through" : ""}`}>
+          {raidTitle(raid)}
+          <span className="sr-only"> ({raid.size})</span>
+        </span>
+        <span className="text-[13px] text-muted">{S.raidSub(raid.size, raid.cancelled)}</span>
       </div>
-      {raid.cancelled && <Tag tone="muted">{S.cancelledTag}</Tag>}
+      {raid.cancelled && manage && !night.cancelled && (
+        <button type="button" className="inline-flex min-h-10 shrink-0 items-center rounded-lg border border-line-strong px-3 text-sm whitespace-nowrap hover:bg-zinc-800" onClick={restore}>
+          {S.restore}
+        </button>
+      )}
       <Menu label={S.raidMenu(raidLabel(raid))} items={items} />
     </li>
-  );
-}
-
-/** The viewer's own state and its one button: Call out / I'm in on a raid night, Sign up / Cancel sign-up on an off-night raid. */
-function Mine({ night, onSettle }: { night: PageNight; onSettle: Settle }) {
-  const mine = night.mine!;
-  const off = night.kind === "OFF_NIGHT";
-  const label = off ? (mine.signedUp ? S.mine.cancelSignUp : S.mine.signUp) : mine.out ? S.mine.imIn : S.mine.callOut;
-  const state = off ? (mine.signedUp ? S.mine.signedUp : S.mine.notSignedUp) : mine.out ? S.mine.out : S.mine.in;
-  const send = () => mineCall(night.id, off ? { signedUp: !mine.signedUp } : { out: !mine.out });
-  return (
-    <>
-      <span className={`text-sm ${off ? "text-indigo-200" : mine.out ? "text-amber-300" : "text-green-300"}`}>{state}</span>
-      <button type="button" className={secondaryClass} onClick={() => void send().then((r) => onSettle(r, S.done.saved))}>
-        {label}
-      </button>
-    </>
   );
 }
 
@@ -424,7 +401,7 @@ function Weekly({ data, onSettle }: { data: ScheduleData; onSettle: Settle }) {
   return (
     <>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <p className="text-zinc-300">{coming ? S.weekly.intro(`${dayOf(coming.startsAt, zone)}, ${clockOf(coming.startsAt, zone)} ${zoneShortName}`) : S.weekly.introNone}</p>
+        <p className="max-w-[620px] text-sm text-muted">{coming ? S.weekly.intro(new Intl.DateTimeFormat("en-US", { timeZone: zone, weekday: "short", month: "short", day: "numeric" }).format(new Date(coming.startsAt))) : S.weekly.introNone}</p>
         {data.can.manage && (
           <button type="button" className={`${secondaryClass} whitespace-nowrap`} onClick={() => setAdding(true)}>
             {S.weekly.addNight}
@@ -436,14 +413,20 @@ function Weekly({ data, onSettle }: { data: ScheduleData; onSettle: Settle }) {
         <p className="text-muted">{S.weekly.none}</p>
       ) : (
         <ul className="flex flex-col gap-3">
-          {data.weekly.map((w) => (
+          {/* In lockout-week order, Tuesday first, as the spec lists them. */}
+          {[...data.weekly].sort((a, b) => ((a.weekday + 5) % 7) - ((b.weekday + 5) % 7) || a.hour * 60 + a.minute - (b.hour * 60 + b.minute)).map((w) => (
             <li key={w.id}>
               <WeeklyCard data={data} night={w} day={days[w.weekday - 1] ?? ""} onSettle={onSettle} />
             </li>
           ))}
         </ul>
       )}
-      <p className="text-sm text-muted">{S.weekly.footer(reset)}</p>
+      <p className="flex flex-wrap gap-x-4 gap-y-2 rounded-xl border border-line bg-[#0f0f12] px-4 py-3 text-[13px] text-muted">
+        <span>
+          {S.weekly.footerReset} <strong className="font-semibold text-zinc-200">{reset}</strong>.
+        </span>
+        <span>{S.weekly.footerOff}</span>
+      </p>
     </>
   );
 }
@@ -513,99 +496,157 @@ function Field({ id, label, children }: { id: string; label: string; children: R
   );
 }
 
+const smallButton = "inline-flex min-h-10 shrink-0 items-center rounded-[9px] border border-line-strong px-3 text-sm whitespace-nowrap hover:bg-zinc-800";
+const inlineSelect = "min-h-10 rounded-[9px] border border-line-strong bg-ground px-2.5 text-sm text-zinc-100";
+
+/** The spec's weekly night: "Every Wednesday" with Starts at and Lasts on its header row, then its raids with Edit and Remove. */
 function WeeklyCard({ data, night, day, onSettle }: { data: ScheduleData; night: ScheduleData["weekly"][number]; day: string; onSettle: Settle }) {
-  const ids = { time: useId(), length: useId(), raid: useId() };
   const zoneShortName = zoneName(data.timezone);
   const timeIndex = START_TIMES.findIndex((t) => t.hour === night.hour && t.minute === night.minute);
   const range = `${rangeAt(night.hour, night.minute, night.lengthMinutes)} ${zoneShortName}`;
-  const [instance, setInstance] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<string>();
   const items: MenuItem[] = data.can.manage ? [{ label: S.weekly.remove, danger: true, onPick: () => void removeWeeklyNightCall(night.id).then((r) => onSettle(r, S.done.removed)) }] : [];
+  const W = S.weekly;
   return (
-    <article aria-label={S.weekly.every(day)} className="flex flex-col gap-3 rounded-xl border border-line bg-surface p-4">
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex flex-col gap-1">
-          <h3 className="text-lg font-semibold">{S.weekly.every(day)}</h3>
-          <p className="text-sm text-zinc-300">
+    <article aria-label={W.every(day)} className="overflow-hidden rounded-[14px] border border-line bg-surface">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 border-b border-line px-4 py-3.5">
+        <div className="flex min-w-0 grow flex-col">
+          <h3 className="text-base font-semibold">{W.every(day)}</h3>
+          <p className="text-[13px] text-muted">
             <span className="whitespace-nowrap">{range}</span>
-            {` · ${S.weekly.raidCount(night.raids.length)}`}
+            {` · ${W.raidCount(night.raids.length)}`}
           </p>
         </div>
-        <Menu label={S.nightMenu(S.weekly.every(day))} items={items} />
+        {data.can.manage && (
+          <>
+            <label className="flex items-center gap-2 text-[13px] text-muted">
+              {W.startsAt}
+              <select
+                className={inlineSelect}
+                value={timeIndex === -1 ? "" : timeIndex}
+                onChange={(e) => {
+                  const t = START_TIMES[Number(e.target.value)]!;
+                  void updateWeeklyCall(night.id, { hour: t.hour, minute: t.minute }).then((r) => onSettle(r, S.done.saved));
+                }}
+              >
+                {START_TIMES.map((t, i) => (
+                  <option key={i} value={i}>
+                    {clockAt(t.hour, t.minute)}
+                  </option>
+                ))}
+              </select>
+              {zoneShortName}
+            </label>
+            <label className="flex items-center gap-2 text-[13px] text-muted">
+              {W.lengthLabel}
+              <select className={inlineSelect} value={night.lengthMinutes} onChange={(e) => void updateWeeklyCall(night.id, { lengthMinutes: Number(e.target.value) }).then((r) => onSettle(r, S.done.saved))}>
+                {LENGTHS.map((m) => (
+                  <option key={m} value={m}>
+                    {S.length(m)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </>
+        )}
+        <Menu label={S.nightMenu(W.every(day))} items={items} />
       </div>
-      {data.can.manage && (
-        <div className="grid grid-cols-2 gap-3 sm:max-w-md">
-          <Field id={ids.time} label={S.weekly.startsLabel(zoneShortName)}>
-            <select
-              id={ids.time}
-              className={selectClass}
-              value={timeIndex === -1 ? "" : timeIndex}
-              onChange={(e) => {
-                const t = START_TIMES[Number(e.target.value)]!;
-                void updateWeeklyCall(night.id, { hour: t.hour, minute: t.minute }).then((r) => onSettle(r, S.done.saved));
-              }}
-            >
-              {START_TIMES.map((t, i) => (
-                <option key={i} value={i}>
-                  {clockAt(t.hour, t.minute)}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field id={ids.length} label={S.weekly.lengthLabel}>
-            <select
-              id={ids.length}
-              className={selectClass}
-              value={night.lengthMinutes}
-              onChange={(e) => void updateWeeklyCall(night.id, { lengthMinutes: Number(e.target.value) }).then((r) => onSettle(r, S.done.saved))}
-            >
-              {LENGTHS.map((m) => (
-                <option key={m} value={m}>
-                  {S.length(m)}
-                </option>
-              ))}
-            </select>
-          </Field>
-        </div>
-      )}
       {night.raids.length !== 0 && (
-        <ul className="flex flex-col divide-y divide-line">
+        <ul>
           {night.raids.map((raid) => (
-            <li key={raid.id} className="flex items-center gap-3 py-2">
+            <li key={raid.id} className="flex flex-wrap items-center gap-3 border-t border-line px-4 py-2.5 first:border-t-0">
               <RaidTile raid={raid} />
-              <span className="flex-1 font-medium">{raidLabel(raid)}</span>
-              {data.can.manage && (
-                <button type="button" className={ghostClass} onClick={() => void removeWeeklyRaidCall(raid.id).then((r) => onSettle(r, S.done.removed))}>
-                  {S.weekly.removeRaid}
-                </button>
+              {editing === raid.id ? (
+                <TitleForm
+                  raid={raid}
+                  onCancel={() => setEditing(undefined)}
+                  onSave={(title) => void titleWeeklyRaidCall(raid.id, title).then((r) => onSettle(r, S.done.saved).then(() => setEditing(undefined)))}
+                />
+              ) : (
+                <>
+                  <span className="flex min-w-0 grow flex-col">
+                    <span className="font-medium">
+                      {raidTitle(raid)}
+                      <span className="sr-only"> ({raid.size})</span>
+                    </span>
+                    <span className="text-[13px] text-muted">{S.raidSub(raid.size, false)}</span>
+                  </span>
+                  {data.can.manage && (
+                    <>
+                      <button type="button" className={smallButton} aria-label={W.editLabel(raidLabel(raid), day)} onClick={() => setEditing(raid.id)}>
+                        {W.edit}
+                      </button>
+                      <button
+                        type="button"
+                        className={`${smallButton} text-red-300`}
+                        aria-label={W.removeLabel(raidLabel(raid), day)}
+                        onClick={() => void removeWeeklyRaidCall(raid.id).then((r) => onSettle(r, S.done.removed))}
+                      >
+                        {W.removeRaid}
+                      </button>
+                    </>
+                  )}
+                </>
               )}
             </li>
           ))}
         </ul>
       )}
       {data.can.manage && (
-        <form
-          className="flex flex-wrap items-end gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (instance) void addWeeklyRaidCall(night.id, instance).then((r) => onSettle(r, S.done.saved).then(() => setInstance("")));
-          }}
-        >
-          <Field id={ids.raid} label={S.weekly.addRaid(day)}>
-            <select id={ids.raid} className={selectClass} value={instance} onChange={(e) => setInstance(e.target.value)}>
-              <option value="">{S.weekly.pickRaid}</option>
+        <div className="flex flex-wrap gap-2 border-t border-line px-4 pt-2.5 pb-3.5">
+          {adding ? (
+            <>
               {data.instances.map((i) => (
-                <option key={i.code} value={i.code}>
-                  {`${i.name} (${i.size})`}
-                </option>
+                <button
+                  key={i.code}
+                  type="button"
+                  className={`${smallButton} border-dashed text-indigo-200`}
+                  aria-label={W.raidOptionLabel(i.name, i.size, day)}
+                  onClick={() => void addWeeklyRaidCall(night.id, i.code).then((r) => onSettle(r, S.done.saved).then(() => setAdding(false)))}
+                >
+                  {W.raidOption(i.name, i.size)}
+                </button>
               ))}
-            </select>
-          </Field>
-          <button type="submit" className={secondaryClass} aria-disabled={!instance}>
-            {S.weekly.add}
-          </button>
-        </form>
+              <button type="button" className={smallButton} onClick={() => setAdding(false)}>
+                {W.cancel}
+              </button>
+            </>
+          ) : (
+            <button type="button" className={`${smallButton} border-dashed text-indigo-200`} onClick={() => setAdding(true)}>
+              {W.addRaid(day)}
+            </button>
+          )}
+        </div>
       )}
     </article>
+  );
+}
+
+function TitleForm({ raid, onSave, onCancel }: { raid: PageRaid | ScheduleData["weekly"][number]["raids"][number]; onSave: (title: string | null) => void; onCancel: () => void }) {
+  const [title, setTitle] = useState(raid.title ?? "");
+  const id = useId();
+  return (
+    <form
+      className="flex min-w-0 grow flex-wrap items-end gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSave(title.trim() || null);
+      }}
+    >
+      <span className="flex min-w-0 grow flex-col gap-1">
+        <label htmlFor={id} className="text-[13px] text-muted">
+          {S.weekly.titleLabel}
+        </label>
+        <input id={id} className="min-h-10 rounded-[9px] border border-line-strong bg-ground px-3 text-sm" value={title} maxLength={40} placeholder={raid.name} onChange={(e) => setTitle(e.target.value)} />
+      </span>
+      <button type="submit" className={smallButton}>
+        {S.weekly.save}
+      </button>
+      <button type="button" className={smallButton} onClick={onCancel}>
+        {S.weekly.cancel}
+      </button>
+    </form>
   );
 }
 

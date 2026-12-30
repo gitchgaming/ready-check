@@ -12,10 +12,10 @@ test("an officer's home: greeting, the guild, Needs you with the waiting request
   const needs = page.getByRole("region", { name: "Needs you" }).filter({ visible: true });
   await expect(needs.getByText("6 join requests waiting")).toBeVisible();
   await needs.getByRole("link", { name: "Review" }).click();
-  await expect(page.getByRole("heading", { name: "6 waiting to join", level: 3 })).toBeVisible();
+  await expect(page.getByText("6 people are waiting, oldest first.")).toBeVisible();
   await (await menuLink(page, "Roster")).click();
   await expect(page.getByRole("heading", { name: "Roster", level: 2 })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Main Raid", level: 3 })).toBeVisible();
+  await expect(page.getByText("Main Raid", { exact: true }).first()).toBeVisible();
   await (await menuLink(page, "Home")).click();
   await expect(needs).toBeVisible();
 });
