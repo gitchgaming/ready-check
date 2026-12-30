@@ -62,12 +62,15 @@ export function Gate({
   open,
   wide = false,
   focus = false,
+  bare = false,
 }: {
   open: (person: Person, control: GateControl) => ReactNode;
   /** A list page, up to 1040 px wide; forms stay at 640 px. */
   wide?: boolean;
   /** A focused flow (the setup wizard): no side menu or tab bar. */
   focus?: boolean;
+  /** The page draws its own frame (the setup wizard's header, stepper and footer). */
+  bare?: boolean;
 }) {
   const [session, setSession] = useState<SessionState>({ status: "loading" });
   // Each load remounts the view, so the officer home fetches again.
@@ -120,6 +123,7 @@ export function Gate({
       ) : (
         view
       );
+  if (session.status === "open" && bare) return <>{content}</>;
   if (session.status === "open")
     return (
       <Shell person={session.person} pages={session.pages} waiting={session.waiting} pill={session.pill} wide={wide} focus={focus}>
@@ -356,7 +360,7 @@ function GuildCard({ guild }: { guild: HomeGuild }) {
             {text.viewRoster}
           </Link>
         )}
-        <Link to={PAGES.setup} search={{ guild: guild.id }} className={secondaryClass}>
+        <Link to={PAGES.settings} search={{ guild: guild.id }} className={secondaryClass}>
           {text.editSetup}
         </Link>
       </div>
@@ -438,6 +442,16 @@ function sectionOf(path: string): MenuPage | undefined {
   return (Object.keys(MENU) as MenuPage[]).find((p) => MENU[p].to === path);
 }
 
+/** The brand check (the design spec's top bar): a green ring with a check, beside "Ready Check". */
+export function BrandCheck() {
+  return (
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
+      <circle cx="14" cy="14" r="12" fill="none" stroke="#22c55e" strokeWidth="3" />
+      <path d="M8.5 14.5l3.5 3.5 7.5-8" fill="none" stroke="#f4f4f5" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 /** A 24 px line icon; it never stands alone, its label is beside it. */
 function Icon({ d }: { d: string }) {
   return (
@@ -492,7 +506,7 @@ function Shell({
     <div className="flex min-h-dvh flex-col">
       <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-line bg-ground px-5 lg:h-16 lg:px-8">
         <Link to={PAGES.home} className="flex min-h-11 items-center gap-2.5">
-          <img src="/icon.svg" alt="" width={32} height={32} className="rounded-md" />
+          <BrandCheck />
           <h1 className="text-lg font-bold">{text.appName}</h1>
         </Link>
         {pill && (

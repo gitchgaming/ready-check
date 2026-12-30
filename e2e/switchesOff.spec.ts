@@ -17,9 +17,8 @@ test("the roster shows no Freelancers, and setup offers no second team", async (
   const session = await apiGet(page, "/api/session");
   expect((session.body as { features: unknown }).features).toEqual({ freelancers: false, multipleGuilds: false, multipleTeams: false, alts: false, raidersOnSite: false });
 
-  await page.goto("/setup");
-  await expect(page.getByRole("heading", { name: "5. Teams" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Rename Main Raid" })).toBeVisible();
+  await page.goto("/setup?step=team");
+  await expect(page.getByRole("textbox", { name: /^Team name/ })).toHaveValue(/Raid$/);
   await expect(page.getByRole("button", { name: "Add team" })).toHaveCount(0);
 });
 
@@ -56,7 +55,7 @@ test("no page mentions Freelancers or alts: requests, the roster and auto-approv
   await expect(page.getByRole("heading", { name: "Main Raid", level: 3 })).toBeVisible();
   await expect(page.getByText(/, alt of /)).toHaveCount(0);
 
-  await signInAs(page, "leader", "/setup");
-  await expect(page.getByText(/^Off: an officer decides each request\.|^On: anyone/)).toBeVisible();
+  await signInAs(page, "leader", "/setup?step=joins");
+  await expect(page.getByText(/^Off: an officer approves or declines each request\.|^On: anyone/)).toBeVisible();
   await expect(page.getByText(/Freelancer/)).toHaveCount(0);
 });

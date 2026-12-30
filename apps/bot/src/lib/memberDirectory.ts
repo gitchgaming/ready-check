@@ -90,7 +90,7 @@ export function siteDirectory(client: Client): SiteDirectory {
       const g = client.guilds.cache.get(serverId);
       if (!g) return [];
       return [...g.roles.cache.values()]
-        .map((r) => ({ id: r.id, name: r.name, managed: r.managed, everyone: r.id === g.id, position: r.position }))
+        .map((r) => ({ id: r.id, name: r.name, managed: r.managed, everyone: r.id === g.id, position: r.position, color: r.color ? r.hexColor : null }))
         .sort((a, b) => b.position - a.position);
     },
     // E6.3: a member's names, from the cache; a ghost is never in it.

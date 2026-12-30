@@ -11,7 +11,7 @@ import { announce } from "@ready-check/core/changes.js";
 import { endSessionsIfRefused } from "@ready-check/core/siteAccess.js";
 import { prisma } from "@ready-check/core/db.js";
 import { ROUTE_ACTIONS, guardedRoute } from "../access.js";
-import { declineOldest, reaskOldest, placeOnAltRaid, removeAltRaid, resetAndSeed } from "./seed.js";
+import { declineOldest, emptyAll, reaskOldest, placeOnAltRaid, removeAltRaid, resetAndSeed } from "./seed.js";
 import { ALLOWED_SERVER_IDS, PEOPLE, ROLE, SERVER, extraRaiderIds, type World } from "./world.js";
 
 const serverId = z.enum(Object.values(SERVER) as [string, ...string[]]);
@@ -20,6 +20,8 @@ const roleId = z.enum(Object.values(ROLE) as [string, ...string[]]);
 
 export const HookBody = z.discriminatedUnion("op", [
   z.object({ op: z.literal("reset") }).strict(),
+  // A fresh world with no guilds, teams or people: a new owner's first visit.
+  z.object({ op: z.literal("empty") }).strict(),
   z.object({ op: z.literal("addRole"), serverId, discordId, roleId }).strict(),
   z.object({ op: z.literal("removeRole"), serverId, discordId, roleId }).strict(),
   z.object({ op: z.literal("removeMember"), serverId, discordId }).strict(),
@@ -59,6 +61,12 @@ export function discordHookRoutes(app: Hono, world: World): void {
         world.reset();
         const seeded = await resetAndSeed(directory);
         return c.json(seeded);
+      }
+      if (body.op === "empty") {
+        setFeatures();
+        world.reset();
+        await emptyAll();
+        return c.json({ ok: true });
       }
       if (body.op === "placeOnAltRaid" || body.op === "declineOldest" || body.op === "reaskOldest" || body.op === "removeAltRaid") {
         await { placeOnAltRaid, declineOldest, reaskOldest, removeAltRaid }[body.op](directory);

@@ -1,23 +1,23 @@
-// D7 test 4: mapping a role on the setup page, with the keyboard alone, and
-// the two asks-first confirms.
+// D7 test 4, in the wizard's Roles step: mapping a role is a tap on its
+// chip, with the keyboard alone too, and Undo; a role many people hold says
+// so; a change that takes the leader's own access asks first.
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { MANY_HOLDERS, ROLE_NAME, reset, signInAs } from "./helpers.js";
 
-let setupPath = "";
 test.beforeEach(async ({ page, request, baseURL }) => {
   const { guildIds } = await reset(request, baseURL!);
-  setupPath = `/setup?guild=${guildIds.main}`;
-  await signInAs(page, "leader", setupPath);
-  await expect(page.getByRole("heading", { name: "Guild setup" })).toBeVisible();
+  await signInAs(page, "leader", `/setup?guild=${guildIds.main}&step=roles`);
+  await expect(page.getByRole("heading", { level: 1, name: "Who runs the guild?" })).toBeVisible();
 });
 
-const officerList = (page: Page) =>
-  page.getByRole("heading", { name: "4. Officer roles" }).locator("xpath=following::ul[1]").getByRole("listitem");
+const officers = (page: Page) => page.getByRole("group", { name: /^Officer roles/ });
+const leaders = (page: Page) => page.getByRole("group", { name: /^Guild Leader roles/ });
+const chip = (group: Locator, name: string) => group.getByRole("button", { name: new RegExp(`^${name.replace("@", "")}|^@${name.replace("@", "")}`) });
 
 /** Tabs from the top of the page until the control is focused. */
 async function tabTo(page: Page, control: Locator) {
   await page.locator("body").focus();
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 80; i++) {
     await page.keyboard.press("Tab");
     if (await control.evaluate((el: { matches(selector: string): boolean }) => el.matches(":focus"))) return;
   }
@@ -25,57 +25,34 @@ async function tabTo(page: Page, control: Locator) {
 }
 
 test("the leader maps a role with the keyboard alone, then Undo takes it away", async ({ page }) => {
-  await tabTo(page, page.getByRole("combobox", { name: "Add an Officer role" }));
-  await page.keyboard.type("Coun");
-  await expect(page.getByRole("option", { name: new RegExp(ROLE_NAME.council) })).toBeVisible();
-  await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("Enter");
-
-  const toast = page.getByRole("status").filter({ hasText: `Mapped ${ROLE_NAME.council}.` });
-  await expect(toast).toBeVisible();
-  await expect(officerList(page)).toContainText([ROLE_NAME.officer, ROLE_NAME.council]);
-  // Mapping didn't steal focus: it stays in the picker.
-  await expect(page.getByRole("combobox", { name: "Add an Officer role" })).toBeFocused();
+  const council = chip(officers(page), ROLE_NAME.council);
+  await expect(council).toHaveAttribute("aria-pressed", "false");
+  await tabTo(page, council);
+  await page.keyboard.press("Space");
+  await expect(page.getByRole("status").filter({ hasText: `${ROLE_NAME.council} is an Officer role now.` })).toBeVisible();
+  await expect(council).toHaveAttribute("aria-pressed", "true");
+  // Mapping didn't steal focus: it stays on the chip.
+  await expect(council).toBeFocused();
 
   await tabTo(page, page.getByRole("button", { name: "Undo" }));
   await page.keyboard.press("Enter");
   await expect(page.getByText("Undone.")).toBeVisible();
-  await expect(officerList(page)).toHaveCount(1);
-  await expect(officerList(page)).toContainText([ROLE_NAME.officer]);
+  await expect(council).toHaveAttribute("aria-pressed", "false");
   await page.reload();
-  await expect(officerList(page)).toHaveCount(1);
+  await expect(chip(officers(page), ROLE_NAME.council)).toHaveAttribute("aria-pressed", "false");
 });
 
-test("a role many people hold asks first, with Cancel focused, and Cancel maps nothing", async ({ page }) => {
-  const picker = page.getByRole("combobox", { name: "Add an Officer role" });
-  await picker.focus();
-  await page.keyboard.type("Raid");
-  await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("Enter");
-
-  const confirm = page.getByRole("alertdialog");
-  await expect(confirm).toContainText(`${ROLE_NAME.raider} has ${MANY_HOLDERS} people. All of them will become officers. Is that what you meant?`);
-  await expect(confirm.getByRole("button", { name: "Cancel" })).toBeFocused();
-  await page.keyboard.press("Enter");
-  await expect(confirm).toHaveCount(0);
-  await expect(officerList(page)).toHaveCount(1);
-  await page.reload();
-  await expect(officerList(page)).toHaveCount(1);
-});
-
-test("a role many people hold is mapped once the leader says Map it", async ({ page }) => {
-  const picker = page.getByRole("combobox", { name: "Add an Officer role" });
-  await picker.fill("Raid");
-  await picker.press("ArrowDown");
-  await picker.press("Enter");
-  await page.getByRole("alertdialog").getByRole("button", { name: "Map it" }).click();
-  await expect(page.getByText(`Mapped ${ROLE_NAME.raider}.`)).toBeVisible();
-  await expect(officerList(page)).toContainText([ROLE_NAME.officer, ROLE_NAME.raider]);
+test("a role many people hold is mapped, and the step says all of them become officers", async ({ page }) => {
+  await chip(officers(page), ROLE_NAME.raider).click();
+  await expect(page.getByText(`${ROLE_NAME.raider} is an Officer role now.`)).toBeVisible();
+  await expect(officers(page).getByRole("alert")).toContainText(`${ROLE_NAME.raider} has ${MANY_HOLDERS} people. All of them will become officers. Is that what you meant?`);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(officers(page).getByRole("alert")).toHaveCount(0);
+  await expect(chip(officers(page), ROLE_NAME.raider)).toHaveAttribute("aria-pressed", "false");
 });
 
 test("removing the leader's own role asks first, with Cancel focused, and Cancel keeps it", async ({ page }) => {
-  const own = page.getByRole("listitem").filter({ hasText: ROLE_NAME.leader });
-  await own.getByRole("button", { name: "Remove" }).click();
+  await chip(leaders(page), ROLE_NAME.leader).click();
   const confirm = page.getByRole("alertdialog");
   await expect(confirm).toContainText("including you");
   await expect(confirm).toContainText("You'll lose access right away and can't undo this.");
@@ -83,33 +60,25 @@ test("removing the leader's own role asks first, with Cancel focused, and Cancel
   await page.keyboard.press("Enter");
   await expect(confirm).toHaveCount(0);
   await page.reload();
-  await expect(page.getByRole("listitem").filter({ hasText: ROLE_NAME.leader })).toBeVisible();
+  await expect(chip(leaders(page), ROLE_NAME.leader)).toHaveAttribute("aria-pressed", "true");
 });
 
 test("removing the leader's own role, once confirmed, ends their access", async ({ page }) => {
-  const own = page.getByRole("listitem").filter({ hasText: ROLE_NAME.leader });
-  await own.getByRole("button", { name: "Remove" }).click();
+  await chip(leaders(page), ROLE_NAME.leader).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Remove" }).click();
-  await expect(page.getByRole("heading", { name: "Guild setup" })).toHaveCount(0, { timeout: 5_000 });
+  await expect(page.getByRole("heading", { level: 1, name: "Who runs the guild?" })).toHaveCount(0, { timeout: 5_000 });
   await expect(page.getByRole("button", { name: "Undo" })).toHaveCount(0);
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Guild setup" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 1, name: "Who runs the guild?" })).toHaveCount(0);
 });
 
-test("@everyone and the bot's role can't be picked", async ({ page }) => {
-  const picker = page.getByRole("combobox", { name: "Add an Officer role" });
+test("@everyone and the bot's role show but can't be picked", async ({ page }) => {
   for (const [name, reason] of [
-    [ROLE_NAME.bot, "Managed by a bot or integration"],
+    [ROLE_NAME.bot, "a bot's own role"],
     [ROLE_NAME.everyone, "everyone has it"],
   ] as const) {
-    await picker.fill(name.replace("@", ""));
-    const option = page.getByRole("option", { name: new RegExp(name) });
-    await expect(option).toHaveAttribute("aria-disabled", "true");
-    await expect(option).toContainText(reason);
-    await option.click({ force: true });
-    await picker.press("Enter");
-    await expect(page.getByText(`Mapped ${name}.`)).toHaveCount(0);
-    await picker.press("Escape");
+    const c = chip(officers(page), name);
+    await expect(c).toBeDisabled();
+    await expect(c).toContainText(reason);
   }
-  await expect(officerList(page)).toHaveCount(1);
 });

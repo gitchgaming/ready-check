@@ -31,7 +31,7 @@ const root = createRootRoute({ component: Outlet, notFoundComponent: NotFound })
 export const WIZARD_STEPS = ["guild", "roles", "team", "joins", "posts", "nights", "raids", "done"] as const;
 export type WizardStep = (typeof WIZARD_STEPS)[number];
 export type SettingsSearch = { guild?: string };
-export type SetupSearch = { guild?: string; step?: WizardStep; team?: string };
+export type SetupSearch = { guild?: string; step?: WizardStep; team?: string; from?: "settings" };
 export type RosterSearch = { guild?: string; team?: string };
 export type RequestsSearch = { guild?: string; pick?: string };
 export type ScheduleSearch = { guild?: string; team?: string; tab?: "weekly"; view?: "calendar" };
@@ -50,6 +50,7 @@ const routeTree = root.addChildren([
       ...(isId(search.guild) ? { guild: search.guild } : {}),
       ...((WIZARD_STEPS as readonly unknown[]).includes(search.step) ? { step: search.step as WizardStep } : {}),
       ...(isId(search.team) ? { team: search.team } : {}),
+      ...(search.from === "settings" ? { from: "settings" as const } : {}),
     }),
   }),
   createRoute({
@@ -60,6 +61,7 @@ const routeTree = root.addChildren([
     validateSearch: (search: Record<string, unknown>): RosterSearch => ({
       ...(isId(search.guild) ? { guild: search.guild } : {}),
       ...(isId(search.team) ? { team: search.team } : {}),
+      ...(search.from === "settings" ? { from: "settings" as const } : {}),
     }),
   }),
   createRoute({

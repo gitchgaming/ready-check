@@ -1,31 +1,30 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { buttonClass, secondaryClass, type GateControl } from "../App.js";
+import { BrandCheck, buttonClass, secondaryClass, type GateControl } from "../App.js";
 import { PAGES } from "../pages.js";
 import { WIZARD_STEPS, type WizardStep } from "../router.js";
-import type { GuildSetup, Person } from "../session.js";
+import { siteFeatures, type GuildSetup, type Person } from "../session.js";
 import { text } from "../text.js";
 import { zoneLabel } from "../timezones.js";
 import { getTeams, type TeamSummary } from "../roster/api.js";
 import { getGuild, getNights, type WeeklyNights } from "./api.js";
-import { GuildStep, WIZARD_GUILD_FORM } from "./GuildStep.js";
-import { JoinSettings } from "./JoinSettings.js";
-import { PostsStep } from "./PostsStep.js";
-import { NightsStep, RaidsStep, nightName, zoneShort } from "./RaidSteps.js";
-import { InWizard, Select, Step } from "./parts.js";
-import { GuildRoles } from "./RoleSteps.js";
+import { NightsStep, RaidsStep, nightHeading, zoneShort } from "./RaidSteps.js";
+import { InWizard, Select } from "./parts.js";
 import { LockedOut, Notice, ServerPicker, ToastBar, useApiRefusal, useSetupChoice, useSetupState } from "./SetupPage.js";
 import { Teams } from "./Teams.js";
+import { GuildFields, JoinCards, PostCards, RoleChips, TeamName, WIZARD_GUILD_FORM, WIZARD_TEAM_FORM } from "./WizardSteps.js";
 
-// The setup wizard (the owner's mockup): one step at a time, from the guild
-// to its roles, team and join requests, then the optional raid nights and
-// raids, then a summary. Each step is the setup page's own part, so every
-// rule and every save is the same; the wizard only orders them. The step
-// is in the link (?step=), so a reload or a shared link opens the same one.
+// The setup wizard, drawn as the canvas draws it: its own top bar (the brand,
+// "Guild setup", the server as a chip, Save and exit), a full-height stepper
+// on the left from 1024 px (a bar of eight segments on phones), the step in a
+// 640 px column, and a footer bar pinned to the bottom with Back, Skip for
+// now on optional steps and the primary button. Each step saves through the
+// site's API; the step is in the link (?step=), so a reload opens the same one.
 
 const W = text.wizard;
 const OPTIONAL: ReadonlySet<WizardStep> = new Set(["posts", "nights", "raids"]);
+const REQUIRED: readonly WizardStep[] = ["guild", "roles", "team", "joins"];
 
 /** The team the raid steps work on: the one in the link, else the first A to Z. */
 function pickTeam(teams: TeamSummary[], fromLink: string | undefined): TeamSummary | undefined {
@@ -34,6 +33,7 @@ function pickTeam(teams: TeamSummary[], fromLink: string | undefined): TeamSumma
 }
 
 export function Wizard({ person, control }: { person: Person; control: GateControl }) {
+  void person;
   const search = useSearch({ from: "/setup" });
   const navigate = useNavigate();
   const state = useSetupState(control);
@@ -50,14 +50,11 @@ export function Wizard({ person, control }: { person: Person; control: GateContr
   const [blocked, setBlocked] = useState<string>();
 
   useApiRefusal(setup.data, control);
-  if (lockedOut) return <LockedOut />;
 
-  const step: WizardStep = search.step ?? "guild";
-  const index = WIZARD_STEPS.indexOf(step);
   const raidCount = weekly?.nights.reduce((n, night) => n + night.raids.length, 0) ?? 0;
   const done: Record<WizardStep, boolean> = {
     guild: !!data,
-    roles: !!data && data.mappings.leader.length + data.mappings.officer.length > 0,
+    roles: !!data && data.mappings.leader.length > 0,
     team: teamList.length > 0,
     joins: !!data?.settings.channel,
     posts: !!data && (data.posts.join.channel !== null || data.posts.teams.some((t) => t.channel !== null)),
@@ -65,38 +62,56 @@ export function Wizard({ person, control }: { person: Person; control: GateContr
     raids: raidCount > 0,
     done: false,
   };
-  /** Why a step can't be opened yet: the guild comes first, and the raid steps need a team. */
+  // An owner who holds no mapped role can create the guild and map Guild Leader roles, nothing more:
+  // the steps after Roles say so and wait, rather than showing nothing (QA, UX).
+  const officerTools = !!data?.can.manageTeams;
+  // Without a step in the link (Home, the menu, a new owner), carry on where setup stopped:
+  // the first required step not done yet, or the summary once they all are.
+  const loaded = setup.data !== undefined && (guildId === undefined || (guild.data !== undefined && teams.data !== undefined));
+  const resume: WizardStep | undefined = !loaded ? undefined : guildId === undefined || !data ? "guild" : (REQUIRED.find((s) => !done[s]) ?? "done");
+  // Then the step goes in the link, so a save on that step never moves the page on by itself.
+  useEffect(() => {
+    if (!search.step && resume) void navigate({ to: PAGES.setup, search: { ...search, ...(guildId ? { guild: guildId } : {}), step: resume }, replace: true });
+  }, [search, resume, guildId, navigate]);
+  if (lockedOut) return <LockedOut />;
+  const step: WizardStep | undefined = search.step;
+  const index = step ? WIZARD_STEPS.indexOf(step) : 0;
+
+  /** Why a step can't be opened yet: the guild comes first, the raid steps need a team, and the officer steps a role. */
   const needs = (s: WizardStep): string | undefined => {
     const at = WIZARD_STEPS.indexOf(s);
-    // Only once the guild and its teams have loaded, so a quick tap isn't refused for what's still coming.
     if (at > 0 && (guildId === undefined || (guild.data !== undefined && !data))) return W.needsGuild;
+    if (at > WIZARD_STEPS.indexOf("roles") && data && !officerTools) return W.needsRole;
     if (at > WIZARD_STEPS.indexOf("team") && teams.data?.status === "ok" && teamList.length === 0) return W.needsTeam;
     return undefined;
   };
-  const go = (s: WizardStep) => {
-    const why = needs(s);
-    if (why) {
+  const go = (s: WizardStep, guild = guildId) => {
+    const why = s === "done" && !data ? W.needsGuild : needs(s);
+    if (why && guild === guildId) {
       setBlocked(why);
       return;
     }
     setBlocked(undefined);
     setNotice(undefined);
-    setToast(undefined);
-    void navigate({ to: PAGES.setup, search: { ...search, ...(guildId ? { guild: guildId } : {}), step: s } });
-    window.scrollTo({ top: 0 });
+    void navigate({ to: PAGES.setup, search: { ...search, ...(guild ? { guild } : {}), step: s } });
+    document.getElementById("wizard-main")?.scrollTo({ top: 0 });
   };
+  const editing = search.from === "settings" && !!guildId && step !== "done";
+  const backToSettings = () => void navigate({ to: PAGES.settings, search: guildId ? { guild: guildId } : {} });
+
   const zone = weekly?.timezone ?? data?.guild.timezone;
   const zoneName = zone ? zoneShort(zone) : "";
   const teamName = team?.name ?? "";
+  const serverName = data?.guild.serverName ?? server?.name ?? null;
 
   const sub: Record<WizardStep, string> = {
     guild: data ? W.sub.guild(data.guild.name, zoneName) : "",
     roles: data ? W.sub.roles(data.mappings.leader.length, data.mappings.officer.length) : "",
     team: teamList.length ? teamList.map((t) => t.name).join(", ") : "",
-    joins: data ? W.sub.joins(data.settings.channel?.name ?? null, data.settings.autoApprove) : "",
-    posts: data ? W.sub.posts([data.posts.join, ...data.posts.teams].filter((p) => p.channel).length, data.posts.teams.length + 1) : "",
-    nights: weekly ? W.sub.nights(weekly.nights.length) : "",
-    raids: weekly && raidCount ? W.sub.raids(raidCount) : "",
+    joins: data?.settings.channel?.name ? `#${data.settings.channel.name}${data.settings.autoApprove ? " · auto-approve" : ""}` : "",
+    posts: data ? [...data.posts.teams.map((t) => t.channel?.name), data.posts.join.channel?.name].filter(Boolean).map((n) => `#${n}`).join(", ") : "",
+    nights: weekly?.nights.length ? W.sub.nights(weekly.nights.length) : "",
+    raids: raidCount ? W.raidCount(raidCount) : "",
     done: W.sub.done,
   };
   const S = W.steps;
@@ -110,7 +125,6 @@ export function Wizard({ person, control }: { person: Person; control: GateContr
     raids: S.raids,
     done: { title: S.done.title(data?.guild.name ?? ""), intro: S.done.intro },
   };
-  const label = (s: WizardStep) => S[s].label;
 
   const teamPicker =
     team && teamList.length !== 1 ? (
@@ -122,180 +136,256 @@ export function Wizard({ person, control }: { person: Person; control: GateContr
         onChange={(id) => void navigate({ to: PAGES.setup, search: { ...search, team: id } })}
       />
     ) : null;
+  const waitNote = step && needs(step) && step !== "guild" && step !== "roles" ? <Notice notice={needs(step)} /> : null;
+  const after = (s: WizardStep) => (editing ? backToSettings() : go(s));
+  const nextStep = WIZARD_STEPS[index + 1] ?? "done";
 
   let body: ReactNode = null;
-  if (step === "guild")
+  if (!step) body = <p className="text-sm text-muted" role="status">{text.loading}</p>;
+  else if (waitNote) body = waitNote;
+  else if (step === "guild")
     body = (
       <>
-        <ServerPicker
-          result={setup.data}
-          server={server}
-          onPick={(id) => {
-            setServerId(id);
-            setGuildId(undefined);
-          }}
-        />
-        {server && <GuildStep key={server.id} server={server} guildId={guildId} onPick={setGuildId} settle={settle} onToast={setToast} />}
+        {!guildId && (
+          <ServerPicker
+            result={setup.data}
+            server={server}
+            onPick={(id) => {
+              setServerId(id);
+              setGuildId(undefined);
+            }}
+          />
+        )}
+        {server && (!guildId || data) && (
+          <GuildFields
+            key={`${server.id}:${data?.guild.id ?? "new"}`}
+            server={server}
+            setup={data}
+            settle={settle}
+            onToast={setToast}
+            onDone={(id) => {
+              setGuildId(id);
+              if (editing) backToSettings();
+              else go("roles", id);
+            }}
+          />
+        )}
       </>
     );
-  else if (guildId && step === "roles")
-    body = <GuildRoles key={guildId} guildId={guildId} control={control} settle={settle} onToast={setToast} undoWith={undoWith} onLockedOut={() => setLockedOut(true)} />;
-  else if (guildId && step === "team") body = <Teams key={guildId} guildId={guildId} settle={settle} onToast={setToast} undoWith={undoWith} />;
-  else if (guildId && step === "joins") body = <JoinSettings key={guildId} guildId={guildId} settle={settle} onToast={setToast} />;
-  else if (step === "posts" && data) body = <PostsStep key={guildId} data={data} settle={settle} onToast={setToast} />;
-  else if (step === "nights" && team && weekly)
+  else if (step === "roles" && data)
+    body = (
+      <>
+        <RoleChips setup={data} settle={settle} onToast={setToast} undoWith={undoWith} onLockedOut={() => setLockedOut(true)} />
+        {!officerTools && <p className="rounded-[10px] border border-amber-700 bg-[#1c1407] px-3.5 py-3 text-sm text-amber-300">{W.roles.ownerCarryOn}</p>}
+      </>
+    );
+  else if (step === "team" && guildId)
+    body = siteFeatures().multipleTeams && teamList.length > 1 ? (
+      <InWizard.Provider value={true}>
+        <Teams key={guildId} guildId={guildId} settle={settle} onToast={setToast} undoWith={undoWith} />
+      </InWizard.Provider>
+    ) : (
+      teams.data && <TeamName key={team?.id ?? "new"} guildId={guildId} team={team} settle={settle} onToast={setToast} onDone={() => after(nextStep)} />
+    );
+  else if (step === "joins" && data) body = <JoinCards setup={data} settle={settle} onToast={setToast} undoWith={undoWith} />;
+  else if (step === "posts" && data) body = <PostCards key={guildId} setup={data} settle={settle} onToast={setToast} />;
+  else if (step === "nights" && weekly)
     body = (
       <>
         {teamPicker}
         <NightsStep data={weekly} settle={settle} onToast={setToast} />
       </>
     );
-  else if (step === "raids" && team && weekly)
+  else if (step === "raids" && weekly)
     body = (
       <>
         {teamPicker}
-        <RaidsStep data={weekly} settle={settle} onToast={setToast} onAddNights={() => go("nights")} />
+        <RaidsStep data={weekly} settle={settle} onToast={setToast} />
       </>
     );
-  else if (step === "done" && data)
-    body = <Summary data={data} teams={teamList} weekly={weekly} zone={zoneName} onEdit={go} />;
+  else if (step === "done" && data) body = <Summary data={data} teams={teamList} weekly={weekly} zone={zoneName} onEdit={(s) => go(s)} />;
 
-  const last = step === "done";
   // The primary button names what it does, and waits (aria-disabled, saying why) until the step can be saved.
-  const nextLabel =
-    step === "guild"
-      ? W.saveContinue
+  const creating = step === "guild" && !guildId;
+  const nextLabel = editing
+    ? W.save
+    : creating
+      ? W.createGuild
       : step === "nights"
         ? weekly?.nights.length
           ? W.saveNights
           : W.next
         : step === "raids"
           ? W.finish
-          : W.saveContinue;
+          : step === "done"
+            ? W.toRoster
+            : W.saveContinue;
   const waitsFor: string | undefined =
-    step === "roles" && data && data.mappings.leader.length === 0 ? W.needsLeader : step === "team" && teams.data?.status === "ok" && teamList.length === 0 ? W.needsTeamName : undefined;
-  const creating = step === "guild" && !guildId && !!server?.youOwn;
+    step === "guild" && !server
+      ? W.needsServer
+      : step === "roles" && data && data.mappings.leader.length === 0
+        ? W.needsLeader
+        : step === "roles" && data && !officerTools
+          ? W.roles.ownerCarryOn
+          : step && step !== "guild" && step !== "roles"
+            ? needs(step)
+            : undefined;
+  const formFor = step === "guild" && server && (!guildId || data) ? WIZARD_GUILD_FORM : step === "team" && !(siteFeatures().multipleTeams && teamList.length > 1) && !waitsFor ? WIZARD_TEAM_FORM : undefined;
+  const primaryClass = `inline-flex min-h-12 cursor-pointer items-center justify-center rounded-[10px] px-5.5 font-semibold ${waitsFor ? "bg-zinc-800 text-muted" : "bg-accent text-white hover:bg-indigo-500"}`;
+
+  let primary: ReactNode;
+  if (step === "done" && !editing)
+    primary = (
+      <Link to={PAGES.roster} search={guildId ? { guild: guildId } : {}} className={primaryClass}>
+        {W.toRoster}
+      </Link>
+    );
+  else if (formFor && !waitsFor)
+    primary = (
+      <button type="submit" form={formFor} className={primaryClass}>
+        {nextLabel}
+      </button>
+    );
+  else
+    primary = (
+      <button
+        type="button"
+        className={primaryClass}
+        aria-disabled={waitsFor ? "true" : undefined}
+        onClick={() => (waitsFor ? setBlocked(waitsFor) : after(nextStep))}
+      >
+        {nextLabel}
+      </button>
+    );
 
   return (
-    <>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Link to={PAGES.home} className="min-h-11 min-w-11 content-center pr-2 text-sm text-indigo-300 underline">
-          {W.saveExit}
+    <div className="flex h-dvh flex-col">
+      <header className="flex shrink-0 items-center gap-3 border-b border-line py-1.5 pr-2 pl-4 lg:px-6 lg:py-2.5">
+        <Link to={PAGES.home} className="flex min-h-11 items-center gap-3">
+          <BrandCheck />
+          <span className="text-base font-semibold">{text.appName}</span>
         </Link>
-        <Link
-          to={PAGES.setup}
-          search={guildId ? { guild: guildId } : {}}
-          className="min-h-11 content-center text-sm text-indigo-300 underline"
-        >
-          {W.allOnOne}
+        <span className="hidden text-zinc-600 lg:inline" aria-hidden="true">
+          /
+        </span>
+        <span className="hidden text-muted lg:inline">{W.crumb}</span>
+        <span className="grow" />
+        {serverName && (
+          <span className="hidden items-center gap-2 rounded-full border border-line-strong px-3 py-1.5 text-[13px] text-zinc-300 lg:inline-flex">
+            <span className="h-2 w-2 rounded-full bg-green-500" aria-hidden="true" />
+            {serverName}
+          </span>
+        )}
+        <Link to={editing ? PAGES.settings : PAGES.home} search={editing && guildId ? { guild: guildId } : {}} className="inline-flex min-h-11 items-center px-3.5 text-sm text-indigo-300 underline">
+          {editing ? W.cancel : W.saveExit}
         </Link>
-      </div>
-      <div className="flex flex-col gap-8 lg:grid lg:grid-cols-[16rem_minmax(0,1fr)] lg:gap-12">
-        <Stepper step={step} done={done} sub={sub} label={label} onGo={go} />
-        <div className="flex max-w-2xl flex-col gap-6">
-          <div className="flex flex-col gap-2">
-            <p className="text-sm font-medium text-indigo-300">{W.progress(index + 1, WIZARD_STEPS.length, OPTIONAL.has(step))}</p>
-            <h2 className="text-2xl font-semibold">{heading[step].title}</h2>
-            <p className="text-zinc-300">{heading[step].intro}</p>
+      </header>
+      {!editing && (
+        <div className="grid grid-cols-8 gap-1 px-5 pt-3 lg:hidden" aria-hidden="true">
+          {WIZARD_STEPS.map((s, i) => (
+            <span key={s} className={`h-1 rounded ${i < index ? "bg-green-500" : i === index ? "bg-indigo-500" : "bg-zinc-700"}`} />
+          ))}
+        </div>
+      )}
+      <div className="flex min-h-0 grow">
+        {!editing && <Stepper step={step} done={done} sub={sub} locked={(s) => !!needs(s)} onGo={(s) => go(s)} />}
+        <main id="wizard-main" className="min-w-0 grow overflow-y-auto">
+          <div className="mx-auto flex max-w-[640px] flex-col gap-6 px-5 pt-6 pb-8 lg:px-10 lg:pt-12 lg:pb-14">
+            {step && (
+              <div className="flex flex-col gap-2">
+                <p className="text-[13px] font-semibold tracking-[0.04em] text-indigo-300 uppercase">
+                  {editing ? W.crumb : W.progress(index + 1, WIZARD_STEPS.length, OPTIONAL.has(step))}
+                </p>
+                <h1 className="text-[26px] leading-tight font-bold lg:text-[32px]">{heading[step].title}</h1>
+                <p className="text-muted">{heading[step].intro}</p>
+              </div>
+            )}
+            <Notice notice={notice} />
+            {body}
+            {blocked && (
+              <p className="rounded-[10px] border border-amber-700 bg-[#1c1407] px-3.5 py-3 text-sm text-amber-300" role="alert">
+                {blocked}
+              </p>
+            )}
           </div>
-          <Notice notice={notice} />
-          <InWizard.Provider value={true}>
-            <div className="flex flex-col gap-6">{body}</div>
-          </InWizard.Provider>
-          {blocked && (
-            <p className="rounded-md border border-amber-500 p-3 text-amber-200" role="alert">
-              {blocked}
-            </p>
-          )}
-          <div className="flex flex-wrap items-center gap-3 border-t border-zinc-800 pt-4">
-            {index > 0 && (
-              <button type="button" className={secondaryClass} onClick={() => go(WIZARD_STEPS[index - 1]!)}>
+        </main>
+      </div>
+      <footer className="shrink-0 border-t border-line bg-[#0c0c0e]">
+        <div className="mx-auto flex items-center gap-2.5 px-4 py-3 lg:max-w-[1280px] lg:px-6 lg:py-3.5">
+          {editing ? (
+            <button type="button" className={`${secondaryClass} min-h-12`} onClick={backToSettings}>
+              {W.cancel}
+            </button>
+          ) : (
+            index > 0 && (
+              <button type="button" className={`${secondaryClass} min-h-12 px-4.5`} onClick={() => go(WIZARD_STEPS[index - 1]!)}>
                 {W.back}
               </button>
-            )}
-            <span className="grow" />
-            {OPTIONAL.has(step) && !done[step] && (
-              <button type="button" className={secondaryClass} onClick={() => go(WIZARD_STEPS[index + 1]!)}>
-                {W.skip}
-              </button>
-            )}
-            {last && (
-              <Link to={PAGES.roster} search={guildId ? { guild: guildId } : {}} className={buttonClass}>
-                {W.toRoster}
-              </Link>
-            )}
-            {!last && creating && (
-              <button type="submit" form={WIZARD_GUILD_FORM} className={buttonClass}>
-                {W.createGuild}
-              </button>
-            )}
-            {!last && !creating && (
-              <button
-                type="button"
-                className={buttonClass}
-                aria-disabled={waitsFor ? "true" : undefined}
-                onClick={() => (waitsFor ? setBlocked(waitsFor) : go(WIZARD_STEPS[index + 1]!))}
-              >
-                {nextLabel}
-              </button>
-            )}
-          </div>
+            )
+          )}
+          <span className="grow" />
+          {!editing && step && OPTIONAL.has(step) && (
+            <button type="button" className="inline-flex min-h-12 cursor-pointer items-center rounded-[10px] px-3.5 font-medium text-indigo-200 hover:bg-zinc-900" onClick={() => go(nextStep)}>
+              {W.skip}
+            </button>
+          )}
+          {primary}
         </div>
-      </div>
-      <ToastBar toast={toast} onClose={() => setToast(undefined)} />
-      {toast && <div className="h-24" aria-hidden="true" />}
-    </>
+      </footer>
+      <ToastBar toast={toast} onClose={() => setToast(undefined)} aboveFooter />
+    </div>
   );
 }
 
-/** The steps: a list with checks on wide screens, a bar of segments on phones. */
+/** The steps: numbered rows with checks, the current one highlighted (desktop only; phones have the bar). */
 function Stepper({
   step,
   done,
   sub,
-  label,
+  locked,
   onGo,
 }: {
-  step: WizardStep;
+  step: WizardStep | undefined;
   done: Record<WizardStep, boolean>;
   sub: Record<WizardStep, string>;
-  label: (s: WizardStep) => string;
+  locked: (s: WizardStep) => boolean;
   onGo: (s: WizardStep) => void;
 }) {
-  const index = WIZARD_STEPS.indexOf(step);
   return (
-    <nav aria-label={W.stepsLabel}>
-      <div className="flex gap-1 lg:hidden" aria-hidden="true">
-        {WIZARD_STEPS.map((s, i) => (
-          <span key={s} className={`h-1.5 grow rounded-full ${i <= index ? "bg-indigo-500" : "bg-zinc-700"}`} />
-        ))}
-      </div>
-      <ol className="hidden flex-col gap-1 lg:flex">
+    <nav aria-label={W.stepsLabel} className="hidden w-[300px] shrink-0 overflow-y-auto border-r border-line px-5 py-8 lg:block">
+      <ol className="flex flex-col gap-1">
         {WIZARD_STEPS.map((s, i) => {
           const current = s === step;
-          const dot = current
-            ? "border-indigo-400 bg-indigo-600 text-white"
-            : done[s]
-              ? "border-emerald-500 bg-emerald-600 text-white"
-              : "border-line-strong text-muted";
+          const finished = done[s] && !current;
+          // The canvas: a finished step shows what it holds; one not done yet only its name, with Optional under the optional ones.
+          const line = finished || (current && done[s]) || (current && s === "done") ? sub[s] : OPTIONAL.has(s) ? W.optional : "";
+          const shut = locked(s) && !current;
           return (
             <li key={s}>
               <button
                 type="button"
-                onClick={() => onGo(s)}
+                disabled={shut}
                 aria-current={current ? "step" : undefined}
-                className={`flex min-h-11 w-full items-start gap-3 rounded-md px-2 py-2 text-left ${current ? "bg-zinc-800" : "hover:bg-zinc-900"}`}
+                onClick={() => onGo(s)}
+                className={`flex w-full items-start gap-3.5 rounded-[10px] px-3 py-2.5 text-left ${current ? "bg-indigo-950" : "hover:bg-zinc-900"} ${shut ? "cursor-default hover:bg-transparent" : "cursor-pointer"}`}
               >
-                <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-sm font-semibold ${dot}`}>
-                  {done[s] && !current ? "✓" : i + 1}
+                <span
+                  className={`grid h-7 w-7 shrink-0 place-items-center rounded-full text-[13px] font-semibold ${
+                    finished ? "bg-green-600 text-white" : current ? "bg-indigo-600 text-white" : "border-[1.5px] border-zinc-600 text-muted"
+                  }`}
+                >
+                  {finished ? (
+                    <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+                      <path d="M3 7.5l2.5 2.5L11 4.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  ) : (
+                    i + 1
+                  )}
+                  {finished && <span className="sr-only">{`${i + 1} ${W.doneMark}`}</span>}
                 </span>
-                <span className="flex flex-col">
-                  <span className={`font-medium ${current ? "text-white" : "text-zinc-200"}`}>
-                    {label(s)}
-                    {OPTIONAL.has(s) && <span className="ml-2 text-xs font-normal text-muted">{W.optional}</span>}
-                  </span>
-                  {sub[s] && <span className="text-sm text-muted">{sub[s]}</span>}
-                  {done[s] && !current && <span className="sr-only">{W.doneMark}</span>}
+                <span className="flex min-w-0 flex-col">
+                  <span className={`font-semibold ${finished || current ? "text-zinc-100" : "text-muted"}`}>{W.steps[s].label}</span>
+                  {line && <span className="truncate text-[13px] text-muted">{line}</span>}
                 </span>
               </button>
             </li>
@@ -306,7 +396,7 @@ function Stepper({
   );
 }
 
-/** Done: everything set up, each with a way back to its step. Settings shows the rows without the posts, which have their own card there. */
+/** Done, and the Settings page: a row per step with Edit, then (in the wizard) What's next. */
 export function Summary({
   data,
   teams,
@@ -322,56 +412,55 @@ export function Summary({
   onEdit: (s: WizardStep) => void;
   settings?: boolean;
 }) {
-  const roleNames = (roles: GuildSetup["mappings"]["leader"]) => roles.map((r) => (r.name ? `@${r.name}` : text.setup.deletedRole)).join(", ");
+  const D = W.doneRows;
+  const roleNames = (roles: GuildSetup["mappings"]["leader"]) => roles.map((r) => r.name ?? text.setup.deletedRole).join(", ");
   const nights = weekly?.nights ?? [];
-  const raids = nights.flatMap((n) => n.raids.map((r) => `${nightName(n, zone)}: ${r.name} (${r.size})`));
+  const raids = nights.reduce((n, night) => n + night.raids.length, 0);
+  const schedule = data.posts.teams.map((t) => t.channel?.name).filter(Boolean)[0] ?? null;
   const rows: { label: string; value: string; step: WizardStep; empty: boolean }[] = [
     { label: W.summary.guild, value: `${data.guild.name} · ${zoneLabel(data.guild.timezone)}`, step: "guild", empty: false },
     { label: W.summary.leaders, value: roleNames(data.mappings.leader) || W.notChosen, step: "roles", empty: !data.mappings.leader.length },
     { label: W.summary.officers, value: roleNames(data.mappings.officer) || W.notChosen, step: "roles", empty: !data.mappings.officer.length },
     { label: W.summary.team, value: teams.map((t) => t.name).join(", ") || W.notChosen, step: "team", empty: !teams.length },
-    {
-      label: W.summary.joins,
-      value: W.summary.joinsValue(data.settings.channel?.name ?? null, data.settings.autoApprove),
-      step: "joins",
-      empty: !data.settings.channel,
-    },
-    ...(settings ? [] : data.posts.teams).map((t) => ({ label: W.summary.schedulePost(t.name), value: W.summary.channelValue(t.channel?.name ?? null), step: "posts" as const, empty: !t.channel })),
-    ...(settings ? [] : [{ label: W.summary.joinPost, value: W.summary.channelValue(data.posts.join.channel?.name ?? null), step: "posts" as const, empty: !data.posts.join.channel }]),
-    { label: W.summary.nights, value: nights.map((n) => nightName(n, zone)).join("; ") || W.noneYet, step: "nights", empty: !nights.length },
-    { label: W.summary.raids, value: raids.join("; ") || W.noneYet, step: "raids", empty: !raids.length },
+    { label: W.summary.joins, value: W.summary.joinsValue(data.settings.channel?.name ?? null, data.settings.autoApprove), step: "joins", empty: !data.settings.channel },
+    ...(settings ? [] : [{ label: D.posts, value: D.postsValue(schedule, data.posts.join.channel?.name ?? null), step: "posts" as const, empty: !schedule && !data.posts.join.channel }]),
+    { label: W.summary.nights, value: nights.map((n) => nightHeading(n, zone)).join("; ") || W.noneYet, step: "nights", empty: !nights.length },
+    ...(settings ? [] : [{ label: W.summary.raids, value: raids ? D.raidsValue(raids) : W.noneYet, step: "raids" as const, empty: !raids }]),
   ];
   return (
     <>
-      <dl className="flex flex-col divide-y divide-line rounded-xl border border-line bg-surface">
+      <ul className="m-0 flex list-none flex-col divide-y divide-line rounded-[14px] border border-line bg-surface p-0">
         {rows.map((row) => (
-          <div key={row.label} className="flex flex-wrap items-center gap-x-4 gap-y-1 p-4">
-            <dt className="w-40 shrink-0 text-sm text-muted">{row.label}</dt>
-            <dd className={`min-w-0 grow break-words ${row.empty ? "text-muted" : "text-zinc-100"}`}>{row.value}</dd>
-            <dd>
-              <button type="button" className={secondaryClass} onClick={() => onEdit(row.step)} aria-label={`${row.empty ? W.add : W.edit}: ${row.label}`}>
-                {row.empty ? W.add : W.edit}
-              </button>
-            </dd>
-          </div>
+          <li key={row.label} className="flex items-center gap-3 px-4 py-3">
+            <span className="flex min-w-0 grow flex-col">
+              <span className="text-[13px] text-muted">{row.label}</span>
+              <span className={`font-medium break-words ${row.empty ? "text-muted" : "text-zinc-100"}`}>{row.value}</span>
+            </span>
+            <button type="button" className={`${secondaryClass} min-h-11 px-3 text-sm`} onClick={() => onEdit(row.step)} aria-label={`${row.empty ? W.add : W.edit}: ${row.label}`}>
+              {row.empty ? W.add : W.edit}
+            </button>
+          </li>
         ))}
-      </dl>
+      </ul>
       {!settings && (
-      <Step title={W.whatsNext}>
-        <ul className="list-disc pl-5 text-zinc-300">
-          <li>
-            <Link to={PAGES.settings} className="inline-flex min-h-11 items-center text-indigo-300 underline">
-              {W.nextJoinPost}
+        <div className="flex flex-col gap-2.5">
+          <h2 className="text-[17px] font-semibold">{W.whatsNext}</h2>
+          <p className="text-zinc-300">
+            {D.nextJoin}{" "}
+            <Link to={PAGES.settings} search={{ guild: data.guild.id }} className="text-indigo-300 underline">
+              {text.settings.title}
             </Link>
-          </li>
-          <li>
-            <Link to={PAGES.schedule} search={{ tab: "weekly" }} className="inline-flex min-h-11 items-center text-indigo-300 underline">
-              {W.nextRaids}
+          </p>
+          <p className="text-zinc-300">
+            {D.nextWeekly}{" "}
+            <Link to={PAGES.schedule} search={{ tab: "weekly" }} className="text-indigo-300 underline">
+              {text.menu.schedule}
             </Link>
-          </li>
-        </ul>
-      </Step>
+          </p>
+        </div>
       )}
     </>
   );
 }
+
+export { buttonClass };

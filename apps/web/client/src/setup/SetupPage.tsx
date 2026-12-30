@@ -6,28 +6,21 @@ import { PAGES } from "../pages.js";
 import type { ApiResult, ChangeResult, Person, SetupData } from "../session.js";
 import { text } from "../text.js";
 import { getSetup, type Settle, type Toast, type UndoWith } from "./api.js";
-import { GuildStep } from "./GuildStep.js";
 import { ApiProblem, Loading, Select, Step, type Server } from "./parts.js";
-import { GuildRoles } from "./RoleSteps.js";
-import { JoinSettings } from "./JoinSettings.js";
-import { Teams } from "./Teams.js";
 import { Wizard } from "./Wizard.js";
 
-// D5: the guild setup page, one column of numbered steps that works at
-// 360 px. 1: the server. 2: the guild (the owner creates it; the owner or
-// a guild leader fixes its name and timezone). 3: Guild Leader roles (the
-// owner or a guild leader). 4: Officer roles (guild leaders). Every change
-// saves at once and offers Undo until the next change or until it's
-// closed. An unmap that takes someone's access asks first, on the page.
+// /setup is the setup wizard (Wizard.tsx). This file holds what the wizard
+// and Settings share: answering a change (settle, Undo, the toast and the
+// notice), choosing the server and guild, and the server picker. Every
+// change saves at once and offers Undo until the next change or until it's
+// closed; a change that takes someone's access asks first.
 
 const T = text.setup;
 
 
 export function SetupPage() {
-  const search = useSearch({ from: "/setup" });
-  // ?step= opens the step-by-step wizard; without it, every step on one page.
-  if (search.step) return <Gate focus open={(person, control) => <Wizard person={person} control={control} />} />;
-  return <Gate open={(person, control) => <Setup person={person} control={control} />} />;
+  // Every way into setup is the step-by-step wizard; without ?step= it carries on where setup stopped.
+  return <Gate bare open={(person, control) => <Wizard person={person} control={control} />} />;
 }
 
 
@@ -110,7 +103,7 @@ export function useSetupState(control: GateControl) {
 
 export type SetupState = ReturnType<typeof useSetupState>;
 
-/** The server and guild the page works on: from the guild in the link, or the only one. */
+/** The server and guild the page works on: from the guild in the link, or the only one (of the only server, or of them all). */
 export function useSetupChoice(guildFromLink: string | undefined) {
   const setup = useQuery({ queryKey: ["setup"], queryFn: getSetup });
   const [serverId, setServerId] = useState<string>();
@@ -119,7 +112,9 @@ export function useSetupChoice(guildFromLink: string | undefined) {
   const server =
     servers.find((s) => s.id === serverId) ??
     servers.find((s) => s.guilds.some((g) => g.id === guildId)) ??
-    (servers.length === 1 ? servers[0] : undefined);
+    (servers.length === 1 ? servers[0] : undefined) ??
+    // Several servers but one guild among them (a new owner's usual case): that guild's.
+    (servers.flatMap((s) => s.guilds).length === 1 ? servers.find((s) => s.guilds.length === 1) : undefined);
   const guildChoice = server?.guilds.find((g) => g.id === guildId) ?? (server?.guilds.length === 1 ? server.guilds[0] : undefined);
   return { setup, server, guildChoice, setServerId, setGuildId };
 }
@@ -148,12 +143,12 @@ export function Notice({ notice }: { notice: string | undefined }) {
 }
 
 /** The change's toast, with Undo while it can, and room under the page so it never covers its end. */
-export function ToastBar({ toast, onClose }: { toast: Toast | undefined; onClose: () => void }) {
+export function ToastBar({ toast, onClose, aboveFooter = false }: { toast: Toast | undefined; onClose: () => void; aboveFooter?: boolean }) {
   if (!toast) return null;
   return (
     <>
       <div
-        className="fixed inset-x-3 bottom-20 z-30 mx-auto flex max-w-[616px] items-center gap-2 rounded-xl border border-line-strong bg-surface px-4 py-2 shadow-xl lg:bottom-6"
+        className={`fixed inset-x-3 z-30 mx-auto flex max-w-[616px] items-center gap-2 rounded-xl border border-line-strong bg-surface px-4 py-2 shadow-xl ${aboveFooter ? "bottom-24" : "bottom-20 lg:bottom-6"}`}
         role="status"
       >
         <p className="grow break-words">{toast.message}</p>
@@ -178,64 +173,6 @@ export function ToastBar({ toast, onClose }: { toast: Toast | undefined; onClose
   );
 }
 
-function Setup({ person, control }: { person: Person; control: GateControl }) {
-  const search = useSearch({ from: "/setup" });
-  const { settle, undoWith, toast, setToast, notice, lockedOut, setLockedOut } = useSetupState(control);
-  const { setup, server, guildChoice, setServerId, setGuildId } = useSetupChoice(search.guild);
-
-  useApiRefusal(setup.data, control);
-
-  if (lockedOut) return <LockedOut />;
-
-  return (
-    <>
-      <div className="flex flex-col gap-2">
-        <Link to={PAGES.home} className="min-h-11 min-w-11 content-center self-start pr-2 text-sm text-indigo-300 underline">
-          {T.home}
-        </Link>
-        <h2 className="text-2xl font-semibold">{T.title}</h2>
-        <Link
-          to={PAGES.setup}
-          search={{ ...(guildChoice ? { guild: guildChoice.id } : {}), step: "guild" }}
-          className="min-h-11 content-center self-start text-sm text-indigo-300 underline"
-        >
-          {text.wizard.open}
-        </Link>
-      </div>
-      <Notice notice={notice} />
-      <Step title={T.stepServer}>
-        <ServerPicker
-          result={setup.data}
-          server={server}
-          onPick={(id) => {
-            setServerId(id);
-            setGuildId(undefined);
-          }}
-        />
-        <p className="text-sm text-muted">{T.serverHint}</p>
-      </Step>
-      {server && (
-        <GuildStep
-          key={server.id}
-          server={server}
-          guildId={guildChoice?.id}
-          onPick={setGuildId}
-          settle={settle}
-          onToast={setToast}
-        />
-      )}
-      {server && guildChoice && (
-        <GuildRoles key={guildChoice.id} guildId={guildChoice.id} control={control} settle={settle} onToast={setToast} undoWith={undoWith} onLockedOut={() => setLockedOut(true)} />
-      )}
-      {server && guildChoice && <Teams key={`teams-${guildChoice.id}`} guildId={guildChoice.id} settle={settle} onToast={setToast} undoWith={undoWith} />}
-      {server && guildChoice && <JoinSettings key={`joins-${guildChoice.id}`} guildId={guildChoice.id} settle={settle} onToast={setToast} />}
-      <ToastBar toast={toast} onClose={() => setToast(undefined)} />
-      {toast && <div className="h-24" aria-hidden="true" />}
-    </>
-  );
-}
-
-/** A read that was refused or signed out hands over to the gate. */
 export function useApiRefusal(result: ApiResult<unknown> | undefined, control: GateControl) {
   useEffect(() => {
     if (result?.status === "signedOut") control.signedOut();

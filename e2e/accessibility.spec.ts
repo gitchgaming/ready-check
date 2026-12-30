@@ -27,10 +27,14 @@ const states = (guild: string): State[] => [
   { name: "privacy, signed out", path: "/privacy", ready: "Ready Check keeps a guild's raid roster and attendance for its officers. This is what it keeps about you, and who sees it." },
   { name: "officer home", who: "officer", path: "/", ready: "Needs you" },
   { name: "owner home", who: "owner", path: "/", ready: "Test Guild" },
-  { name: "leader setup", who: "leader", path: `/setup?guild=${guild}`, ready: "Guild setup" },
-  { name: "owner setup, no guild picked", who: "owner", path: "/setup", ready: "Guild setup" },
+  { name: "leader setup", who: "leader", path: `/setup?guild=${guild}`, ready: "Officer channel" },
+  { name: "leader wizard, guild", who: "leader", path: `/setup?guild=${guild}&step=guild`, ready: "Name your guild" },
+  { name: "owner setup, no guild picked", who: "owner", path: "/setup", ready: "Name your guild" },
+  { name: "leader wizard, team", who: "leader", path: `/setup?guild=${guild}&step=team`, ready: "Name your team" },
+  { name: "leader wizard, join requests", who: "leader", path: `/setup?guild=${guild}&step=joins`, ready: "Officer channel" },
+  { name: "leader wizard, raid nights", who: "leader", path: `/setup?guild=${guild}&step=nights`, ready: "Add a night" },
   { name: "leader wizard, roles", who: "leader", path: `/setup?guild=${guild}&step=roles`, ready: "Who runs the guild?" },
-  { name: "leader wizard, Discord posts", who: "leader", path: `/setup?guild=${guild}&step=posts`, ready: "Ask to join post" },
+  { name: "leader wizard, Discord posts", who: "leader", path: `/setup?guild=${guild}&step=posts`, ready: "Join post" },
   { name: "leader wizard, raids", who: "leader", path: `/setup?guild=${guild}&step=raids`, ready: "What do you run each night?" },
   { name: "leader wizard, done", who: "leader", path: `/setup?guild=${guild}&step=done`, ready: "Guild Leader roles" },
   // E6.1: the roster page, on the seed's full Main Raid and its Trials.
@@ -71,37 +75,23 @@ const states = (guild: string): State[] => [
     },
   },
   {
-    name: "leader setup, picker open",
-    who: "leader",
-    path: `/setup?guild=${guild}`,
-    ready: "Guild setup",
-    after: async (page) => {
-      await page.getByRole("combobox", { name: "Add an Officer role" }).fill("");
-      await page.getByRole("combobox", { name: "Add an Officer role" }).press("ArrowDown");
-      await expect(page.getByRole("listbox")).toBeVisible();
-    },
-  },
-  {
     name: "leader setup, confirm open",
     who: "leader",
-    path: `/setup?guild=${guild}`,
-    ready: "Guild setup",
+    path: `/setup?guild=${guild}&step=roles`,
+    ready: "Who runs the guild?",
     after: async (page) => {
-      await page.getByRole("listitem").filter({ hasText: ROLE_NAME.leader }).getByRole("button", { name: "Remove" }).click();
+      await page.getByRole("group", { name: /^Guild Leader roles/ }).getByRole("button", { name: new RegExp(`^${ROLE_NAME.leader}`) }).click();
       await expect(page.getByRole("alertdialog")).toBeVisible();
     },
   },
   {
     name: "leader setup, toast showing",
     who: "leader",
-    path: `/setup?guild=${guild}`,
-    ready: "Guild setup",
+    path: `/setup?guild=${guild}&step=roles`,
+    ready: "Who runs the guild?",
     after: async (page) => {
-      const picker = page.getByRole("combobox", { name: "Add an Officer role" });
-      await picker.fill(ROLE_NAME.council);
-      await picker.press("ArrowDown");
-      await picker.press("Enter");
-      await expect(page.getByText(`Mapped ${ROLE_NAME.council}.`)).toBeVisible();
+      await page.getByRole("group", { name: /^Officer roles/ }).getByRole("button", { name: new RegExp(`^${ROLE_NAME.council}`) }).click();
+      await expect(page.getByText(`${ROLE_NAME.council} is an Officer role now.`)).toBeVisible();
     },
   },
   { name: "closed, home", who: "raider", path: "/", ready: "Ready Check isn't open yet" },

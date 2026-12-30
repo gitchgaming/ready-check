@@ -209,6 +209,8 @@ export type ServerRole = {
   id: string;
   name: string;
   position: number;
+  /** #rrggbb, or null for a role with no colour. */
+  color: string | null;
   mappable: boolean;
   reason?: "everyone" | "managed";
   mappedAs?: Level;

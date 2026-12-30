@@ -39,6 +39,16 @@ export const ROLE_NAME = {
   secondLeader: "Second Lead",
 } as const;
 
+const ROLE_COLOR = { leader: "#f59e0b", officer: "#38bdf8", council: "#a78bfa", raider: "#4ade80" } as const;
+
+export const CHANNEL = {
+  officers: "700000000000000701",
+  joinRequests: "700000000000000702",
+  general: "700000000000000703",
+  raidSchedule: "700000000000000704",
+  joinHere: "700000000000000705",
+} as const;
+
 /** How many hold Raider: at least the setup page's big-role threshold (10). */
 export const MANY_HOLDERS = 12;
 
@@ -82,6 +92,14 @@ function freshWorld(): FakeSiteDirectory {
     const roleId = ROLE[key as keyof typeof ROLE];
     d.nameRole(key === "secondLeader" ? SERVER.second : SERVER.main, roleId, name);
   }
+  for (const [key, color] of Object.entries(ROLE_COLOR)) d.colorRole(SERVER.main, ROLE[key as keyof typeof ROLE_COLOR], color);
+  // The setup wizard's channels, as the canvas draws them: a private officer channel,
+  // one the bot can't post in, and three everyone can see.
+  d.defineChannel(SERVER.main, CHANNEL.officers, { name: "officers" })
+    .defineChannel(SERVER.main, CHANNEL.joinRequests, { name: "join-requests", send: false })
+    .defineChannel(SERVER.main, CHANNEL.general, { name: "general", everyone: true })
+    .defineChannel(SERVER.main, CHANNEL.raidSchedule, { name: "raid-schedule", everyone: true })
+    .defineChannel(SERVER.main, CHANNEL.joinHere, { name: "join-here", everyone: true });
   for (const person of Object.values(PEOPLE)) {
     for (const serverId of Object.values(SERVER)) d.nameMember(serverId, person.discordId, person.name);
   }

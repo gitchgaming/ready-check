@@ -9,7 +9,7 @@ import { sendApi, type GuildSetup, type SetupChannel } from "../session.js";
 import { text } from "../text.js";
 import { getTeams } from "../roster/api.js";
 import { getGuild, getNights } from "./api.js";
-import { ChannelNotes } from "./PostsStep.js";
+import { ChannelNotes } from "./ChannelNotes.js";
 import { zoneShort } from "./RaidSteps.js";
 import { useApiRefusal, useSetupChoice } from "./SetupPage.js";
 import { Summary } from "./Wizard.js";
@@ -62,7 +62,7 @@ function Settings({ control }: { control: GateControl }) {
         </p>
       </>
     );
-  const edit = (step: WizardStep) => void navigate({ to: PAGES.setup, search: { guild: data.guild.id, step } });
+  const edit = (step: WizardStep) => void navigate({ to: PAGES.setup, search: { guild: data.guild.id, step, from: "settings" } });
   const weekly = nights.data?.status === "ok" ? nights.data.data : undefined;
   const zone = weekly?.timezone ?? data.guild.timezone;
   return (

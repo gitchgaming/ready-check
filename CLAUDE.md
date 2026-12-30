@@ -84,7 +84,7 @@ Vite 8 with Tailwind 4, in the bot's own process.
   `roster.view` (officers until E10; a removed team is 404 `team_removed`,
   any other team the person can't see 403). The same file creates and renames
   teams (`POST /api/guilds/:guildId/teams`, `PATCH /api/teams/:teamId`,
-  `team.manage`), for the setup page's Teams step (`setup/Teams.tsx`). `requests.ts` is E6.3's
+  `team.manage`), for the wizard's Team step (`setup/Teams.tsx` when several teams are on). `requests.ts` is E6.3's
   requests page API (`client/src/requests/`): a guild's waiting requests
   with their notes, posts and names from the member cache
   (`SiteDirectory.memberName`, never stored), and Approve and Decline
@@ -107,11 +107,16 @@ Vite 8 with Tailwind 4, in the bot's own process.
   (`GET|POST /api/teams/:teamId/nights`, `DELETE /api/nights/:id`) and
   their raids (`POST /api/nights/:id/raids`, `PATCH|DELETE /api/raids/:id`,
   the PATCH setting a title), behind `raid.view` and `raid.manage`, with
-  core's `RaidRefused` codes. The wizard is `/setup?step=` (`setup/Wizard.tsx`,
-  `RaidSteps.tsx`, words in `text.wizard`): guild, roles, team, join
-  requests, then optional Discord posts, raid nights and raids, then a summary; each step
-  is the one-page setup's own part (`InWizard` drops their boxes and
-  numbers), and `/setup` without a step is still that one page.
+  core's `RaidRefused` codes. `/setup` is only the wizard (`setup/Wizard.tsx`
+  draws its own frame through `Gate bare`: top bar with the server chip,
+  stepper, pinned footer; the steps are `WizardSteps.tsx` and `RaidSteps.tsx`,
+  words in `text.wizard`, built to the canvas's wizard boards): guild, roles
+  (chips), team, join requests, then optional Discord posts, raid nights and
+  raids, then a summary. Without `?step=` it carries on at the first
+  unfinished required step (or Done), and every way into setup lands there;
+  `&from=settings` is Settings' Edit (one step, Cancel and Save). The old
+  one-page setup is gone. An owner holding no mapped role stops at Roles
+  with a line saying why.
   `schedule.ts` is the Schedule and Night pages' API (`client/src/schedule/`,
   words in `text.schedule` and `text.night`): `GET /api/teams/:teamId/schedule`
   and `GET /api/raid-nights/:raidNightId` (core's `schedulePage.ts`, behind
@@ -540,7 +545,7 @@ Vite 8 with Tailwind 4, in the bot's own process.
   `countedPlaces`: active Raider and Trial places of approved, unforgotten
   members.
 - **Discord posts** (core's `discordPosts.ts`, the bot's `lib/discordPosts.ts`,
-  the site's `posts.ts` and the wizard's `setup/PostsStep.tsx`). The bot
+  the site's `posts.ts` and the wizard's `PostCards` in `setup/WizardSteps.tsx`). The bot
   posts by itself: officers choose where on the site (`PUT
   /api/teams/:teamId/schedule-post`, `raid.manage`; `PUT
   /api/guilds/:guildId/join-post` with an optional message, `join.post`),

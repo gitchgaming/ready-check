@@ -29,12 +29,9 @@ test("reset twice gives one guild per server and the seed's mappings, every time
 
 test("reset undoes a test's changes: mappings, Discord roles and sessions", async ({ browser, page, request, baseURL, contextOptions }) => {
   const { guildIds } = await reset(request, baseURL!);
-  await signInAs(page, "leader", `/setup?guild=${guildIds.main}`);
-  const picker = page.getByRole("combobox", { name: "Add an Officer role" });
-  await picker.fill(ROLE_NAME.council);
-  await picker.press("ArrowDown");
-  await picker.press("Enter");
-  await expect(page.getByText(`Mapped ${ROLE_NAME.council}.`)).toBeVisible();
+  await signInAs(page, "leader", `/setup?guild=${guildIds.main}&step=roles`);
+  await page.getByRole("group", { name: /^Officer roles/ }).getByRole("button", { name: new RegExp(`^${ROLE_NAME.council}`) }).click();
+  await expect(page.getByText(`${ROLE_NAME.council} is an Officer role now.`)).toBeVisible();
   await discord(request, baseURL!, { op: "removeRole", serverId: SERVER.main, discordId: PEOPLE.officer.discordId, roleId: ROLE.officer });
 
   await reset(request, baseURL!);

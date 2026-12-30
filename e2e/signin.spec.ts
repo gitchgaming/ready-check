@@ -22,13 +22,15 @@ test("signing in from a link to a guild's setup lands on that guild's setup", as
   expect(href.searchParams.get("next")).toBe(target);
 
   await signInAs(page, "leader", href.searchParams.get("next")!);
-  await expect(page.getByRole("heading", { name: "Guild setup" })).toBeVisible();
-  expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe(target);
-  await expect(page.getByText(GUILD.main.name, { exact: true })).toBeVisible();
-  await expect(page.getByText(SERVER_NAME.main, { exact: true })).toBeVisible();
-  // Who's signed in is in the top bar's account menu.
-  await page.getByRole("button", { name: "Account: Lara Leader" }).click();
-  await expect(page.getByText("Signed in as Lara Leader")).toBeVisible();
+  // The wizard carries on where that guild's setup stopped, with the step added to the link.
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(page).toHaveURL(/step=/);
+  const landed = new URL(page.url());
+  expect(landed.pathname).toBe("/setup");
+  expect(landed.searchParams.get("guild")).toBe(guildIds.main);
+  expect(landed.searchParams.get("step")).toBeTruthy();
+  await expect(page.getByText(new RegExp(`^${GUILD.main.name} · `))).toBeAttached();
+  await expect(page.getByText(SERVER_NAME.main, { exact: true })).toBeAttached();
   await expect(page.getByRole("alert")).toHaveCount(0);
   expect(errors).toEqual([]);
 });
@@ -36,8 +38,8 @@ test("signing in from a link to a guild's setup lands on that guild's setup", as
 test("signing in from the second guild's link shows that guild, not the first", async ({ page, request, baseURL }) => {
   const { guildIds } = await reset(request, baseURL!);
   await signInAs(page, "owner", `/setup?guild=${guildIds.second}`);
-  await expect(page.getByText(GUILD.second.name, { exact: true })).toBeVisible();
-  await expect(page.getByText(GUILD.main.name, { exact: true })).toHaveCount(0);
+  await expect(page.getByText(new RegExp(`^${GUILD.second.name} · `))).toBeAttached();
+  await expect(page.getByText(new RegExp(`^${GUILD.main.name}`))).toHaveCount(0);
 });
 
 test("a next that leaves the site lands on the front page instead", async ({ page, baseURL }) => {

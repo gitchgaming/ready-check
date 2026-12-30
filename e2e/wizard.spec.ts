@@ -26,10 +26,11 @@ test("an officer goes through the wizard and adds a raid night with two raids", 
   // Raid nights, optional: the zone is named on the time.
   await expect(page.getByText("Step 6 of 8 · Optional")).toBeVisible();
   await expect(page.getByRole("heading", { name: /^When does .+ raid\?$/ })).toBeVisible();
-  await page.getByLabel("Day").selectOption({ label: "Wednesday" });
-  await page.getByLabel(/^Time \(/).selectOption({ label: "8:00 PM" });
+  // Add a night adds a card at once (Wednesday, 8:00 PM, 3 hours), edited in place.
   await page.getByRole("button", { name: "Add a night" }).click();
-  await expect(page.getByRole("status").filter({ hasText: /Wednesdays at 8:00 PM \S+ added\./ })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Wednesdays, 8:00–11:00 PM CT added." })).toBeVisible();
+  await page.getByLabel("Length").selectOption({ label: "4 hours" });
+  await expect(page.getByRole("status").filter({ hasText: "Saved: Wednesdays, 8:00 PM–12:00 AM CT." })).toBeVisible();
   if (process.env.WIZARD_SHOTS) await page.screenshot({ path: `/tmp/wizard-nights-${test.info().project.name}.png`, fullPage: true });
   await page.getByRole("button", { name: "Save nights" }).click();
 
@@ -49,7 +50,8 @@ test("an officer goes through the wizard and adds a raid night with two raids", 
 
   // Done: everything, with Edit.
   await expect(page.getByRole("heading", { name: /is ready$/ })).toBeVisible();
-  await expect(page.getByText(/Wednesdays at 8:00 PM \S+: Main group \(10\)/)).toBeVisible();
+  await expect(page.getByText("Wednesdays, 8:00 PM–12:00 AM CT", { exact: true })).toBeVisible();
+  await expect(page.getByText("2 a week", { exact: true })).toBeVisible();
   if (process.env.WIZARD_SHOTS) await page.screenshot({ path: `/tmp/wizard-done-${test.info().project.name}.png`, fullPage: true });
   await page.getByRole("button", { name: "Edit: Raid nights" }).click();
   await expect(page.getByText("Step 6 of 8 · Optional")).toBeVisible();

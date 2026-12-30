@@ -17,6 +17,12 @@ export type Seeded = { guildIds: { main: string; second: string }; personIds: Re
 
 /** Empties the site's tables (never the audit log, which the app's user can't change) and seeds again. */
 export async function resetAndSeed(directory: MemberDirectory): Promise<Seeded> {
+  await emptyAll();
+  return seed(directory);
+}
+
+/** No guilds, teams or people at all: a server owner's first visit. */
+export async function emptyAll(): Promise<void> {
   await prisma.$transaction([
     prisma.session.deleteMany(),
     prisma.guildCharacterNote.deleteMany(),
@@ -30,7 +36,6 @@ export async function resetAndSeed(directory: MemberDirectory): Promise<Seeded> 
     prisma.character.deleteMany(),
     prisma.person.deleteMany(),
   ]);
-  return seed(directory);
 }
 
 /** The world's guilds and mappings; run on an empty database (resetAndSeed). */

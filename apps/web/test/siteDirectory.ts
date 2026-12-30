@@ -8,6 +8,13 @@ export class FakeSiteDirectory extends FakeDirectory {
   private memberNames = new Map<string, string>();
   private usernames = new Map<string, string>();
   private channels = new Map<string, SiteChannel[]>();
+  private roleColors = new Map<string, string>();
+
+  /** A role's colour (#rrggbb); a role with none is drawn grey. */
+  colorRole(serverId: string, roleId: string, color: string): this {
+    this.roleColors.set(`${serverId}/${roleId}`, color);
+    return this;
+  }
 
   /** E4: a text channel in a server; by default the bot can do everything there and @everyone can't see it. */
   defineChannel(
@@ -72,7 +79,7 @@ export class FakeSiteDirectory extends FakeDirectory {
   /** D5: the server's roles (those defined with defineRole), highest position first. */
   listRoles(serverId: string) {
     return this.definedRoles(serverId)
-      .map(([id, facts]) => ({ id, name: this.roleName(serverId, id) ?? id, managed: facts.managed, everyone: facts.everyone, position: facts.position }))
+      .map(([id, facts]) => ({ id, name: this.roleName(serverId, id) ?? id, managed: facts.managed, everyone: facts.everyone, position: facts.position, color: this.roleColors.get(`${serverId}/${id}`) ?? null }))
       .sort((a, b) => b.position - a.position);
   }
 

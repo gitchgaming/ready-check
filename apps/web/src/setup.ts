@@ -183,6 +183,7 @@ export function setupRoutes(app: Hono, endSessions: EndSessions = endSessionsIfR
             id: role.id,
             name: role.name,
             position: role.position,
+            color: role.color ?? null,
             mappable: !reason,
             ...(reason ? { reason } : {}),
             ...(mappedAs.has(role.id) ? { mappedAs: mappedAs.get(role.id) } : {}),

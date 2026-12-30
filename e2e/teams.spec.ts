@@ -1,15 +1,15 @@
-// The plan's piece 2: an officer adds a team on the setup page and renames
+// The plan's piece 2: an officer adds a team in the setup wizard and renames
 // it, with Undo, and a taken name is refused by the box.
 import { expect, test, type Page } from "@playwright/test";
 import { reset, signInAs } from "./helpers.js";
 
 test.beforeEach(async ({ page, request, baseURL }) => {
   const { guildIds } = await reset(request, baseURL!);
-  await signInAs(page, "officer", `/setup?guild=${guildIds.main}`);
-  await expect(page.getByRole("heading", { name: "5. Teams" })).toBeVisible();
+  await signInAs(page, "officer", `/setup?guild=${guildIds.main}&step=team`);
+  await expect(page.getByRole("heading", { name: "Teams", exact: true })).toBeVisible();
 });
 
-const teamList = (page: Page) => page.getByRole("heading", { name: "5. Teams" }).locator("xpath=following::ul[1]");
+const teamList = (page: Page) => page.getByRole("heading", { name: "Teams", exact: true }).locator("xpath=following::ul[1]");
 
 test("an officer adds a team, renames it, and Undo puts the old name back", async ({ page }) => {
   await page.getByLabel("Team name").fill("Weekend Raid");
@@ -21,7 +21,7 @@ test("an officer adds a team, renames it, and Undo puts the old name back", asyn
 
   await page.getByRole("button", { name: "Rename Weekend Raid" }).click();
   await page.getByLabel("New name for Weekend Raid").fill("Sunday Raid");
-  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: "Weekend Raid renamed to Sunday Raid." })).toBeVisible();
   await expect(teamList(page)).toContainText("Sunday Raid");
 
