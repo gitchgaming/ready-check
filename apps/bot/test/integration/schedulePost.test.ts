@@ -3,7 +3,7 @@ import { prisma } from "@ready-check/core/db.js";
 import type { Guild, Team } from "@ready-check/core/generated/prisma/client.js";
 import { markMembersCached, resetMembersCached } from "../../src/lib/memberDirectory.js";
 import { resetSchedulePosts, schedulePostsIdle, startSchedulePosts } from "../../src/lib/schedulePosts.js";
-import { resetDiscordPosts } from "../../src/lib/discordPosts.js";
+import { discordPostsIdle, queueSweep, resetDiscordPosts } from "../../src/lib/discordPosts.js";
 import { cancelNightAs, chooseScheduleChannel, postSchedule, weeklyNight, weeklyRaid } from "../raidSetup.js";
 import { payloadText, fakeChannel, fakeClient, fakeGuild, fakeMember, fakeRole, type FakeChannel, type FakeGuild } from "../../../../test/discord.js";
 import { makeForeverTeam, makeGuild, makeGuildMember, makeGuildRole, makePerson, makeTeamMember, resetForever } from "../../../../test/forever.js";
@@ -184,6 +184,22 @@ describe("the schedule post", () => {
     await mondayAndWednesday();
     await schedulePostsIdle();
     await vi.waitFor(async () => expect((await prisma.team.findUniqueOrThrow({ where: { id: team.id } })).messageId).toBeNull());
+  });
+
+  // QA: an Ask to join post deleted by hand comes back on the next tick, not the one after.
+  it("posts a deleted Ask to join post again on the same tick", async () => {
+    const { setJoinPost } = await import("@ready-check/core/discordPosts.js");
+    const { memberDirectory } = await import("../../src/lib/memberDirectory.js");
+    const officer = await prisma.person.findFirstOrThrow({ where: { discordId: OFFICER } });
+    await setJoinPost(memberDirectory(client as never), { kind: "person", person: officer }, { guildId: guild.id, channelId: here.id, message: null });
+    await queueSweep(client as never, guild.id, true);
+    await discordPostsIdle();
+    expect(here.sent).toHaveLength(1);
+    here.sent[0]!.deleted = true;
+    await queueSweep(client as never, guild.id, true);
+    await discordPostsIdle();
+    expect(here.sent.filter((m) => !m.deleted)).toHaveLength(1);
+    expect((await prisma.guild.findUniqueOrThrow({ where: { id: guild.id } })).joinMessageId).toBe(here.sent.at(-1)!.id);
   });
 
   // QA: an unchanged post is never edited, so only the tick's fetch notices it's gone.

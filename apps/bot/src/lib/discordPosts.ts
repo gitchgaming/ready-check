@@ -59,15 +59,19 @@ async function keepJoinPost(client: Client, post: JoinPostToKeep, check: boolean
   const channel = await channelIn(client, post.channelId, post.serverId);
   if (!channel) return;
   if (post.messageId) {
+    let gone = false;
     const message = await channel.messages.fetch(post.messageId).catch((err: unknown) => {
-      // Deleted by hand: post it again on this sweep's next round.
-      if (isUnknownMessage(err)) void forgetJoinPost(post.guildId, post.messageId!);
+      gone = isUnknownMessage(err);
       return null;
     });
-    if (!message || same) return;
-    await message.edit(payload);
-    drawnJoin.set(post.guildId, `${post.messageId}:${key}`);
-    return;
+    // Deleted by hand: forgotten, then posted again in this same round (QA).
+    if (gone) await forgetJoinPost(post.guildId, post.messageId);
+    else {
+      if (!message || same) return;
+      await message.edit(payload);
+      drawnJoin.set(post.guildId, `${post.messageId}:${key}`);
+      return;
+    }
   }
   const sent = await channel.send(payload);
   if (await recordBotJoinPost(post.guildId, post.channelId, sent.id)) drawnJoin.set(post.guildId, `${sent.id}:${key}`);
