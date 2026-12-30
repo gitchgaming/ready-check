@@ -83,6 +83,7 @@ export const text = {
   closedTitle: "Ready Check isn't open yet",
   /** When the server didn't say why. */
   closedBody: "Ready Check works through your guild's Discord server. Use /help there to see what you can do.",
+  /** Slash commands in these lines show as code chips (CommandText in App.tsx). */
   /** The closed page, by why it's closed to them (the server says, about themselves only). */
   closed: {
     raiders_off: {
@@ -95,11 +96,11 @@ export const text = {
     },
     not_member: {
       title: "Join your guild first",
-      body: "You're not on a guild's roster yet. In your guild's Discord server, press Ask to join on the guild's post, or use /join.",
+      body: "You're not on your guild's roster yet. In your guild's Discord server, press Ask to join on the guild's join post, or use /join.",
     },
     no_server: {
       title: "Ready Check works through Discord",
-      body: "Ready Check works through your guild's Discord server. Join your guild's server, then ask to join there.",
+      body: "Join your guild's Discord server, then press Ask to join on the guild's join post there.",
     },
   },
   officerHint: "Officer? Ask your guild leader to map the Officer role.",

@@ -307,11 +307,30 @@ function Closed({
         </div>
       ) : (
         <>
-          <p className="text-zinc-300">{session.why ? text.closed[session.why].body : text.closedBody}</p>
+          <p className="text-zinc-300">
+            <CommandText text={session.why ? text.closed[session.why].body : text.closedBody} />
+          </p>
           {session.inAllowedServer && <p className="text-zinc-300">{text.officerHint}</p>}
         </>
       )}
       <SignedInBar name={session.viewAs.me.displayName} />
+    </>
+  );
+}
+
+/** A line with its slash commands (/attendance) drawn as code chips, so they read as commands to type. */
+function CommandText({ text: line }: { text: string }) {
+  return (
+    <>
+      {line.split(/(\/[a-z]+)/).map((part, i) =>
+        i % 2 === 1 ? (
+          <code key={i} className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[0.9em] text-zinc-100">
+            {part}
+          </code>
+        ) : (
+          part
+        ),
+      )}
     </>
   );
 }
