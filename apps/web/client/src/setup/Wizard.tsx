@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { BrandCheck, buttonClass, secondaryClass, type GateControl } from "../App.js";
+import { BetaTag, BrandCheck, buttonClass, secondaryClass, type GateControl } from "../App.js";
 import { PAGES } from "../pages.js";
 import { WIZARD_STEPS, type WizardStep } from "../router.js";
 import { siteFeatures, type GuildSetup, type Person } from "../session.js";
@@ -329,9 +329,10 @@ export function Wizard({ person, control }: { person: Person; control: GateContr
     <SavedContext.Provider value={toast}>
       <div className="flex h-dvh flex-col">
         <header className="flex shrink-0 items-center gap-3 border-b border-line py-1.5 pr-2 pl-4 lg:px-6 lg:py-2.5">
-          <Link to={PAGES.home} className="flex min-h-11 items-center gap-3">
+          <Link to={PAGES.home} className="flex min-h-11 shrink-0 items-center gap-2.5">
             <BrandCheck />
-            <span className="text-base font-semibold">{text.appName}</span>
+            <span className="text-base font-semibold whitespace-nowrap">{text.appName}</span>
+            <BetaTag />
           </Link>
           <span className="hidden text-zinc-600 lg:inline" aria-hidden="true">
             /
@@ -344,7 +345,7 @@ export function Wizard({ person, control }: { person: Person; control: GateContr
               {serverName}
             </span>
           )}
-          <Link to={editing ? PAGES.settings : PAGES.home} search={editing && guildId ? { guild: guildId } : {}} className="inline-flex min-h-11 items-center px-3.5 text-sm text-indigo-300 underline">
+          <Link to={editing ? PAGES.settings : PAGES.home} search={editing && guildId ? { guild: guildId } : {}} className="inline-flex min-h-11 items-center px-2 text-sm whitespace-nowrap text-indigo-300 underline sm:px-3.5">
             {instant ? W.backToSettings : editing ? W.cancel : W.saveExit}
           </Link>
         </header>

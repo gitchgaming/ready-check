@@ -17,6 +17,7 @@ export const text = {
   privacyLink: "Privacy",
   loading: "Loading…",
   close: "Close",
+  beta: "Beta",
   signIn: "Sign in with Discord",
   signedInAs: (name: string) => `Signed in as ${name}`,
   signOut: "Sign out",

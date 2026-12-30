@@ -34,7 +34,10 @@ export function Layout({ children }: { children: ReactNode }) {
       <div className="flex w-full max-w-[440px] flex-col gap-5 rounded-2xl border border-line bg-surface p-6 sm:p-8">
         <header className="flex flex-col items-start gap-3">
           <BrandCheck size={40} />
-          <h1 className="text-[28px] leading-tight font-bold">{text.appName}</h1>
+          <h1 className="flex items-center gap-2.5 text-[28px] leading-tight font-bold">
+            {text.appName}
+            <BetaTag />
+          </h1>
         </header>
         {children}
       </div>
@@ -513,6 +516,11 @@ function sectionOf(path: string): MenuPage | undefined {
   return (Object.keys(MENU) as MenuPage[]).find((p) => MENU[p].to === path);
 }
 
+/** "Beta" beside the name on every page while the kinks are worked out (owner, 2026-12-30). */
+export function BetaTag() {
+  return <span className="rounded-md border border-indigo-500/60 bg-indigo-950/60 px-1.5 py-px text-[11px] font-semibold tracking-wide text-indigo-200 uppercase">{text.beta}</span>;
+}
+
 /** The Ready Check logo (branding/, served as /icon.svg), beside "Ready Check" (owner, 2026-12-30: the official logo, not the canvas's placeholder check). */
 export function BrandCheck({ size = 32 }: { size?: number }) {
   return <img src="/icon.svg" alt="" width={size} height={size} className={size >= 40 ? "rounded-lg" : "rounded-md"} />;
@@ -574,7 +582,8 @@ function Shell({
       <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-line bg-ground px-5 lg:h-16 lg:px-8">
         <Link to={PAGES.home} className="flex min-h-11 items-center gap-2.5">
           <BrandCheck />
-          <h1 className="text-lg font-bold">{text.appName}</h1>
+          <h1 className="text-lg font-bold whitespace-nowrap">{text.appName}</h1>
+          <BetaTag />
         </Link>
         {pill && (
           <span className="ml-3 hidden items-center gap-2 rounded-full border border-line px-3 py-1 text-sm text-zinc-300 lg:inline-flex">
@@ -740,7 +749,9 @@ function Account({ name }: { name: string }) {
         <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-800 text-sm font-bold text-white" aria-hidden="true">
           {[...name][0]?.toUpperCase()}
         </span>
-        <span className="truncate text-sm">
+        {/* Below 400 px the avatar stands for the name, so the brand and Beta tag fit on one line. */}
+        <span className="sr-only min-[400px]:hidden">{`${text.account} ${name}`}</span>
+        <span className="hidden truncate text-sm min-[400px]:inline">
           <span className="sr-only">{text.account} </span>
           {name}
         </span>
