@@ -96,6 +96,18 @@ test("an officer adds a raid night and an off-night raid, then opens the night",
   await expect(page.locator("li.ring-2").getByRole("radio", { name: "Out" })).toBeChecked();
   await shots(page, "night-ring");
   await expect(page.locator("li.ring-2")).toHaveCount(0, { timeout: 4000 });
+  if (test.info().project.name === "phone") {
+    // A folded role: the first tap unfolds it, then scrolls to the row and focuses its switch (engineer).
+    const role = page.locator("section[data-role]").filter({ has: page.getByRole("radio", { name: "Out", checked: true }) });
+    await role.getByRole("button", { expanded: true }).click();
+    await expect(role.getByRole("radio")).toHaveCount(0);
+    await out.getByRole("button").first().click();
+    await expect(page.locator("li.ring-2").getByRole("radio", { name: "Out" })).toBeFocused();
+    // A second tap on the same name rings it again.
+    await expect(page.locator("li.ring-2")).toHaveCount(0, { timeout: 4000 });
+    await out.getByRole("button").first().click();
+    await expect(page.locator("li.ring-2")).toHaveCount(1);
+  }
   // The name filter narrows every list; one that matches nobody says so.
   const find = page.getByRole("searchbox", { name: "Find someone by name" });
   await find.fill("zzzz");

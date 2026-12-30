@@ -286,7 +286,6 @@ export function RoleSections({
 }) {
   const [folded, setFolded] = useState<SpecRole[]>(() => (foldable ? readFolded(data.teamId) : []));
   const [current, setCurrent] = useState<SpecRole>("TANK");
-  const [ringed, setRinged] = useState<string | null>(null);
   const off = data.night.kind === "OFF_NIGHT";
   const isIn = (p: NightPerson) => (off ? p.signedUp : !p.out);
   const heads = useRef<Partial<Record<SpecRole, HTMLElement | null>>>({});
@@ -300,27 +299,37 @@ export function RoleSections({
       // A private window without storage just forgets.
     }
   };
-  // The Called out list's names: unfold the role, scroll to the row and ring it for 2 s.
+  // The Called out list's names: unfold the role and ring the row; the effect below scrolls and
+  // focuses once React has drawn it. `n` makes a second tap on the same name run again (engineer).
+  const [ring, setRing] = useState<{ id: string; n: number } | null>(null);
   const ringTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => () => clearTimeout(ringTimer.current), []);
+  const latest = useRef({ people, folded, setFold });
+  latest.current = { people, folded, setFold };
   useEffect(() => {
     const show = (e: Event) => {
       const id = (e as CustomEvent<string>).detail;
-      const person = people.find((p) => p.teamMemberId === id);
+      const { people: all, folded: closed, setFold: unfold } = latest.current;
+      const person = all.find((p) => p.teamMemberId === id);
       if (!person) return;
-      if (folded.includes(person.role)) setFold(person.role, false);
-      setRinged(id);
-      requestAnimationFrame(() => {
-        const row = document.getElementById(rowId(person));
-        row?.scrollIntoView({ behavior: "smooth", block: "center" });
-        row?.querySelector<HTMLElement>("input:checked, input")?.focus({ preventScroll: true });
-      });
+      if (closed.includes(person.role)) unfold(person.role, false);
+      setRing((r) => ({ id, n: (r?.n ?? 0) + 1 }));
       clearTimeout(ringTimer.current);
-      ringTimer.current = setTimeout(() => setRinged(null), 2000);
+      ringTimer.current = setTimeout(() => setRing(null), 2000);
     };
     window.addEventListener(SHOW_ROW, show);
-    return () => window.removeEventListener(SHOW_ROW, show);
-  });
+    return () => {
+      window.removeEventListener(SHOW_ROW, show);
+      clearTimeout(ringTimer.current);
+    };
+  }, []);
+  useEffect(() => {
+    if (!ring) return;
+    const row = document.getElementById(`night-row-${ring.id}`);
+    row?.scrollIntoView({ behavior: "smooth", block: "center" });
+    // The checked radio (a selector list would take the first input, In, in document order).
+    (row?.querySelector<HTMLElement>("input:checked") ?? row?.querySelector<HTMLElement>("input"))?.focus({ preventScroll: true });
+  }, [ring?.id, ring?.n]);
+  const ringed = ring?.id ?? null;
   useEffect(() => {
     if (!foldable) return;
     const seen = new Map<SpecRole, boolean>();
