@@ -3,7 +3,7 @@ import type { Context, Hono } from "hono";
 import { z } from "zod";
 import { AccessDenied, checkAccess, guildStanding, type Target } from "@ready-check/core/accessControl.js";
 import { prisma } from "@ready-check/core/db.js";
-import { GuildNameTaken, InvalidGuildInput, createGuild, recordSetupStep, updateGuildBasics, updateGuildSettings } from "@ready-check/core/guilds.js";
+import { GuildNameTaken, InvalidGuildInput, createGuild, recordSetupStep, setRaiderSignIn, updateGuildBasics, updateGuildSettings } from "@ready-check/core/guilds.js";
 import {
   MappingConflict,
   RoleNotMappable,
@@ -13,7 +13,8 @@ import {
   unmapGuildRole,
 } from "@ready-check/core/guildRoles.js";
 import { NightsWontMove } from "@ready-check/core/raidNights.js";
-import { accessAfterUnmap, endSessionsIfRefused, errorName } from "@ready-check/core/siteAccess.js";
+import { accessAfterUnmap, endSessionsIfRefused, errorName, peopleWithSessions } from "@ready-check/core/siteAccess.js";
+import { announce } from "@ready-check/core/changes.js";
 import type { Guild, GuildRoleLevel } from "@ready-check/core/generated/prisma/client.js";
 import { actorFor, guardedRoute, signedIn, siteContext, siteReason } from "./access.js";
 import type { SiteChannel, SiteDirectory } from "./directory.js";
@@ -147,6 +148,8 @@ export function setupRoutes(app: Hono, endSessions: EndSessions = endSessionsIfR
         manageTeams: await checkAccess(directory, actor, "team.manage", target),
         // Discord posts: officers choose where the bot posts.
         editPosts: await checkAccess(directory, actor, "join.post", target),
+        // Raiders on the website (owner, 2026-12-30).
+        raiderSignIn: await checkAccess(directory, actor, "guild.raiderSignIn", target),
       };
       const channels = directory.listChannels(serverId);
       const current = guild.alertsChannelId ? channels.find((ch) => ch.id === guild.alertsChannelId) : undefined;
@@ -171,6 +174,7 @@ export function setupRoutes(app: Hono, endSessions: EndSessions = endSessionsIfR
         // names only for those who may change them.
         settings: {
           autoApprove: guild.autoApprove,
+          raidersSignIn: guild.raidersSignIn,
           channel: guild.alertsChannelId
             ? current
               ? { ...channelJson(current), hiddenFrom: hiddenFrom(directory, serverId, current.id, guild.roles) }
@@ -340,6 +344,33 @@ export function setupRoutes(app: Hono, endSessions: EndSessions = endSessionsIfR
       try {
         const saved = await updateGuildSettings(directory, actorFor(found), guild.id, input);
         return c.json({ settings: { alertsChannelId: saved.alertsChannelId, autoApprove: saved.autoApprove } });
+      } catch (err) {
+        return answerError(c, err);
+      }
+    },
+    { target: guildTarget },
+  );
+
+  // Raiders on the website (owner, 2026-12-30): whether this guild's raiders
+  // may sign in. Turning it off ends the sessions it refuses and tells open
+  // pages to recheck now (Security, raider sign-in).
+  guardedRoute(
+    app,
+    "PUT",
+    "/api/guilds/:guildId/raider-sign-in",
+    async (c) => {
+      const found = signedIn(c);
+      const { directory } = siteContext(c);
+      const body = await jsonObject(c);
+      if (!body || typeof body.on !== "boolean") return invalid(c, "on");
+      const guild = await routeGuild(c);
+      try {
+        const { guild: saved, changed } = await setRaiderSignIn(directory, actorFor(found), guild.id, body.on);
+        if (changed && !saved.raidersSignIn) {
+          recheck(c, await peopleWithSessions());
+          announce({ kind: "server", serverId: saved.serverId });
+        }
+        return c.json({ raidersSignIn: saved.raidersSignIn });
       } catch (err) {
         return answerError(c, err);
       }

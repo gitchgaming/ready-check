@@ -14,7 +14,7 @@ const GUILD_SERVER_LOCK = 0x47_53_52_56; // "GSRV"
 
 /** A field that isn't valid; the value itself is never repeated. */
 export class InvalidGuildInput extends Error {
-  constructor(readonly field: "name" | "timezone" | "alertsChannelId" | "autoApprove" | "setupStep") {
+  constructor(readonly field: "name" | "timezone" | "alertsChannelId" | "autoApprove" | "setupStep" | "raidersSignIn") {
     super(`The guild's ${field} isn't valid.`);
     this.name = "InvalidGuildInput";
   }
@@ -234,6 +234,27 @@ export async function updateGuildSettings(
     },
     (tx) => tx.guild.update({ where: { id: guild.id }, data: { alertsChannelId, autoApprove } }),
   );
+}
+
+/**
+ * Whether the guild's raiders may sign in to the site (owner, 2026-12-30;
+ * Settings' "Raiders on the website"). Officers and up, audited; off by
+ * default. The deployment's switch still has to be on too. Turning it off
+ * leaves ending sessions to the caller (the site), which knows the
+ * allowlist. Answers whether anything changed.
+ */
+export async function setRaiderSignIn(directory: MemberDirectory, actor: Actor, guildId: string, on: unknown): Promise<{ guild: Guild; changed: boolean }> {
+  await authorize(directory, actor, "guild.raiderSignIn", { guildId });
+  if (typeof on !== "boolean") throw new InvalidGuildInput("raidersSignIn");
+  const guild = await prisma.guild.findUnique({ where: { id: guildId } });
+  if (!guild) throw new AccessDenied("guild.raiderSignIn", "guild-missing");
+  if (guild.raidersSignIn === on) return { guild, changed: false };
+  const updated = await withAudit(
+    actor,
+    { action: "guild.raiderSignIn", guildId: guild.id, targetIds: [guild.id], change: { before: { raidersSignIn: guild.raidersSignIn }, after: { raidersSignIn: on } } },
+    (tx) => tx.guild.update({ where: { id: guild.id }, data: { raidersSignIn: on } }),
+  );
+  return { guild: updated, changed: true };
 }
 
 /** The setup wizard's steps in order (the site's WIZARD_STEPS); rule guild_setup_step holds the same list. */

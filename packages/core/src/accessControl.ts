@@ -135,6 +135,8 @@ export const ACTION_RULES = {
   // The wizard's place (guild.setupStep): whoever may open setup moves it on.
   "guild.setupProgress": "officerOrServerOwner",
   "site.enter": "siteAllowlist",
+  // Whether the guild's raiders may sign in to the site (owner, 2026-12-30).
+  "guild.raiderSignIn": { atLeast: "OFFICER" },
 } as const satisfies Record<string, Rule>;
 
 export type Action = keyof typeof ACTION_RULES;
@@ -194,6 +196,8 @@ export const AGENT_REFUSED: readonly Action[] = [
   "guild.settings",
   // The site is for people; an agent never signs in to it.
   "site.enter",
+  // Who may sign in to the site.
+  "guild.raiderSignIn",
 ];
 
 /**
@@ -412,7 +416,7 @@ async function refuse(
   }
   if (rule === "officerOrSiteMember") {
     if (rank(standing) >= rank("OFFICER")) return undefined;
-    if (!featureOn("raidersOnSite")) return "officers-only";
+    if (!(await raidersOnSiteIn(guildId))) return "officers-only";
     return rank(standing) >= rank("MEMBER") ? undefined : "not-member";
   }
 
@@ -420,12 +424,40 @@ async function refuse(
     if (target.teamId === undefined) return "no-team";
     if (rule === "teamMemberOrOfficer" && rank(standing) >= rank("OFFICER")) return undefined;
     if (rank(standing) < rank("MEMBER")) return "not-member";
+    // night.view is the site's alone: a raider sees nights only where their guild lets raiders sign in.
+    if (rule === "teamMemberOrOfficer" && !(await raidersOnSiteIn(guildId))) return "officers-only";
     const onTeam = await prisma.teamMember.findFirst({
       where: { teamId: target.teamId, personId: person.id, endedAt: null },
     });
     return onTeam ? undefined : "not-on-team";
   }
   return rank(standing) >= rank(rule.atLeast) ? undefined : `below-${rule.atLeast.toLowerCase()}`;
+}
+
+/**
+ * Whether raiders may use the site in this guild: the deployment's switch
+ * (forced off in production) and the guild's own setting, both on.
+ */
+export async function raidersOnSiteIn(guildId: string): Promise<boolean> {
+  if (!featureOn("raidersOnSite")) return false;
+  const guild = await prisma.guild.findUnique({ where: { id: guildId }, select: { raidersSignIn: true } });
+  return guild?.raidersSignIn === true;
+}
+
+/**
+ * The site's own check after a route's action passes (Security, raider
+ * sign-in): below officer, a route about a guild answers only where that
+ * guild lets raiders sign in, so a raider let in by guild A can't reach
+ * guild B's records. The bot never calls it, so Discord is unaffected.
+ * Undefined when allowed, else the rule that refused.
+ */
+export async function siteGuildRefusal(directory: MemberDirectory, actor: Actor, target: Target, options: AccessOptions = {}): Promise<string | undefined> {
+  const scope = await resolveGuild(target);
+  if (typeof scope === "object") return scope.refusal;
+  if (scope === undefined) return undefined;
+  const { standing } = await guildStanding(directory, actor, scope, options);
+  if (rank(standing) >= rank("OFFICER")) return undefined;
+  return (await raidersOnSiteIn(scope)) ? undefined : "raiders-off";
 }
 
 /**
@@ -453,8 +485,8 @@ async function refuseSite(
     for (const guild of guilds) {
       const { standing } = await guildStanding(directory, actor, guild.id, options);
       if (rank(standing) >= rank("OFFICER")) return undefined;
-      // Raiders on the site (staging only for now): any approved member.
-      if (featureOn("raidersOnSite") && rank(standing) >= rank("MEMBER")) return undefined;
+      // Raiders on the site: any approved member, where the guild lets them (and the switch is on).
+      if (rank(standing) >= rank("MEMBER") && (await raidersOnSiteIn(guild.id))) return undefined;
     }
   }
   return cold ? "cache-not-ready" : "not-allowed";

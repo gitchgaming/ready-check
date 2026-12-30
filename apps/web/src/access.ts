@@ -1,5 +1,5 @@
 import type { Context, Handler, Hono } from "hono";
-import { AccessDenied, authorize, type Action, type Actor, type Target } from "@ready-check/core/accessControl.js";
+import { AccessDenied, authorize, siteGuildRefusal, type Action, type Actor, type Target } from "@ready-check/core/accessControl.js";
 import { prisma } from "@ready-check/core/db.js";
 import { findSession, type SignedInPerson } from "@ready-check/core/sessions.js";
 import { clearSessionCookie, sessionToken } from "./auth/cookies.js";
@@ -32,6 +32,7 @@ export const ROUTE_ACTIONS: Readonly<Record<string, RouteAction>> = Object.freez
   "DELETE /api/guilds/:guildId/officer-roles/:roleId": "guild.mapOfficerRole",
   // E4: the officer channel and auto-approve.
   "PUT /api/guilds/:guildId/settings": "guild.settings",
+  "PUT /api/guilds/:guildId/raider-sign-in": "guild.raiderSignIn",
   "PUT /api/guilds/:guildId/setup-step": "guild.setupProgress",
   "PUT /api/guilds/:guildId/join-post": "join.post",
   "PUT /api/teams/:teamId/schedule-post": "raid.manage",
@@ -247,6 +248,11 @@ export function guardedRoute(
       if (!reason && action !== "site.enter") {
         const target = (await options.target?.(c)) ?? {};
         reason = (await outsideAllowlist(c, target)) ? "not_allowed" : await refusal(c, found, action, target);
+        // Below officer, only a guild that lets raiders sign in (Security, raider sign-in).
+        if (!reason) {
+          const { directory, allowedServerIds } = siteContext(c);
+          if (await siteGuildRefusal(directory, actorFor(found), target, { allowedServerIds })) reason = "not_allowed";
+        }
       }
       if (reason) return c.json({ error: "not_allowed", reason }, 403);
     }
