@@ -149,6 +149,14 @@ describe("/join", () => {
     expect((await prisma.guildMember.findFirstOrThrow({ where: { person: { discordId: USER } } })).status).toBe("WITHDRAWN");
   });
 
+  it("asks an officer by role who never joined like anyone, not \"already in\" (owner, 2026-12-30)", async () => {
+    const NEW_OFFICER = "900000000000000009";
+    directory.join(SERVER, NEW_OFFICER, [OFFICER_ROLE]);
+    const text = payloadText(await stepOneFor(NEW_OFFICER));
+    expect(text).not.toContain("already in");
+    expect(text).toMatch(/Ask to join Ascend|character/i);
+  });
+
   it("says when they're already in, when the cache is cold, and when the server has no guild", async () => {
     expect(payloadText(await stepOneFor(OFFICER))).toContain("You're already in Ascend.");
     directory.setReady(SERVER, false);

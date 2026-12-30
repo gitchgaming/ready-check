@@ -11,6 +11,7 @@ import {
   TooManyRequests,
   approveRequest,
   declineRequest,
+  joinState,
   markOutcomeSeen,
   requestToJoin,
   resetJoinAttempts,
@@ -307,6 +308,32 @@ describe("who decides", () => {
     const row = await ask(p.asker);
     directory.join(SERVER, p.asker.discordId, [ROLE.leader]);
     await approve(row, "RAIDER", team.id, as(p.asker));
+    expect((await rowOf(p.asker)).status).toBe("APPROVED");
+  });
+
+  // The guild leader who set the guild up holds the role but was never a
+  // member: they ask like anyone, approve themselves and land on the team
+  // (owner, 2026-12-30: "It says I'm already in").
+  it("a guild leader by role who never joined asks, approves their own request and is placed", async () => {
+    directory.join(SERVER, p.asker.discordId, [ROLE.leader]);
+    const state = await joinState(directory, as(p.asker), { guildId: guild.id, fromServerId: SERVER });
+    expect(state).toMatchObject({ standing: "GUILD_LEADER", membership: "VISITOR" });
+    const row = await ask(p.asker);
+    expect(row.status).toBe("PENDING");
+    expect((await joinState(directory, as(p.asker), { guildId: guild.id, fromServerId: SERVER })).membership).toBe("PENDING");
+    await approve(row, "RAIDER", team.id, as(p.asker));
+    expect((await rowOf(p.asker)).status).toBe("APPROVED");
+    expect(await prisma.teamMember.count({ where: { teamId: team.id, personId: p.asker.id, endedAt: null } })).toBe(1);
+    // A member now: they can't ask again, and they keep the leader's power.
+    expect(await refusal(ask(p.asker))).toBeTruthy();
+    expect((await joinState(directory, as(p.asker), { guildId: guild.id, fromServerId: SERVER })).standing).toBe("GUILD_LEADER");
+  });
+
+  it("an officer by role who never joined asks, and another officer approves", async () => {
+    directory.join(SERVER, p.asker.discordId, [ROLE.officer]);
+    const row = await ask(p.asker);
+    expect(await refusal(approve(row, "RAIDER", team.id, as(p.asker)))).toBeTruthy();
+    await approve(row, "RAIDER", team.id);
     expect((await rowOf(p.asker)).status).toBe("APPROVED");
   });
 

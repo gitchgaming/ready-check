@@ -18,7 +18,8 @@ export const ALLOWED: Record<(typeof ACTIONS)[number], readonly Persona[]> = {
   "profile.manageOwn": everyone,
   "membership.viewOwn": withRow,
   "audit.viewOwn": everyone,
-  "join.request": ["visitor", "declined", "left", "owner", "bOfficer", "bLeader"],
+  // Goes by their own record: an officer by role who never joined may ask, to be put on a team (owner, 2026-12-30).
+  "join.request": ["visitor", "declined", "left", "owner", "officerNoRow", "bOfficer", "bLeader"],
   // E3: their own request; whether one is pending is withdrawRequest's check (NotPending).
   "join.withdraw": everyone,
   // E3: posting the Join button.

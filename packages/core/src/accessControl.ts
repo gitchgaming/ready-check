@@ -227,6 +227,13 @@ export interface GuildStanding {
   /** The server owner may create guilds and map the guild leader role, nothing more. */
   serverOwner: boolean;
   cacheReady: boolean;
+  /**
+   * Their own record alone, whatever roles they hold: approved (MEMBER),
+   * waiting (PENDING) or neither (VISITOR). A guild leader or officer by role
+   * who never joined is a VISITOR here, so they can ask to join and be put on
+   * a team like anyone (owner, 2026-12-30); their power still comes from the role.
+   */
+  membership: "VISITOR" | "PENDING" | "MEMBER";
 }
 
 export function actingPerson(actor: Actor): ActorPerson | undefined {
@@ -249,20 +256,19 @@ export async function guildStanding(
   options: Pick<AccessOptions, "withoutMapping"> = {},
 ): Promise<GuildStanding> {
   const person = actingPerson(actor);
-  if (!person) return { standing: "OUTSIDER", serverOwner: false, cacheReady: false };
+  if (!person) return { standing: "OUTSIDER", serverOwner: false, cacheReady: false, membership: "VISITOR" };
   const guild = await prisma.guild.findUnique({ where: { id: guildId }, include: { roles: true } });
-  if (!guild) return { standing: "OUTSIDER", serverOwner: false, cacheReady: false };
+  if (!guild) return { standing: "OUTSIDER", serverOwner: false, cacheReady: false, membership: "VISITOR" };
   const membership = await prisma.guildMember.findUnique({
     where: { guildId_personId: { guildId, personId: person.id } },
   });
 
   const cacheReady = directory.ready(guild.serverId);
-  const fromRow: Standing =
-    membership?.status === "APPROVED" ? "MEMBER" : membership?.status === "PENDING" ? "PENDING" : "VISITOR";
-  if (!cacheReady) return { standing: fromRow, serverOwner: false, cacheReady };
+  const fromRow = membership?.status === "APPROVED" ? "MEMBER" : membership?.status === "PENDING" ? "PENDING" : "VISITOR";
+  if (!cacheReady) return { standing: fromRow, serverOwner: false, cacheReady, membership: fromRow };
 
   if (!directory.isMember(guild.serverId, person.discordId)) {
-    return { standing: "OUTSIDER", serverOwner: false, cacheReady };
+    return { standing: "OUTSIDER", serverOwner: false, cacheReady, membership: fromRow };
   }
   const serverOwner = directory.ownerId(guild.serverId) === person.discordId;
   const held = new Set(directory.roles(guild.serverId, person.discordId));
@@ -274,7 +280,7 @@ export async function guildStanding(
   else if (levels.has("OFFICER") && (!guild.leaderConfirmsOfficers || membership?.confirmedAsOfficerAt)) {
     standing = "OFFICER";
   }
-  return { standing, serverOwner, cacheReady };
+  return { standing, serverOwner, cacheReady, membership: fromRow };
 }
 
 /** Throws AccessDenied unless the actor may do `action` on `target`. */
@@ -361,11 +367,12 @@ async function refuse(
 
   // Everything else is about one guild.
   if (guildId === undefined) return "no-guild";
-  const { standing, serverOwner, cacheReady } = await guildStanding(directory, actor, guildId, options);
+  const { standing, serverOwner, cacheReady, membership } = await guildStanding(directory, actor, guildId, options);
   if (!cacheReady) return "cache-not-ready";
 
   if (rule === "visitor") {
-    if (standing !== "VISITOR") return "not-visitor";
+    // Asking goes by their own record: a guild leader or officer by role who never joined may ask (owner, 2026-12-30).
+    if (standing === "OUTSIDER" || membership !== "VISITOR") return "not-visitor";
     // As for "self": a forgotten person has nothing left to ask with (E3).
     const me = await prisma.person.findUnique({ where: { id: person.id }, select: { forgottenAt: true } });
     return !me || me.forgottenAt ? "forgotten" : undefined;

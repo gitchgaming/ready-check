@@ -282,6 +282,8 @@ const actingPersonId = (actor: Actor): string =>
 export interface JoinState {
   guild: { id: string; name: string };
   standing: Standing;
+  /** Their own record, whatever roles they hold (GuildStanding's membership): what /join goes by. */
+  membership: "VISITOR" | "PENDING" | "MEMBER";
   cacheReady: boolean;
   /** When their pending request was sent. */
   requestedAt?: Date;
@@ -298,11 +300,12 @@ export async function joinState(
   const personId = actingPersonId(actor);
   await authorize(directory, actor, "membership.viewOwn", { personId });
   const guild = await guildInServer(asUuid(input.guildId), input.fromServerId);
-  const { standing, cacheReady } = await guildStanding(directory, actor, guild.id);
+  const { standing, cacheReady, membership } = await guildStanding(directory, actor, guild.id);
   const row = await prisma.guildMember.findUnique({ where: { guildId_personId: { guildId: guild.id, personId } } });
   return {
     guild: { id: guild.id, name: guild.name },
     standing,
+    membership,
     cacheReady,
     requestedAt: row?.status === "PENDING" ? row.requestedAt : undefined,
     mayAskAgainAt:

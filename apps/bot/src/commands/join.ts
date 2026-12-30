@@ -469,9 +469,10 @@ async function firstView(interaction: BaseInteraction, guildId: string) {
   try {
     const state = await joinState(directoryFor(interaction), actor, { guildId, fromServerId: serverId });
     if (!state.cacheReady) return message(TEXT.starting);
-    if (state.standing === "PENDING") return pendingView(state.guild, state.requestedAt ?? new Date());
+    if (state.membership === "PENDING") return pendingView(state.guild, state.requestedAt ?? new Date());
     if (state.mayAskAgainAt) return message(TEXT.cooldown(escapeName(state.guild.name), state.mayAskAgainAt));
-    if (state.standing !== "VISITOR") return message(await alreadyText(state.guild, actor));
+    // Their own record decides, not their roles: a guild leader who set the guild up asks like anyone (owner, 2026-12-30).
+    if (state.membership !== "VISITOR" || state.standing === "OUTSIDER") return message(await alreadyText(state.guild, actor));
     const characters = actor.kind === "person" ? await ownCharacters(actor.person.id) : [];
     const cls = characters.length ? undefined : classFromRoles(memberRoleNames(interaction));
     const draft: DraftState = {
