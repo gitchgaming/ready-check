@@ -6,7 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { buttonClass, Gate, ghostClass, secondaryClass, type GateControl } from "../App.js";
 import { Chip } from "../components/Chip.js";
 import { OsBadge, ROLE_STYLE, RoleBadge, type SpecRole } from "../components/RoleBadge.js";
-import type { ChangeResult } from "../session.js";
+import { siteFeatures, type ChangeResult } from "../session.js";
 import { editCall, getMe, type Saving, type SpecSave, type MyCharacter, type MyTeam, type Spec } from "./api.js";
 import { text } from "../text.js";
 import { MyNightRow, toggleMine } from "../schedule/MyNights.js";
@@ -67,6 +67,9 @@ function Me({ control }: { control: GateControl }) {
       },
     });
   };
+  // With the Alts switch off, only their main shows (or their first character before they're on a team), as off over data hides it again.
+  const mains = data.characters.filter((c) => c.isMain);
+  const shown = siteFeatures().alts ? data.characters : mains.length ? mains : data.characters.slice(0, 1);
   // Officers only: the server sends a team's card only to them.
   const several = data.teams.length > 1;
   const cards = data.teams.flatMap((t) => (t.attendance ? [{ teamId: t.teamId, data: t.attendance, zone: t.timezone, heading: several ? text.attendance.headingFor(t.teamName) : undefined }] : []));
@@ -75,10 +78,10 @@ function Me({ control }: { control: GateControl }) {
       {header}
       <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
         <div className="flex min-w-0 flex-col gap-4 lg:flex-[4_1_0%]">
-          {data.characters.length === 0 ? (
+          {shown.length === 0 ? (
             <p className="rounded-xl border border-dashed border-line-strong p-5 text-center text-muted">{M.noCharacter}</p>
           ) : (
-            data.characters.map((c) => (
+            shown.map((c) => (
               <CharacterCard
                 key={c.id}
                 character={c}
