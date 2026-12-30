@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { EMOJI_DIR, loadAppEmojis } from "@ready-check/core/emojis.js";
 import type { SchedulePostState } from "@ready-check/core/raidNights.js";
 import type { RosterPerson } from "@ready-check/core/nightRoster.js";
-import { CALLED_OUT_SHOWN, POST_TEXT_MAX, drawSchedulePost, postTextLength } from "../../src/lib/schedulePosts.js";
+import { CALLED_OUT_SHOWN, POST_TEXT_MAX, calledOutText, drawSchedulePost, postTextLength } from "../../src/lib/schedulePosts.js";
 import { payloadText } from "../../../../test/discord.js";
 
 /** Every image's emoji, as long as Discord's markup gets: <:name_hash8:19-digit id>. */
@@ -79,7 +79,21 @@ describe("the schedule post's length", () => {
     const text = payloadText(drawn);
     expect(text.match(/<:mark_(tank|healer|dps)_/g)).toHaveLength(CALLED_OUT_SHOWN);
     expect(text).toContain("<:mark_dps_0123abcd:");
-    // Only the bar falls back to Discord's own squares.
-    expect(text).toContain("🟨");
+    // With the names grouped by class (one icon a class), even the bar keeps its own squares.
+    expect(text).toContain("<:seg_yellow_");
+  });
+
+  it("groups who called out by class: one line a class, A to Z, the icon once, names A to Z with their marks", () => {
+    const person = (n: number, name: string, wowClass: string, role: "TANK" | "HEALER" | "DAMAGE"): RosterPerson => ({
+      teamMemberId: id(200 + n), discordId: String(900000000000000200 + n), type: "RAIDER", name: `${name} Stone`, wowClass, role, spec: null, offRole: null, offSpec: null,
+    });
+    const people = [person(1, "Zed", "WARRIOR", "TANK"), person(2, "Bree", "PRIEST", "HEALER"), person(3, "Ada", "WARRIOR", "DAMAGE"), person(4, "Cal", "DRUID", "HEALER")];
+    const lines = calledOutText(people, people.map((p) => p.teamMemberId)).split("\n");
+    expect(lines[0]).toContain("CALLED OUT · 4");
+    expect(lines.slice(1)).toEqual([
+      "<:druid_0123abcd:1111111111111111111> Cal <:mark_healer_0123abcd:1111111111111111111>",
+      "<:priest_0123abcd:1111111111111111111> Bree <:mark_healer_0123abcd:1111111111111111111>",
+      "<:warrior_0123abcd:1111111111111111111> Ada <:mark_dps_0123abcd:1111111111111111111>, Zed <:mark_tank_0123abcd:1111111111111111111>",
+    ]);
   });
 });

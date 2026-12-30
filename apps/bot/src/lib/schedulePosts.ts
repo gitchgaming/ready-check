@@ -113,19 +113,30 @@ function shortNames(people: RosterPerson[]): Map<string, string> {
   return new Map(people.map((p) => [p.teamMemberId, !p.name ? "?" : (firsts.get(p.name.split(" ")[0]!) ?? 0) > 1 ? p.name : p.name.split(" ")[0]!]));
 }
 
+/**
+ * Who called out, one line per class (the approved board, owner 2026-12-30):
+ * the class icon once, then that class's names A to Z, each with its role
+ * mark. Classes A to Z; past `fit.calledOut` names, "and N more".
+ */
 export function calledOutText(people: RosterPerson[], outIds: string[], fit: Pick<Fit, "marks" | "classes" | "calledOut"> = FULL): string {
   const names = shortNames(people);
   const out = people
     .filter((p) => outIds.includes(p.teamMemberId))
-    // By class, A to Z, then name (the approved board, mvp-handoff.md).
     .sort((a, b) => (a.wowClass ?? "~").localeCompare(b.wowClass ?? "~") || (names.get(a.teamMemberId) ?? "").localeCompare(names.get(b.teamMemberId) ?? "") || a.teamMemberId.localeCompare(b.teamMemberId));
-  const shown = out.slice(0, fit.calledOut).map((p) => {
-    const icon = fit.classes ? CLASS_ICON(p.wowClass) : "";
-    const marked = fit.marks ? appEmoji(ROLE_MARK[p.role]) : "";
-    return `${icon ? `${icon} ` : ""}${escapeName(names.get(p.teamMemberId) ?? "?")}${marked ? ` ${marked}` : ""}`.trim();
-  });
+  const shown = out.slice(0, fit.calledOut);
+  const lines: string[] = [];
+  for (const cls of [...new Set(shown.map((p) => p.wowClass ?? ""))]) {
+    const icon = fit.classes ? CLASS_ICON(cls || null) : "";
+    const list = shown
+      .filter((p) => (p.wowClass ?? "") === cls)
+      .map((p) => {
+        const marked = fit.marks ? appEmoji(ROLE_MARK[p.role]) : "";
+        return `${escapeName(names.get(p.teamMemberId) ?? "?")}${marked ? ` ${marked}` : ""}`;
+      });
+    lines.push(`${icon ? `${icon} ` : ""}${list.join(", ")}`);
+  }
   const more = out.length - shown.length;
-  return [POST_TEXT.calledOutLabel(out.length), shown.join("\n") + (more > 0 ? `\n${POST_TEXT.andMore(more)}` : "")].join("\n");
+  return [POST_TEXT.calledOutLabel(out.length), lines.join("\n") + (more > 0 ? `\n${POST_TEXT.andMore(more)}` : "")].join("\n");
 }
 
 /** The post's button ids (commands/callout.ts answers them). */
