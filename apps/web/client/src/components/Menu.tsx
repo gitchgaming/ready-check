@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 export type MenuItem = { label: string; onPick: () => void; danger?: boolean };
 
@@ -8,7 +8,8 @@ export type MenuItem = { label: string; onPick: () => void; danger?: boolean };
  * from 640 px and a bottom sheet below. Escape or a click outside closes
  * it, and focus goes back to its button. No items, no menu.
  */
-export function Menu({ label, items }: { label: string; items: MenuItem[] }) {
+/** A ⋯ button opening a menu; `trigger` swaps the ⋯ for words (with `triggerClass`), such as "+ Add a raid". */
+export function Menu({ label, items, trigger, triggerClass }: { label: string; items: MenuItem[]; trigger?: ReactNode; triggerClass?: string }) {
   const [open, setOpen] = useState(false);
   const id = useId();
   const button = useRef<HTMLButtonElement>(null);
@@ -35,14 +36,14 @@ export function Menu({ label, items }: { label: string; items: MenuItem[] }) {
       <button
         ref={button}
         type="button"
-        aria-label={label}
+        aria-label={trigger ? undefined : label}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={id}
         onClick={() => setOpen((o) => !o)}
-        className="inline-flex size-11 items-center justify-center rounded-md text-xl text-zinc-300 hover:bg-zinc-800"
+        className={trigger ? triggerClass : "inline-flex size-11 items-center justify-center rounded-md text-xl text-zinc-300 hover:bg-zinc-800"}
       >
-        <span aria-hidden="true">⋯</span>
+        {trigger ?? <span aria-hidden="true">⋯</span>}
       </button>
       {open && (
         <div

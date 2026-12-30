@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { RankMark, rankOf } from "../components/RankBadge.js";
 import { Link, useSearch } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -14,14 +14,9 @@ import {
   getNight,
   mineCall,
   nightStateCall,
-  personCall,
-  raidStateCall,
   refusedCode,
   removeNightCall,
-  shortDate,
-  clockOf,
   weekdayOf,
-  zoneName,
   type NightData,
   type NightPerson,
   type Sent,
@@ -31,9 +26,10 @@ import {
 } from "./api.js";
 import { ChangeNightDialog } from "./Changes.js";
 import { AfterNightDialog } from "./AfterNight.js";
-import { RaidTile, Range, Tag, ToastLine, raidLabel, raidTitle, useToast } from "./parts.js";
-import { ROLE_STYLE, RoleBadge } from "../components/RoleBadge.js";
+import { Range, Tag, ToastLine, useToast } from "./parts.js";
+import { RoleBadge } from "../components/RoleBadge.js";
 import { classText } from "../components/classColors.js";
+import { CalledOutCard, RaidList, RaidStrip, RoleSections, SearchBox, matches, nameOf, useMedia } from "./NightWho.js";
 
 // The Night page: one night's raids, and one list of who's coming, by role
 // (Tanks, Healers, Damage, A to Z), each row with a role badge and its role
@@ -43,11 +39,9 @@ import { classText } from "../components/classColors.js";
 
 const N = text.night;
 const S = text.schedule;
-const ROLES: SpecRole[] = ["TANK", "HEALER", "DAMAGE"];
-type Filter = "everyone" | "yes" | "no";
 
 export function NightPage() {
-  return <Gate open={(_person, control) => <Night control={control} />} />;
+  return <Gate wide open={(_person, control) => <Night control={control} />} />;
 }
 
 function Night({ control }: { control: GateControl }) {
@@ -96,8 +90,12 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
   const night = useQuery({ queryKey: key, queryFn: () => getNight(id) });
   const [toast, setToast] = useToast();
   const [open, setOpen] = useState<{ kind: "change" | "after" }>();
-  const [filter, setFilter] = useState<Filter>("everyone");
-  const chips = useId();
+  const [q, setQ] = useState("");
+  const phone = !useMedia("(min-width: 1024px)");
+  const wide = useMedia("(min-width: 1280px)");
+  const huge = useMedia("(min-width: 2200px)");
+  const big = useMedia("(min-width: 1760px)");
+  const cells = huge ? 4 : big ? 3 : 2;
   const result = night.data;
   useEffect(() => {
     if (result?.status === "signedOut") control.signedOut();
@@ -139,11 +137,13 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
     await refresh();
   };
   const yes = (p: NightPerson) => (off ? p.signedUp : !p.out);
-  const shown = data.people.filter((p) => filter === "everyone" || (filter === "yes" ? yes(p) : !yes(p)));
   const me = data.people.find((p) => p.me);
   const inPeople = data.people.filter(yes);
   const roleCount = (r: SpecRole) => inPeople.filter((p) => p.role === r).length;
   const counts = { everyone: data.people.length, yes: inPeople.length, no: data.people.length - inPeople.length };
+  // Your own row is on top; the rail and the roles hold everyone else.
+  const notIn = data.people.filter((p) => !yes(p) && !p.me);
+  const others = inPeople.filter((p) => !p.me);
   const expects = !n.cancelled && n.raids.some((r) => !r.cancelled);
   const manage = data.can.manage && live;
   const nightItems: MenuItem[] = !manage
@@ -155,6 +155,68 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
           ...(off && data.can.removeOffNight ? [{ label: N.removeOffNight, danger: true, onPick: () => void removeNightCall(n.id).then((r) => settle(r, N.done.removed)) }] : []),
         ];
   const title = `${dayOf(n.startsAt, zone)}`;
+  const whoCard = (
+    <section aria-labelledby="who-title" className="flex flex-col gap-2 rounded-[14px] border border-line bg-surface px-4 pt-3.5 pb-3.5">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h3 id="who-title" className="text-base font-bold">
+          {off ? N.whoOff : N.who}
+        </h3>
+        <p className="text-[13px] font-semibold">
+          {off ? (
+            <span className="text-indigo-200">{N.countUp(counts.yes, counts.everyone)}</span>
+          ) : (
+            <>
+              <span className="text-green-300">{N.countIn(counts.yes)}</span>
+              <span className="text-muted"> · </span>
+              <span className="text-amber-300">{N.countOut(counts.no)}</span>
+            </>
+          )}
+        </p>
+      </div>
+      <Bar part={counts.yes} whole={counts.everyone} off={off} />
+      <p className="text-[13px] text-muted">{off ? N.ruleOff : `${N.ofThoseIn(N.roles(roleCount("TANK"), roleCount("HEALER"), roleCount("DAMAGE")))} ${N.rule}`}</p>
+      <SearchBox q={q} setQ={setQ} shown={data.people.filter((p) => matches(p, q)).length} of={data.people.length} wide={wide} />
+    </section>
+  );
+
+  let body: ReactNode;
+  if (wide) body = (
+        <>
+          <RaidStrip data={data} settle={settle} />
+          <div className="grid items-start gap-4 xl:grid-cols-[330px_minmax(0,1fr)] min-[2200px]:grid-cols-[400px_minmax(0,1fr)]">
+            <div className="flex flex-col gap-4 xl:sticky xl:top-20">
+              {me && <MyRow person={me} data={data} onSettle={settle} />}
+              <CalledOutCard people={notIn} data={data} expects={expects} onSettle={settle} q={q} />
+            </div>
+            <div className="flex min-w-0 flex-col gap-4">
+              {whoCard}
+              <RoleSections people={others} data={data} expects={expects} onSettle={settle} q={q} cells={cells} foldable={false} />
+            </div>
+          </div>
+        </>
+  );
+  else if (phone) body = (
+        <>
+          <RaidList data={data} settle={settle} />
+          {me && <MyRow person={me} data={data} onSettle={settle} />}
+          {whoCard}
+          <CalledOutCard people={notIn} data={data} expects={expects} onSettle={settle} q={q} />
+          <RoleSections people={others} data={data} expects={expects} onSettle={settle} q={q} cells={1} foldable />
+        </>
+  );
+  else body = (
+        <div className="grid grid-cols-12 items-start gap-5">
+          <div className="col-span-5 flex flex-col gap-4 lg:sticky lg:top-20">
+            <RaidList data={data} settle={settle} />
+          </div>
+          <div className="col-span-7 flex flex-col gap-4">
+            {me && <MyRow person={me} data={data} onSettle={settle} />}
+            {whoCard}
+            <CalledOutCard people={notIn} data={data} expects={expects} onSettle={settle} q={q} />
+            <RoleSections people={others} data={data} expects={expects} onSettle={settle} q={q} cells={1} foldable={false} />
+          </div>
+        </div>
+  );
 
   return (
     <section className="flex flex-col gap-5" aria-labelledby="night-title">
@@ -202,117 +264,7 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
         titleAction={nightItems.length > 0 && <Menu label={S.nightMenu(title)} items={nightItems} />}
       />
 
-      <div className="grid gap-5 lg:grid-cols-12 lg:items-start">
-        <section
-          aria-label={N.raidsLabel}
-          tabIndex={0}
-          className="flex flex-col gap-2.5 lg:sticky lg:top-20 lg:col-span-5 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto lg:overscroll-contain"
-        >
-          <h3 className="sr-only">{N.raidsHeading}</h3>
-          {n.raids.length === 0 ? (
-            <p className="text-muted">{N.noRaids}</p>
-          ) : (
-            n.raids.map((raid) => {
-              const items: MenuItem[] =
-                !manage || n.cancelled
-                  ? []
-                  : raid.cancelled
-                    ? [{ label: N.restoreRaid, onPick: () => void raidStateCall(raid.id, "restore").then((r) => settle(r, N.done.restored)) }]
-                    : [
-                        { label: N.cancelRaid, onPick: () => void raidStateCall(raid.id, "cancel").then((r) => settle(r, N.done.cancelled, () => raidStateCall(raid.id, "restore"))) },
-                      ];
-              return (
-                <article key={raid.id} aria-label={raidLabel(raid)} className="flex items-center gap-3 rounded-xl border border-line bg-surface px-3 py-2.5">
-                  {/* As on Schedule: a cancelled raid is dimmed, with Restore on its row, not dimmed. */}
-                  <span className={raid.cancelled ? "opacity-60" : ""}>
-                    <RaidTile raid={raid} />
-                  </span>
-                  <div className={`flex min-w-0 flex-1 flex-col ${raid.cancelled ? "opacity-60" : ""}`}>
-                    <span className={`font-semibold ${raid.cancelled ? "line-through" : ""}`}>
-                      {raidTitle(raid)}
-                      <span className="sr-only"> ({raid.size})</span>
-                    </span>
-                    <span className="text-[13px] text-muted">{raid.cancelled ? S.raidSub(raid.size, true) : N.raidPlayers(raid.size)}</span>
-                  </div>
-                  {raid.cancelled && manage && !n.cancelled && (
-                    <button
-                      type="button"
-                      className="inline-flex min-h-11 shrink-0 items-center rounded-lg border border-line-strong px-3 text-sm whitespace-nowrap hover:bg-zinc-800"
-                      onClick={() => void raidStateCall(raid.id, "restore").then((r) => settle(r, N.done.restored))}
-                    >
-                      {S.restore}
-                    </button>
-                  )}
-                  <Menu label={N.raidMenu(raidLabel(raid))} items={items} />
-                </article>
-              );
-            })
-          )}
-        </section>
-
-        <section aria-labelledby="who-title" className="flex flex-col rounded-[14px] border border-line bg-surface lg:col-span-7">
-          <div className="flex flex-col gap-2 px-3.5 pt-3.5 pb-3">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h3 id="who-title" className="text-base font-semibold">
-                {off ? N.whoOff : N.who}
-              </h3>
-              <p className="text-[13px] font-semibold">
-                {off ? (
-                  <span className="text-indigo-200">{N.countUp(counts.yes, counts.everyone)}</span>
-                ) : (
-                  <>
-                    <span className="text-green-300">{N.countIn(counts.yes)}</span>
-                    <span className="text-muted"> · </span>
-                    <span className="text-amber-300">{N.countOut(counts.no)}</span>
-                  </>
-                )}
-              </p>
-            </div>
-            <Bar part={counts.yes} whole={counts.everyone} off={off} />
-            <p className="text-[13px] text-muted">
-              {off ? N.ruleOff : `${N.ofThoseIn(N.roles(roleCount("TANK"), roleCount("HEALER"), roleCount("DAMAGE")))} ${N.rule}`}
-            </p>
-            <fieldset className="mt-1 flex flex-wrap gap-2">
-              <legend className="sr-only">{N.filters.label}</legend>
-              {(["everyone", "yes", "no"] as const).map((f) => {
-                const label = f === "everyone" ? N.filters.everyone : f === "yes" ? (off ? N.filters.signedUp : N.filters.in) : off ? N.filters.notSignedUp : N.filters.out;
-                return (
-                  <label
-                    key={f}
-                    className="relative flex min-h-11 cursor-pointer items-center rounded-full border border-line-strong px-3.5 text-sm has-checked:border-indigo-400 has-checked:bg-indigo-900 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-indigo-300 sm:min-h-10"
-                  >
-                    <input type="radio" name={chips} className="absolute inset-0 m-0 size-full cursor-pointer appearance-none rounded-full opacity-0" checked={filter === f} onChange={() => setFilter(f)} />
-                    {N.filterCount(label, counts[f])}
-                  </label>
-                );
-              })}
-            </fieldset>
-          </div>
-          {me && <MyRow person={me} data={data} onSettle={settle} />}
-          {shown.length === 0 ? (
-            <p className="text-muted">{N.nobody}</p>
-          ) : (
-            ROLES.map((role) => {
-              const group = shown.filter((p) => p.role === role && !p.me);
-              if (group.length === 0) return null;
-              return (
-                <div key={role} className="flex flex-col">
-                  <p className={`flex items-center gap-2 border-t border-line px-3.5 pt-1.5 pb-1 text-[11px] font-semibold tracking-[0.04em] uppercase ${ROLE_STYLE[role].words}`}>
-                    <span>{N.group[role]}</span>
-                    <span className="text-muted">{group.length}</span>
-                    <span className={`h-px grow ${ROLE_STYLE[role].line}`} aria-hidden="true" />
-                  </p>
-                  <ul className="flex flex-col">
-                    {group.map((p) => (
-                      <PersonRow key={p.teamMemberId} person={p} data={data} expects={expects} onSettle={settle} />
-                    ))}
-                  </ul>
-                </div>
-              );
-            })
-          )}
-        </section>
-      </div>
+      {body}
 
       {open?.kind === "change" && (
         <ChangeNightDialog
@@ -335,70 +287,6 @@ function RoleLine({ person }: { person: NightPerson }) {
       <span>{N.role[person.role]}</span>
       {person.offRole && <span>{` · OS ${N.role[person.offRole]}${person.offSpec ? ` (${person.offSpec})` : ""}`}</span>}
     </span>
-  );
-}
-
-const nameOf = (p: NightPerson) => p.name ?? N.noMain;
-
-function stateLine(p: NightPerson, data: NightData) {
-  const zone = data.timezone;
-  const when = (iso: string) => `${shortDate(iso, zone)}, ${clockOf(iso, zone)} ${zoneName(zone)}`;
-  if (data.night.kind === "OFF_NIGHT") return p.signedUp && p.signedUpAt ? N.signedUpAt(when(p.signedUpAt)) : N.notSignedUp;
-  if (p.out && p.outByMe) return N.markedByYou;
-  return p.out && p.outAt ? N.calledOut(when(p.outAt)) : null;
-}
-
-function PersonRow({ person, data, expects, onSettle }: { person: NightPerson; data: NightData; expects: boolean; onSettle: Settle }) {
-  const off = data.night.kind === "OFF_NIGHT";
-  const line = stateLine(person, data);
-  // The rank is the mark after the name now (owner, 2026-12-30), so the line is class and spec.
-  const detail = N.detail(person.wowClass ? (N.classes[person.wowClass] ?? person.wowClass) : "", person.spec, "");
-  return (
-    <li className="flex flex-wrap items-center gap-3 px-3.5 py-2">
-      <RoleBadge role={person.role} off={person.offRole} />
-      <div className="flex min-w-0 flex-1 flex-col">
-        <span className="flex min-w-0 items-center">
-          <span className={`truncate font-medium ${classText(person.wowClass)}`}>{nameOf(person)}</span>
-          <RankMark rank={rankOf(person.type, person.lead)} />
-        </span>
-        {line ? <span className={`text-sm ${off ? "text-indigo-200" : "text-amber-300"}`}>{line}</span> : <span className="text-sm text-muted">{detail}</span>}
-        <RoleLine person={person} />
-      </div>
-      {data.can.attendance && expects && <StateSwitch person={person} data={data} onSettle={onSettle} />}
-    </li>
-  );
-}
-
-/** Two native radios drawn as a segmented control: In (green) and Out (amber), or Signed up and Not signed up. */
-function StateSwitch({ person, data, onSettle }: { person: NightPerson; data: NightData; onSettle: Settle }) {
-  const name = useId();
-  const off = data.night.kind === "OFF_NIGHT";
-  const yes = off ? person.signedUp : !person.out;
-  const options = off
-    ? [
-        { value: true, label: N.states.up, on: "has-checked:bg-indigo-600" },
-        { value: false, label: N.states.notUp, on: "has-checked:bg-zinc-600" },
-      ]
-    : [
-        { value: true, label: N.states.in, on: "has-checked:bg-green-800 has-checked:text-green-50" },
-        { value: false, label: N.states.out, on: "has-checked:bg-amber-900 has-checked:text-amber-100" },
-      ];
-  return (
-    <fieldset className="flex shrink-0 overflow-hidden rounded-[10px] border border-line-strong">
-      <legend className="sr-only">{off ? N.signUpLabel(nameOf(person)) : N.stateLabel(nameOf(person))}</legend>
-      {options.map((o) => (
-        <label key={o.label} className={`relative flex min-h-11 min-w-13 cursor-pointer items-center justify-center px-3 text-sm font-semibold text-muted not-first:border-l not-first:border-line-strong has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-indigo-300 ${o.on}`}>
-          <input
-            type="radio"
-            name={name}
-            className="absolute inset-0 m-0 size-full cursor-pointer appearance-none opacity-0"
-            checked={yes === o.value}
-            onChange={() => void personCall(data.night.id, person.teamMemberId, off ? { signedUp: o.value } : { out: !o.value }).then((r) => onSettle(r, S.done.saved))}
-          />
-          {o.label}
-        </label>
-      ))}
-    </fieldset>
   );
 }
 

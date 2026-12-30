@@ -72,12 +72,15 @@ export type GateControl = { busy: BusyControl; signedOut: () => void; reload: ()
 export function Gate({
   open,
   narrow = false,
+  wide = false,
   focus = false,
   bare = false,
 }: {
   open: (person: Person, control: GateControl) => ReactNode;
   /** Settings and My character: up to 880 px wide; every other page 1040 px (the spec's column). */
   narrow?: boolean;
+  /** The Night page: no column limit from 1280 px (option D, UX 2026-12-30). */
+  wide?: boolean;
   /** A focused flow (the setup wizard): no side menu or tab bar. */
   focus?: boolean;
   /** The page draws its own frame (the setup wizard's header, stepper and footer). */
@@ -140,7 +143,7 @@ export function Gate({
   if (session.status === "open" && bare) return <>{content}</>;
   if (session.status === "open")
     return (
-      <Shell person={session.person} pages={session.pages} waiting={session.waiting} pill={session.pill} setup={session.setup} narrow={narrow} focus={focus}>
+      <Shell person={session.person} pages={session.pages} waiting={session.waiting} pill={session.pill} setup={session.setup} narrow={narrow} wide={wide} focus={focus}>
         {content}
       </Shell>
     );
@@ -562,6 +565,7 @@ function Shell({
   pill = null,
   setup: firstSetup = null,
   narrow,
+  wide = false,
   focus,
   children,
 }: {
@@ -571,6 +575,7 @@ function Shell({
   pill?: string | null;
   setup?: SetupNext | null;
   narrow: boolean;
+  wide?: boolean;
   focus: boolean;
   children: ReactNode;
 }) {
@@ -628,7 +633,7 @@ function Shell({
         {/* Before any guild exists, Home's Start setup card is the one prompt there (UX, 2026-12-30). */}
         {setup && !focus && !(path === PAGES.home && setup.guildId === null) && <SetupBanner next={setup} />}
         <SetupProvider value={focus ? null : setup}>
-        <main className={`mx-auto flex w-full min-w-0 flex-col gap-6 px-4 pt-6 lg:px-10 lg:pt-10 ${menu ? "pb-[calc(7rem+env(safe-area-inset-bottom))] lg:pb-14" : "pb-14"} ${narrow ? "max-w-[880px]" : "max-w-[1040px]"}`}>
+        <main className={`mx-auto flex w-full min-w-0 flex-col gap-6 px-4 pt-6 lg:px-10 lg:pt-10 ${menu ? "pb-[calc(7rem+env(safe-area-inset-bottom))] lg:pb-14" : "pb-14"} ${narrow ? "max-w-[880px]" : wide ? "max-w-[1040px] xl:max-w-none" : "max-w-[1040px]"}`}>
           {children}
         </main>
         </SetupProvider>

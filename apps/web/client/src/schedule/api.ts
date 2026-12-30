@@ -66,6 +66,7 @@ export type NightData = {
   can: { manage: boolean; attendance: boolean; removeOffNight: boolean };
   /** Officers only, once a raid night has started: After the night's marks by place. */
   marks?: Record<string, "NO_SHOW" | "EXCUSED">;
+  instances: { code: string; name: string; size: number }[];
 };
 
 export type Mark = "THERE" | "NO_SHOW" | "EXCUSED";

@@ -1,0 +1,456 @@
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { RankMark, rankOf } from "../components/RankBadge.js";
+import { Menu, type MenuItem } from "../components/Menu.js";
+import { ROLE_STYLE, RoleBadge } from "../components/RoleBadge.js";
+import { classText } from "../components/classColors.js";
+import { text } from "../text.js";
+import { addRaidCall, clockOf, localDate, localTime, personCall, raidStateCall, shortDate, zoneName, type NightData, type NightPerson, type Settle, type SpecRole } from "./api.js";
+import { RaidTile, raidLabel, raidTitle, sizeTile } from "./parts.js";
+
+// The Night page's option D (owner and UX, 2026-12-30; the MVP canvas's
+// "Night page on wide screens" boards): the raids along the top, who called
+// out in a rail on the left, and those who are in by role, in cells that
+// fill across. A name filter narrows the rail and every role. Phones stack
+// it: raids (folded past 3 when there are 5 or more), who's coming, called
+// out, a role bar that sticks under the top bar, then the roles, each
+// folding from its heading (remembered per device and team).
+
+const N = text.night;
+const S = text.schedule;
+export const ROLES: SpecRole[] = ["TANK", "HEALER", "DAMAGE"];
+
+/** Whether a media query matches, kept up to date. */
+export function useMedia(query: string): boolean {
+  const [on, setOn] = useState(() => typeof window !== "undefined" && window.matchMedia(query).matches);
+  useEffect(() => {
+    const list = window.matchMedia(query);
+    const change = () => setOn(list.matches);
+    change();
+    list.addEventListener("change", change);
+    return () => list.removeEventListener("change", change);
+  }, [query]);
+  return on;
+}
+
+export const nameOf = (p: NightPerson) => p.name ?? N.noMain;
+const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+/** Whether a person's name holds what's typed, ignoring capitals and accents. */
+export const matches = (p: NightPerson, q: string) => !q.trim() || fold(nameOf(p)).includes(fold(q.trim()));
+
+/** The owner's order within a role: those with an off-spec first, then class, then name. */
+export function byRoleOrder(a: NightPerson, b: NightPerson): number {
+  return Number(!a.offRole) - Number(!b.offRole) || (a.wowClass ?? "~").localeCompare(b.wowClass ?? "~") || nameOf(a).localeCompare(nameOf(b)) || a.teamMemberId.localeCompare(b.teamMemberId);
+}
+
+/** The name with what's typed highlighted (the first match). */
+function Highlight({ words, q }: { words: string; q: string }) {
+  const t = q.trim();
+  if (!t) return <>{words}</>;
+  // Accents fold one letter to one, so an index in the folded name is an index in the name.
+  const at = [...fold(words)].join("").indexOf(fold(t));
+  if (at < 0 || fold(words).length !== words.length) return <>{words}</>;
+  return (
+    <>
+      {words.slice(0, at)}
+      <mark className="rounded-[3px] bg-[#4338ca] text-white">{words.slice(at, at + t.length)}</mark>
+      {words.slice(at + t.length)}
+    </>
+  );
+}
+
+const specClass = (p: NightPerson) => [p.spec, p.wowClass ? (N.classes[p.wowClass] ?? p.wowClass) : null].filter(Boolean).join(" ");
+
+/** In and Out (or Signed up and Not signed up) as two native radios, 44 × 36 each. */
+export function StateSwitch({ person, data, onSettle }: { person: NightPerson; data: NightData; onSettle: Settle }) {
+  const name = useId();
+  const off = data.night.kind === "OFF_NIGHT";
+  const yes = off ? person.signedUp : !person.out;
+  const options = off
+    ? [
+        { value: true, label: N.states.up, on: "has-checked:bg-indigo-600 has-checked:text-white" },
+        { value: false, label: N.states.notUp, on: "has-checked:bg-zinc-600 has-checked:text-white" },
+      ]
+    : [
+        { value: true, label: N.states.in, on: "has-checked:bg-[#15803d] has-checked:text-white" },
+        { value: false, label: N.states.out, on: "has-checked:bg-[#9a3412] has-checked:text-white" },
+      ];
+  return (
+    <fieldset className="flex shrink-0 overflow-hidden rounded-[10px] border border-line-strong">
+      <legend className="sr-only">{off ? N.signUpLabel(nameOf(person)) : N.stateLabel(nameOf(person))}</legend>
+      {options.map((o) => (
+        <label
+          key={o.label}
+          className={`relative flex h-9 min-w-11 cursor-pointer items-center justify-center px-2.5 text-[13px] font-semibold text-muted not-first:border-l not-first:border-line-strong has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-indigo-300 ${o.on}`}
+        >
+          <input
+            type="radio"
+            name={name}
+            className="absolute inset-0 m-0 size-full cursor-pointer appearance-none opacity-0"
+            checked={yes === o.value}
+            onChange={() => void personCall(data.night.id, person.teamMemberId, off ? { signedUp: o.value } : { out: !o.value }).then((r) => onSettle(r, S.done.saved))}
+          />
+          {o.label}
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+/** One person: role badge, name in class colour with the rank mark, a 12 px line, and the switch for officers. */
+export function PersonLine({ person, data, expects, onSettle, q, out }: { person: NightPerson; data: NightData; expects: boolean; onSettle: Settle; q: string; out: boolean }) {
+  const off = data.night.kind === "OFF_NIGHT";
+  const zone = data.timezone;
+  const when = (iso: string) => `${shortDate(iso, zone)}, ${clockOf(iso, zone)} ${zoneName(zone)}`;
+  const state = out ? (off ? N.notSignedUp : person.outByMe ? N.outByYou : N.outShort) : null;
+  const title = out && !off && !person.outByMe && person.outAt ? N.calledOut(when(person.outAt)) : undefined;
+  return (
+    <div className="flex min-h-11 min-w-0 items-center gap-2.5">
+      <span className="origin-left scale-[0.82]">
+        <RoleBadge role={person.role} off={person.offRole} />
+      </span>
+      <div className="-ml-1.5 flex min-w-0 flex-1 flex-col">
+        <span className="flex min-w-0 items-center">
+          <span className={`truncate text-sm font-semibold ${classText(person.wowClass)}`}>
+            <Highlight words={nameOf(person)} q={q} />
+          </span>
+          <RankMark rank={rankOf(person.type, person.lead)} />
+        </span>
+        <span className="truncate text-xs text-muted" title={title}>
+          {state && <span className={off ? "text-zinc-300" : "text-amber-300"}>{state}</span>}
+          {state && specClass(person) ? " · " : ""}
+          {specClass(person)}
+        </span>
+      </div>
+      {data.can.attendance && expects && <StateSwitch person={person} data={data} onSettle={onSettle} />}
+    </div>
+  );
+}
+
+/** The name filter: "/" focuses it from anywhere on the page. */
+export function SearchBox({ q, setQ, shown, of, wide }: { q: string; setQ: (q: string) => void; shown: number; of: number; wide: boolean }) {
+  const box = useRef<HTMLInputElement>(null);
+  const id = useId();
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || target?.closest("input, textarea, select, [contenteditable=true]")) return;
+      e.preventDefault();
+      box.current?.focus();
+    };
+    document.addEventListener("keydown", key);
+    return () => document.removeEventListener("keydown", key);
+  }, []);
+  const typing = q.trim().length > 0;
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <div className={`relative flex h-10 items-center rounded-[10px] border bg-ground ${typing ? "border-indigo-400" : "border-line-strong"} ${wide ? "w-[280px] min-[2200px]:w-[320px]" : "w-full"}`}>
+        <label htmlFor={id} className="sr-only">
+          {N.search}
+        </label>
+        <input
+          ref={box}
+          id={id}
+          type="search"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") setQ("");
+          }}
+          placeholder={N.search}
+          autoComplete="off"
+          className="h-full min-w-0 grow rounded-[10px] bg-transparent pr-2 pl-3 text-sm outline-none placeholder:text-muted [&::-webkit-search-cancel-button]:hidden"
+        />
+        {typing ? (
+          <button type="button" aria-label={N.clearSearch} onClick={() => setQ("")} className="mr-0.5 inline-flex size-9 items-center justify-center rounded-md text-zinc-300 hover:bg-zinc-800">
+            <span aria-hidden="true">×</span>
+          </button>
+        ) : (
+          <kbd aria-hidden="true" className="mr-2 rounded border border-line-strong px-1.5 text-xs text-muted">
+            {N.searchKey}
+          </kbd>
+        )}
+      </div>
+      {typing && (
+        <p className="text-[13px] text-muted" role="status">
+          {N.matches(shown, of)}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Who called out (or hasn't signed up): a card, always open. */
+export function CalledOutCard({ people, data, expects, onSettle, q }: { people: NightPerson[]; data: NightData; expects: boolean; onSettle: Settle; q: string }) {
+  const off = data.night.kind === "OFF_NIGHT";
+  const shown = people.filter((p) => matches(p, q)).sort((a, b) => ROLES.indexOf(a.role) - ROLES.indexOf(b.role) || byRoleOrder(a, b));
+  let list: ReactNode;
+  if (people.length === 0) list = <p className="px-4 pb-3.5 text-sm text-muted">{off ? N.everyoneUp : N.nobodyOut}</p>;
+  else if (shown.length === 0) list = <p className="px-4 pb-3.5 text-sm text-muted">{N.noMatch}</p>;
+  else
+    list = (
+      <ul className="flex flex-col gap-1 px-2 pb-2">
+        {shown.map((p) => (
+          <li key={p.teamMemberId} className={`rounded-lg px-2.5 py-1 ${off ? "bg-zinc-900" : "bg-[#1c1407]"}`}>
+            <PersonLine person={p} data={data} expects={expects} onSettle={onSettle} q={q} out />
+          </li>
+        ))}
+      </ul>
+    );
+  const hasOut = people.length !== 0;
+  const footer = hasOut && data.can.attendance && expects ? <p className="border-t border-line px-4 py-2.5 text-xs text-muted">{off ? N.railFooterOff : N.railFooter}</p> : null;
+  return (
+    <section aria-labelledby="out-title" className="flex flex-col rounded-[14px] border border-line bg-surface">
+      <h3 id="out-title" className="flex items-baseline justify-between gap-2 px-4 pt-3.5 pb-2 text-base font-bold">
+        {off ? N.notSignedUpTitle : N.calledOutTitle}
+        <span className={`text-[13px] font-semibold ${off ? "text-muted" : "text-amber-300"}`}>{people.length}</span>
+      </h3>
+      {list}
+      {footer}
+    </section>
+  );
+}
+
+const foldKey = (teamId: string) => `rc-night-fold:${teamId}`;
+function readFolded(teamId: string): SpecRole[] {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(foldKey(teamId)) ?? "[]");
+    return Array.isArray(saved) ? saved.filter((r): r is SpecRole => ROLES.includes(r as SpecRole)) : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Those who are in, by role, in one card. `cells` is how many fill across
+ * (1 is a plain list); `foldable` makes each heading fold its role, as on
+ * phones, with a role bar that sticks under the top bar.
+ */
+export function RoleSections({
+  people,
+  data,
+  expects,
+  onSettle,
+  q,
+  cells,
+  foldable,
+  before,
+}: {
+  people: NightPerson[];
+  data: NightData;
+  expects: boolean;
+  onSettle: Settle;
+  q: string;
+  cells: 1 | 2 | 3 | 4;
+  foldable: boolean;
+  /** What sits between the role bar and the first role on phones (nothing elsewhere). */
+  before?: ReactNode;
+}) {
+  const [folded, setFolded] = useState<SpecRole[]>(() => (foldable ? readFolded(data.teamId) : []));
+  const [current, setCurrent] = useState<SpecRole>("TANK");
+  const heads = useRef<Partial<Record<SpecRole, HTMLElement | null>>>({});
+  const id = useId();
+  const setFold = (role: SpecRole, closed: boolean) => {
+    const next = closed ? [...new Set([...folded, role])] : folded.filter((r) => r !== role);
+    setFolded(next);
+    try {
+      localStorage.setItem(foldKey(data.teamId), JSON.stringify(next));
+    } catch {
+      // A private window without storage just forgets.
+    }
+  };
+  useEffect(() => {
+    if (!foldable) return;
+    const seen = new Map<SpecRole, boolean>();
+    const watch = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) seen.set((e.target as HTMLElement).dataset.role as SpecRole, e.isIntersecting);
+        const first = ROLES.find((r) => seen.get(r));
+        if (first) setCurrent(first);
+      },
+      { rootMargin: "-112px 0px -40% 0px" },
+    );
+    for (const r of ROLES) {
+      const el = heads.current[r];
+      if (el) watch.observe(el);
+    }
+    return () => watch.disconnect();
+  }, [foldable, people.length]);
+  const grid = cells === 1 ? "flex flex-col" : cells === 2 ? "grid grid-cols-2 gap-2" : cells === 3 ? "grid grid-cols-3 gap-2" : "grid grid-cols-4 gap-2";
+  return (
+    <>
+      {foldable && (
+        <nav aria-label={N.roleBar} className="sticky top-14 z-10 -mx-1 bg-ground px-1 py-2">
+          <div className="grid grid-cols-3 overflow-hidden rounded-[10px] border border-line-strong">
+            {ROLES.map((r) => (
+              <button
+                key={r}
+                type="button"
+                aria-current={current === r ? "true" : undefined}
+                onClick={() => {
+                  setFold(r, false);
+                  requestAnimationFrame(() => heads.current[r]?.scrollIntoView({ behavior: "smooth", block: "start" }));
+                }}
+                className={`flex h-11 items-center justify-center gap-1.5 text-[13px] font-semibold not-first:border-l not-first:border-line-strong ${current === r ? `bg-zinc-800 ${ROLE_STYLE[r].words}` : "text-muted"}`}
+              >
+                {N.group[r]}
+              </button>
+            ))}
+          </div>
+        </nav>
+      )}
+      {before}
+      <div className="flex flex-col rounded-[14px] border border-line bg-surface">
+        {ROLES.map((role) => {
+          const all = people.filter((p) => p.role === role).sort(byRoleOrder);
+          const shown = all.filter((p) => matches(p, q));
+          const closed = foldable && folded.includes(role);
+          const headWords = (
+            <>
+              <span className={`text-xs font-bold tracking-[0.05em] uppercase ${ROLE_STYLE[role].words}`}>{N.group[role]}</span>
+              <span className="text-xs text-muted">{N.countIn(all.length)}</span>
+              <span className={`h-px grow opacity-30 ${ROLE_STYLE[role].line}`} aria-hidden="true" />
+            </>
+          );
+          return (
+            <section key={role} aria-label={N.roleSection(N.group[role], all.length)} data-role={role} ref={(el) => void (heads.current[role] = el)} className="scroll-mt-28">
+              {foldable ? (
+                <h4>
+                  <button
+                    type="button"
+                    aria-expanded={!closed}
+                    aria-controls={`${id}-${role}`}
+                    onClick={() => setFold(role, !closed)}
+                    className="flex min-h-11 w-full items-center gap-2 px-4 pt-1 text-left"
+                  >
+                    {headWords}
+                    <span aria-hidden="true" className={`text-muted transition-transform ${closed ? "-rotate-90" : ""}`}>
+                      ▾
+                    </span>
+                  </button>
+                </h4>
+              ) : (
+                <h4 className="flex items-center gap-2 px-4 pt-3 pb-2">{headWords}</h4>
+              )}
+              {!closed && (
+                <div id={`${id}-${role}`} className="px-4 pb-3">
+                  {shown.length === 0 ? (
+                    <p className="text-sm text-muted">{all.length === 0 ? N.nobody : N.noMatch}</p>
+                  ) : (
+                    <ul className={grid}>
+                      {shown.map((p) => (
+                        <li key={p.teamMemberId} className={cells === 1 ? "border-t border-line py-1 first:border-t-0" : "rounded-[10px] border border-line px-2.5 py-1"}>
+                          <PersonLine person={p} data={data} expects={expects} onSettle={onSettle} q={q} out={false} />
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </section>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
+/** A raid's ⋯ items: Cancel this week, or Restore. */
+function raidItems(raid: NightData["night"]["raids"][number], data: NightData, settle: Settle): MenuItem[] {
+  const n = data.night;
+  if (!data.can.manage || n.started || n.cancelled) return [];
+  return raid.cancelled
+    ? [{ label: N.restoreRaid, onPick: () => void raidStateCall(raid.id, "restore").then((r) => settle(r, N.done.restored)) }]
+    : [{ label: N.cancelRaid, onPick: () => void raidStateCall(raid.id, "cancel").then((r) => settle(r, N.done.cancelled, () => raidStateCall(raid.id, "restore"))) }];
+}
+
+/** "+ Add a raid": a menu of the raids, added to this night (core joins its night of the same kind). */
+function AddRaid({ data, settle, chip }: { data: NightData; settle: Settle; chip: boolean }) {
+  const n = data.night;
+  if (!data.can.manage || n.started || n.cancelled) return null;
+  const date = localDate(n.startsAt, data.timezone);
+  const { hour, minute } = localTime(n.startsAt, data.timezone);
+  const items: MenuItem[] = data.instances.map((i) => ({
+    label: N.addRaidItem(i.name, i.size),
+    onPick: () => void addRaidCall(data.teamId, { kind: n.kind, date, hour, minute, lengthMinutes: n.lengthMinutes, instance: i.code }).then((r) => settle(r, N.raidAdded)),
+  }));
+  return (
+    <Menu
+      label={N.addRaidMenu}
+      items={items}
+      trigger={N.addRaid}
+      triggerClass={
+        chip
+          ? "inline-flex h-11 items-center rounded-[10px] border border-dashed border-indigo-400/60 px-3 text-sm font-semibold text-indigo-300 hover:bg-indigo-950"
+          : "inline-flex min-h-11 w-full items-center px-3 text-sm font-semibold text-indigo-300 hover:bg-indigo-950"
+      }
+    />
+  );
+}
+
+/** Wide screens: "5 RAIDS", then slim chips that wrap, then "+ Add a raid". */
+export function RaidStrip({ data, settle }: { data: NightData; settle: Settle }) {
+  const raids = data.night.raids;
+  return (
+    <section aria-label={N.raidsLabel} className="flex flex-col gap-2">
+      <h3 className="text-xs font-bold tracking-[0.05em] text-muted uppercase">{N.raidCount(raids.length)}</h3>
+      {raids.length === 0 && <p className="text-muted">{N.noRaids}</p>}
+      <ul className="flex flex-wrap gap-2">
+        {raids.map((raid) => (
+          <li key={raid.id} aria-label={raidLabel(raid)} className={`flex h-11 items-center gap-2 rounded-[10px] border border-line bg-surface px-1.5 ${raid.cancelled ? "opacity-60" : ""}`}>
+            <span className={`inline-flex size-[30px] shrink-0 items-center justify-center rounded-[7px] text-xs font-bold ${sizeTile(raid.size)}`} aria-hidden="true">
+              {raid.size}
+            </span>
+            <span className={`text-sm font-semibold whitespace-nowrap ${raid.cancelled ? "line-through" : ""}`}>
+              {raidTitle(raid)}
+              <span className="sr-only"> ({raid.size})</span>
+            </span>
+            <span className="[&_button]:size-8">
+              <Menu label={N.raidMenu(raidLabel(raid))} items={raidItems(raid, data, settle)} />
+            </span>
+          </li>
+        ))}
+        <li>
+          <AddRaid data={data} settle={settle} chip />
+        </li>
+      </ul>
+    </section>
+  );
+}
+
+/** Phones and the slim layout: a Raids card of 44 px rows, folded after 3 when there are 5 or more. */
+export function RaidList({ data, settle }: { data: NightData; settle: Settle }) {
+  const raids = data.night.raids;
+  const [all, setAll] = useState(false);
+  const folds = raids.length >= 5;
+  const shown = folds && !all ? raids.slice(0, 3) : raids;
+  return (
+    <section aria-label={N.raidsLabel} className="flex flex-col rounded-[14px] border border-line bg-surface">
+      <h3 className="px-4 pt-3 pb-1 text-xs font-bold tracking-[0.05em] text-muted uppercase">{N.raidCount(raids.length)}</h3>
+      {raids.length === 0 && <p className="px-4 pb-3 text-muted">{N.noRaids}</p>}
+      <ul className="flex flex-col">
+        {shown.map((raid) => (
+          <li key={raid.id} aria-label={raidLabel(raid)} className="flex min-h-11 items-center gap-3 border-t border-line px-4 py-1 first:border-t-0">
+            <span className={raid.cancelled ? "opacity-60" : ""}>
+              <RaidTile raid={raid} />
+            </span>
+            <span className={`min-w-0 flex-1 truncate text-sm font-semibold ${raid.cancelled ? "line-through opacity-60" : ""}`}>
+              {raidTitle(raid)}
+              <span className="sr-only"> ({raid.size})</span>
+            </span>
+            <Menu label={N.raidMenu(raidLabel(raid))} items={raidItems(raid, data, settle)} />
+          </li>
+        ))}
+      </ul>
+      {folds && (
+        <button type="button" aria-expanded={all} onClick={() => setAll((a) => !a)} className="min-h-11 border-t border-line px-4 text-left text-sm font-semibold text-indigo-300">
+          {all ? N.showFewerRaids : N.showAllRaids(raids.length)}
+        </button>
+      )}
+      {(!folds || all) && (
+        <div className="border-t border-line px-1">
+          <AddRaid data={data} settle={settle} chip={false} />
+        </div>
+      )}
+    </section>
+  );
+}

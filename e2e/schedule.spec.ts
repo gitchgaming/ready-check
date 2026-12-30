@@ -85,8 +85,17 @@ test("an officer adds a raid night and an off-night raid, then opens the night",
   const first = page.getByRole("group", { name: /'s attendance$/ }).first();
   await first.getByRole("radio", { name: "Out" }).click();
   await expect(page.getByText(/ in · 1 called out$/)).toBeVisible();
-  await page.getByRole("radio", { name: /^Called out \(1\)$/ }).check();
-  await expect(page.getByRole("group", { name: /'s attendance$/ })).toHaveCount(1);
+  // They move to Called out, with In to bring them back.
+  const out = page.getByRole("region", { name: /^Called out/ });
+  await expect(out.getByRole("group", { name: /'s attendance$/ })).toHaveCount(1);
+  await expect(out.getByText("Press In to bring someone back. They move back to their role.")).toBeVisible();
+  // The name filter narrows every list; one that matches nobody says so.
+  const find = page.getByRole("searchbox", { name: "Find someone by name" });
+  await find.fill("zzzz");
+  await expect(page.getByText(/^0 of \d+ match$/)).toBeVisible();
+  await expect(page.getByRole("group", { name: /'s attendance$/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "Clear search" }).click();
+  await expect(find).toHaveValue("");
   await shots(page, "night");
 
   // Change day or time: this week only, nobody messaged.

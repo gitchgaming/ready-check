@@ -222,6 +222,8 @@ export interface NightPage {
   weekDays: string[];
   /** The team's other live, uncancelled nights in this lockout week, for Move to another night. */
   otherNights: { id: string; kind: NightKind; startsAt: Date; endsAt: Date }[];
+  /** The raids that can be added (Add a raid on the Night page). */
+  instances: { code: string; name: string; size: number }[];
   people: NightPerson[];
   can: { manage: boolean; attendance: boolean; removeOffNight: boolean };
   /** Officers only (attendance.manage), once a raid night has started: After the night's marks by place. Never sent to a Raider. */
@@ -320,6 +322,7 @@ export async function nightPage(directory: MemberDirectory, actor: Actor, input:
     weekDays,
     otherNights: others.map((o) => ({ id: o.id, kind: o.kind, startsAt: o.startsAt, endsAt: endsAt(o) })),
     people: shaped,
+    instances: INSTANCES,
     can: { manage, attendance, removeOffNight: manage && removeOffNight },
     ...(attendance && night.kind === "MANDATORY" && night.startsAt <= now ? { marks: await marksOf(id) } : {}),
   };
