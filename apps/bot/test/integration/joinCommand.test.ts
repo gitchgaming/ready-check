@@ -145,6 +145,15 @@ describe("every reply", () => {
 });
 
 describe("step 1", () => {
+  it("links the privacy page in small print where they first give their details", async () => {
+    vi.stubEnv("SITE_URL", "https://example.test");
+    try {
+      expect(payloadText(last(await slash()))).toContain("[What Ready Check keeps about you](https://example.test/privacy)");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("prefills the class from a class role, with the hint, and starts with no main spec and Next off", async () => {
     const view = last(await slash());
     const text = payloadText(view);

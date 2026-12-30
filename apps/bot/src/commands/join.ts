@@ -117,6 +117,7 @@ export const TEXT = {
   postSmall: (guild: string) => `-# Ready Check keeps ${guild}'s roster. Asking sends your character and a note to the officers. You never need to sign in anywhere.`,
   askToJoin: "Ask to join",
   privacy: "Privacy",
+  privacyLine: (url: string) => `-# [What Ready Check keeps about you](${url})`,
 } as const;
 
 // ---------------------------------------------------------------- the draft, in custom ids
@@ -240,13 +241,16 @@ export function stepOne(guild: { id: string; name: string }, s: DraftState, char
   box.addTextDisplayComponents((t) => t.setContent(TEXT.stepLabel(escapeName(guild.name), s.leads)));
   if (s.leads) box.addTextDisplayComponents((t) => t.setContent(TEXT.leadsLine));
 
+  // The coordinator and Security, 2026-12-30: where people first give their details, a small link to the policy.
+  const site = frontPage();
+  const privacy = site ? `\n${TEXT.privacyLine(`${site}privacy`)}` : "";
   if (s.mode === "have") {
     const lines = characters.map((c) => `${escapeName(`${c.firstName} ${c.lastName}`)} · ${CLASS_LABELS[c.class]}${c.main ? ` · ${c.main}` : ""}`);
-    box.addTextDisplayComponents((t) => t.setContent(["**Your characters come with your request:**", ...lines].join("\n")));
+    box.addTextDisplayComponents((t) => t.setContent(["**Your characters come with your request:**", ...lines].join("\n") + privacy));
   } else {
     box.addTextDisplayComponents((t) =>
       t.setContent(
-        `${TEXT.yourCharacter}\n${TEXT.stepHelp}${s.fromRole && s.cls ? `\n-# Class picked from your ${CLASS_LABELS[s.cls]} role. Change it if this character is another class.` : ""}`,
+        `${TEXT.yourCharacter}\n${TEXT.stepHelp}${s.fromRole && s.cls ? `\n-# Class picked from your ${CLASS_LABELS[s.cls]} role. Change it if this character is another class.` : ""}${privacy}`,
       ),
     );
     box.addActionRowComponents(
