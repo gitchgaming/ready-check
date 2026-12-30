@@ -178,13 +178,13 @@ describe("GET /api/home", () => {
     );
     // Home's own view (`today`) has its own tests.
     const { today: _today, ...rest } = body;
-    return { ...rest, guilds, ownedServersWithoutGuild: byId(body.ownedServersWithoutGuild as { id: string }[]) };
+    return { ...rest, guilds, rosterGuilds: byId(body.rosterGuilds as { id: string }[]), ownedServersWithoutGuild: byId(body.ownedServersWithoutGuild as { id: string }[]) };
   };
 
   it.each(["officer", "leader"] as const)("shows the %s their guild, with role names", async (who) => {
     const { res, body } = await get(site(), "/api/home", await cookieFor(people[who]));
     expect(res.status).toBe(200);
-    expect(normalise(body)).toEqual({ guilds: [guildOneCard(true)], ownedServersWithoutGuild: [] });
+    expect(normalise(body)).toEqual({ guilds: [guildOneCard(true)], rosterGuilds: [{ id: guildOne.id, name: guildOne.name }], ownedServersWithoutGuild: [] });
   });
 
   it("shows the server owner every guild on their listed server, and their listed server with no guild", async () => {
@@ -194,6 +194,8 @@ describe("GET /api/home", () => {
         guildOneCard(),
         { id: guildThree.id, name: "Guild Three", serverName: "Main Server", leaderRoles: [], officerRoles: [], canViewRoster: false, canDecide: false, freelancersWithNoTeam: 0, hasTeams: true },
       ]),
+      // The owner is no officer, so no roster opens for them.
+      rosterGuilds: [],
       ownedServersWithoutGuild: [{ id: S3, name: "New Server" }],
     });
   });
@@ -221,7 +223,7 @@ describe("GET /api/home", () => {
     directory.join(S3, newOwner.discordId).setOwner(S3, newOwner.discordId);
     const { res, body } = await get(site(), "/api/home", await cookieFor(newOwner));
     expect(res.status).toBe(200);
-    expect(normalise(body)).toEqual({ guilds: [], ownedServersWithoutGuild: [{ id: S3, name: "New Server" }] });
+    expect(normalise(body)).toEqual({ guilds: [], rosterGuilds: [], ownedServersWithoutGuild: [{ id: S3, name: "New Server" }] });
   });
 
   it("never shows a guild from an unlisted server, even to its officer", async () => {

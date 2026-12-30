@@ -60,6 +60,8 @@ export function homeRoutes(app: Hono): void {
     servers.sort((a, b) => Number(owns(b)) - Number(owns(a)));
 
     const guilds: HomeGuild[] = [];
+    // Every guild whose roster and schedule they may read (roster.view), officers' or not, for those pages' guild picker: names only.
+    const rosterGuilds: { id: string; name: string }[] = [];
     const ownedServersWithoutGuild: { id: string; name: string | null }[] = [];
     for (const serverId of servers) {
       const rows = await prisma.guild.findMany({
@@ -71,6 +73,8 @@ export function homeRoutes(app: Hono): void {
         ownedServersWithoutGuild.push({ id: serverId, name: directory.serverName(serverId) ?? null });
       }
       for (const guild of rows) {
+        const canViewRoster = await checkAccess(directory, actor, "roster.view", { guildId: guild.id });
+        if (canViewRoster) rosterGuilds.push({ id: guild.id, name: guild.name });
         if (!(await checkAccess(directory, actor, "guild.viewSetup", { guildId: guild.id }))) continue;
         const roles = (level: "GUILD_LEADER" | "OFFICER") =>
           guild.roles
@@ -83,7 +87,7 @@ export function homeRoutes(app: Hono): void {
           leaderRoles: roles("GUILD_LEADER"),
           officerRoles: roles("OFFICER"),
           // The roster routes' own check (E6.1).
-          canViewRoster: await checkAccess(directory, actor, "roster.view", { guildId: guild.id }),
+          canViewRoster,
           canDecide: await checkAccess(directory, actor, "join.decide", { guildId: guild.id }),
           freelancersWithNoTeam: 0,
           hasTeams: true,
@@ -99,7 +103,7 @@ export function homeRoutes(app: Hono): void {
       }
     }
     const today = await homeToday(directory, found, servers);
-    return c.json({ guilds, ownedServersWithoutGuild, today });
+    return c.json({ guilds, rosterGuilds, ownedServersWithoutGuild, today });
   });
 }
 

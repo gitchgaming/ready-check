@@ -33,9 +33,10 @@ export const REDRAW_MS = 2000;
 /** How often every post is redrawn anyway, so Next Up moves on as nights pass. Unchanged posts aren't edited. */
 export const TICK_MS = 10 * 60 * 1000;
 
+/** Every function here that takes a team's name escapes it (escapeName), so a name never formats or makes a link. */
 export const POST_TEXT = {
-  nextUpLabel: (team: string) => `-# **${team.toUpperCase()} · NEXT UP**`,
-  nothing: (team: string) => `-# **${team.toUpperCase()} · NEXT UP**\nNo raid nights coming up yet. Officers add them on the website.`,
+  nextUpLabel: (team: string) => `-# **${escapeName(team).toUpperCase()} · NEXT UP**`,
+  nothing: (team: string) => `-# **${escapeName(team).toUpperCase()} · NEXT UP**\nNo raid nights coming up yet. Officers add them on the website.`,
   noRaids: "No raids planned",
   cancelled: "Cancelled",
   movedFrom: (weekday: string) => `Moved from ${weekday}`,
@@ -52,7 +53,7 @@ export const POST_TEXT = {
   signedUp: (n: number) => `${n} signed up`,
   offNights: "-# **OFF-NIGHT RAIDS · OPT-IN** · nobody is in until they sign up, and these never count for attendance",
   further: "**Out for a night further ahead?**\nPick any coming raid nights to call out of.",
-  footer: (team: string) => `-# Everyone on ${team} is in unless they call out. Times show in your own timezone.`,
+  footer: (team: string) => `-# Everyone on ${escapeName(team)} is in unless they call out. Times show in your own timezone.`,
   callOut: "Call out",
   imIn: "I'm in",
   signUp: "Sign up",
@@ -60,7 +61,7 @@ export const POST_TEXT = {
   openNight: "Open the night",
   howItWorks: "How it works",
   openSite: "Open the site",
-  removed: (team: string) => `## ${team}: raid schedule\nThis team was removed, so this schedule no longer updates.`,
+  removed: (team: string) => `## ${escapeName(team)}: raid schedule\nThis team was removed, so this schedule no longer updates.`,
 } as const;
 
 /** The Called out list stops here and says how many more. */
@@ -73,11 +74,11 @@ const ROLE_MARK = { TANK: "mark_tank", HEALER: "mark_healer", DAMAGE: null } as 
 function raidsFull(n: PostNight): string {
   if (n.raids.length === 0) return POST_TEXT.noRaids;
   return raidNames(n.raids)
-    .map(({ raid: r, label }) => (r.cancelled ? `~~${label}~~` : label))
+    .map(({ raid: r, label }) => (r.cancelled ? `~~${escapeName(label)}~~` : escapeName(label)))
     .join(" · ");
 }
 
-/** A night's raids, short: "Onyxia's Lair · Hyjal Summit ×2" (titles stay as they are). */
+/** A night's raids, short: "Onyxia's Lair · Hyjal Summit ×2" (titles stay as they are, unescaped: escape it for message text). */
 export function raidsShort(raids: PostNight["raids"]): string {
   const live = raids.filter((r) => !r.cancelled);
   if (live.length === 0) return POST_TEXT.noRaids;
@@ -147,7 +148,7 @@ const icons = {
 /** One night of Coming up or off-night raids: the start in bold, then Ends and its raids in small grey. */
 function nightLines(n: PostNight, tz: string): string {
   if (n.cancelled) return `~~**${raidTime(n.startsAt)}**~~\n-# ${POST_TEXT.cancelled}`;
-  const second = [POST_TEXT.ends(discordTime(n.endsAt, "t")), raidsShort(n.raids)];
+  const second = [POST_TEXT.ends(discordTime(n.endsAt, "t")), escapeName(raidsShort(n.raids))];
   if (n.movedFrom) second.push(POST_TEXT.movedFrom(weekday(n.movedFrom, tz)));
   if (n.kind === "OFF_NIGHT") second.push(POST_TEXT.signedUp(n.signedUp));
   return `**${raidTime(n.startsAt)}**\n-# ${second.join(" · ")}`;

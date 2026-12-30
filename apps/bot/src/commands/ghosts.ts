@@ -280,7 +280,7 @@ export async function execute(interaction: ChatInputCommandInteraction, client: 
         count: interaction.options.getInteger("count") ?? undefined,
         seed: interaction.options.getString("seed") ?? undefined,
       });
-      return void (await reply(interaction, `👻 Added ${people.length} ghost raiders to **${team.name}** (${presetLabel(preset)}).`));
+      return void (await reply(interaction, `👻 Added ${people.length} ghost raiders to **${escapeName(team.name)}** (${presetLabel(preset)}).`));
     }
 
     if (sub === "list") {
@@ -305,7 +305,7 @@ export async function execute(interaction: ChatInputCommandInteraction, client: 
     }
 
     if (sub === "remove") {
-      if (teamName && !team) return void (await reply(interaction, `No team called **${teamName}**.`));
+      if (teamName && !team) return void (await reply(interaction, `No team called **${escapeName(teamName)}**.`));
       const removed = await removeGhosts(directory, actor, { guildId: guild.id, teamId: team && teamName ? team.id : undefined });
       return void (await reply(interaction, removed ? `Removed ${removed} ghost raiders.` : "No ghost raiders to remove."));
     }

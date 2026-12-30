@@ -89,7 +89,13 @@ export type HomeToday = {
   mine: PageNight[];
   needs: { waiting: number; oldestWaitingSince: string | null; trialsDue: number; trialsDueNames: string[]; freelancersWithNoTeam: number; warnings: HomeWarning[] } | null;
 };
-export type HomeData = { guilds: HomeGuild[]; ownedServersWithoutGuild: { id: string; name: string | null }[]; today: HomeToday | null };
+export type HomeData = {
+  guilds: HomeGuild[];
+  /** Every guild whose roster and schedule they may read, a raider's too (the Roster and Schedule pages' picker). */
+  rosterGuilds: { id: string; name: string }[];
+  ownedServersWithoutGuild: { id: string; name: string | null }[];
+  today: HomeToday | null;
+};
 
 export type ApiResult<T> =
   | { status: "ok"; data: T }

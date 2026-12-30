@@ -95,7 +95,7 @@ function Schedule({ control }: { control: GateControl }) {
   const navigate = useNavigate({ from: "/schedule" });
   const home = useQuery({ queryKey: ["home"], queryFn: fetchHome });
   useGateOn(home.data, control);
-  const guilds = home.data?.status === "ok" ? home.data.data.guilds.filter((g) => g.canViewRoster) : [];
+  const guilds = home.data?.status === "ok" ? home.data.data.rosterGuilds : [];
   const guildId = guilds.find((g) => g.id === search.guild)?.id ?? guilds[0]?.id;
   if (!home.data || home.data.status === "closed" || home.data.status === "signedOut") return <Loading />;
   if (home.data.status !== "ok") return <p role="alert">{text.unreachable}</p>;

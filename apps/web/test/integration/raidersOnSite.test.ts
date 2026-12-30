@@ -92,6 +92,12 @@ describe("an approved Raider, with the switch on", () => {
     expect(unlisted.characters.length).toBe(listed.characters.length);
   });
 
+  it("Home lists their guild for the Roster and Schedule pages, and no guild's setup", async () => {
+    const body = (await (await get("/api/home")).json()) as { guilds: unknown[]; rosterGuilds: { id: string; name: string }[] };
+    expect(body.guilds).toEqual([]);
+    expect(body.rosterGuilds.map((g) => g.id)).toContain(seeded.guildIds.main);
+  });
+
   it("Home has no Needs you", async () => {
     const body = (await (await get("/api/home")).json()) as { today: { needs: unknown; onTeam: boolean } };
     expect(body.today).toMatchObject({ onTeam: true, needs: null });

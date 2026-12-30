@@ -38,11 +38,12 @@ import { frontPage } from "./site.js";
 
 export const CHAR_PREFIX = "rc-char:";
 
+/** Guild and team names are escaped here (escapeName); `renamed` and `taken`'s name come escaped from the caller. */
 export const CHAR_TEXT = {
-  label: (guild: string) => `-# **${guild.toUpperCase()} · YOUR CHARACTER**`,
-  specsLabel: (guild: string) => `-# **${guild.toUpperCase()} · YOUR CHARACTER · CHANGE SPECS**`,
+  label: (guild: string) => `-# **${escapeName(guild).toUpperCase()} · YOUR CHARACTER**`,
+  specsLabel: (guild: string) => `-# **${escapeName(guild).toUpperCase()} · YOUR CHARACTER · CHANGE SPECS**`,
   place: (cls: string, place: string | null) => `${cls}${place ? ` · ${place}` : ""}`,
-  placeOn: (type: string, team: string) => `${type} on ${team}`,
+  placeOn: (type: string, team: string) => `${type} on ${escapeName(team)}`,
   waiting: "Waiting for an officer",
   freelancer: "Freelancer",
   ms: (spec: string, role: string) => `**MS** ${spec} · ${role}`,
@@ -65,11 +66,11 @@ export const CHAR_TEXT = {
   firstHint: "2 to 12 letters, as in game.",
   last: "Last name",
   lastHint: "2 to 12 letters.",
-  notJoined: (guild: string, where: string) => `You haven't asked to join ${guild} yet. Press Ask to join in ${where}, or use /join.`,
+  notJoined: (guild: string, where: string) => `You haven't asked to join ${escapeName(guild)} yet. Press Ask to join in ${where}, or use /join.`,
   noGuild: "There's no guild on Ready Check in this server yet.",
   theJoinPost: "the join post",
   badName: (field: "first" | "last") => `${field === "first" ? "First" : "Last"} name: 2 to 12 letters, as the game shows them. Accents are fine.`,
-  taken: (name: string, guild: string) => `${name} is already taken in ${guild}. Names are one per guild. Pick another, or ask an officer if it's yours.`,
+  taken: (name: string, guild: string) => `${name} is already taken in ${escapeName(guild)}. Names are one per guild. Pick another, or ask an officer if it's yours.`,
   tryAgain: "Try again",
   badSpec: "Pick an OS that isn't your MS.",
   gone: "That character was removed.",

@@ -58,7 +58,7 @@ function Roster({ person, control }: { person: Person; control: GateControl }) {
   const navigate = useNavigate({ from: "/roster" });
   const home = useQuery({ queryKey: ["home"], queryFn: fetchHome });
   useGateOn(home.data, control, false);
-  const guilds = home.data?.status === "ok" ? home.data.data.guilds.filter((g) => g.canViewRoster) : [];
+  const guilds = home.data?.status === "ok" ? home.data.data.rosterGuilds : [];
   const guildId = guilds.find((g) => g.id === search.guild)?.id ?? guilds[0]?.id;
 
   const titled = (inner: ReactNode) => (

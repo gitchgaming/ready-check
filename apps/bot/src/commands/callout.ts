@@ -1,3 +1,4 @@
+import { escapeName } from "../lib/escape.js";
 import { createHash } from "node:crypto";
 import {
   ActionRowBuilder,
@@ -71,7 +72,7 @@ export const CALLOUT_TEXT = {
   listChanged: "Your nights changed since, so that Undo can't work. Press Change to see them now.",
   started: "This night has started, so call-outs are closed. Tell an officer if your plans changed.",
   noNights: "There are no raid nights coming up.",
-  notOnTeam: (team: string, join: string) => `Only ${team}'s Raiders and Trials can call out. Want in? Press Ask to join in ${join}.`,
+  notOnTeam: (team: string, join: string) => `Only ${escapeName(team)}'s Raiders and Trials can call out. Want in? Press Ask to join in ${join}.`,
   notOnAnyTeam: (join: string) => `Only Raiders and Trials on a team can call out. Want in? Press Ask to join in ${join}.`,
   theJoinPost: "the join post",
   notHere: "That isn't in this server.",
@@ -140,7 +141,7 @@ async function raidsOf(nightId: string): Promise<string> {
     where: { raidNightId: nightId, removedAt: null, cancelledAt: null },
     orderBy: [{ size: "desc" }, { instance: "asc" }, { weekly: { createdAt: "asc" } }, { createdAt: "asc" }, { id: "asc" }],
   });
-  return raidNames(raids).map((r) => r.name).join(" · ");
+  return raidNames(raids).map((r) => escapeName(r.name)).join(" · ");
 }
 
 async function signUpAnswer(r: { nightId: string; startsAt: Date; signedUp: boolean; changed: boolean }) {
