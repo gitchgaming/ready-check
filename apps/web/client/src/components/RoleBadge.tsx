@@ -15,7 +15,7 @@ export const ROLE_STYLE: Record<SpecRole, { row: string; divider: string; words:
 export const ROLE_PATH: Record<SpecRole, string> = {
   TANK: "M12 3 5 6v5c0 4.5 3 8.3 7 10 4-1.7 7-5.5 7-10V6z",
   HEALER: "M9 3h6v6h6v6h-6v6H9v-6H3V9h6z",
-  DAMAGE: "M14.5 3H21v6.5L10 20.5 7.5 18l-2 2L4 18.5l2-2L3.5 14z",
+  DAMAGE: "M9.5 17.5 21 6V3h-3L6.5 14.5M11 19l-6-6M8 16l-4 4M5 21l-2-2",
 };
 
 /** An OS badge takes its own role's colours (owner decision): background, icon and border. */
@@ -29,7 +29,7 @@ export const OS_STYLE: Record<SpecRole, { box: string }> = {
 export function OsBadge({ role, small = false }: { role: SpecRole; small?: boolean }) {
   return (
     <span aria-hidden="true" className={`inline-flex shrink-0 items-center justify-center rounded-lg border ${small ? "size-[30px]" : "size-[34px]"} ${OS_STYLE[role].box}`}>
-      <svg viewBox="0 0 24 24" width={small ? 16 : 20} height={small ? 16 : 20} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round">
+      <svg viewBox="0 0 24 24" width={small ? 16 : 20} height={small ? 16 : 20} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
         <path d={ROLE_PATH[role]} />
       </svg>
     </span>
@@ -39,12 +39,12 @@ export function OsBadge({ role, small = false }: { role: SpecRole; small?: boole
 export function RoleBadge({ role, off }: { role: SpecRole; off: SpecRole | null }) {
   return (
     <span aria-hidden="true" className={`relative inline-flex size-[34px] shrink-0 items-center justify-center rounded-[9px] border ${OS_STYLE[role].box}`}>
-      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinejoin="round">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
         <path d={ROLE_PATH[role]} />
       </svg>
       {off && (
         <span className={`absolute -bottom-1 -right-1 inline-flex size-[18px] items-center justify-center rounded-md border ring-[1.5px] ring-[#18181b] ${OS_STYLE[off].box}`}>
-          <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
+          <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <path d={ROLE_PATH[off]} />
           </svg>
         </span>
@@ -58,7 +58,7 @@ export function RoleBadge({ role, off }: { role: SpecRole; off: SpecRole | null 
 export function RoleIcon({ role }: { role: SpecRole }) {
   return (
     <span aria-hidden="true" className={`inline-flex size-[22px] items-center justify-center rounded-md border ${OS_STYLE[role].box}`}>
-      <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
+      <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
         <path d={ROLE_PATH[role]} />
       </svg>
     </span>

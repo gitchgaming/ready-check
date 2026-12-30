@@ -283,6 +283,20 @@ export async function guildStanding(
   return { standing, serverOwner, cacheReady, membership: fromRow };
 }
 
+/**
+ * Whether this Discord user holds a role the guild maps (Guild Leader or
+ * Officer), in the guild's own server. Approve and auto-approve start such a
+ * person as a Raider, not a Trial (owner, 2026-12-30: leaders and officers
+ * are treated as Raiders). Read from the member cache, like standing.
+ */
+export async function holdsMappedRole(directory: MemberDirectory, guildId: string, discordId: string): Promise<boolean> {
+  if (!discordId) return false;
+  const guild = await prisma.guild.findUnique({ where: { id: guildId }, select: { serverId: true, roles: { select: { roleId: true } } } });
+  if (!guild || !directory.ready(guild.serverId)) return false;
+  const held = new Set(directory.roles(guild.serverId, discordId));
+  return guild.roles.some((r) => held.has(r.roleId));
+}
+
 /** Throws AccessDenied unless the actor may do `action` on `target`. */
 export async function authorize(
   directory: MemberDirectory,

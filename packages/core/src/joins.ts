@@ -1,6 +1,6 @@
 import { prisma } from "./db.js";
 import { FeatureOff, featureOn, requireFeature } from "./features.js";
-import { AccessDenied, authorize, guildStanding, type Actor, type MemberDirectory, type Standing } from "./accessControl.js";
+import { AccessDenied, authorize, guildStanding, holdsMappedRole, type Actor, type MemberDirectory, type Standing } from "./accessControl.js";
 import { withAudit, type Tx } from "./audit.js";
 import { AlreadyOnTeam, cleanReason, InvalidPlaceType, InvalidReason, InvalidRoster, MainElsewhere, NotApprovedMember, placeInTx, TeamRemoved } from "./teams.js";
 import { applyLimitInTx, freelancerLimitOf, lockFreelancerChoiceInTx, readFreelancerChoice, startFreelancerInTx, type FreelancerLimit, type FreelancerTeamsChoice } from "./freelancers.js";
@@ -271,8 +271,8 @@ function checkCooldown(row: Pick<GuildMember, "status" | "mayAskAgainAt"> | null
   }
 }
 
-/** Auto-approve's place: Trial for a Raider request, Freelancer for a Freelancer one. */
-const autoType = (c: Commitment): TeamMemberType => (c === "EVERY_RAID" ? "TRIAL" : "FREE_LANCER");
+/** Auto-approve's place: Trial for a Raider request (Raider for someone holding a mapped role), Freelancer for a Freelancer one. */
+const autoType = (c: Commitment, leads = false): TeamMemberType => (c === "EVERY_RAID" ? (leads ? "RAIDER" : "TRIAL") : "FREE_LANCER");
 
 const actingPersonId = (actor: Actor): string =>
   actor.kind === "person" ? actor.person.id : actor.kind === "agent" ? actor.officer.id : NIL_UUID;
@@ -346,6 +346,8 @@ export async function requestToJoin(directory: MemberDirectory, actor: Actor, in
   if (commitment !== "EVERY_RAID") requireFeature("freelancers");
   const note = cleanJoinNote(input.note);
   const character: PreparedCharacter | undefined = input.character ? prepareCharacter(input.character) : undefined;
+  // A Guild Leader or Officer by role is auto-approved as a Raider, not a Trial.
+  const leads = actor.kind === "person" && (await holdsMappedRole(directory, guild.id, actor.person.discordId));
 
   return withAudit(
     actor,
@@ -368,7 +370,7 @@ export async function requestToJoin(directory: MemberDirectory, actor: Actor, in
       const { autoApprove } = await lockGuild(tx, guild.id);
       // While several teams are off, auto-approve puts a Raider or Trial on the
       // guild's one team, as Approve does: locked after the guild, before the person.
-      const autoTeamId = autoApprove && autoType(commitment) !== "FREE_LANCER" ? await lockOneTeam(tx, guild.id) : undefined;
+      const autoTeamId = autoApprove && autoType(commitment, leads) !== "FREE_LANCER" ? await lockOneTeam(tx, guild.id) : undefined;
       await lockPersonCharacters(tx, personId);
       const existing = await tx.guildMember.findUnique({ where: { guildId_personId: { guildId: guild.id, personId } } });
       if (existing?.status === "PENDING") throw new AlreadyPending();
@@ -394,11 +396,11 @@ export async function requestToJoin(directory: MemberDirectory, actor: Actor, in
         requestedAt: now,
         decidedById: null,
         decidedAt: autoApprove ? now : null,
-        decidedType: autoApprove ? autoType(commitment) : null,
+        decidedType: autoApprove ? autoType(commitment, leads) : null,
         decidedTeamId: autoTeamId ?? null,
         leftAt: null,
         removedById: null,
-        confirmedAsOfficerAt: null,
+        // confirmedAsOfficerAt is kept: asking again doesn't undo a leader's confirmation.
         requestChannelId: null,
         requestMessageId: null,
         outcomeUnseen: false,
@@ -411,11 +413,11 @@ export async function requestToJoin(directory: MemberDirectory, actor: Actor, in
       if (character) await createCharacterInTx(tx, actor, personId, character);
       else await claimNamesInGuild(tx, personId, guild.id);
       // Feature 3: auto-approved as Freelancer is a guild place, added by Ready Check.
-      if (autoApprove && autoType(commitment) === "FREE_LANCER") await startFreelancerInTx(tx, guild.id, personId, null, now);
+      if (autoApprove && autoType(commitment, leads) === "FREE_LANCER") await startFreelancerInTx(tx, guild.id, personId, null, now);
       if (autoTeamId) {
         // Their main alone: the oldest live character (with alts off, their only one).
         const main = await tx.character.findFirstOrThrow({ where: { personId, removedAt: null }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { id: true } });
-        await placeInTx(tx, null, { teamId: autoTeamId, personId, type: autoType(commitment), characterIds: [main.id], mainId: main.id }, now);
+        await placeInTx(tx, null, { teamId: autoTeamId, personId, type: autoType(commitment, leads), characterIds: [main.id], mainId: main.id }, now);
       }
       return { ...row, newCharacter: character !== undefined };
     },
@@ -472,6 +474,8 @@ export interface WaitingRequest {
   isTest: boolean;
   /** False only for the officer's own request when they aren't a guild leader (OwnRequest). */
   mayDecide: boolean;
+  /** They hold a role the guild maps (Guild Leader or Officer), so Approve starts them as a Raider. */
+  leads: boolean;
   characters: { id: string; firstName: string; lastName: string; class: string; main: string | null; off: string | null; mainRole: SpecRole | null; offRole: SpecRole | null }[];
 }
 
@@ -501,10 +505,12 @@ export async function listJoinRequests(directory: MemberDirectory, actor: Actor,
       },
     },
     }),
-    prisma.guild.findUniqueOrThrow({ where: { id: guildId }, select: { serverId: true } }),
+    prisma.guild.findUniqueOrThrow({ where: { id: guildId }, select: { serverId: true, roles: { select: { roleId: true } } } }),
     guildStanding(directory, actor, guildId),
   ]);
   const me = actingPersonId(actor);
+  const mapped = new Set(guild.roles.map((r) => r.roleId));
+  const leads = (discordId: string) => directory.roles(guild.serverId, discordId).some((id) => mapped.has(id));
   return rows.map((r) => ({
     memberId: r.id,
     personId: r.personId,
@@ -520,6 +526,7 @@ export async function listJoinRequests(directory: MemberDirectory, actor: Actor,
         : null,
     isTest: r.person.isTest,
     mayDecide: r.personId !== me || standing === "GUILD_LEADER",
+    leads: leads(r.person.discordId),
     characters: r.person.characters.map((c) => ({
       id: c.id,
       firstName: c.firstName,

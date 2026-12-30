@@ -21,6 +21,16 @@ const later = (place: bot.Place): bot.Pick => ({ place, mode: "later", teams: []
 describe("the rules are the site's", () => {
   const starts = [["EVERY_RAID", AZ], ["WHEN_FREE", AZ], ["EVERY_RAID", [AZ[0]!]], ["WHEN_FREE", []], ["EVERY_RAID", []]] as const;
   it.each(starts)("startPick(%s) matches", (c, ids) => expect(bot.startPick(c, [...ids])).toEqual(site.startPick(c, [...ids])));
+  it.each(starts)("startPick(%s) for a leader or officer matches", (c, ids) => expect(bot.startPick(c, [...ids], true, true)).toEqual(site.startPick(c, [...ids], true, true)));
+
+  // Owner, 2026-12-30: leaders and officers are treated as Raiders.
+  it("starts someone holding a mapped role on Raider; a Freelancer request stays Freelancer", () => {
+    expect(bot.startPick("EVERY_RAID", AZ, true, true).place).toBe("RAIDER");
+    expect(bot.startPick("EVERY_RAID", AZ, false, true).place).toBe("RAIDER");
+    expect(bot.startPick("WHEN_FREE", AZ, false, true).place).toBe("RAIDER");
+    expect(bot.startPick("WHEN_FREE", AZ, true, true).place).toBe("FREE_LANCER");
+    expect(bot.startPick("EVERY_RAID", AZ).place).toBe("TRIAL");
+  });
 
   const picks: bot.Pick[] = [
     now("FREE_LANCER", AZ),

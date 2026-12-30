@@ -90,9 +90,11 @@ export function startFor(place: Place, teamIds: string[]): Pick {
   return { place, mode: "later", teams: [], chose: false };
 }
 
-export function startPick(commitment: "EVERY_RAID" | "WHEN_FREE", teamIds: string[], freelancers = true): Pick {
-  // While Freelancers are switched off, every request starts as a Trial.
-  return startFor(commitment === "WHEN_FREE" && freelancers ? "FREE_LANCER" : "TRIAL", teamIds);
+export function startPick(commitment: "EVERY_RAID" | "WHEN_FREE", teamIds: string[], freelancers = true, leads = false): Pick {
+  // While Freelancers are switched off, every request starts as a Trial, and
+  // someone holding a Guild Leader or Officer role as a Raider (owner,
+  // 2026-12-30: leaders and officers are treated as Raiders).
+  return startFor(commitment === "WHEN_FREE" && freelancers ? "FREE_LANCER" : leads ? "RAIDER" : "TRIAL", teamIds);
 }
 
 export function setPlace(pick: Pick, place: Place, teamIds: string[]): Pick {

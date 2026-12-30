@@ -303,8 +303,9 @@ describe("asking again", () => {
       decidedAt: null,
       leftAt: null,
       removedById: null,
-      confirmedAsOfficerAt: null,
     });
+    // A leader's officer confirmation survives asking again.
+    expect(row.confirmedAsOfficerAt).not.toBeNull();
     expect(row.requestedAt.getTime()).toBeGreaterThan(old.requestedAt.getTime());
     expect(await prisma.guildMember.count({ where: { guildId: guild.id, personId: p[who].id } })).toBe(1);
     expect(await audit("join.request")).toHaveLength(1);

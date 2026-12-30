@@ -388,6 +388,7 @@ export async function requestSummary(memberId: string) {
     status: r.status,
     commitment: r.commitment,
     requestedAt: r.requestedAt,
+    discordId: r.discordId,
     name: main ? `${main.firstName} ${main.lastName}` : r.displayName,
   };
 }

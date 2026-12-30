@@ -586,7 +586,7 @@ function ApprovePanel({
   const list = (drawn?.teams ?? live).map((t) => live.find((l) => l.id === t.id) ?? t);
   const ids = list.map((t) => t.id);
   const nameOf = (id: string) => list.find((t) => t.id === id)?.name ?? "";
-  const current: Pick = pick ?? startPick(card.commitment, ids, siteFeatures().freelancers);
+  const current: Pick = pick ?? startPick(card.commitment, ids, siteFeatures().freelancers, card.leads);
   const shownTeams = current.teams.filter((id) => ids.includes(id));
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<{ text: string; final: boolean }>();

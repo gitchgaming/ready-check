@@ -17,6 +17,8 @@ export type RequestCard = {
   post: { serverId: string; channelId: string; messageId: string } | null;
   isTest: boolean;
   mayDecide: boolean;
+  /** They hold a Guild Leader or Officer role, so Approve starts on Raider. */
+  leads: boolean;
   member: { displayName: string; username: string } | null;
   characters: RequestCharacter[];
 };

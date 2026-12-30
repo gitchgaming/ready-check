@@ -27,15 +27,18 @@ export function startFor(place: Place, teamIds: string[]): Pick {
 }
 
 /**
- * Trial for a Raider request, Freelancer for a Freelancer one. A Freelancer
+ * Trial for a Raider request (Raider when they hold a mapped role), Freelancer
+ * for a Freelancer one. A Freelancer
  * starts on Pick now with every team; a Raider or Trial on Pick now with the
  * only team when there's one, and on Decide later when there are more. With
  * no teams there's nothing to pick: a Raider or Trial waits for one, a
  * Freelancer can sign up for any team.
  */
-export function startPick(commitment: "EVERY_RAID" | "WHEN_FREE", teamIds: string[], freelancers = true): Pick {
-  // While Freelancers are switched off, every request starts as a Trial.
-  return startFor(commitment === "WHEN_FREE" && freelancers ? "FREE_LANCER" : "TRIAL", teamIds);
+export function startPick(commitment: "EVERY_RAID" | "WHEN_FREE", teamIds: string[], freelancers = true, leads = false): Pick {
+  // While Freelancers are switched off, every request starts as a Trial, and
+  // someone holding a Guild Leader or Officer role as a Raider (owner,
+  // 2026-12-30: leaders and officers are treated as Raiders).
+  return startFor(commitment === "WHEN_FREE" && freelancers ? "FREE_LANCER" : leads ? "RAIDER" : "TRIAL", teamIds);
 }
 
 /** Whether Pick now and Decide later show at all: only when the guild has teams. */

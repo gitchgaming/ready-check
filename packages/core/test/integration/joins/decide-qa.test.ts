@@ -468,6 +468,15 @@ describe("auto-approve", () => {
     await expectClaimsMatchMemberships();
   });
 
+  // Owner, 2026-12-30: leaders and officers are treated as Raiders.
+  it("starts someone holding a mapped role as a Raider, not a Trial", async () => {
+    await updateGuildSettings(directory, as(p.leader), guild.id, { autoApprove: true });
+    directory.join(SERVER, p.asker.discordId, [ROLE.officer]);
+    const a = await ask(p.asker, "EVERY_RAID");
+    const b = await ask(p.asker2, "EVERY_RAID");
+    expect([a.decidedType, b.decidedType]).toEqual(["RAIDER", "TRIAL"]);
+  });
+
   it("off by default", async () => {
     expect((await ask(p.asker)).status).toBe("PENDING");
   });
