@@ -1,0 +1,84 @@
+// The schedule post at its biggest, with every icon as long as Discord
+// writes it (owner, 2026-12-30: role marks for damage dealers too): 12 raids
+// with the longest titles on every night, and a long Called out list, still
+// within Discord's 4,000 characters of text in one message.
+import { readdirSync } from "node:fs";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { EMOJI_DIR, loadAppEmojis } from "@ready-check/core/emojis.js";
+import type { SchedulePostState } from "@ready-check/core/raidNights.js";
+import type { RosterPerson } from "@ready-check/core/nightRoster.js";
+import { CALLED_OUT_SHOWN, POST_TEXT_MAX, drawSchedulePost, postTextLength } from "../../src/lib/schedulePosts.js";
+import { payloadText } from "../../../../test/discord.js";
+
+/** Every image's emoji, as long as Discord's markup gets: <:name_hash8:19-digit id>. */
+async function loadLongEmojis(names: string[]) {
+  const emojis = new Map(names.map((n, i) => [String(i), { name: `${n}_0123abcd`, toString: () => `<:${n}_0123abcd:${"1".repeat(19)}>` }]));
+  await loadAppEmojis({ application: { emojis: { fetch: async () => emojis } } } as never);
+}
+
+const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const TWELVE = Array.from({ length: 12 }, (_, i) => ({ instance: i % 3 === 0 ? "ONY" : i % 3 === 1 ? "HYJAL" : "BARROW", size: [40, 20, 10][i % 3]!, title: `Group ${String(i + 1).padStart(2, "0")} ${"x".repeat(31)}`, cancelled: false }));
+
+describe("the schedule post's length", () => {
+  beforeAll(() => loadLongEmojis(readdirSync(EMOJI_DIR).filter((f) => f.endsWith(".png")).map((f) => f.replace(/\.png$/, ""))));
+  afterAll(() => loadLongEmojis([]));
+
+  it("fits 4,000 characters with 12 titled raids a night and a full Called out list, every role marked when it can", () => {
+    const people: RosterPerson[] = Array.from({ length: 40 }, (_, i) => ({
+      teamMemberId: id(100 + i),
+      type: "RAIDER",
+      name: `${"Abcdefghijkl".slice(0, 12)}${i} Mnopqrstuvwx`,
+      wowClass: "WARLOCK",
+      role: (["TANK", "HEALER", "DAMAGE"] as const)[i % 3]!,
+      spec: null,
+      offRole: null,
+      offSpec: null,
+    }));
+    const startsAt = new Date(Date.now() + 3_600_000);
+    const night = (n: number, kind: "MANDATORY" | "OFF_NIGHT" = "MANDATORY") => ({
+      id: id(n),
+      startsAt: new Date(startsAt.getTime() + n * 86_400_000),
+      endsAt: new Date(startsAt.getTime() + n * 86_400_000 + 12 * 3_600_000),
+      weekly: kind === "MANDATORY",
+      kind,
+      movedFrom: null,
+      cancelled: false,
+      raids: TWELVE,
+      roles: [],
+      raidersOut: 40,
+      trialsOut: 0,
+      signedUp: 0,
+      outIds: people.map((p) => p.teamMemberId),
+    });
+    const state = {
+      teamId: id(1),
+      teamName: "A Team Name That Is Fifty Characters Long, Exactly!",
+      guildId: id(2),
+      guildName: "Guild",
+      timezone: "America/Chicago",
+      serverId: "111111111111111111",
+      channelId: null,
+      messageId: null,
+      raiders: 40,
+      trials: 0,
+      next: night(0),
+      coming: [1, 2, 3, 4].map((n) => night(n)),
+      raidNights: [1, 2, 3, 4].map((n) => night(n)),
+      offNights: [9, 10].map((n) => night(n, "OFF_NIGHT")),
+    } as unknown as SchedulePostState;
+    // At its biggest it leaves out what's least missed, and still fits.
+    const biggest = drawSchedulePost(state, people, new Date(), "https://example.test/");
+    expect(postTextLength(biggest)).toBeLessThanOrEqual(POST_TEXT_MAX);
+    expect(payloadText(biggest)).toContain("**0 of 40 in** · 40 called out");
+    // A busy night without titles keeps every icon and all 25 names, the swords included.
+    const untitled = (n: (typeof state.raidNights)[number]) => ({ ...n, raids: n.raids.map((r) => ({ ...r, title: null })) });
+    const usual = { ...state, next: untitled(state.next!), raidNights: state.raidNights.map(untitled), offNights: state.offNights.map(untitled) };
+    const drawn = drawSchedulePost(usual, people, new Date(), "https://example.test/");
+    expect(postTextLength(drawn)).toBeLessThanOrEqual(POST_TEXT_MAX);
+    const text = payloadText(drawn);
+    expect(text.match(/<:mark_(tank|healer|dps)_/g)).toHaveLength(CALLED_OUT_SHOWN);
+    expect(text).toContain("<:mark_dps_0123abcd:");
+    // Only the bar falls back to Discord's own squares.
+    expect(text).toContain("🟨");
+  });
+});
