@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Today } from "./home/Today.js";
+import { Landing } from "./landing/Landing.js";
 import { LiveUpdates, UpdatedJustNow } from "./LiveUpdates.js";
 import { PAGES } from "./pages.js";
 import { SetupBanner, SetupProvider, useSetupBanner, useSetupNext } from "./SetupBanner.js";
@@ -59,7 +60,12 @@ export const dangerOutlineClass = `${buttonBase} border border-red-900 text-red-
 let pageOpened = false;
 
 export function Home() {
-  return <Gate open={(person, control) => <OfficerHome person={person} busy={control.busy} onSignedOut={control.signedOut} onClosed={control.reload} />} />;
+  return (
+    <Gate
+      open={(person, control) => <OfficerHome person={person} busy={control.busy} onSignedOut={control.signedOut} onClosed={control.reload} />}
+      signedOutPage={(ended) => <Landing ended={ended} />}
+    />
+  );
 }
 
 /** What a page behind the gate can ask of it: reload the session, or show the signed-out page. */
@@ -75,8 +81,11 @@ export function Gate({
   wide = false,
   focus = false,
   bare = false,
+  signedOutPage,
 }: {
   open: (person: Person, control: GateControl) => ReactNode;
+  /** What a signed-out visitor sees in place of the sign-in card (the front page's landing page). */
+  signedOutPage?: (ended: boolean) => ReactNode;
   /** Settings and My character: up to 880 px wide; every other page 1040 px (the spec's column). */
   narrow?: boolean;
   /** The Night page: no column limit from 1280 px (option D, UX 2026-12-30). */
@@ -140,6 +149,7 @@ export function Gate({
       ) : (
         view
       );
+  if (session.status === "signedOut" && signedOutPage) return <>{signedOutPage(session.ended)}</>;
   if (session.status === "open" && bare) return <>{content}</>;
   if (session.status === "open")
     return (
