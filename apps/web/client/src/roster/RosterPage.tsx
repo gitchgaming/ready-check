@@ -326,6 +326,11 @@ function RosterRow({ place, canManage, sharedFirstNames }: { place: RosterPlace;
   const name = nameOf(place);
   const alts = siteFeatures().alts && main ? place.characters.filter((c) => c !== main) : [];
   const off = main?.offRole ?? null;
+  const review = place.type === "TRIAL" && place.reviewBy && (
+    <span className={`shrink-0 rounded-full border px-2 py-0.5 text-xs font-medium whitespace-nowrap ${place.reviewDue ? "border-amber-500 bg-warning-ground text-amber-200" : "border-amber-700 text-amber-200"}`}>
+      {place.reviewDue ? T.reviewDue : T.reviewOn(reviewDate(place.reviewBy))}
+    </span>
+  );
   const inner = (
     <>
       <RoleBadge role={roleOf(place)} off={off && off !== roleOf(place) ? off : null} />
@@ -339,16 +344,14 @@ function RosterRow({ place, canManage, sharedFirstNames }: { place: RosterPlace;
             {`${text.night.role[roleOf(place)]}${off && off !== roleOf(place) ? ` · OS ${text.night.role[off]}` : ""}`}
           </span>
         </span>
+        {/* A Trial's review chip sits in front of the class (from 1024 px at the end of the name's flexible space), so the
+            fixed class and rank columns never move (owner, 2026-12-30). */}
+        {review && <span className="flex shrink-0 py-0.5 lg:py-0">{review}</span>}
         <span className="truncate text-sm text-muted lg:w-48 lg:shrink-0">{[main ? T.className[main.class] : T.noCharacter, main?.main].filter(Boolean).join(" · ")}</span>
-        {/* The rank pill, with a Trial's review chip beside it on phones (the third line) and under it from 1024 px, in a
-            column wide enough for "Guild Leader", so class, rank and chevron line up on every row (owner, 2026-12-30). */}
-        <span className="flex flex-wrap items-center gap-1.5 pt-1 lg:w-28 lg:shrink-0 lg:flex-col lg:items-start lg:gap-1 lg:pt-0">
+        {/* The rank pill, in a column wide enough for "Guild Leader", so class, rank and chevron line up on every row; on
+            phones its own line. */}
+        <span className="flex flex-wrap items-center gap-1.5 pt-1 lg:w-28 lg:shrink-0 lg:pt-0">
           <RankPill rank={rankOf(place.type as "RAIDER" | "TRIAL", place.lead)} />
-          {place.type === "TRIAL" && place.reviewBy && (
-            <span className={`shrink-0 rounded-full border px-2 py-0.5 text-xs font-medium whitespace-nowrap ${place.reviewDue ? "border-amber-500 bg-warning-ground text-amber-200" : "border-amber-700 text-amber-200"}`}>
-              {place.reviewDue ? T.reviewDue : T.reviewOn(reviewDate(place.reviewBy))}
-            </span>
-          )}
         </span>
         {alts.map((alt) => (
           <span key={alt.id} className="truncate text-sm text-muted">
