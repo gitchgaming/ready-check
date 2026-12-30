@@ -12,6 +12,8 @@
   --color-line: var(--color-zinc-800);
   --color-line-strong: var(--color-zinc-700);
   --color-muted: var(--color-zinc-400);
+  /* Text on the front page's card for a feature still being built: dimmer than muted, still 4.5:1 on a surface. */
+  --color-faded: #86868e;
   --color-accent: var(--color-indigo-600);
   --color-accent-soft: var(--color-indigo-950);
   --color-accent-line: var(--color-indigo-400);
@@ -51,4 +53,10 @@ button {
   button {
     transition: none;
   }
+}
+
+/* The front page's "Under construction" tape (Landing.tsx): striped edges in the site's indigo. */
+.construction-tape {
+  border-block: 4px solid transparent;
+  border-image: repeating-linear-gradient(135deg, var(--color-indigo-600) 0 8px, var(--color-indigo-950) 8px 16px) 4;
 }

@@ -726,6 +726,13 @@ Vite 8 with Tailwind 4, in the bot's own process.
   Someone holding a mapped role starts as a Raider on Approve (both doors)
   and is always approved at once when they ask (read from the cache as they
   ask, none while it's cold; `byRole: true` in the audit row); asking again keeps `confirmedAsOfficerAt`.
+- **The front page** (owner's pick, option A on the MVP canvas's "Landing
+  page options", 2026-12-30): signed out, "/" is the landing page
+  (`client/src/landing/Landing.tsx`, words in `text.landing`, through `Gate`'s
+  `signedOutPage`); every other page keeps the small sign-in card, and signed
+  in, "/" stays Home. Only features in the first release are listed; Lineup
+  builder is faded, with "Under construction" tape. How it works is a disabled
+  button until the user guide exists.
 - **Forget me** happens only on request (`Person.forgottenAt`), never on a
   timer.
 - **Ghost test raiders** (C6, core's `ghosts.ts`) are staging-only test
