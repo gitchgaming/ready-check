@@ -718,7 +718,8 @@ Vite 8 with Tailwind 4, in the bot's own process.
   Officer; `RosterEntry.lead`, `PlayerPage.lead`, `WaitingRequest.lead`),
   replace the Raider pill, count as Raiders and have no tiles or filters.
   Someone holding a mapped role starts as a Raider on Approve (both doors)
-  and on auto-approve; asking again keeps `confirmedAsOfficerAt`.
+  and is always approved at once when they ask (read from the cache as they
+  ask, none while it's cold; `byRole: true` in the audit row); asking again keeps `confirmedAsOfficerAt`.
 - **Forget me** happens only on request (`Person.forgottenAt`), never on a
   timer.
 - **Ghost test raiders** (C6, core's `ghosts.ts`) are staging-only test

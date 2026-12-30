@@ -314,24 +314,20 @@ describe("who decides", () => {
   // The guild leader who set the guild up holds the role but was never a
   // member: they ask like anyone, approve themselves and land on the team
   // (owner, 2026-12-30: "It says I'm already in").
-  it("a guild leader by role who never joined asks, approves their own request and is placed", async () => {
+  it("a guild leader by role who never joined asks and is approved at once (owner, 2026-12-30)", async () => {
     directory.join(SERVER, p.asker.discordId, [ROLE.leader]);
     const state = await joinState(directory, as(p.asker), { guildId: guild.id, fromServerId: SERVER });
     expect(state).toMatchObject({ standing: "GUILD_LEADER", membership: "VISITOR" });
     const row = await ask(p.asker);
-    expect(row.status).toBe("PENDING");
-    expect((await joinState(directory, as(p.asker), { guildId: guild.id, fromServerId: SERVER })).membership).toBe("PENDING");
-    await approve(row, "RAIDER", team.id, as(p.asker));
-    expect((await rowOf(p.asker)).status).toBe("APPROVED");
-    expect(await prisma.teamMember.count({ where: { teamId: team.id, personId: p.asker.id, endedAt: null } })).toBe(1);
+    expect(row).toMatchObject({ status: "APPROVED", decidedType: "RAIDER" });
     // A member now: they can't ask again, and they keep the leader's power.
     expect(await refusal(ask(p.asker))).toBeTruthy();
     expect((await joinState(directory, as(p.asker), { guildId: guild.id, fromServerId: SERVER })).standing).toBe("GUILD_LEADER");
   });
 
-  it("an officer by role who never joined asks, and another officer approves", async () => {
-    directory.join(SERVER, p.asker.discordId, [ROLE.officer]);
+  it("an officer can't decide their own request (asked before the role came); another officer approves", async () => {
     const row = await ask(p.asker);
+    directory.join(SERVER, p.asker.discordId, [ROLE.officer]);
     expect(await refusal(approve(row, "RAIDER", team.id, as(p.asker)))).toBeTruthy();
     await approve(row, "RAIDER", team.id);
     expect((await rowOf(p.asker)).status).toBe("APPROVED");
@@ -479,6 +475,22 @@ describe("auto-approve", () => {
 
   it("off by default", async () => {
     expect((await ask(p.asker)).status).toBe("PENDING");
+  });
+
+  // Owner, 2026-12-30: a Guild Leader or Officer by role never waits for approval, auto-approve or not.
+  it("approves someone holding a mapped role at once, as a Raider, even with auto-approve off", async () => {
+    directory.join(SERVER, p.asker.discordId, [ROLE.officer]);
+    const a = await ask(p.asker, "EVERY_RAID");
+    expect(a).toMatchObject({ status: "APPROVED", decidedType: "RAIDER", decidedById: null });
+    const [row] = await audit("join.request");
+    expect(JSON.stringify(row!.change)).toContain('"byRole":true');
+    expect((await ask(p.asker2, "EVERY_RAID")).status).toBe("PENDING");
+  });
+
+  it("reads the role as they ask: a role taken away first means a normal request", async () => {
+    directory.join(SERVER, p.asker.discordId, [ROLE.officer]);
+    directory.join(SERVER, p.asker.discordId, []);
+    expect((await ask(p.asker, "EVERY_RAID")).status).toBe("PENDING");
   });
 
   it("a clash still refuses, approving nothing", async () => {

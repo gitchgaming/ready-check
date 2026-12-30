@@ -346,7 +346,8 @@ export async function requestToJoin(directory: MemberDirectory, actor: Actor, in
   if (commitment !== "EVERY_RAID") requireFeature("freelancers");
   const note = cleanJoinNote(input.note);
   const character: PreparedCharacter | undefined = input.character ? prepareCharacter(input.character) : undefined;
-  // A Guild Leader or Officer by role is auto-approved as a Raider, not a Trial.
+  // A Guild Leader or Officer by role, read from the member cache as they ask
+  // (none while it's cold), is always approved at once, as a Raider (owner, 2026-12-30).
   const leads = actor.kind === "person" && (await holdsMappedRole(directory, guild.id, actor.person.discordId));
 
   return withAudit(
@@ -362,12 +363,13 @@ export async function requestToJoin(directory: MemberDirectory, actor: Actor, in
           commitment,
           hasNote: note !== undefined,
           newCharacter: row.newCharacter,
-          ...(row.status === "APPROVED" ? { auto: true, type: row.decidedType, ...(row.decidedTeamId ? { teamId: row.decidedTeamId } : {}) } : {}),
+          ...(row.status === "APPROVED" ? { auto: true, ...(leads ? { byRole: true } : {}), type: row.decidedType, ...(row.decidedTeamId ? { teamId: row.decidedTeamId } : {}) } : {}),
         },
       },
     }),
     async (tx) => {
-      const { autoApprove } = await lockGuild(tx, guild.id);
+      const { autoApprove: guildAuto } = await lockGuild(tx, guild.id);
+      const autoApprove = guildAuto || leads;
       // While several teams are off, auto-approve puts a Raider or Trial on the
       // guild's one team, as Approve does: locked after the guild, before the person.
       const autoTeamId = autoApprove && autoType(commitment, leads) !== "FREE_LANCER" ? await lockOneTeam(tx, guild.id) : undefined;
