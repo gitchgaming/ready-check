@@ -610,7 +610,7 @@ Vite 8 with Tailwind 4, in the bot's own process.
   night nobody moves: everyone stays in their role section, those out dimmed
   with Out lit, and each heading says "7 in · 1 out". Called out is a plain
   list whose names unfold, scroll to and ring their row for 2 s. Your own card
-  has the same switch, one size up (a 44 px bar on phones). Switches show what
+  has the same switch, one size up (full width inside the card on phones, never pinned). Switches show what
   they saved, so they get no toast, only a refusal. Off-nights keep the Not
   signed up card. Who's coming measures a raid night against 40 (`FULL_RAID`;
   green at it, yellow from 75%, `NEAR_SHARE`, red below; an off-night against

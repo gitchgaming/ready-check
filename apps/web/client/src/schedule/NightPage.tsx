@@ -182,7 +182,7 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
             <>
               <span className={level ? LEVEL_TEXT[level] : "text-[#4ade80]"}>{N.countIn(counts.yes)}</span>
               <span className="text-muted"> · </span>
-              <span className="text-[#fbbf24]">{N.countOut(counts.no)}</span>
+              <span className="text-[#a1a1aa]">{N.countOut(counts.no)}</span>
             </>
           )}
         </p>
@@ -309,7 +309,7 @@ function RoleLine({ person }: { person: NightPerson }) {
   );
 }
 
-/** The raider's own row, on top, with one large button (sticky at the bottom on phones). */
+/** The raider's own row, on top, with the In / Out switch one size up (full width under the words on phones). */
 function MyRow({ person, data, onSettle }: { person: NightPerson; data: NightData; onSettle: Settle }) {
   const n = data.night;
   const off = n.kind === "OFF_NIGHT";
@@ -328,7 +328,8 @@ function MyRow({ person, data, onSettle }: { person: NightPerson; data: NightDat
         <RoleLine person={person} />
       </div>
       {canChange && (
-        <div className="fixed inset-x-0 bottom-16 z-20 border-t border-line bg-bar p-3 lg:static lg:border-0 lg:bg-transparent lg:p-0">
+        // Inside the card, full width under the words on phones, never pinned over the page (UX).
+        <div className="max-lg:basis-full">
           <StateSwitch person={person} data={data} onSettle={onSettle} mine />
         </div>
       )}
