@@ -24,7 +24,7 @@ describe("names with brackets never make a link", () => {
     for (const line of [
       POST_TEXT.nextUpLabel(TEAM),
       POST_TEXT.nothing(TEAM),
-      POST_TEXT.footer(TEAM),
+      POST_TEXT.footer,
       POST_TEXT.removed(TEAM),
       CHAR_TEXT.label(GUILD),
       CHAR_TEXT.specsLabel(GUILD),

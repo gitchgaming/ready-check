@@ -52,9 +52,9 @@ export const POST_TEXT = {
   comingUp: "-# **COMING UP**",
   ends: (at: string) => `Ends ${at}`,
   signedUp: (n: number) => `${n} signed up`,
-  offNights: "-# **OFF-NIGHT RAIDS · OPT-IN** · nobody is in until they sign up, and these never count for attendance",
+  offNights: "-# **OFF-NIGHT RAIDS · OPT-IN**",
   further: "**Out for a night further ahead?**\nPick any coming raid nights to call out of.",
-  footer: (team: string) => `-# Everyone on ${escapeName(team)} is in unless they call out. Times show in your own timezone.`,
+  footer: "-# Attendance is required for Raiders and Trials. Times show in your own timezone.",
   callOut: "Call out",
   imIn: "I'm in",
   signUp: "Sign up",
@@ -141,9 +141,10 @@ const link = (url: string, label: string) => new ButtonBuilder().setURL(url).set
 const icons = {
   out: () => appEmoji("mark_out", "✖️"),
   in: () => appEmoji("mark_in", "✔️"),
-  signUp: () => "➕",
+  // Custom icons: Discord's own ➕ and ❔ are dark grey, lost on a grey button (owner, 2026-12-30).
+  signUp: () => appEmoji("mark_signup", "➕"),
   future: () => "📅",
-  help: () => "❔",
+  help: () => appEmoji("mark_help", "❔"),
 };
 
 /** One night of Coming up or off-night raids: the start in bold, then Ends and its raids in small grey. */
@@ -221,7 +222,7 @@ export function drawSchedulePost(s: SchedulePostState, people: RosterPerson[], n
     .addSeparatorComponents(line())
     .addSectionComponents(new SectionBuilder().addTextDisplayComponents(text(POST_TEXT.further)).setButtonAccessory(button(POST_IDS.future(s.teamId), POST_TEXT.future, icons.future(), ButtonStyle.Primary)))
     .addSeparatorComponents(line())
-    .addTextDisplayComponents(text(POST_TEXT.footer(s.teamName)));
+    .addTextDisplayComponents(text(POST_TEXT.footer));
   const foot = new ActionRowBuilder<ButtonBuilder>().addComponents(button(POST_IDS.help, POST_TEXT.howItWorks, icons.help()));
   // The site's links only while raiders can sign in there (the coordinator, 2026-12-30): until then they'd reach a closed page.
   if (site && featureOn("raidersOnSite")) foot.addComponents(link(site, POST_TEXT.openSite));

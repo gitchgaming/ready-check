@@ -75,6 +75,8 @@ export const CALLOUT_TEXT = {
   // Whichever button they pressed (Call out, I'm in, Sign up, Future raids): it names none, and
   // carries its own Ask to join button (owner, 2026-12-30).
   notOnTeam: (team: string) => `Only ${escapeName(team)}'s Raiders and Trials can mark attendance. Want in?`,
+  // Off-night raids never count for attendance, so Sign up says what it's for (owner, 2026-12-30).
+  notOnTeamSignUp: (team: string) => `Only ${escapeName(team)}'s Raiders and Trials can sign up for off-night raids. Want in?`,
   notOnAnyTeam: "Only Raiders and Trials on a team can mark attendance. Want in?",
   notHere: "That isn't in this server.",
   starting: "Ready Check is still starting up here. Try again in a minute.",
@@ -105,25 +107,25 @@ async function nightHere(serverId: string | null, nightId: string | undefined): 
 type Said = { content: string; components?: ActionRowBuilder<ButtonBuilder>[] };
 
 /** "Only Main Raid's Raiders and Trials can mark attendance. Want in?" with Ask to join for the team's guild (else this server's first). */
-async function notOnTeamReply(serverId: string | null, team?: { teamId: string; teamName: string }): Promise<Said> {
+async function notOnTeamReply(serverId: string | null, team?: { teamId: string; teamName: string }, signUp = false): Promise<Said> {
   const guildId = team
     ? (await prisma.team.findUnique({ where: { id: team.teamId }, select: { guildId: true } }))?.guildId
     : serverId
       ? (await prisma.guild.findFirst({ where: { serverId }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { id: true } }))?.id
       : undefined;
-  const content = team ? CALLOUT_TEXT.notOnTeam(team.teamName) : CALLOUT_TEXT.notOnAnyTeam;
+  const content = team ? (signUp ? CALLOUT_TEXT.notOnTeamSignUp : CALLOUT_TEXT.notOnTeam)(team.teamName) : CALLOUT_TEXT.notOnAnyTeam;
   return guildId ? { content, components: [row(askToJoinButton(guildId))] } : { content };
 }
 
-async function refusalText(err: unknown, serverId: string | null, team?: { teamId: string; teamName: string }): Promise<Said | undefined> {
+async function refusalText(err: unknown, serverId: string | null, team?: { teamId: string; teamName: string }, signUp = false): Promise<Said | undefined> {
   const code = attendanceRefusal(err);
   if (code === "started") return { content: CALLOUT_TEXT.started };
-  if (code === "not_on_team") return notOnTeamReply(serverId, team);
+  if (code === "not_on_team") return notOnTeamReply(serverId, team, signUp);
   if (code) {
     const { ATTENDANCE_REFUSALS } = await import("@ready-check/core/callOuts.js");
     return { content: ATTENDANCE_REFUSALS[code] };
   }
-  if (err instanceof AccessDenied) return err.rule === "cache-not-ready" ? { content: CALLOUT_TEXT.starting } : notOnTeamReply(serverId, team);
+  if (err instanceof AccessDenied) return err.rule === "cache-not-ready" ? { content: CALLOUT_TEXT.starting } : notOnTeamReply(serverId, team, signUp);
   return undefined;
 }
 
@@ -342,7 +344,7 @@ export async function handleComponent(interaction: ButtonInteraction | StringSel
     }
     await fail(CALLOUT_TEXT.wentWrong);
   } catch (err) {
-    const said = await refusalText(err, interaction.guildId, team?.teamName ? team : undefined);
+    const said = await refusalText(err, interaction.guildId, team?.teamName ? team : undefined, action === "signup" || action === "su");
     if (!said) console.error("Call-out button:", err);
     await fail(said ?? CALLOUT_TEXT.wentWrong);
   }

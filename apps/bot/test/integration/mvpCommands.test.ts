@@ -9,6 +9,8 @@ import { CHAR_TEXT } from "../../src/commands/character.js";
 import { HELP_TEXT, helpReply } from "../../src/commands/help.js";
 import { routeInteraction } from "../../src/interactions/router.js";
 import { weeklyNight } from "../raidSetup.js";
+import { addRaid } from "@ready-check/core/raidNights.js";
+import { DateTime } from "luxon";
 import { buttonId, buttonLabels, fakeButton, fakeChatInput, fakeClient, fakeGuild, fakeModalSubmit, fakeSelect, flattenComponents, payloadText } from "../../../../test/discord.js";
 import { makeCharacter, makeForeverTeam, makeGuild, makeGuildMember, makeGuildRole, makePerson, makeRosterCharacter, makeTeamMember, resetForever } from "../../../../test/forever.js";
 import { FakeDirectory } from "../../../../packages/core/test/integration/access/directory.js";
@@ -101,6 +103,20 @@ describe("Call out and I'm in on the post", () => {
     const again = await press(`rc-att:in:${tonight!.id}`);
     expect(said(reply(again))).toMatch(/^You're already in for/);
     expect(buttonLabels(reply(again)).map((b) => b.label)).toEqual([CALLOUT_TEXT.callOut]);
+  });
+
+  it("refuses Sign up for someone not on the team in off-night words, with Ask to join (owner, 2026-12-30)", async () => {
+    const { night } = await addRaid(directory, { kind: "person", person: await prisma.person.findFirstOrThrow({ where: { discordId: OFFICER } }) }, {
+      teamId: team.id,
+      kind: "OFF_NIGHT",
+      date: DateTime.fromJSDate(NOW, { zone: "America/Chicago" }).plus({ days: 2 }).toISODate(),
+      hour: 19,
+      minute: 0,
+      instance: "BARROW",
+    });
+    const out = await press(`rc-att:signup:${night.id}`, STRANGER);
+    expect(said(reply(out))).toBe(CALLOUT_TEXT.notOnTeamSignUp("Main Raid"));
+    expect(buttonId(reply(out), "Ask to join")).toMatch(/^rc-join:start:/);
   });
 
   it("refuses someone not on the team, with its own Ask to join button, naming neither button (owner, 2026-12-30)", async () => {
