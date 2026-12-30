@@ -191,6 +191,31 @@ export function SearchBox({ q, setQ, shown, of, wide }: { q: string; setQ: (q: s
 const SHOW_ROW = "rc-night-show-row";
 const rowId = (p: NightPerson) => `night-row-${p.teamMemberId}`;
 
+/** One name in Called out: a plain button to their row on a raid night, the row itself on an off-night. */
+function OutRow({ person: p, data, expects, onSettle, q }: { person: NightPerson; data: NightData; expects: boolean; onSettle: Settle; q: string }) {
+  if (data.night.kind === "OFF_NIGHT")
+    return (
+      <li className="rounded-lg bg-zinc-900 px-2.5 py-1">
+        <PersonLine person={p} data={data} expects={expects} onSettle={onSettle} q={q} out />
+      </li>
+    );
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={() => window.dispatchEvent(new CustomEvent(SHOW_ROW, { detail: p.teamMemberId }))}
+        className="flex min-h-11 w-full items-center gap-2 rounded-lg bg-[#1c1407] px-2.5 text-left hover:bg-[#2a1d0a]"
+      >
+        <span className={`min-w-0 flex-1 truncate text-sm font-semibold ${classText(p.wowClass)}`}>
+          <Highlight words={nameOf(p)} q={q} />
+        </span>
+        {p.me && <span className="shrink-0 rounded-full border border-indigo-400/60 px-1.5 text-[11px] leading-4 font-semibold text-indigo-200">{N.you}</span>}
+        <span className="shrink-0 text-xs text-muted">{p.wowClass ? (N.classes[p.wowClass] ?? p.wowClass) : ""}</span>
+      </button>
+    </li>
+  );
+}
+
 /**
  * Who called out (or hasn't signed up): a card, always open. On a raid night it's a plain
  * list (option B): each name goes to their row, which stays in its role (owner, 2026-12-30).
@@ -204,27 +229,9 @@ export function CalledOutCard({ people, data, expects, onSettle, q }: { people: 
   else
     list = (
       <ul className="flex flex-col gap-1 px-2 pb-2">
-        {shown.map((p) =>
-          off ? (
-            <li key={p.teamMemberId} className="rounded-lg bg-zinc-900 px-2.5 py-1">
-              <PersonLine person={p} data={data} expects={expects} onSettle={onSettle} q={q} out />
-            </li>
-          ) : (
-            <li key={p.teamMemberId}>
-              <button
-                type="button"
-                onClick={() => window.dispatchEvent(new CustomEvent(SHOW_ROW, { detail: p.teamMemberId }))}
-                className="flex min-h-11 w-full items-center gap-2 rounded-lg bg-[#1c1407] px-2.5 text-left hover:bg-[#2a1d0a]"
-              >
-                <span className={`min-w-0 flex-1 truncate text-sm font-semibold ${classText(p.wowClass)}`}>
-                  <Highlight words={nameOf(p)} q={q} />
-                </span>
-                {p.me && <span className="shrink-0 rounded-full border border-indigo-400/60 px-1.5 text-[11px] leading-4 font-semibold text-indigo-200">{N.you}</span>}
-                <span className="shrink-0 text-xs text-muted">{p.wowClass ? (N.classes[p.wowClass] ?? p.wowClass) : ""}</span>
-              </button>
-            </li>
-          ),
-        )}
+        {shown.map((p) => (
+          <OutRow key={p.teamMemberId} person={p} data={data} expects={expects} onSettle={onSettle} q={q} />
+        ))}
       </ul>
     );
   const hasOut = people.length !== 0;
