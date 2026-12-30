@@ -353,8 +353,9 @@ function RosterRow({ place, canManage, sharedFirstNames }: { place: RosterPlace;
         </span>
         {alts.length > 0 && (
           // The first alt, then "+N more" when there are others: never several alts cut to two letters (UX).
-          <span className="truncate text-sm text-muted [grid-area:a]" title={alts.map((alt) => altLine(alt, main!, { className: T.className[alt.class], fullMain: sharedFirstNames.has(main!.firstName) })).join("\n")}>
-            {T.altsMore(`${T.characterName(alts[0]!.firstName, alts[0]!.lastName)}, ${T.className[alts[0]!.class]}`, alts.length - 1)}
+          <span className="flex min-w-0 text-sm text-muted [grid-area:a]" title={alts.map((alt) => altLine(alt, main!, { className: T.className[alt.class], fullMain: sharedFirstNames.has(main!.firstName) })).join("\n")}>
+            <span className="truncate">{`${T.characterName(alts[0]!.firstName, alts[0]!.lastName)}, ${T.className[alts[0]!.class]}`}</span>
+            {alts.length > 1 && <span className="shrink-0 whitespace-pre">{T.altsMore("", alts.length - 1)}</span>}
           </span>
         )}
       </span>
