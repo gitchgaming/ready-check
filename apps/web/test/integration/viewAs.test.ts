@@ -7,7 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@ready-check/core/db.js";
 import { setFeatures } from "@ready-check/core/features.js";
 import { createSession } from "@ready-check/core/sessions.js";
+import { announce } from "@ready-check/core/changes.js";
+import { runViewingAs } from "@ready-check/core/viewAsScope.js";
 import { createSite } from "../../src/app.js";
+import { startSite, type RunningSite } from "../../src/start.js";
+import { openStream, sleep, type OpenStream, type SseEvent } from "../../../../test/sse.js";
 import { makeCharacter, makeGuildMember, makeRosterCharacter, makePerson, makeTeamMember } from "../../../../test/forever.js";
 import { resetAndSeed, type Seeded } from "../../src/testing/seed.js";
 import { ALLOWED_SERVER_IDS, PEOPLE, ROLE, SERVER, World } from "../../src/testing/world.js";
@@ -162,5 +166,66 @@ describe("View as", () => {
     vi.stubEnv("GHOSTS_ENABLED", "");
     const ghostToken = await prisma.guildMember.findFirstOrThrow({ where: { personId: ghost.id } });
     expect(ghostToken.testOfficer).toBe(true);
+  });
+});
+
+describe("View as, live updates", () => {
+  const running: RunningSite[] = [];
+  const opened: OpenStream[] = [];
+  afterEach(async () => {
+    for (const s of opened.splice(0)) s.abort();
+    await Promise.all(running.splice(0).map((r) => r.close()));
+  });
+  async function live() {
+    const r = await startSite({
+      port: 0,
+      hostname: "127.0.0.1",
+      directory: world.directory(),
+      allowedServerIds: [...ALLOWED_SERVER_IDS],
+      logError: () => {},
+      events: { heartbeatMs: 120, coalesceMs: 30, throttleMs: 100, maxPerPerson: 5, maxTotal: 500 },
+    } as Parameters<typeof startSite>[0]);
+    if (!r) throw new Error("the site didn't start");
+    running.push(r);
+    return r;
+  }
+  async function stream(r: RunningSite, t: string) {
+    const s = await openStream(`http://127.0.0.1:${r.port}/api/events`, { cookie: `__Host-rc_session=${t}` });
+    opened.push(s);
+    expect(s.status).toBe(200);
+    await s.next((e) => e.event === "ready");
+    return s;
+  }
+  const record = (guildId: string) => announce({ kind: "record", guildId, action: "guild.mapRole", targetIds: ["00000000-0000-4000-8000-0000000000aa"] });
+  const changeFor = (guildId: string) => (e: SseEvent) => e.event === "change" && ((e.json as { guildIds?: string[] }).guildIds ?? []).includes(guildId);
+  const heard = (s: OpenStream, guildId: string) => s.events.some(changeFor(guildId));
+
+  it("a test person's stream hears only the chosen guild, even when two leaders view them in two guilds", async () => {
+    // The same test person is in both guilds; each guild's leader views them in their own.
+    const second = await prisma.guild.update({ where: { id: seeded.guildIds.second }, data: { raidersSignIn: true } });
+    await makeGuildMember(second, await prisma.person.findUniqueOrThrow({ where: { id: ghost.id } }), { id: randomUUID() });
+    world.current.join(SERVER.second, ghost.discordId);
+    const secondToken = (await createSession(seeded.personIds.secondLeader)).token;
+    expect((await viewAs(ghost.id)).status).toBe(200);
+    expect((await send("POST", "/api/view-as", { guildId: seeded.guildIds.second, personId: ghost.id }, secondToken)).status).toBe(200);
+    const r = await live();
+    const inMain = await stream(r, token);
+    const inSecond = await stream(r, secondToken);
+    // Announced from inside a view, as a change made while viewing would be: the hub doesn't inherit it.
+    runViewingAs({ guildId: seeded.guildIds.main, ghostPersonId: ghost.id, realPersonId: leaderId }, () => record(seeded.guildIds.second));
+    await inSecond.next(changeFor(seeded.guildIds.second));
+    record(seeded.guildIds.main);
+    await inMain.next(changeFor(seeded.guildIds.main));
+    await sleep(300);
+    expect(heard(inMain, seeded.guildIds.second)).toBe(false);
+    expect(heard(inSecond, seeded.guildIds.main)).toBe(false);
+  });
+
+  it("Back to me closes the viewing stream so the page reconnects as the leader", async () => {
+    await viewAs(ghost.id);
+    const r = await live();
+    const s = await stream(r, token);
+    expect((await send("DELETE", "/api/view-as")).status).toBe(200);
+    await s.next((e) => e.event === "closed" && (e.json as { reason?: string }).reason === "restarting");
   });
 });

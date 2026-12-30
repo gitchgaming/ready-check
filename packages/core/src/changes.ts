@@ -3,6 +3,7 @@
 // guilds" for each page that may see them. One process holds the bot and
 // the site, so this is an in-process hub; Postgres notifications arrive
 // with a second replica or a service split.
+import { outsideViewAs } from "./viewAsScope.js";
 
 export type ChangeEvent =
   /** A record changed, from withAudit after its transaction commits. */
@@ -39,7 +40,8 @@ export function listenerCount(): number {
 export function announce(event: ChangeEvent): void {
   if (listeners.size === 0) return;
   const frozen = Object.freeze({ ...event });
-  setImmediate(() => {
+  // Listeners hear changes outside the View as scope of whoever made them.
+  outsideViewAs(() => setImmediate(() => {
     for (const listener of [...listeners]) {
       try {
         const result = listener(frozen);
@@ -48,7 +50,7 @@ export function announce(event: ChangeEvent): void {
         logListenerError(err);
       }
     }
-  });
+  }));
 }
 
 function logListenerError(err: unknown) {

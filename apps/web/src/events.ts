@@ -6,6 +6,7 @@ import { prisma } from "@ready-check/core/db.js";
 import { liveSessions } from "@ready-check/core/sessions.js";
 import { resolveViewAs } from "@ready-check/core/viewAs.js";
 import { runViewingAs } from "@ready-check/core/viewAsScope.js";
+import { ghostsAllowed } from "@ready-check/core/ghostSwitch.js";
 import { errorName } from "@ready-check/core/siteAccess.js";
 import { actingFor, actorFor, guardedRoute, signedIn, siteReason, siteRefusal, type SiteContext, type SiteReason, type SignedIn } from "./access.js";
 import { addressKey, clientAddress, createRateLimiter } from "./rateLimit.js";
@@ -196,9 +197,9 @@ export function eventRoutes(
     // Once per person, for all their streams.
     const people = new Map<string, Stream[]>();
     for (const stream of streams.values()) {
-      const list = people.get(stream.found.person.id) ?? [];
+      const list = people.get(viewerKey(stream.found)) ?? [];
       list.push(stream);
-      people.set(stream.found.person.id, list);
+      people.set(viewerKey(stream.found), list);
     }
     for (const list of people.values()) {
       const found = list[0]!.found;
@@ -278,7 +279,7 @@ export function eventRoutes(
           await close(stream, "restarting");
           continue;
         }
-        const personId = stream.found.person.id;
+        const personId = viewerKey(stream.found);
         if (!standing.has(personId)) standing.set(personId, entry(stream.found));
         if ((await standing.get(personId)) === "not_allowed") {
           await close(stream, "not_allowed");
@@ -309,6 +310,8 @@ export function eventRoutes(
 
   /** Whether a stream still shows who its session is seen as: View as turned on, off or failing a check reopens it (Security's condition 5). */
   async function viewChanged(stream: Stream): Promise<boolean> {
+    // Without ghosts (production) nobody can start viewing, so only a stream already viewing needs the read.
+    if (!stream.found.scope && !ghostsAllowed()) return false;
     const row = await prisma.session.findUnique({ where: { id: stream.found.sessionId }, select: { viewAsPersonId: true, viewAsGuildId: true } });
     if (!row) return false;
     const stored = row.viewAsPersonId && row.viewAsGuildId ? row.viewAsPersonId : null;
@@ -335,7 +338,7 @@ export function eventRoutes(
     }
     // The oldest of this person's streams makes way (before the busy check, so
     // someone at their own limit is never refused while they have one to give up).
-    const theirs = [...streams.values()].filter((s) => s.found.person.id === found.person.id);
+    const theirs = [...streams.values()].filter((s) => ownerOf(s.found) === ownerOf(found));
     const replacing = theirs.slice(0, Math.max(0, theirs.length - config.maxPerPerson + 1));
     // While the cache is cold, anyone with a session passes, so cold opens get at most half the room.
     const room = refused === "starting" ? Math.floor(config.maxTotal / 2) : config.maxTotal;
@@ -393,6 +396,20 @@ async function siteRefusalFor(site: SiteContext, found: SignedIn): Promise<SiteR
     if (err instanceof AccessDenied) return siteReason(err.rule);
     throw err;
   }
+}
+
+/**
+ * Streams that see the same things: the person they run as, the real person
+ * behind View as and its guild. Two leaders viewing one test person, or one
+ * test person in two guilds, never share checks.
+ */
+function viewerKey(found: SignedIn): string {
+  return `${found.person.id}|${found.real?.id ?? ""}|${found.scope?.guildId ?? ""}`;
+}
+
+/** Whose streams count toward the per-person limit: the real person's, viewing or not. */
+function ownerOf(found: SignedIn): string {
+  return found.real?.id ?? found.person.id;
 }
 
 function stripUndefined<T extends object>(o: T): Partial<T> {

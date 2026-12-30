@@ -26,7 +26,7 @@ export const RANK_STYLE: Record<Rank, { box: string; words: string }> = {
 export const rankOf = (type: "RAIDER" | "TRIAL", lead: "GUILD_LEADER" | "OFFICER" | null | undefined): Rank => (type === "RAIDER" && lead ? lead : type);
 
 /** The rank's icon alone, decorative, in the colour around it. */
-export function RankGlyph({ rank, size }: { rank: Rank; size: number }) {
+export function RankGlyph({ rank, size }: { rank: Rank; size: number | string }) {
   return (
     <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0">
       <path d={RANK_PATH[rank]} />
@@ -58,10 +58,11 @@ export function RankPill({ rank }: { rank: Rank }) {
  * added too much colour): 13 px in the rank's colour, Raider's at 75% since
  * it's the most common. Its word is its accessible name.
  */
-export function RankMark({ rank }: { rank: Rank }) {
+/** A rank's mark beside a name; `large` scales it with a heading's text (0.6em, centred on the capitals). */
+export function RankMark({ rank, large = false }: { rank: Rank; large?: boolean }) {
   return (
-    <span role="img" aria-label={text.rank[rank]} title={text.rank[rank]} className={`ml-1.5 inline-flex shrink-0 align-[-2px] ${RANK_STYLE[rank].words} ${rank === "RAIDER" ? "opacity-75" : ""}`}>
-      <RankGlyph rank={rank} size={13} />
+    <span role="img" aria-label={text.rank[rank]} title={text.rank[rank]} className={`ml-1.5 inline-flex shrink-0 ${large ? "align-[0.08em]" : "align-[-2px]"} ${RANK_STYLE[rank].words} ${rank === "RAIDER" ? "opacity-75" : ""}`}>
+      <RankGlyph rank={rank} size={large ? "0.6em" : 13} />
     </span>
   );
 }

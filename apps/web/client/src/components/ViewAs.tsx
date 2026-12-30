@@ -161,10 +161,17 @@ export function ViewAsPicker({ onClose }: { onClose: () => void }) {
                 type="button"
                 disabled={busy}
                 onClick={() => void officer(p)}
-                aria-label={p.rank === "OFFICER" ? V.notOfficerName(p.name) : V.makeOfficerName(p.name)}
-                className="min-h-11 shrink-0 rounded-lg px-2 text-xs text-muted underline-offset-2 hover:underline"
+                aria-pressed={p.rank === "OFFICER"}
+                aria-label={V.officerName(p.name)}
+                title={V.officerTip}
+                className={`me-2 inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-medium ${
+                  p.rank === "OFFICER" ? "border-[#475569] bg-[#1e2530] text-[#cbd5e1]" : "border-line text-muted"
+                }`}
               >
-                {p.rank === "OFFICER" ? V.notOfficer : V.makeOfficer}
+                <span className={p.rank === "OFFICER" ? "text-[#cbd5e1]" : "text-zinc-500"}>
+                  <RankGlyph rank="OFFICER" size={12} />
+                </span>
+                {V.officerChip}
               </button>
               <button
                 type="button"
