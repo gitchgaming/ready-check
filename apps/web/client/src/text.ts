@@ -468,14 +468,21 @@ export const text = {
     },
     /** A step's channel cards on a server with many channels (setup/channelList.ts). */
     channels: {
-      find: "Find a channel",
-      findPlaceholder: "Type part of a channel's name",
+      placeholder: "Pick a channel or type its name",
+      /** The picked channel in the closed box: "#officer-alerts · STAFF". */
+      value: (name: string, category: string | null) => `#${name}${category ? ` · ${String(category).toUpperCase()}` : ""}`,
+      goneValue: "A channel that's gone",
       inCategory: (category: string) => `in ${String(category).toUpperCase()}`,
       noCategory: "No category",
-      many: (hidden: number) => `Showing picked and likely channels.${Number(hidden) > 0 ? ` Search to find the other ${String(hidden)}.` : ""}`,
-      foundMore: (hidden: number) => (Number(hidden) > 0 ? `${String(hidden)} more match. Keep typing to narrow it down.` : "That's every match."),
-      noneFound: "No channel matches that.",
-      pickedSoFar: "Showing the channel picked so far.",
+      needs: (needs: string) => `Ready Check needs ${needs} here.`,
+      noMatch: (query: string) => `No channel matches “${query}”.`,
+      clear: "Clear the channel: don't post it",
+      groups: {
+        officers: "Only officers can see",
+        hidden: "Hidden from @everyone",
+        everyone: "Everyone can see",
+        cantPost: "Ready Check can't post here",
+      },
     },
     needsRole: "Only officers and guild leaders can set this up. Map a Guild Leader role you hold in step 2, or ask a guild leader to finish setup.",
     teamStep: {

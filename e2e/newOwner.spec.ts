@@ -103,8 +103,13 @@ test("leaving on an optional step comes back to it, from the banner, Settings or
   await expect(page.getByLabel("Team name")).toHaveAttribute("placeholder", "Main Raid");
   await next();
   await expect(page).toHaveURL(/step=joins/);
-  await page.getByRole("button", { name: /^#officer/ }).first().click();
-  await expect(page.getByRole("button", { name: /^#officer/ }).first()).toHaveAttribute("aria-pressed", "true");
+  // One dropdown, officers' own channels first (owner, 2026-12-30).
+  const officerChannel = page.getByRole("combobox", { name: "Officer channel" });
+  await officerChannel.click();
+  await expect(page.getByRole("group", { name: "Only officers can see" }).getByRole("option").first()).toHaveText(/^#officers/);
+  await officerChannel.fill("offi");
+  await page.getByRole("option", { name: /^#officers/ }).click();
+  await expect(officerChannel).toHaveAttribute("placeholder", /^#officers/);
   await next();
   await expect(page).toHaveURL(/step=posts/);
   // Close the tab: a fresh page carries on at Discord posts, and the banner names it until Done.
