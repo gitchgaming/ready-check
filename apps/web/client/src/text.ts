@@ -530,6 +530,7 @@ export const text = {
     progress: (n: number, of: number, optional: boolean) => `Step ${n} of ${of}${optional ? " · Optional" : ""}`,
     progressBar: (n: number, of: number) => `Step ${n} of ${of}`,
     optional: "Optional",
+    skipped: "Skipped",
     doneMark: "(done)",
     back: "Back",
     next: "Continue",

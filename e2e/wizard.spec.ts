@@ -64,4 +64,10 @@ test("the raid steps can be skipped", async ({ page, request, baseURL }) => {
   await expect(page.getByText("Raids go on raid nights, and there are none yet.", { exact: false })).toBeVisible();
   await page.getByRole("button", { name: "Skip for now" }).click();
   await expect(page.getByRole("heading", { name: /is ready$/ })).toBeVisible();
+  // Skipped steps say so, rather than looking unreached (UX).
+  if (test.info().project.name === "desktop") {
+    const steps = page.getByRole("navigation", { name: "Setup steps" });
+    await expect(steps.getByRole("button", { name: "6 Raid nights Skipped" })).toBeVisible();
+    await expect(steps.getByRole("button", { name: "7 Raids Skipped" })).toBeVisible();
+  }
 });

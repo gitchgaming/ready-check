@@ -87,7 +87,10 @@ export function Wizard({ person, control }: { person: Person; control: GateContr
   const index = step ? WIZARD_STEPS.indexOf(step) : 0;
   // One rule for the stepper and the phone bars (UX, after the owner's 2026-12-30 test): a check only
   // on a step that's saved and behind the furthest one opened.
-  const passed = (s: WizardStep) => done[s] && s !== step && WIZARD_STEPS.slice(0, Math.max(reached, index)).includes(s);
+  const behind = (s: WizardStep) => s !== step && WIZARD_STEPS.slice(0, Math.max(reached, index)).includes(s);
+  const passed = (s: WizardStep) => done[s] && behind(s);
+  // An optional step left empty on the way past says "Skipped" (UX), so it doesn't look unreached.
+  const skipped = (s: WizardStep) => OPTIONAL.has(s) && !done[s] && behind(s);
 
   /** Why a step can't be opened yet: the guild comes first, the raid steps need a team, and the officer steps a role. */
   const needs = (s: WizardStep): string | undefined => {
@@ -326,7 +329,7 @@ export function Wizard({ person, control }: { person: Person; control: GateContr
         </div>
       )}
       <div className="flex min-h-0 grow">
-        {!editing && <Stepper step={step} done={done} passed={passed} sub={sub} locked={(s) => !!needs(s)} onGo={(s) => go(s)} />}
+        {!editing && <Stepper step={step} done={done} passed={passed} skipped={skipped} sub={sub} locked={(s) => !!needs(s)} onGo={(s) => go(s)} />}
         <main id="wizard-main" className="min-w-0 grow overflow-y-auto">
           <div className="mx-auto flex max-w-[640px] flex-col gap-6 px-5 pt-6 pb-8 lg:px-10 lg:pt-12 lg:pb-14">
             {step && (
@@ -362,6 +365,7 @@ function Stepper({
   step,
   done,
   passed,
+  skipped,
   sub,
   locked,
   onGo,
@@ -369,6 +373,7 @@ function Stepper({
   step: WizardStep | undefined;
   done: Record<WizardStep, boolean>;
   passed: (s: WizardStep) => boolean;
+  skipped: (s: WizardStep) => boolean;
   sub: Record<WizardStep, string>;
   locked: (s: WizardStep) => boolean;
   onGo: (s: WizardStep) => void;
@@ -380,7 +385,7 @@ function Stepper({
           const current = s === step;
           const finished = passed(s);
           // The canvas: a saved step shows what it holds (in grey while it's ahead); one not done yet only its name, with Optional under the optional ones.
-          const line = done[s] || (current && s === "done") ? sub[s] : OPTIONAL.has(s) ? W.optional : "";
+          const line = done[s] || (current && s === "done") ? sub[s] : skipped(s) ? W.skipped : OPTIONAL.has(s) ? W.optional : "";
           const shut = locked(s) && !current;
           return (
             <li key={s}>
