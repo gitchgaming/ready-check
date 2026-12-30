@@ -168,19 +168,31 @@ async function copyByTemplate(
   }
 }
 
+/** A release build holds this file (core's GHOST_LOCK_PATH; a test keeps them equal), so this lib needn't load core's database. */
+export const RELEASE_LOCK_PATH = "deploy/no-ghosts";
+
 /**
  * Staging only: empties staging's database (and the branch lane's copy) once
  * for each new value of WIPE_STAGING_DATA, so the owner can try setting up from
  * nothing. The value is remembered as the staging database's comment, so a
  * restart or a later deploy with the same value never wipes again. Refuses
- * anywhere but a Railway environment named "staging" with lanes on. Returns a
- * note for the boot log, or null when there's nothing to do.
+ * anywhere but a Railway environment named "staging" with lanes on, and in a
+ * release build (the image holds `deploy/no-ghosts`, as for ghosts), so neither
+ * a copied variable nor a renamed environment wipes production. Returns a note
+ * for the boot log, or null when there's nothing to do.
  */
-export async function wipeStagingOnce(stagingUrl: string, env: NodeJS.ProcessEnv = process.env): Promise<string | null> {
+export async function wipeStagingOnce(
+  stagingUrl: string,
+  env: NodeJS.ProcessEnv = process.env,
+  releaseLockPath: string = RELEASE_LOCK_PATH,
+): Promise<string | null> {
   const nonce = env.WIPE_STAGING_DATA?.trim();
   if (!nonce) return null;
   if (!lanesEnabled(env) || env.RAILWAY_ENVIRONMENT_NAME !== "staging") {
     throw new Error("WIPE_STAGING_DATA is set outside staging. Unset it: only staging's data may be wiped.");
+  }
+  if (existsSync(releaseLockPath)) {
+    throw new Error("WIPE_STAGING_DATA is set in a release build. Unset it: only staging's data may be wiped.");
   }
   const staging = databaseName(stagingUrl);
   const branch = databaseName(branchDatabaseUrl(stagingUrl));

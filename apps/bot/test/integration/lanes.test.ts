@@ -1,10 +1,11 @@
-import { mkdtempSync, readdirSync, cpSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, cpSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { branchDatabaseUrl, prepareBranchDb, wipeStagingOnce } from "../../src/lib/lanes.js";
+import { GHOST_LOCK_PATH } from "@ready-check/core/ghosts.js";
+import { RELEASE_LOCK_PATH, branchDatabaseUrl, prepareBranchDb, wipeStagingOnce } from "../../src/lib/lanes.js";
 import { FILE_DB_PREFIX, TEMPLATE_DB, databaseUrl, dropDatabase, withServer } from "../../../../test/testDatabase.js";
 
 // A "staging" database of this test's own, copied from the migrated template,
@@ -141,6 +142,22 @@ describe("wipeStagingOnce", () => {
     await expect(wipeStagingOnce(stagingUrl, env("a", "production"))).rejects.toThrow(/outside staging/);
     await expect(wipeStagingOnce(stagingUrl, { ...env("a"), DEPLOY_LANES: undefined })).rejects.toThrow(/outside staging/);
     expect(await teams(stagingUrl)).toEqual(["Staging Team"]);
+  });
+
+  it("refuses in a release build, even on staging", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "rc-release-"));
+    const lock = join(dir, "no-ghosts");
+    writeFileSync(lock, "");
+    try {
+      await expect(wipeStagingOnce(stagingUrl, env("a"), lock)).rejects.toThrow(/release build/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    expect(await teams(stagingUrl)).toEqual(["Staging Team"]);
+  });
+
+  it("looks for the same file as the ghosts' lock", () => {
+    expect(RELEASE_LOCK_PATH).toBe(GHOST_LOCK_PATH);
   });
 
   it("empties staging's database and the branch copy once per value", async () => {

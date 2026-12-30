@@ -90,6 +90,7 @@ export const text = {
           "Anyone who can read the schedule channel sees who called out of the next raid night, by character name and class.",
           "Raiders never see officers' notes, join requests, decline reasons or attendance marks.",
           "Officers see your Discord name on your join request. Everyone else sees your character's name.",
+          "Where raiders can sign in to the website, they see their team's roster, raid nights and who called out, by character name, class and spec, without changing anyone's but their own.",
         ],
       },
       {
@@ -98,6 +99,7 @@ export const text = {
           "You never need to sign in: everything a raider does works in Discord.",
           "If you do, you sign in with Discord, and Ready Check asks only for your account's ID and name. It doesn't keep Discord's sign-in token.",
           "A sign-in lasts 30 days from when you last used it, and 90 days at most. Signing out ends it.",
+          "Signing in keeps your Discord account's ID and display name, even if you aren't in any guild here. They stay until removing data is built.",
         ],
       },
       {

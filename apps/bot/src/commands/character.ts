@@ -1,3 +1,4 @@
+import { escapeName } from "../lib/escape.js";
 import {
   ActionRowBuilder,
   ButtonBuilder,
@@ -10,7 +11,6 @@ import {
   StringSelectMenuBuilder,
   TextDisplayBuilder,
   TextInputStyle,
-  escapeMarkdown,
   type ButtonInteraction,
   type ChatInputCommandInteraction,
   type Interaction,
@@ -129,7 +129,7 @@ function cardLines(m: Loaded, label: string): string {
   const off = specOf(c, "OFF");
   return [
     label,
-    `## ${escapeMarkdown(`${c.firstName} ${c.lastName}`)}`,
+    `## ${escapeName(`${c.firstName} ${c.lastName}`)}`,
     CHAR_TEXT.place(CLASS_NAME[c.class], m.place),
     main ? CHAR_TEXT.ms(main.spec, ROLE_WORD[main.role]) : "",
     off ? CHAR_TEXT.os(off.spec, ROLE_WORD[off.role]) : CHAR_TEXT.osNone,
@@ -166,7 +166,7 @@ export function specsView(m: Loaded, saved?: { slot: "main" | "off"; before: str
     ]);
   const box = new ContainerBuilder()
     .setAccentColor(0x5865f2)
-    .addTextDisplayComponents(text(`${CHAR_TEXT.specsLabel(m.guild.name)}\n## ${escapeMarkdown(`${c.firstName} ${c.lastName}`)}`), text(`**${CHAR_TEXT.msPick}**`))
+    .addTextDisplayComponents(text(`${CHAR_TEXT.specsLabel(m.guild.name)}\n## ${escapeName(`${c.firstName} ${c.lastName}`)}`), text(`**${CHAR_TEXT.msPick}**`))
     .addActionRowComponents(new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(msMenu))
     .addTextDisplayComponents(text(`**${CHAR_TEXT.osPick}**`))
     .addActionRowComponents(new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(osMenu));
@@ -263,13 +263,13 @@ export async function handleComponent(interaction: ButtonInteraction | StringSel
       const saved = await editCharacter(directory, actor, characterId, { firstName: first, lastName: last });
       const after = await loadMine(personId, interaction.guildId, characterId);
       const reply = card(after!);
-      reply.components[0]!.spliceComponents(0, 0, text(CHAR_TEXT.renamed(escapeMarkdown(`${saved.firstName} ${saved.lastName}`))));
+      reply.components[0]!.spliceComponents(0, 0, text(CHAR_TEXT.renamed(escapeName(`${saved.firstName} ${saved.lastName}`))));
       if (interaction.isFromMessage()) return void (await interaction.update(reply));
       return void (await interaction.reply({ ...reply, flags: V2 | MessageFlags.Ephemeral }));
     }
     await fail(CHAR_TEXT.wentWrong);
   } catch (err) {
-    const words = refusal(err, m, typed && escapeMarkdown(typed));
+    const words = refusal(err, m, typed && escapeName(typed));
     if (!words) console.error("/character:", err);
     // A refused name keeps what was typed: Try again reopens the form with it.
     if (interaction.isModalSubmit() && (err instanceof InvalidCharacterName || err instanceof CharacterNameTaken)) {

@@ -1,4 +1,5 @@
-import { escapeMarkdown, type User } from "discord.js";
+import { escapeName } from "./escape.js";
+import { type User } from "discord.js";
 import { prisma } from "@ready-check/core/db.js";
 import { personForDiscordUser } from "@ready-check/core/sessions.js";
 import type { Person } from "@ready-check/core/generated/prisma/client.js";
@@ -42,5 +43,5 @@ export async function actingFooter(user: DiscordUser): Promise<string | undefine
     select: { firstName: true, lastName: true },
   });
   const name = main ? `${main.firstName} ${main.lastName}` : ghost.displayName;
-  return `-# 👻 Acting as ${escapeMarkdown(name)} · \`/ghosts be-me\` to be yourself`;
+  return `-# 👻 Acting as ${escapeName(name)} · \`/ghosts be-me\` to be yourself`;
 }

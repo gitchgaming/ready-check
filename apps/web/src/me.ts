@@ -19,7 +19,10 @@ const idParam = (c: Context, name: string) => {
 export type MePageResponse = Awaited<ReturnType<typeof mePage>>;
 
 export function meRoutes(app: Hono): void {
-  guardedRoute(app, "GET", "/api/me", async (c) => c.json(await mePage(siteContext(c).directory, actorFor(signedIn(c)))), {
+  guardedRoute(app, "GET", "/api/me", async (c) => {
+    const { directory, allowedServerIds } = siteContext(c);
+    return c.json(await mePage(directory, actorFor(signedIn(c)), { allowedServerIds }));
+  }, {
     target: (c) => ({ personId: signedIn(c).person.id }),
   });
 

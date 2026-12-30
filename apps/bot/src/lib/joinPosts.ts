@@ -4,9 +4,11 @@ import {
   ButtonStyle,
   ContainerBuilder,
   MessageFlags,
-  escapeMarkdown,
   type Client,
 } from "discord.js";
+import { escapeName, escapeNote } from "./escape.js";
+
+export { escapeName, escapeNote };
 import { featureOn } from "@ready-check/core/features.js";
 import { onChange } from "@ready-check/core/changes.js";
 import {
@@ -53,21 +55,6 @@ const ts = (d: Date, style = "R") => `<t:${Math.floor(d.getTime() / 1000)}:${sty
 /** A button or form id for this request: rc-req:<action>:<memberId>:<requestedAt ms>. */
 export const reqId = (action: string, r: { memberId: string; requestedAt: Date }) =>
   `${REQ_PREFIX}${action}:${r.memberId}:${r.requestedAt.getTime()}`;
-
-/**
- * One line someone typed (a note, a reason, a name), escaped so nothing in it
- * formats: besides escapeMarkdown's defaults, headings and lists; every `[`
- * and `]`, so no masked link forms (a `[Verify](https://…)` under the bot's
- * name is a phishing link; escapeMarkdown's maskedLink option escapes only
- * the first on a line); and a leading `-#`, which no option covers.
- */
-export function escapeNote(line: string): string {
-  const escaped = escapeMarkdown(line, { heading: true, bulletedList: true, numberedList: true });
-  return escaped.replace(/[[\]]/g, "\\$&").replace(/^(\s*)-#/, "$1\\-#");
-}
-
-/** A name (guild, team, character, display name, username), escaped as a note line is. */
-export const escapeName = (name: string): string => escapeNote(name.replace(/\n/g, " "));
 
 /** The note, escaped, at most 5 lines, as a quote. */
 function noteLines(note: string): string {

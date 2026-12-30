@@ -205,7 +205,7 @@ function TeamRoster({ guildId, guildName, teamId, control, picker }: { guildId: 
   const placed = places.filter((p) => !p.freelancer && p.type !== "FREE_LANCER");
   const freelancers = places.filter((p) => p.freelancer || p.type === "FREE_LANCER");
   const needle = query.trim().toLocaleLowerCase();
-  const matches = (p: RosterPlace) => !needle || nameOf(p).toLocaleLowerCase().includes(needle) || p.displayName.toLocaleLowerCase().includes(needle);
+  const matches = (p: RosterPlace) => !needle || nameOf(p).toLocaleLowerCase().includes(needle);
   const shown = placed.filter(TILE_TEST[tile]).filter(matches);
   const tileLabel = T.tiles[tile];
   return (
@@ -373,7 +373,7 @@ function RosterRow({ place, canManage, sharedFirstNames }: { place: RosterPlace;
 const mainOf = (place: RosterPlace) => place.characters.find((c) => c.isMain) ?? place.characters[0];
 const nameOf = (place: RosterPlace) => {
   const main = mainOf(place);
-  return main ? T.characterName(main.firstName, main.lastName) : place.displayName;
+  return main ? T.characterName(main.firstName, main.lastName) : (place.displayName ?? T.someone);
 };
 
 function Place({ place, now, sharedFirstNames, children }: { place: RosterPlace; now: Date; sharedFirstNames: Set<string>; children?: ReactNode }) {
@@ -384,7 +384,7 @@ function Place({ place, now, sharedFirstNames, children }: { place: RosterPlace;
     // break-inside-avoid: in two columns (filled left first, A to Z down each), a person never splits.
     <li className="flex break-inside-avoid flex-col gap-1 border-t border-zinc-800 py-3">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="font-medium">{main ? T.characterName(main.firstName, main.lastName) : place.displayName}</span>
+        <span className="font-medium">{nameOf(place)}</span>
         {place.type === "TRIAL" && <span className="rounded-full border border-sky-400 px-2 py-0.5 text-sm text-sky-200">{trialWeek(place.addedAt, now)}</span>}
         {place.reviewDue && <span className="rounded-full border border-amber-400 px-2 py-0.5 text-sm text-amber-200">{T.reviewDue}</span>}
       </div>

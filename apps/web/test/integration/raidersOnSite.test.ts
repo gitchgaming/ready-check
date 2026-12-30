@@ -8,7 +8,8 @@ import { setFeatures } from "@ready-check/core/features.js";
 import { createSession } from "@ready-check/core/sessions.js";
 import { createSite } from "../../src/app.js";
 import { resetAndSeed, type Seeded } from "../../src/testing/seed.js";
-import { ALLOWED_SERVER_IDS, World } from "../../src/testing/world.js";
+import { ALLOWED_SERVER_IDS, SERVER, World } from "../../src/testing/world.js";
+import { mePage } from "@ready-check/core/mePage.js";
 
 const world = new World();
 let seeded: Seeded;
@@ -74,6 +75,23 @@ describe("an approved Raider, with the switch on", () => {
     expect(body.canManage).toBe(false);
   });
 
+  it("sees the roster by character names only: no one's Discord name", async () => {
+    const body = (await (await get(`/api/teams/${mainRaid}/roster`)).json()) as { roster: { displayName: string | null }[] };
+    expect(body.roster.length).toBeGreaterThan(0);
+    expect(body.roster.every((p) => p.displayName === null)).toBe(true);
+  });
+
+  it("My character lists only teams in the site's listed servers", async () => {
+    const discordId = (await prisma.person.findUniqueOrThrow({ where: { id: raider.personId } })).discordId;
+    const actor = { kind: "person" as const, person: { id: raider.personId, discordId } };
+    const listed = await mePage(world.directory(), actor, { allowedServerIds: [...ALLOWED_SERVER_IDS] });
+    expect(listed.teams.map((t) => t.teamId)).toContain(mainRaid);
+    // The same person, if the main server weren't listed: none of its teams.
+    const unlisted = await mePage(world.directory(), actor, { allowedServerIds: [SERVER.second] });
+    expect(unlisted.teams).toEqual([]);
+    expect(unlisted.characters.length).toBe(listed.characters.length);
+  });
+
   it("Home has no Needs you", async () => {
     const body = (await (await get("/api/home")).json()) as { today: { needs: unknown; onTeam: boolean } };
     expect(body.today).toMatchObject({ onTeam: true, needs: null });
@@ -135,6 +153,13 @@ describe("with the switch off", () => {
 });
 
 describe("an officer", () => {
+  it("sees each person's Discord name on the roster", async () => {
+    const officer = await prisma.person.findFirstOrThrow({ where: { discordId: (await import("../../src/testing/world.js")).PEOPLE.officer.discordId } });
+    const body = (await (await get(`/api/teams/${mainRaid}/roster`, officer.id)).json()) as { roster: { displayName: string | null }[] };
+    expect(body.roster.length).toBeGreaterThan(0);
+    expect(body.roster.every((p) => typeof p.displayName === "string" && p.displayName.length > 0)).toBe(true);
+  });
+
   it("sees the note and the Trial's review date on the player page", async () => {
     const officer = await prisma.person.findFirstOrThrow({ where: { discordId: (await import("../../src/testing/world.js")).PEOPLE.officer.discordId } });
     const player = (await (await get(`/api/places/${raider.teamMemberId}/player`, officer.id)).json()) as { note: { text: string } | null };

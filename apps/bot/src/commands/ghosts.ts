@@ -1,6 +1,6 @@
+import { escapeName } from "../lib/escape.js";
 import {
   MessageFlags,
-  escapeMarkdown,
   SlashCommandBuilder,
   type AutocompleteInteraction,
   type ChatInputCommandInteraction,
@@ -114,8 +114,8 @@ const reply = (interaction: ChatInputCommandInteraction, content: string) =>
 
 /** What /ghosts setup did, naming the guild and team ghosts now go to. */
 export function setupReply(done: { guildName: string; teamName: string; madeGuild: boolean; madeTeam: boolean }): string {
-  const guild = `**${escapeMarkdown(done.guildName)}**`;
-  const team = `**${escapeMarkdown(done.teamName)}**`;
+  const guild = `**${escapeName(done.guildName)}**`;
+  const team = `**${escapeName(done.teamName)}**`;
   if (done.madeGuild) return `Made the guild ${guild} with the team ${team}. \`/ghosts add\` puts ghosts there.`;
   if (done.madeTeam) return `Added the team ${team} to ${guild}. \`/ghosts add\` puts ghosts there.`;
   return `${guild} already has a team, ${team}. \`/ghosts add\` can use it.`;
@@ -123,7 +123,7 @@ export function setupReply(done: { guildName: string; teamName: string; madeGuil
 
 /** What /ghosts seed did (E5): the counts, where the requests went, and the way back. */
 export function seedReply(result: SeedResult, officerChannelId: string | null): string {
-  const guild = `**${escapeMarkdown(result.guildName)}**`;
+  const guild = `**${escapeName(result.guildName)}**`;
   if (result.already) return `${guild} already has the test people. Nothing new to add.`;
   const requests =
     result.pending === 0
@@ -144,8 +144,8 @@ export function seedReply(result: SeedResult, officerChannelId: string | null): 
 
 /** Why /ghosts add has no team to use. */
 export function noTeamReply(guild: { name: string; teams: unknown[] }, typed: string | null): string {
-  if (guild.teams.length === 0) return `**${escapeMarkdown(guild.name)}** has no team yet. Run \`/ghosts setup\` to add one.`;
-  if (typed) return `No team called **${escapeMarkdown(typed)}** in **${escapeMarkdown(guild.name)}**.`;
+  if (guild.teams.length === 0) return `**${escapeName(guild.name)}** has no team yet. Run \`/ghosts setup\` to add one.`;
+  if (typed) return `No team called **${escapeName(typed)}** in **${escapeName(guild.name)}**.`;
   return "Pick a team with `team:`.";
 }
 
@@ -191,7 +191,7 @@ async function ghostAutocomplete(interaction: AutocompleteInteraction): Promise<
 
 /** What /ghosts be says: who they are now and how to stop. */
 export function beReply(name: string, fresh: boolean): string {
-  const who = fresh ? `a new ghost visitor, **${escapeMarkdown(name)}**, with no characters and no guild` : `**${escapeMarkdown(name)}**`;
+  const who = fresh ? `a new ghost visitor, **${escapeName(name)}**, with no characters and no guild` : `**${escapeName(name)}**`;
   return (
     `👻 You're now ${who}. \`/join\`, Ask to join buttons and other commands treat you as them. ` +
     "`/ghosts` still knows it's you. Run `/ghosts be-me` to be yourself again (a deploy does it too)."
@@ -230,7 +230,7 @@ export async function execute(interaction: ChatInputCommandInteraction, client: 
       if (!target) return void (await reply(interaction, picked ? "That guild no longer exists." : "This server has more than one guild. Pick one with `guild:`."));
       const count = interaction.options.getInteger("count") ?? 3;
       const asked = await ghostsAskToJoin(directory, actor, { guildId: target.id, serverId, count });
-      const guildName = `**${escapeMarkdown(target.name)}**`;
+      const guildName = `**${escapeName(target.name)}**`;
       if (asked.length === 0) return void (await reply(interaction, `${guildName} already has as many requests waiting as it can hold.`));
       const short = asked.length < count ? ` (${guildName} is full, so ${count - asked.length} didn't ask)` : "";
       return void (await reply(interaction, `👻 ${asked.length} ghost${asked.length === 1 ? "" : "s"} asked to join ${guildName}${short}. Their requests are waiting for an officer.`));

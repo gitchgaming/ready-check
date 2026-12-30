@@ -27,7 +27,8 @@ export type RosterPlace = {
   /** The listed row's version, which Manage's buttons carry (feature 4). */
   version: number;
   personId: string;
-  displayName: string;
+  /** Their Discord name: officers only (null for raiders, who see character names). */
+  displayName: string | null;
   type: PlaceType;
   /** A guild Freelancer listed here without a place on this team. */
   freelancer: boolean;

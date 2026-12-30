@@ -525,7 +525,8 @@ export interface RosterEntry {
   /** The listed row's version (the place's, or the guild Freelancer place's), which Manage's buttons carry (feature 4). */
   version: number;
   personId: string;
-  displayName: string;
+  /** Their Discord display name: officers only (roster.manage); null for everyone else, who sees character names only. */
+  displayName: string | null;
   type: TeamMemberType;
   /** True for a guild Freelancer listed here without a place on this team. */
   freelancer: boolean;
@@ -622,7 +623,7 @@ export async function getRoster(directory: MemberDirectory, actor: Actor, teamId
     guildFreelancerId: freelancerOf.get(p.personId) ?? null,
     version: p.version,
     personId: p.personId,
-    displayName: p.person.displayName,
+    displayName: officer ? p.person.displayName : null,
     type: p.type,
     freelancer: false,
     addedAt: p.addedAt,
@@ -646,7 +647,7 @@ export async function getRoster(directory: MemberDirectory, actor: Actor, teamId
       guildFreelancerId: f.id,
       version: f.version,
       personId: f.personId,
-      displayName: f.person.displayName,
+      displayName: officer ? f.person.displayName : null,
       type: "FREE_LANCER",
       freelancer: true,
       addedAt: f.addedAt,

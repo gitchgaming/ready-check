@@ -8,7 +8,8 @@ import type { SpecRole, WowClass } from "./generated/prisma/client.js";
 // The site's My character page: the person's own characters with their
 // specs, and their next 4 nights on each team they're placed on (night.view),
 // with one button each. Only their own data; attendance history is the
-// officers' card.
+// officers' card. Only teams in the site's listed servers (ALLOWED_SERVER_IDS),
+// so a guild in a server the site doesn't serve never shows.
 
 export const MY_NIGHTS = 4;
 
@@ -43,7 +44,12 @@ export interface MePage {
   teams: MyTeamNights[];
 }
 
-export async function mePage(directory: MemberDirectory, actor: Actor, now = new Date()): Promise<MePage> {
+export async function mePage(
+  directory: MemberDirectory,
+  actor: Actor,
+  options: { allowedServerIds: readonly string[]; now?: Date },
+): Promise<MePage> {
+  const now = options.now ?? new Date();
   const person = actingPerson(actor);
   if (!person) return { characters: [], specs: {}, teams: [] };
   await authorize(directory, actor, "character.manageOwn", { personId: person.id });
@@ -51,7 +57,7 @@ export async function mePage(directory: MemberDirectory, actor: Actor, now = new
     prisma.character.findMany({ where: { personId: person.id, removedAt: null }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], include: { specs: true } }),
     prisma.rosterCharacter.findMany({ where: { endedAt: null, teamMember: { personId: person.id, endedAt: null, team: { removedAt: null } } }, select: { characterId: true, isMain: true } }),
     prisma.teamMember.findMany({
-      where: { personId: person.id, endedAt: null, type: { in: ["RAIDER", "TRIAL"] }, team: { removedAt: null } },
+      where: { personId: person.id, endedAt: null, type: { in: ["RAIDER", "TRIAL"] }, team: { removedAt: null, guild: { serverId: { in: [...options.allowedServerIds] } } } },
       include: { team: { include: { guild: { select: { name: true, timezone: true } } } } },
       orderBy: [{ team: { createdAt: "asc" } }, { teamId: "asc" }],
     }),

@@ -1,10 +1,10 @@
+import { escapeName } from "./escape.js";
 import { DateTime } from "luxon";
 import {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
   ContainerBuilder,
-  escapeMarkdown,
   MessageFlags,
   SectionBuilder,
   SeparatorBuilder,
@@ -117,7 +117,7 @@ export function calledOutText(people: RosterPerson[], outIds: string[]): string 
   const shown = out.slice(0, CALLED_OUT_SHOWN).map((p) => {
     const mark = ROLE_MARK[p.role];
     const icon = CLASS_ICON(p.wowClass);
-    return `${icon ? `${icon} ` : ""}${escapeMarkdown(names.get(p.teamMemberId) ?? "?")}${mark ? ` ${appEmoji(mark)}` : ""}`.trim();
+    return `${icon ? `${icon} ` : ""}${escapeName(names.get(p.teamMemberId) ?? "?")}${mark ? ` ${appEmoji(mark)}` : ""}`.trim();
   });
   const more = out.length - shown.length;
   return [POST_TEXT.calledOutLabel(out.length), shown.join("\n") + (more > 0 ? `\n${POST_TEXT.andMore(more)}` : "")].join("\n");

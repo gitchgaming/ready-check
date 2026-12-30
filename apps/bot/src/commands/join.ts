@@ -1,3 +1,4 @@
+import { escapeName } from "../lib/escape.js";
 import {
   ActionRowBuilder,
   ButtonBuilder,
@@ -13,7 +14,6 @@ import {
   StringSelectMenuBuilder,
   TextDisplayBuilder,
   TextInputStyle,
-  escapeMarkdown,
   type AutocompleteInteraction,
   type ButtonInteraction,
   type ChatInputCommandInteraction,
@@ -230,10 +230,10 @@ export interface OwnCharacter {
 /** Step 1, privately. `characters` is set when theirs come with the request. */
 export function stepOne(guild: { id: string; name: string }, s: DraftState, characters: OwnCharacter[] = []) {
   const box = new ContainerBuilder();
-  box.addTextDisplayComponents((t) => t.setContent(TEXT.stepLabel(escapeMarkdown(guild.name))));
+  box.addTextDisplayComponents((t) => t.setContent(TEXT.stepLabel(escapeName(guild.name))));
 
   if (s.mode === "have") {
-    const lines = characters.map((c) => `${escapeMarkdown(`${c.firstName} ${c.lastName}`)} · ${CLASS_LABELS[c.class]}${c.main ? ` · ${c.main}` : ""}`);
+    const lines = characters.map((c) => `${escapeName(`${c.firstName} ${c.lastName}`)} · ${CLASS_LABELS[c.class]}${c.main ? ` · ${c.main}` : ""}`);
     box.addTextDisplayComponents((t) => t.setContent(["**Your characters come with your request:**", ...lines].join("\n")));
   } else {
     box.addTextDisplayComponents((t) =>
@@ -362,7 +362,7 @@ export function tryAgain(guild: { id: string; name: string }, s: DraftState, pro
 
 function pendingView(guild: { id: string; name: string }, sentAt: Date) {
   const box = new ContainerBuilder()
-    .addTextDisplayComponents((t) => t.setContent(TEXT.pending(escapeMarkdown(guild.name), sentAt)))
+    .addTextDisplayComponents((t) => t.setContent(TEXT.pending(escapeName(guild.name), sentAt)))
     .addActionRowComponents(
       new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder().setCustomId(id("withdraw", guild.id)).setLabel("Withdraw request").setStyle(ButtonStyle.Secondary),
@@ -373,7 +373,7 @@ function pendingView(guild: { id: string; name: string }, sentAt: Date) {
 
 function withdrawConfirm(guild: { id: string; name: string }) {
   const box = new ContainerBuilder()
-    .addTextDisplayComponents((t) => t.setContent(TEXT.withdrawAsk(escapeMarkdown(guild.name))))
+    .addTextDisplayComponents((t) => t.setContent(TEXT.withdrawAsk(escapeName(guild.name))))
     .addActionRowComponents(
       new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder().setCustomId(id("wd-yes", guild.id)).setLabel("Withdraw").setStyle(ButtonStyle.Danger),
@@ -389,7 +389,7 @@ function withdrawConfirm(guild: { id: string; name: string }) {
  * pings.
  */
 export function joinPost(guild: { id: string; name: string }, officerMessage?: string, site = frontPage()) {
-  const name = escapeMarkdown(guild.name);
+  const name = escapeName(guild.name);
   const box = new ContainerBuilder().setAccentColor(0x5865f2).addTextDisplayComponents((t) => t.setContent(`## Join ${name}`));
   if (officerMessage) box.addTextDisplayComponents((t) => t.setContent(officerMessage));
   box.addTextDisplayComponents((t) => t.setContent(TEXT.postSmall(name)));
@@ -467,7 +467,7 @@ async function firstView(interaction: BaseInteraction, guildId: string) {
     const state = await joinState(directoryFor(interaction), actor, { guildId, fromServerId: serverId });
     if (!state.cacheReady) return message(TEXT.starting);
     if (state.standing === "PENDING") return pendingView(state.guild, state.requestedAt ?? new Date());
-    if (state.mayAskAgainAt) return message(TEXT.cooldown(escapeMarkdown(state.guild.name), state.mayAskAgainAt));
+    if (state.mayAskAgainAt) return message(TEXT.cooldown(escapeName(state.guild.name), state.mayAskAgainAt));
     if (state.standing !== "VISITOR") return message(await alreadyText(state.guild, actor));
     const characters = actor.kind === "person" ? await ownCharacters(actor.person.id) : [];
     const cls = characters.length ? undefined : classFromRoles(memberRoleNames(interaction));
@@ -634,10 +634,10 @@ async function onForm(interaction: ModalSubmitInteraction, guild: { id: string; 
     if (err instanceof CharacterNameTaken) {
       if (s.mode === "have") {
         const ch = await prisma.character.findUnique({ where: { id: err.characterId } });
-        return answer(interaction, message(TEXT.ownTaken(escapeMarkdown(ch ? `${ch.firstName} ${ch.lastName}` : "?"), escapeMarkdown(guild.name))));
+        return answer(interaction, message(TEXT.ownTaken(escapeName(ch ? `${ch.firstName} ${ch.lastName}` : "?"), escapeName(guild.name))));
       }
       keepNote(interaction.user.id, guild.id, note);
-      return answer(interaction, tryAgain(guild, s, TEXT.taken(escapeMarkdown(`${typed.first ?? ""} ${typed.last ?? ""}`.trim()), escapeMarkdown(guild.name)), typed));
+      return answer(interaction, tryAgain(guild, s, TEXT.taken(escapeName(`${typed.first ?? ""} ${typed.last ?? ""}`.trim()), escapeName(guild.name)), typed));
     }
     if (err instanceof InvalidCharacterName) {
       keepNote(interaction.user.id, guild.id, note);
@@ -652,7 +652,7 @@ async function onForm(interaction: ModalSubmitInteraction, guild: { id: string; 
       return answer(interaction, await firstView(interaction, guild.id));
     }
     if (err instanceof TooManyRequests && err.scope === "cooldown" && err.until) {
-      return answer(interaction, message(TEXT.cooldown(escapeMarkdown(guild.name), err.until)));
+      return answer(interaction, message(TEXT.cooldown(escapeName(guild.name), err.until)));
     }
     if (err instanceof AlreadyPending || err instanceof AlreadyMember || (err instanceof AccessDenied && err.rule === "not-visitor")) {
       return answer(interaction, await firstView(interaction, guild.id));
@@ -663,18 +663,18 @@ async function onForm(interaction: ModalSubmitInteraction, guild: { id: string; 
   }
   // E4: with auto-approve on, they're in already.
   if (row.status === "APPROVED" && row.decidedType) {
-    return answer(interaction, message(TEXT.autoApproved(escapeMarkdown(guild.name), TYPE_NAMES[row.decidedType])));
+    return answer(interaction, message(TEXT.autoApproved(escapeName(guild.name), TYPE_NAMES[row.decidedType])));
   }
   // What they sent, as stored (names as the game shows them).
   const sent = await ownCharacters(row.personId);
   const what = (s.mode === "new" ? sent.slice(-1) : sent).map((c) => sentLine(`${c.firstName} ${c.lastName}`, c.class, c.main ?? null, c.off ?? null)).join(" · ");
-  await answer(interaction, sentView(guild, escapeMarkdown(what)));
+  await answer(interaction, sentView(guild, escapeName(what)));
 }
 
 /** Request sent: who gets it, how they'll hear, what they sent, and Withdraw request. */
 function sentView(guild: { id: string; name: string }, what: string) {
   const box = new ContainerBuilder()
-    .addTextDisplayComponents((t) => t.setContent(TEXT.sent(escapeMarkdown(guild.name), what)))
+    .addTextDisplayComponents((t) => t.setContent(TEXT.sent(escapeName(guild.name), what)))
     .addActionRowComponents(
       new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId(id("withdraw", guild.id)).setLabel("Withdraw request").setStyle(ButtonStyle.Secondary)),
     );
@@ -691,8 +691,8 @@ async function alreadyText(guild: { id: string; name: string }, actor: Actor): P
         select: { type: true, team: { select: { name: true, channelId: true } } },
       })
     : null;
-  const words = place ? `${TYPE_NAMES[place.type]} on ${escapeMarkdown(place.team.name)}` : null;
-  return TEXT.already(escapeMarkdown(guild.name), words, place?.team.channelId ? `<#${place.team.channelId}>` : null);
+  const words = place ? `${TYPE_NAMES[place.type]} on ${escapeName(place.team.name)}` : null;
+  return TEXT.already(escapeName(guild.name), words, place?.team.channelId ? `<#${place.team.channelId}>` : null);
 }
 
 async function withdraw(interaction: ButtonInteraction, guild: { id: string; name: string }) {
@@ -703,5 +703,5 @@ async function withdraw(interaction: ButtonInteraction, guild: { id: string; nam
     if (text) return void (await interaction.update(message(text)));
     throw err;
   }
-  await interaction.update(message(TEXT.withdrawn(escapeMarkdown(guild.name))));
+  await interaction.update(message(TEXT.withdrawn(escapeName(guild.name))));
 }
