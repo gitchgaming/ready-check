@@ -39,6 +39,8 @@ beforeEach(async () => {
   // An officer note on the raider's own main, which they must never see.
   await prisma.guildCharacterNote.create({ data: { guildId: seeded.guildIds.main, characterId: raider.characterId, officerNote: NOTE } });
   setFeatures({ raidersOnSite: true });
+  // The guild lets its raiders sign in (owner, 2026-12-30); off by default.
+  await prisma.guild.update({ where: { id: seeded.guildIds.main }, data: { raidersSignIn: true } });
 });
 
 afterEach(() => setFeatures());
@@ -155,6 +157,36 @@ describe("with the switch off", () => {
     const body = (await (await get("/api/session")).json()) as Record<string, unknown>;
     expect(body).toMatchObject({ signedIn: true, access: "closed", reason: "not_open" });
     expect((await get(`/api/teams/${mainRaid}/roster`)).status).toBe(403);
+  });
+});
+
+describe("the guild's own setting", () => {
+  const officerId = async () => (await prisma.person.findFirstOrThrow({ where: { discordId: (await import("../../src/testing/world.js")).PEOPLE.officer.discordId } })).id;
+
+  it("off, the same Raider isn't let in, though the switch is on", async () => {
+    await prisma.guild.update({ where: { id: seeded.guildIds.main }, data: { raidersSignIn: false } });
+    const body = (await (await get("/api/session")).json()) as Record<string, unknown>;
+    expect(body).toMatchObject({ signedIn: true, access: "closed" });
+    expect((await get(`/api/teams/${mainRaid}/roster`)).status).toBe(403);
+    expect((await get(`/api/teams/${mainRaid}/schedule`)).status).toBe(403);
+  });
+
+  it("an officer turns it off and on, audited; a Raider can't, and setup shows who may", async () => {
+    const officer = await officerId();
+    expect((await send("PUT", `/api/guilds/${seeded.guildIds.main}/raider-sign-in`, { on: false })).status).toBe(403);
+    const setup = (await (await get(`/api/guilds/${seeded.guildIds.main}/setup`, officer)).json()) as { can: { raiderSignIn: boolean }; settings: { raidersSignIn: boolean } };
+    expect(setup.can.raiderSignIn).toBe(true);
+    expect(setup.settings.raidersSignIn).toBe(true);
+    const off = await send("PUT", `/api/guilds/${seeded.guildIds.main}/raider-sign-in`, { on: false }, officer);
+    expect(off.status).toBe(200);
+    expect(await off.json()).toEqual({ raidersSignIn: false });
+    expect((await get("/api/me")).status).toBe(403);
+    const rows = await prisma.auditLog.findMany({ where: { action: "guild.raiderSignIn", guildId: seeded.guildIds.main } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.change).toEqual({ before: { raidersSignIn: true }, after: { raidersSignIn: false } });
+    expect((await send("PUT", `/api/guilds/${seeded.guildIds.main}/raider-sign-in`, { on: "yes" }, officer)).status).toBe(400);
+    expect((await send("PUT", `/api/guilds/${seeded.guildIds.main}/raider-sign-in`, { on: true }, officer)).status).toBe(200);
+    expect((await get("/api/me")).status).toBe(200);
   });
 });
 

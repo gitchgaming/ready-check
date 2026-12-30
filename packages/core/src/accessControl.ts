@@ -455,8 +455,9 @@ export async function siteGuildRefusal(directory: MemberDirectory, actor: Actor,
   const scope = await resolveGuild(target);
   if (typeof scope === "object") return scope.refusal;
   if (scope === undefined) return undefined;
-  const { standing } = await guildStanding(directory, actor, scope, options);
-  if (rank(standing) >= rank("OFFICER")) return undefined;
+  const { standing, serverOwner } = await guildStanding(directory, actor, scope, options);
+  // Officers, and the server owner's fail-safe (they're let in by owning a listed server), aren't raiders.
+  if (rank(standing) >= rank("OFFICER") || serverOwner) return undefined;
   return (await raidersOnSiteIn(scope)) ? undefined : "raiders-off";
 }
 

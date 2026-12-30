@@ -66,6 +66,7 @@ describe("PUT /api/guilds/:guildId/settings", () => {
     const { json } = await setup(leader);
     expect(json.settings).toEqual({
       autoApprove: true,
+      raidersSignIn: false,
       channel: { id: CH.officers, name: "officers", missing: [], everyoneCanView: false, category: null, hiddenFrom: [] },
     });
     expect(json.channels.map((c: { name: string }) => c.name)).toEqual(["officers", "general", "announcements"]);
@@ -104,7 +105,7 @@ describe("PUT /api/guilds/:guildId/settings", () => {
       expect((await put(who, { autoApprove: true })).status).toBe(403);
       const { json } = await setup(who);
       expect(json.can.editSettings).toBe(false);
-      expect(json.settings).toEqual({ autoApprove: false, channel: null });
+      expect(json.settings).toEqual({ autoApprove: false, raidersSignIn: false, channel: null });
       if (who === owner) expect(json.channels).toBeUndefined();
       else expect(json.channels).toHaveLength(3);
     }

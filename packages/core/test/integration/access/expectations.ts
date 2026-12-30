@@ -41,7 +41,8 @@ export const ALLOWED: Record<(typeof ACTIONS)[number], readonly Persona[]> = {
   "raid.manage": officers,
   "raid.removeOneOff": officers,
   // Piece 6: the team's own people and officers; an ended place doesn't count.
-  "night.view": ["teamMember", ...officers],
+  // A raider sees nights only where their guild lets raiders sign in (off here; siteEnter.test.ts turns it on).
+  "night.view": officers,
   "attendance.manage": officers,
   "note.view": officers,
   "note.write": officers,
@@ -52,6 +53,8 @@ export const ALLOWED: Record<(typeof ACTIONS)[number], readonly Persona[]> = {
   "guild.viewSetup": [...officers, "owner"],
   "guild.setupProgress": [...officers, "owner"],
   "guild.settings": leaders,
+  // Whether the guild's raiders may sign in (owner, 2026-12-30).
+  "guild.raiderSignIn": officers,
   "guild.mapOfficerRole": leaders,
   "officer.confirm": leaders,
   "guild.mapLeaderRole": ["leader", "owner"],
