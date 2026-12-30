@@ -137,7 +137,7 @@ describe("/callout and Future raids", () => {
     expect(options.every((o) => !o.default)).toBe(true);
     const picked = [listed[0]!.id, listed[1]!.id];
     const saved = await run(fakeSelect(selectId(picker), picked, base(LYRA)));
-    expect(said(updated(saved))).toMatch(/^❌ You're out for <t:\d+:F> and <t:\d+:F>\./);
+    expect(said(updated(saved))).toMatch(/^❌ You're out for \*\*<t:\d+:F> and <t:\d+:F>\*\*\./);
     expect(await outCount()).toBe(2);
 
     // Opening it again ticks what they're out of.

@@ -121,7 +121,6 @@ function PostsCard({ data, onEdit }: { data: GuildSetup; onEdit: (step: "posts" 
         <h3 id={`${id}-h`} className="text-[15px] font-semibold">
           {S.posts}
         </h3>
-        <p className="text-[13px] text-muted">{S.postsIntro}</p>
       </div>
       <ul className="flex flex-col divide-y divide-line">
         {rows.map((row) => (

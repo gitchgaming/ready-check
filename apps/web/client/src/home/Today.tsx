@@ -42,7 +42,7 @@ export function Today({ person, today }: { person: Person; today: HomeToday }) {
   const zone = today.timezone;
   const refetch = () => queries.invalidateQueries({ queryKey: ["home"] });
   const onToggle = async (night: PageNight) => {
-    const done = await toggleMine(night);
+    const done = await toggleMine(night, zone);
     await refetch();
     if (!done) return setToast({ words: text.me.refusal.failed, tone: "problem" });
     setToast({
@@ -59,7 +59,8 @@ export function Today({ person, today }: { person: Person; today: HomeToday }) {
     <>
       <PageHeader eyebrow={T.where(today.guild.name, today.team?.name ?? null)} title={T.greeting(new Date().getHours(), person.displayName)} intro={<UpdatedJustNow guildId={today.guild.id} />} />
       {/* One column on a phone in the spec's order; from 1024 px, 7 to 5 with Needs you on the right. */}
-      <div className="flex flex-col gap-5 lg:grid lg:grid-cols-12 lg:items-start">
+      {/* With nothing in Needs you (a raider), one column at the full width. */}
+      <div className={`flex flex-col gap-5 ${needs ? "lg:grid lg:grid-cols-12 lg:items-start" : ""}`}>
         <div className="min-w-0 lg:col-span-7">
           <NextNight today={today} onToggle={(n) => void onToggle(n)} />
         </div>

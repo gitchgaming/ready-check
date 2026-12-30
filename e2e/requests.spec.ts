@@ -236,6 +236,6 @@ test("no officer channel: the line links to Setup; no post, no link", async ({ p
   await reset(request, baseURL!);
   await signInAs(page, "officer", "/requests");
   await expect(page.getByText(/No officer channel is set/)).toBeVisible();
-  await expect(page.getByRole("link", { name: "Setup", exact: true }).last()).toBeVisible();
+  await expect(page.getByRole("link", { name: "Settings", exact: true }).last()).toBeVisible();
   await expect(page.getByRole("link", { name: "Open the post in Discord" })).toHaveCount(0);
 });

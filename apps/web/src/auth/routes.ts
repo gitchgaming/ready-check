@@ -235,13 +235,16 @@ async function pillFor(c: Context, found: SignedIn, guildIds: string[]): Promise
     orderBy: { addedAt: "asc" },
     include: { team: { include: { guild: { select: { name: true } } } } },
   });
-  if (place) return `${place.team.guild.name} · ${place.team.name}`;
+  if (place) return guildAndTeam(place.team.guild.name, place.team.name);
   for (const id of guildIds) {
     if (!(await checkAccess(directory, actor, "guild.viewSetup", { guildId: id }))) continue;
     const guild = await prisma.guild.findUniqueOrThrow({ where: { id }, include: { teams: { where: { removedAt: null }, orderBy: { createdAt: "asc" }, take: 1 } } });
-    return guild.teams[0] ? `${guild.name} · ${guild.teams[0].name}` : guild.name;
+    return guild.teams[0] ? guildAndTeam(guild.name, guild.teams[0].name) : guild.name;
   }
   return null;
 }
+
+/** "Ascend · Main Raid", or the name once when setup named the team after the guild. */
+const guildAndTeam = (guild: string, team: string) => (guild.toLocaleLowerCase("en") === team.toLocaleLowerCase("en") ? guild : `${guild} · ${team}`);
 
 export type MenuPage = "home" | "schedule" | "roster" | "requests" | "setup" | "me";

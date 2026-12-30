@@ -18,13 +18,14 @@ const M = text.me;
 export type Toggled = { words: string; undo: Saving };
 
 /** Flips their state on a night; answers the toast's words and how to put it back, or null when it was refused. */
-export async function toggleMine(night: PageNight) {
+export async function toggleMine(night: PageNight, zone: string) {
   const off = night.kind === "OFF_NIGHT";
   const before = off ? { signedUp: night.mine?.signedUp ?? false } : { out: night.mine?.out ?? false };
   const after = off ? { signedUp: !before.signedUp } : { out: !before.out };
   const sent = await mineCall(night.id, after);
   if (sent.status !== "ok") return null;
-  const words = off ? (after.signedUp ? N.mine.up : N.mine.notUp) : after.out ? N.mine.out : N.mine.in;
+  const day = dayOf(night.startsAt, zone, "short");
+  const words = off ? (after.signedUp ? N.toast.up(day) : N.toast.notUp(day)) : after.out ? N.toast.out(day) : N.toast.in(day);
   const done: Toggled = { words, undo: async () => void (await mineCall(night.id, before)) };
   return done;
 }
@@ -37,19 +38,24 @@ export function MyNightRow({ night, zone, onToggle }: { night: PageNight; zone: 
   const action = off ? (mine.signedUp ? N.mine.cancelSignUp : N.mine.signUp) : mine.out ? N.mine.imIn : N.mine.callOut;
   const canChange = !night.cancelled && !night.started && night.raids.length > 0;
   return (
-    <li className="flex flex-wrap items-center gap-3 border-t border-line py-2.5 first:border-t-0">
+    <li className="flex items-center gap-3 border-t border-line py-2.5 first:border-t-0">
       <div className="flex min-w-0 grow flex-col">
         <Link to={PAGES.night} search={{ id: night.id }} className="font-medium text-zinc-100 underline-offset-4 hover:underline">
           {dayOf(night.startsAt, zone, "short")} · <Range startsAt={night.startsAt} endsAt={night.endsAt} zone={zone} />
         </Link>
+        {/* With a button (My character) the state is the second line, as the spec draws it; else the raids are, and the state sits at the right. */}
         <span className="flex flex-wrap items-center gap-2 text-[13px] text-muted">
           {night.cancelled && <Tag tone="warn">{S.cancelledTag}</Tag>}
-          <span>{[night.raids.length ? raidsSummary(night.raids) || M.noRaids : M.noRaids, off ? M.offNightOptIn : ""].filter(Boolean).join(" · ")}</span>
+          {onToggle ? (
+            <span className={`font-medium ${tone}`}>{state}</span>
+          ) : (
+            <span>{[night.raids.length ? raidsSummary(night.raids) || M.noRaids : M.noRaids, off ? M.offNightOptIn : ""].filter(Boolean).join(" · ")}</span>
+          )}
         </span>
       </div>
-      <span className={`text-[13px] font-semibold ${tone}`}>{state}</span>
+      {!onToggle && <span className={`shrink-0 text-[13px] font-semibold ${tone}`}>{state}</span>}
       {canChange && onToggle && (
-        <button type="button" className={`${secondaryClass} min-h-11`} onClick={() => onToggle(night)}>
+        <button type="button" className={`${secondaryClass} min-h-11 shrink-0 px-3 text-sm`} onClick={() => onToggle(night)}>
           {action}
         </button>
       )}

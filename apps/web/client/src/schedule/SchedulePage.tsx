@@ -319,9 +319,12 @@ function NightCard({ data, night, weekStart, onOpen, onSettle }: { data: Schedul
   // The spec's night card: the night's day and time is the link to it, its tags and menu beside it, then its raids.
   return (
     <article aria-label={`${when} ${off ? S.offNightTag : ""}`.trim()} className={`rounded-[14px] border ${off ? "border-accent-line bg-accent-soft/40" : "border-line bg-surface"} ${night.cancelled ? "opacity-75" : ""}`}>
-      <div className="flex flex-wrap items-center gap-2.5 border-b border-line py-2.5 pr-2 pl-4">
-        <Link to={PAGES.night} search={{ id: night.id }} className={`flex min-h-10 grow items-center font-semibold hover:text-indigo-200 ${night.cancelled ? "text-muted line-through" : ""}`}>
-          {when} · <Range startsAt={night.startsAt} endsAt={night.endsAt} zone={zone} />
+      {/* The menu stays on the right at any width: the day and time take the room and wrap first. */}
+      <div className="flex items-center gap-2.5 border-b border-line py-2.5 pr-2 pl-4">
+        <Link to={PAGES.night} search={{ id: night.id }} className={`flex min-h-10 min-w-0 flex-1 items-center font-semibold hover:text-indigo-200 ${night.cancelled ? "text-muted line-through" : ""}`}>
+          <span>
+            {when} · <Range startsAt={night.startsAt} endsAt={night.endsAt} zone={zone} />
+          </span>
         </Link>
         {off && <Tag tone="off">{S.offNightTag}</Tag>}
         {night.cancelled && <Tag tone="muted">{S.cancelledTag}</Tag>}

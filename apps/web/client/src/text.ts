@@ -115,8 +115,8 @@ export const text = {
     copied: "Link copied",
     guildLabel: "Guild",
     count: (n: number) => (n === 0 ? "Nobody is waiting to join." : n === 1 ? "1 person is waiting." : `${n} people are waiting, oldest first.`),
-    noOfficerChannel: "No officer channel is set, so requests aren't posted in Discord. A guild leader can set one on",
-    setupLink: "Setup",
+    noOfficerChannel: "No officer channel is set, so requests aren't posted in Discord. A guild leader can set one in",
+    setupLink: "Settings",
     /** "Lyra · @lyra"; a ghost is a test raider. */
     who: (displayName: string, username: string | null) => (username ? `${displayName} · @${username}` : displayName),
     testRaider: "Test raider",
@@ -1035,6 +1035,13 @@ export const text = {
     states: { in: "In", out: "Out", up: "Signed up", notUp: "Not signed up" },
     markedByYou: "Marked out by you",
     mine: { in: "You're in", out: "You called out", up: "You're signed up", notUp: "You're not signed up", callOut: "Call out", imIn: "I'm in", signUp: "Sign up", cancelSignUp: "Cancel sign-up" },
+    /** The toast after a change, in the bot's words: "You're out for Wed, Dec 30." */
+    toast: {
+      out: (day: string) => `You're out for ${day}.`,
+      in: (day: string) => `You're back in for ${day}.`,
+      up: (day: string) => `You're signed up for ${day}.`,
+      notUp: (day: string) => `Your sign-up for ${day} is cancelled.`,
+    },
     dialog: {
       title: "Change day or time",
       titleOff: "Edit date and time",
@@ -1122,7 +1129,7 @@ export const text = {
   // Home: the greeting, the next night, what needs an officer, their own next nights.
   today: {
     greeting: (hour: number, name: string) => `${hour < 5 || hour >= 18 ? "Good evening" : hour < 12 ? "Good morning" : "Good afternoon"}, ${name}`,
-    where: (guild: string, team: string | null) => (team ? `${guild} · ${team}` : guild),
+    where: (guild: string, team: string | null) => (team && String(team).toLowerCase() !== String(guild).toLowerCase() ? `${guild} · ${team}` : guild),
     nextNight: "Next night",
     nextNightWhen: (ago: string) => `Next night · ${ago}`,
     players: (n: number) => `${n} players`,

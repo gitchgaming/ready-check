@@ -1,4 +1,4 @@
-import { classBg, classText } from "../components/classColors.js";
+import { classText } from "../components/classColors.js";
 import { PageHeader } from "../components/PageHeader.js";
 import { AttendanceCard } from "../components/AttendanceCard.js";
 import { useEffect, useId, useState } from "react";
@@ -54,8 +54,8 @@ function Me({ control }: { control: GateControl }) {
       </>
     );
   const data = me.data.data;
-  const onToggle = async (night: PageNight) => {
-    const done = await toggleMine(night);
+  const onToggle = async (night: PageNight, zone: string) => {
+    const done = await toggleMine(night, zone);
     await refetch();
     if (!done) return setToast({ words: M.refusal.failed, tone: "problem" });
     setToast({
@@ -74,7 +74,7 @@ function Me({ control }: { control: GateControl }) {
     <>
       {header}
       <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
-        <div className="flex min-w-0 flex-col gap-4 lg:flex-[7_1_0%]">
+        <div className="flex min-w-0 flex-col gap-4 lg:flex-[4_1_0%]">
           {data.characters.length === 0 ? (
             <p className="rounded-xl border border-dashed border-line-strong p-5 text-center text-muted">{M.noCharacter}</p>
           ) : (
@@ -97,7 +97,7 @@ function Me({ control }: { control: GateControl }) {
               <p className="mt-2 text-sm text-muted">{M.notPlaced}</p>
             </section>
           ) : (
-            data.teams.map((t) => <TeamNights key={t.teamId} team={t} several={data.teams.length > 1} onToggle={(n) => void onToggle(n)} />)
+            data.teams.map((t) => <TeamNights key={t.teamId} team={t} several={data.teams.length > 1} onToggle={(n) => void onToggle(n, t.timezone)} />)
           )}
         </div>
       </div>
@@ -153,7 +153,7 @@ function CharacterCard({
   return (
     <section className="flex flex-col gap-3 rounded-[14px] border border-line bg-surface p-4" aria-labelledby={`char-${c.id}`}>
       <div className="flex items-start gap-3">
-        <span className={`flex size-11 shrink-0 items-center justify-center rounded-[10px] text-lg font-bold text-zinc-950 ${classBg(c.class)}`} aria-hidden="true">
+        <span className={`flex size-11 shrink-0 items-center justify-center rounded-[10px] border-[1.5px] border-current bg-ground text-lg font-bold ${classText(c.class)}`} aria-hidden="true">
           {[...c.firstName][0]}
         </span>
         <div className="flex min-w-0 flex-col">
@@ -163,14 +163,12 @@ function CharacterCard({
           <p className="text-[13px] text-muted">{[cls, c.main?.spec, place].filter(Boolean).join(" · ")}</p>
         </div>
       </div>
-      {mode === "specs" ? (
-        <SpecEditor character={c} specs={specs} onSave={save} onDone={() => setMode("view")} />
-      ) : (
-        <div className="flex flex-col gap-2">
-          <SpecRow label={M.mainSpec} spec={c.main} />
-          <SpecRow label={M.offSpec} spec={c.off} />
-        </div>
-      )}
+      {/* MS and OS stay in view while editing; the chips open in an inset box below, as the spec draws it. */}
+      <div className="flex flex-col gap-2">
+        <SpecRow label={M.mainSpec} spec={c.main} />
+        <SpecRow label={M.offSpec} spec={c.off} />
+      </div>
+      {mode === "specs" && <SpecEditor character={c} specs={specs} onSave={save} onDone={() => setMode("view")} />}
       {mode === "rename" && <Rename character={c} onCancel={() => setMode("view")} onSaved={onSaved} setToast={setToast} done={() => setMode("view")} />}
       {mode === "view" && (
         <div className="flex flex-wrap gap-2 pt-1">
@@ -202,7 +200,7 @@ function SpecEditor({
   const off = c.off?.spec ?? null;
   const offChoices = specs.filter((s) => s.spec !== main);
   return (
-    <div className="flex flex-col gap-4 border-t border-line pt-3">
+    <div className="flex flex-col gap-4 rounded-[10px] border border-line bg-ground p-3">
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-2 font-medium">{M.mainSpec}</legend>
         <div className="flex flex-wrap gap-2">

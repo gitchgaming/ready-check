@@ -442,7 +442,7 @@ const MENU: Record<MenuPage, { to: string; label: string; icon: ReactNode }> = {
     label: text.menu.roster,
     icon: <Icon d="M16 19v-1a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v1M9.5 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7M21 19v-1a4 4 0 0 0-3-3.9M16 3.1a3.5 3.5 0 0 1 0 6.8" />,
   },
-  requests: { to: PAGES.requests, label: text.menu.requests, icon: <Icon d="M3 13h5l1.5 3h5L16 13h5M5 5h14l2 8v6H3v-6z" /> },
+  requests: { to: PAGES.requests, label: text.menu.requests, icon: <Icon d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" /> },
   me: { to: PAGES.me, label: text.menu.me, icon: <Icon d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1" /> },
   setup: {
     to: PAGES.settings,
@@ -565,7 +565,7 @@ function Shell({
             </ul>
           </nav>
         )}
-        <main className={`mx-auto flex w-full min-w-0 flex-col gap-6 px-4 pt-6 lg:px-10 lg:pt-10 ${menu ? "pb-28 lg:pb-14" : "pb-14"} ${narrow ? "max-w-[880px]" : "max-w-[1040px]"}`}>
+        <main className={`mx-auto flex w-full min-w-0 flex-col gap-6 px-4 pt-6 lg:px-10 lg:pt-10 ${menu ? "pb-[calc(7rem+env(safe-area-inset-bottom))] lg:pb-14" : "pb-14"} ${narrow ? "max-w-[880px]" : "max-w-[1040px]"}`}>
           {children}
         </main>
       </div>

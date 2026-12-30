@@ -6,9 +6,9 @@
 export type SpecRole = "TANK" | "HEALER" | "DAMAGE";
 
 export const ROLE_STYLE: Record<SpecRole, { row: string; divider: string; words: string; line: string }> = {
-  TANK: { row: "bg-red-500/6", divider: "border-red-500/60 text-red-300", words: "text-red-300", line: "bg-red-900" },
-  HEALER: { row: "bg-green-500/6", divider: "border-green-500/60 text-green-300", words: "text-green-300", line: "bg-green-800" },
-  DAMAGE: { row: "bg-blue-500/6", divider: "border-blue-500/60 text-blue-300", words: "text-blue-300", line: "bg-blue-800" },
+  TANK: { row: "bg-red-500/6", divider: "border-red-500/60 text-red-300", words: "text-red-300", line: "bg-red-500/25" },
+  HEALER: { row: "bg-green-500/6", divider: "border-green-500/60 text-green-300", words: "text-green-300", line: "bg-green-500/25" },
+  DAMAGE: { row: "bg-blue-500/6", divider: "border-blue-500/60 text-blue-300", words: "text-blue-300", line: "bg-blue-500/25" },
 };
 
 /** A shield, a hollow cross or a sword: never a plain +, which reads as an add button. */

@@ -159,6 +159,8 @@ function GuildRequests({ guildId, guildName, control, pick, picker }: { guildId:
   );
 
   const detail = cards.find((c) => c.memberId === picked) ?? cards[0];
+  // With exactly one request waiting, a phone opens it straight away, as the spec shows.
+  const open = picked ?? (cards.length === 1 ? cards[0]!.memberId : null);
   const k = detail && kept.get(detail.memberId);
   return (
     <section className="flex flex-col gap-5" aria-labelledby={`requests-${guildId}`}>
@@ -177,7 +179,7 @@ function GuildRequests({ guildId, guildName, control, pick, picker }: { guildId:
       {!data.officerChannelSet && (
         <p className="rounded-[10px] border border-amber-800 bg-amber-950/40 px-4 py-3 text-sm text-amber-100">
           {T.noOfficerChannel}{" "}
-          <Link to={PAGES.setup} search={{ guild: guildId, step: "joins" }} className="text-indigo-300 underline">
+          <Link to={PAGES.setup} search={{ guild: guildId, step: "joins", from: "settings" }} className="text-indigo-300 underline">
             {T.setupLink}
           </Link>
           .
@@ -194,7 +196,7 @@ function GuildRequests({ guildId, guildName, control, pick, picker }: { guildId:
       ) : (
         <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[380px_minmax(0,1fr)] lg:items-start">
           {/* The list: always beside the request from 1024 px; on a phone, until one is picked. */}
-          <nav aria-label={T.listLabel} className={`flex-col overflow-hidden rounded-[14px] border border-line bg-surface ${picked ? "hidden lg:flex" : "flex"}`}>
+          <nav aria-label={T.listLabel} className={`flex-col overflow-hidden rounded-[14px] border border-line bg-surface ${open ? "hidden lg:flex" : "flex"}`}>
             <p className="border-b border-line px-4 py-3 text-[13px] text-muted">{T.waitingHeader(cards.length)}</p>
             <ul className="flex flex-col">
               {cards.map((card) => {
@@ -224,10 +226,12 @@ function GuildRequests({ guildId, guildName, control, pick, picker }: { guildId:
             </ul>
           </nav>
           {detail && (
-            <div className={picked ? "flex flex-col gap-3" : "hidden flex-col gap-3 lg:flex"}>
-              <button type="button" className="inline-flex min-h-11 items-center gap-1 self-start text-sm font-medium text-indigo-300 lg:hidden" onClick={() => setPicked(null)}>
-                <span aria-hidden="true">‹</span> {T.backToList}
-              </button>
+            <div className={open ? "flex flex-col gap-3" : "hidden flex-col gap-3 lg:flex"}>
+              {picked && (
+                <button type="button" className="inline-flex min-h-11 items-center gap-1 self-start text-sm font-medium text-indigo-300 lg:hidden" onClick={() => setPicked(null)}>
+                  <span aria-hidden="true">‹</span> {T.backToList}
+                </button>
+              )}
               {k?.done ? (
                 <DoneLine text={k.done} onClose={() => (release(detail.memberId), setPicked(null))} />
               ) : (
@@ -390,7 +394,7 @@ function Card({
       )}
       {card.note && (
         <div className="flex flex-col gap-1">
-          <p className="text-sm font-medium text-zinc-300">{T.noteLabel}</p>
+          <p className="sr-only">{T.noteLabel}</p>
           <blockquote className="whitespace-pre-wrap break-words rounded-[10px] border border-line bg-ground p-3 text-sm text-zinc-200">{card.note}</blockquote>
         </div>
       )}
@@ -472,9 +476,10 @@ const onEscape = (close: () => void) => (e: KeyboardEvent) => {
   }
 };
 
-function PanelFrame({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
+/** Approve sits straight in the card, as the spec draws it; Decline's form is boxed, as it replaces Approve. */
+function PanelFrame({ label, onClose, children, boxed = false }: { label: string; onClose: () => void; children: ReactNode; boxed?: boolean }) {
   return (
-    <div role="group" aria-label={label} className="flex flex-col gap-3 rounded-md border border-line-strong p-3" onKeyDown={onEscape(onClose)}>
+    <div role="group" aria-label={label} className={`flex flex-col gap-3 ${boxed ? "rounded-md border border-line-strong p-3" : ""}`} onKeyDown={onEscape(onClose)}>
       {children}
     </div>
   );
@@ -775,7 +780,7 @@ function DeclinePanel({
   };
 
   return (
-    <PanelFrame label={T.decline(first)} onClose={close}>
+    <PanelFrame label={T.decline(first)} onClose={close} boxed>
       <form
         className="flex flex-col gap-3"
         onSubmit={(e) => {

@@ -323,8 +323,11 @@ function RosterRow({ place, canManage, sharedFirstNames }: { place: RosterPlace;
     <>
       <RoleBadge role={roleOf(place)} off={off && off !== roleOf(place) ? off : null} />
       <span className="flex min-w-0 grow flex-col lg:flex-row lg:items-center lg:gap-4">
-        <span className="flex min-w-0 flex-col lg:w-52 lg:shrink-0">
-          <span className={`truncate font-semibold ${classText(main?.class)}`}>{name}</span>
+        {/* The name takes the spare width; it truncates only when it can't fit, with the whole name as its title. */}
+        <span className="flex min-w-0 flex-col lg:min-w-52 lg:flex-1">
+          <span className={`truncate font-semibold ${classText(main?.class)}`} title={name}>
+            {name}
+          </span>
           <span className="truncate text-sm text-muted">
             {`${text.night.role[roleOf(place)]}${off && off !== roleOf(place) ? ` · OS ${text.night.role[off]}` : ""}`}
           </span>
@@ -334,7 +337,7 @@ function RosterRow({ place, canManage, sharedFirstNames }: { place: RosterPlace;
           <span className="hidden lg:inline">{[main ? T.className[main.class] : T.noCharacter, main?.main].filter(Boolean).join(" · ")}</span>
         </span>
         {/* From 1024 px the place has its own column, as the spec's table does. */}
-        <span className="hidden text-sm text-zinc-300 lg:inline lg:grow">{text.manage.place[place.type as "RAIDER" | "TRIAL"]}</span>
+        <span className="hidden text-sm text-zinc-300 lg:inline lg:w-20 lg:shrink-0">{text.manage.place[place.type as "RAIDER" | "TRIAL"]}</span>
         {alts.map((alt) => (
           <span key={alt.id} className="truncate text-sm text-muted">
             {altLine(alt, main!, { className: T.className[alt.class], fullMain: sharedFirstNames.has(main!.firstName) })}

@@ -184,7 +184,8 @@ function CountBar({ night }: { night: PageNight }) {
 
 /** Below 1024 px, or at any width when a week is too busy: a row of day tiles (radios), and the picked day's card under it. */
 function PhoneWeek({ data, days, today, onAdd, always }: { data: ScheduleData; days: { date: string; nights: PageNight[] }[]; today: string; onAdd: (date: string) => void; always: boolean }) {
-  const first = days.find((d) => d.date === today) ?? days.find((d) => d.nights.length !== 0) ?? days[0]!;
+  // The spec opens on the next raid day, not on an empty today.
+  const first = days.find((d) => d.nights.length !== 0 && d.date >= today) ?? days.find((d) => d.date === today) ?? days.find((d) => d.nights.length !== 0) ?? days[0]!;
   const [picked, setPicked] = useState(first.date);
   const day = days.find((d) => d.date === picked) ?? first;
   const name = `week-${days[0]!.date}`;
