@@ -192,7 +192,7 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
         {target !== null && level !== "full" && level !== null && (
           <span className={`font-semibold ${LEVEL_TEXT[level]}`}>{`${N.short(target - counts.yes, target)} `}</span>
         )}
-        {off ? N.ruleOff : `${N.ofThoseIn(N.roles(roleCount("TANK"), roleCount("HEALER"), roleCount("DAMAGE")))} ${N.rule}`}
+        {off ? N.ruleOff : `${N.ofThoseIn(N.roles(roleCount("TANK"), roleCount("HEALER"), roleCount("DAMAGE")))}${expects ? ` ${N.rule}` : ""}`}
       </p>
       <SearchBox q={q} setQ={setQ} shown={data.people.filter((p) => matches(p, q)).length} of={data.people.length} wide={wide} />
     </section>

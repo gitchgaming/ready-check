@@ -112,7 +112,8 @@ export function PersonLine({ person, data, expects, onSettle, q, out }: { person
   const title = out && !off && !person.outByMe && person.outAt ? N.calledOut(when(person.outAt)) : undefined;
   return (
     <div className="flex min-h-11 min-w-0 items-center gap-2.5">
-      <span className="origin-left scale-[0.82]">
+      {/* Out: only the badge dims and the row takes Called out's tint, so names and switches keep AA contrast (QA). */}
+      <span className={`origin-left scale-[0.82] ${out ? "opacity-50" : ""}`}>
         <RoleBadge role={person.role} off={person.offRole} />
       </span>
       <div className="-ml-1.5 flex min-w-0 flex-1 flex-col">
@@ -405,11 +406,9 @@ export function RoleSections({
                         <li
                           key={p.teamMemberId}
                           id={rowId(p)}
-                          className={`scroll-mt-28 ${cells === 1 ? "border-t border-line py-1 first:border-t-0" : "rounded-[10px] border border-line px-2.5 py-1"} ${ringed === p.teamMemberId ? "rounded-[10px] ring-2 ring-indigo-400" : ""}`}
+                          className={`scroll-mt-28 ${cells === 1 ? "border-t border-line py-1 first:border-t-0" : "rounded-[10px] border border-line px-2.5 py-1"} ${isIn(p) ? "" : "bg-[#1c1407]"} ${ringed === p.teamMemberId ? "rounded-[10px] ring-2 ring-indigo-400" : ""}`}
                         >
-                          <div className={isIn(p) ? "" : "opacity-60"}>
-                            <PersonLine person={p} data={data} expects={expects} onSettle={onSettle} q={q} out={!isIn(p)} />
-                          </div>
+                          <PersonLine person={p} data={data} expects={expects} onSettle={onSettle} q={q} out={!isIn(p)} />
                         </li>
                       ))}
                     </ul>

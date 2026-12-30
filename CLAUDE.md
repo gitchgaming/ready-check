@@ -607,8 +607,9 @@ Vite 8 with Tailwind 4, in the bot's own process.
   review dates, the audit log). 
   messages use Discord timestamps.
 - **The Night page's In / Out** (owner, option B, 2026-12-30). On a raid
-  night nobody moves: everyone stays in their role section, those out dimmed
-  with Out lit, and each heading says "7 in · 1 out". Called out is a plain
+  night nobody moves: everyone stays in their role section, those out with a
+  dimmed badge, Called out's tint and Out lit (names keep AA contrast, so
+  never dim the whole row), and each heading says "7 in · 1 out". Called out is a plain
   list whose names unfold, scroll to and ring their row for 2 s. Your own card
   has the same switch, one size up (full width inside the card on phones, never pinned). Switches show what
   they saved, so they get no toast, only a refusal. Off-nights keep the Not
