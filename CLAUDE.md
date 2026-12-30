@@ -114,7 +114,7 @@ Vite 8 with Tailwind 4, in the bot's own process.
   (chips), team, join requests, then optional Discord posts, raid nights and
   raids, then a summary. Without `?step=` it carries on at the first
   unfinished required step (or Done), and every way into setup lands there;
-  `&from=settings` is Settings' Edit (one step, Cancel and Save). The old
+  `&from=settings` is Settings' Edit (one step: Cancel and Save where the step has a form, else one Done). The old
   one-page setup is gone. An owner holding no mapped role stops at Roles
   with a line saying why.
   `schedule.ts` is the Schedule and Night pages' API (`client/src/schedule/`,

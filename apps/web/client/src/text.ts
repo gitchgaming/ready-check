@@ -336,6 +336,8 @@ export const text = {
   },
   // E6.1: the roster page (officers until E10).
   roster: {
+    /** A roster row's alts: the first, then "+6 more" (UX: never every alt cut short). */
+    altsMore: (first: string, more: number) => (more > 0 ? `${first} · +${more} more` : first),
     title: "Roster",
     officersOnly: "Rosters are for officers for now.",
     guildLabel: "Guild",

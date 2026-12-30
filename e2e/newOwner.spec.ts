@@ -56,7 +56,10 @@ test("Settings is the summary, and each Edit opens that one step and returns", a
   await expect(page).toHaveURL(new RegExp(`/setup\\?.*guild=${guildIds.main}`));
   await expect(stepHeading(page, "Where should join requests go?")).toBeVisible();
   await expect(page.getByText(/Step \d of 8/)).toHaveCount(0);
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  // Join requests save each pick at once, so the step has one Done and no Cancel (QA, 2026-12-30).
+  await expect(page.getByRole("button", { name: "Cancel", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Back to Settings" })).toBeVisible();
+  await page.getByRole("button", { name: "Done", exact: true }).click();
   await expect(page.getByRole("heading", { level: 2, name: "Settings" })).toBeVisible();
 
   // A set-up guild's /setup opens the wizard too, at its summary or first unfinished step.
