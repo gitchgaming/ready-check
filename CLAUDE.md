@@ -674,6 +674,41 @@ Vite 8 with Tailwind 4, in the bot's own process.
   review dates (`getRoster` shows them only where `roster.manage` passes)
   and the player page; `raidersOnSite.test.ts` reads every raider-visible
   route's raw answer for them. Lineups show only once published.
+- **Setup progress** (owner feedback, 2026-12-30). `Guild.setupStep`
+  (rule `guild_setup_step`) is the furthest wizard step opened while setup
+  is unfinished, null once Done is reached; `recordSetupStep` only moves it
+  forward (`guild.setupProgress`, `PUT /api/guilds/:guildId/setup-step`).
+  `/api/session`'s `setup` names the next step (an unsaved required step
+  before it wins) where the person may do it, and every signed-in page
+  shows the setup banner (`SetupBanner.tsx`) until Done; Settings has a
+  Setup wizard button. Creating a guild makes no team: the Team step always
+  asks, "Main Raid" as its grey default. Weekly nights list in lockout
+  order (from `Guild.resetWeekday`, Tuesday first), a night holds at most
+  `RAIDS_PER_NIGHT_MAX` (12) raids, largest first.
+- **Asking to join goes by their own record** (owner, 2026-12-30).
+  `GuildStanding.membership` is their `GuildMember` row alone (MEMBER,
+  PENDING or VISITOR); the `visitor` rule and `/join` use it, so a guild
+  leader or officer by role who never joined (the person who set the guild
+  up) asks like anyone and can be put on a team. Power still comes from
+  roles.
+- **Channel pickers** are one `Combobox` per choice (`ChannelPicker` in
+  `WizardSteps.tsx`), grouped by who can see each channel from Discord's
+  permissions (`channelList.ts`: join requests start with officers' own,
+  the posts with everyone's; can't-post last, disabled with the reason).
+- **Undo only where a change is hard to put back** (UX's rule,
+  2026-12-30): cancelling a night or raid, Take off and Remove as
+  Freelancer. Everything else that saves at once shows "Saved ✓" beside
+  its heading for two seconds (`components/Saved.tsx`, a `quiet` toast:
+  words for screen readers only). Toasts that stay close after 8 seconds,
+  paused on hover or focus. The bot keeps its Undo buttons.
+- **The schedule post fits Discord's 4,000 characters** (`POST_TEXT_MAX`):
+  `drawSchedulePost` drops what's least missed until it fits (`FITS`: the
+  bar's custom squares, then titles, then role marks and class icons, then
+  names past 10 and later nights), never the counts. In a channel it
+  shares with the Ask to join post, the Join post is posted first
+  (`schedulePostsBelowJoin` reposts a schedule post left above it). Coming
+  up shows each raid night's "N of M in". Its site links show only while
+  raiders can sign in.
 - **Forget me** happens only on request (`Person.forgottenAt`), never on a
   timer.
 - **Ghost test raiders** (C6, core's `ghosts.ts`) are staging-only test
