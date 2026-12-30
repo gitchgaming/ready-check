@@ -14,7 +14,7 @@ import { text } from "../text.js";
 import { getTeams, type PlaceType } from "../roster/api.js";
 import { approve, decline, getRequests, type DecisionResult, type RequestCard, type RequestsData } from "./api.js";
 import { Chip } from "../components/Chip.js";
-import { RANK_STYLE, RankGlyph, RankPill } from "../components/RankBadge.js";
+import { RANK_STYLE, RankGlyph, RankMark } from "../components/RankBadge.js";
 import { approvePayload, canApprove, pickTeam, setMode, setPlace, showsTeamChoice, startPick, type Pick } from "./approveTeams.js";
 
 // E6.3: a guild's join requests, oldest first, for officers and guild
@@ -222,9 +222,9 @@ function GuildRequests({ guildId, guildName, control, pick, picker }: { guildId:
                     >
                       {main?.mainRole && <RoleBadge role={main.mainRole} off={main.offRole && main.offRole !== main.mainRole ? main.offRole : null} />}
                       <span className="flex min-w-0 flex-col gap-0.5">
-                        <span className="flex flex-wrap items-center gap-2">
+                        <span className="flex items-center">
                           <span className={`font-semibold ${classText(main?.class)}`}>{main ? fullName(main) : card.displayName}</span>
-                          {card.lead && <RankPill rank={card.lead} />}
+                          {card.lead && <RankMark rank={card.lead} />}
                         </span>
                         {main?.mainRole && <RoleWords role={main.mainRole} off={main.offRole} />}
                         <span className="flex items-center gap-2 text-[13px] text-muted">

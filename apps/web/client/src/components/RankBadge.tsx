@@ -52,3 +52,16 @@ export function RankPill({ rank }: { rank: Rank }) {
     </span>
   );
 }
+
+/**
+ * The small rank mark after a name, in every list (owner, 2026-12-30: the pills
+ * added too much colour): 13 px in the rank's colour, Raider's at 75% since
+ * it's the most common. Its word is its accessible name.
+ */
+export function RankMark({ rank }: { rank: Rank }) {
+  return (
+    <span role="img" aria-label={text.rank[rank]} title={text.rank[rank]} className={`ml-1.5 inline-flex shrink-0 align-[-2px] ${RANK_STYLE[rank].words} ${rank === "RAIDER" ? "opacity-75" : ""}`}>
+      <RankGlyph rank={rank} size={13} />
+    </span>
+  );
+}

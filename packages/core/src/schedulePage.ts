@@ -1,6 +1,6 @@
 import { DateTime } from "luxon";
 import { prisma } from "./db.js";
-import { authorize, checkAccess, actingPerson, type Actor, type MemberDirectory } from "./accessControl.js";
+import { authorize, checkAccess, actingPerson, mappedLevels, type Actor, type MemberDirectory } from "./accessControl.js";
 import { TeamRemoved } from "./teams.js";
 import { countedPlaces, NightNotFound, type RosterPerson } from "./nightRoster.js";
 import { endsAt, inLockoutOrder, weekStartOf, WEEKS_AHEAD } from "./raidNights.js";
@@ -193,6 +193,8 @@ export interface NightPerson {
   name: string | null;
   wowClass: string | null;
   type: "RAIDER" | "TRIAL";
+  /** Their mapped role in the guild (the rank mark after the name). */
+  lead: "GUILD_LEADER" | "OFFICER" | null;
   role: SpecRole;
   spec: string | null;
   /** An off-spec in another role (an off-spec in the same role shows nothing). */
@@ -270,12 +272,14 @@ export async function nightPage(directory: MemberDirectory, actor: Actor, input:
   const outAt = new Map(night.callOuts.map((c) => [c.teamMemberId, c.createdAt]));
   const upAt = new Map(night.signUps.map((u) => [u.teamMemberId, u.createdAt]));
   const counted = new Set(people.map((p) => p.teamMemberId));
+  const levels = await mappedLevels(directory, night.guildId);
   const shaped: NightPerson[] = people
     .map((p: RosterPerson) => ({
       teamMemberId: p.teamMemberId,
       name: p.name,
       wowClass: p.wowClass,
       type: p.type as "RAIDER" | "TRIAL",
+      lead: levels(p.discordId),
       role: p.role,
       spec: p.spec,
       offRole: p.offRole && p.offRole !== p.role ? p.offRole : null,

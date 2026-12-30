@@ -40,6 +40,7 @@ export type NightPerson = {
   name: string | null;
   wowClass: string | null;
   type: "RAIDER" | "TRIAL";
+  lead: "GUILD_LEADER" | "OFFICER" | null;
   role: SpecRole;
   spec: string | null;
   offRole: SpecRole | null;

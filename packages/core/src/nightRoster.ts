@@ -31,6 +31,8 @@ export interface RosterPerson {
   /** The main's off-spec (Dual Spec), if it has one. */
   offRole: SpecRole | null;
   offSpec: string | null;
+  /** For mapped-role lookups (the rank mark); never sent to a page or Discord. */
+  discordId: string;
 }
 
 export interface NightRoster {
@@ -52,7 +54,7 @@ const byName = (a: RosterPerson, b: RosterPerson) => (a.name ?? "\uffff").locale
 export async function countedPlaces(teamId: string, guildId: string): Promise<RosterPerson[]> {
   const places = await prisma.teamMember.findMany({
     where: { teamId, endedAt: null, type: { in: ["RAIDER", "TRIAL"] }, person: { forgottenAt: null, guildMembers: { some: { guildId, status: "APPROVED" } } } },
-    include: { characters: { where: { endedAt: null, isMain: true }, include: { character: { include: { specs: true } } } } },
+    include: { person: { select: { discordId: true } }, characters: { where: { endedAt: null, isMain: true }, include: { character: { include: { specs: true } } } } },
   });
   return places.map((p) => {
     const main = p.characters[0]?.character;
@@ -67,6 +69,7 @@ export async function countedPlaces(teamId: string, guildId: string): Promise<Ro
       spec: spec?.spec ?? null,
       offRole: off?.role ?? null,
       offSpec: off?.spec ?? null,
+      discordId: p.person.discordId,
     };
   });
 }

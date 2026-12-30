@@ -108,6 +108,16 @@ describe("After the night", () => {
 });
 
 describe("the attendance card", () => {
+  // Owner, 2026-12-30: the rank mark after each name; a mapped role counts, never a Discord id sent.
+  it("the night page names who holds a mapped role, for the rank mark", async () => {
+    directory.join(SERVER, rae.discordId, ["502"]);
+    const page = await nightPage(directory, as(tia), { raidNightId: nights[0]!.id });
+    const people = Object.fromEntries(page.people.map((p) => [p.teamMemberId, p]));
+    expect(people[raePlace.id]).toMatchObject({ type: "RAIDER", lead: "OFFICER" });
+    expect(page.people.find((p) => p.teamMemberId !== raePlace.id)).toMatchObject({ type: "TRIAL", lead: null });
+    expect(JSON.stringify(page)).not.toContain(rae.discordId);
+  });
+
   it("gives each night held one state, counts Showed up from there only, and leaves out cancelled nights", async () => {
     await setAttendance(directory, as(rae), { raidNightId: nights[1]!.id, out: true });
     await cancelNight(directory, as(officer), nights[2]!.id);

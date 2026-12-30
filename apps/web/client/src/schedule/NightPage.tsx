@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from "react";
+import { RankMark, rankOf } from "../components/RankBadge.js";
 import { Link, useSearch } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { buttonClass, Gate, secondaryClass, type GateControl } from "../App.js";
@@ -350,12 +351,16 @@ function stateLine(p: NightPerson, data: NightData) {
 function PersonRow({ person, data, expects, onSettle }: { person: NightPerson; data: NightData; expects: boolean; onSettle: Settle }) {
   const off = data.night.kind === "OFF_NIGHT";
   const line = stateLine(person, data);
-  const detail = N.detail(person.wowClass ? (N.classes[person.wowClass] ?? person.wowClass) : "", person.spec, N.place[person.type]);
+  // The rank is the mark after the name now (owner, 2026-12-30), so the line is class and spec.
+  const detail = N.detail(person.wowClass ? (N.classes[person.wowClass] ?? person.wowClass) : "", person.spec, "");
   return (
     <li className="flex flex-wrap items-center gap-3 px-3.5 py-2">
       <RoleBadge role={person.role} off={person.offRole} />
       <div className="flex min-w-0 flex-1 flex-col">
-        <span className={`font-medium ${classText(person.wowClass)}`}>{nameOf(person)}</span>
+        <span className="flex min-w-0 items-center">
+          <span className={`truncate font-medium ${classText(person.wowClass)}`}>{nameOf(person)}</span>
+          <RankMark rank={rankOf(person.type, person.lead)} />
+        </span>
         {line ? <span className={`text-sm ${off ? "text-indigo-200" : "text-amber-300"}`}>{line}</span> : <span className="text-sm text-muted">{detail}</span>}
         <RoleLine person={person} />
       </div>
@@ -409,7 +414,10 @@ function MyRow({ person, data, onSettle }: { person: NightPerson; data: NightDat
     <div className="flex flex-wrap items-center gap-3 rounded-lg border border-accent-line p-3">
       <RoleBadge role={person.role} off={person.offRole} />
       <div className="flex min-w-0 flex-1 flex-col">
-        <span className={`font-medium ${classText(person.wowClass)}`}>{`${nameOf(person)} · ${N.you}`}</span>
+        <span className="flex min-w-0 items-center">
+          <span className={`truncate font-medium ${classText(person.wowClass)}`}>{`${nameOf(person)} · ${N.you}`}</span>
+          <RankMark rank={rankOf(person.type, person.lead)} />
+        </span>
         <span className={`text-sm ${yes ? "text-green-300" : "text-amber-300"}`}>{state}</span>
         <RoleLine person={person} />
       </div>

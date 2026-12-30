@@ -9,7 +9,7 @@ import { fetchHome, siteFeatures, type ApiResult, type Person } from "../session
 import { text } from "../text.js";
 import { getRoster, getTeams, type RosterData, type RosterPlace, type TeamsData } from "./api.js";
 import { ROLE_STYLE, RoleBadge, RoleIcon, type SpecRole } from "../components/RoleBadge.js";
-import { RANK_STYLE, RankIcon, RankPill, rankOf, type Rank } from "../components/RankBadge.js";
+import { RANK_STYLE, RankIcon, RankMark, rankOf, type Rank } from "../components/RankBadge.js";
 import { PageHeader } from "../components/PageHeader.js";
 import { getRequests } from "../requests/api.js";
 import { NoTeamFreelancers } from "./NoTeamFreelancers.js";
@@ -334,13 +334,16 @@ function RosterRow({ place, canManage, sharedFirstNames }: { place: RosterPlace;
   const inner = (
     <>
       <RoleBadge role={roleOf(place)} off={off && off !== roleOf(place) ? off : null} />
-      {/* One grid per row with the same fixed columns, so name | review chip | class·spec | rank | alts line up on every row
-          (owner and UX, 2026-12-30). On phones: name, class, then the rank pill with a Trial's review chip beside it. */}
-      <span className={`grid min-w-0 grow grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 [grid-template-areas:'n_n'_'c_c'_'r_x'_'a_a'] lg:gap-x-4 ${siteFeatures().alts ? "lg:grid-cols-[minmax(13rem,1fr)_7.5rem_12rem_7rem_minmax(0,16rem)] lg:[grid-template-areas:'n_x_c_r_a']" : "lg:grid-cols-[minmax(13rem,1fr)_7.5rem_12rem_7rem] lg:[grid-template-areas:'n_x_c_r']"}`}>
+      {/* One grid per row with the same fixed columns, so name | review chip | class·spec | alts line up on every row
+          (owner and UX, 2026-12-30). The rank is a small mark after the name; on phones a Trial's review chip goes under the class. */}
+      <span className={`grid min-w-0 grow grid-cols-[minmax(0,1fr)] items-center gap-x-2 [grid-template-areas:'n'_'c'_'x'_'a'] lg:gap-x-4 ${siteFeatures().alts ? "lg:grid-cols-[minmax(13rem,1fr)_7.5rem_12rem_minmax(0,16rem)] lg:[grid-template-areas:'n_x_c_a']" : "lg:grid-cols-[minmax(13rem,1fr)_7.5rem_12rem] lg:[grid-template-areas:'n_x_c']"}`}>
         {/* The name takes the spare width; it truncates only when it can't fit, with the whole name as its title. */}
         <span className="flex min-w-0 flex-col [grid-area:n]">
-          <span className={`truncate font-semibold ${classText(main?.class)}`} title={name}>
-            {name}
+          <span className="flex min-w-0 items-center">
+            <span className={`truncate font-semibold ${classText(main?.class)}`} title={name}>
+              {name}
+            </span>
+            <RankMark rank={rankOf(place.type as "RAIDER" | "TRIAL", place.lead)} />
           </span>
           <span className="truncate text-sm text-muted">
             {`${text.night.role[roleOf(place)]}${off && off !== roleOf(place) ? ` · OS ${text.night.role[off]}` : ""}`}
@@ -348,9 +351,6 @@ function RosterRow({ place, canManage, sharedFirstNames }: { place: RosterPlace;
         </span>
         {review && <span className="flex pt-1 [grid-area:x] lg:justify-self-end lg:pt-0">{review}</span>}
         <span className="truncate text-sm text-muted [grid-area:c]">{[main ? T.className[main.class] : T.noCharacter, main?.main].filter(Boolean).join(" · ")}</span>
-        <span className="flex pt-1 [grid-area:r] lg:pt-0">
-          <RankPill rank={rankOf(place.type as "RAIDER" | "TRIAL", place.lead)} />
-        </span>
         {alts.length > 0 && (
           // The first alt, then "+N more" when there are others: never several alts cut to two letters (UX).
           <span className="flex min-w-0 text-sm text-muted [grid-area:a]" title={alts.map((alt) => altLine(alt, main!, { className: T.className[alt.class], fullMain: sharedFirstNames.has(main!.firstName) })).join("\n")}>
