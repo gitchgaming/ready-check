@@ -289,4 +289,23 @@ describe("the closed session", () => {
     expect(member).toMatchObject({ access: "closed", inAllowedServer: true });
     expect(stranger).toMatchObject({ access: "closed", inAllowedServer: false });
   });
+
+  it("says why it's closed to them, about themselves only", async () => {
+    const why = async (p: Person) => ((await get(site(), "/api/session", await cookieFor(p))).body as { why?: string }).why;
+    // Approved, but their guild's raiders can't sign in.
+    expect(await why(people.member)).toBe("raiders_off");
+    // A request waiting.
+    await prisma.guildMember.updateMany({ where: { personId: people.member.id }, data: { status: "PENDING" } });
+    expect(await why(people.member)).toBe("waiting");
+    // Declined, left, removed or never joined all read the same.
+    for (const status of ["DECLINED", "LEFT", "WITHDRAWN"] as const) {
+      await prisma.guildMember.updateMany({ where: { personId: people.member.id }, data: { status } });
+      expect(await why(people.member)).toBe("not_member");
+    }
+    expect(await why(people.owner)).toBeUndefined(); // the owner gets in, so there's nothing to explain
+    // In no listed server; a membership in an unlisted server's guild doesn't count.
+    await makeGuildMember(guildTwo, people.stranger);
+    directory.join(S2, people.stranger.discordId);
+    expect(await why(people.stranger)).toBe("no_server");
+  });
 });

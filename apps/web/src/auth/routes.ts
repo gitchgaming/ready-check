@@ -188,9 +188,29 @@ export function authRoutes(
     if (refusal === undefined)
       return c.json({ signedIn: true, person: acting.person, me, ...viewAs, access: "open", features: features(), ...(await runViewingAs(acting.scope, () => menuPages(c, acting))) });
     // Whether mapping a role could help them: they're in a listed server.
-    const inAllowedServer = allowedServerIds.some((id) => directory.ready(id) && directory.isMember(id, found.discordId));
-    return c.json({ signedIn: true, person: acting.person, me, ...viewAs, access: "closed", reason: refusal, inAllowedServer });
+    const servers = allowedServerIds.filter((id) => directory.ready(id) && directory.isMember(id, acting.discordId));
+    const inAllowedServer = servers.length > 0;
+    const why = refusal === "starting" ? undefined : await closedWhy(acting.person.id, servers);
+    return c.json({ signedIn: true, person: acting.person, me, ...viewAs, access: "closed", reason: refusal, inAllowedServer, ...(why ? { why } : {}) });
   });
+}
+
+/**
+ * Why the site is closed to them, about themselves only, so the page can say
+ * what to do: approved in a guild whose raiders can't sign in, a request
+ * waiting, not a member of any guild in their servers (never joined, declined,
+ * left or removed alike), or in no server that uses Ready Check.
+ */
+export type ClosedWhy = "raiders_off" | "waiting" | "not_member" | "no_server";
+async function closedWhy(personId: string, serverIds: string[]): Promise<ClosedWhy> {
+  if (serverIds.length === 0) return "no_server";
+  const rows = await prisma.guildMember.findMany({
+    where: { personId, guild: { serverId: { in: serverIds } }, status: { in: ["APPROVED", "PENDING"] } },
+    select: { status: true },
+  });
+  if (rows.some((r) => r.status === "APPROVED")) return "raiders_off";
+  if (rows.some((r) => r.status === "PENDING")) return "waiting";
+  return "not_member";
 }
 
 /** Whether the account menu offers View as: ghosts allowed, and they lead a guild in a listed server (site.viewAs). */

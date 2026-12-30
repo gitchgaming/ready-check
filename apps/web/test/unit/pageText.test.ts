@@ -31,8 +31,10 @@ describe("text.ts", () => {
     "Next: set up your guild here",
     "No guild set up yet.",
     "Ready Check isn't open yet",
-    "Ready Check is being rebuilt. Until it's back, keep calling out the way your guild does now.",
-    "Raiders: there's nothing to do here yet. Your officers will announce it in Discord when it opens.",
+    "The website isn't open to raiders yet",
+    "Your request is waiting",
+    "Join your guild first",
+    "Ready Check works through Discord",
     "Officer? Ask your guild leader to map the Officer role.",
     "Ready Check is starting up. Try again in a minute.",
     // D5, the guild setup page.

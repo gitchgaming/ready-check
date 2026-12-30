@@ -290,7 +290,7 @@ function Closed({
   }, [starting, retry]);
   return (
     <>
-      <h2 className="text-xl font-semibold">{text.closedTitle}</h2>
+      <h2 className="text-xl font-semibold">{!starting && session.why ? text.closed[session.why].title : text.closedTitle}</h2>
       {accessChanged && !starting && (
         <p className="text-zinc-300" role="status">
           {text.live.accessChanged}
@@ -307,8 +307,7 @@ function Closed({
         </div>
       ) : (
         <>
-          <p className="text-zinc-300">{text.closedRebuilding}</p>
-          <p className="text-zinc-300">{text.raiders}</p>
+          <p className="text-zinc-300">{session.why ? text.closed[session.why].body : text.closedBody}</p>
           {session.inAllowedServer && <p className="text-zinc-300">{text.officerHint}</p>}
         </>
       )}

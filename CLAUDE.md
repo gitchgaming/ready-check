@@ -136,6 +136,9 @@ Vite 8 with Tailwind 4, in the bot's own process.
   drawn by `client/src/home/Today.tsx`. `/settings` (`setup/Settings.tsx`,
   `text.settings`) is the wizard's Done rows with Edit, then the Discord
   posts card; the menu's Settings goes there.
+  Closed, `/api/session` also says `why`, about the person only
+  (`raiders_off`, `waiting`, `not_member` for never joined, declined, left or
+  removed alike, `no_server`), and the closed page words each (`text.closed`).
   `/api/session` names the menu's pages (`pages`: home, schedule, roster where
   `roster.view` passes, requests where `join.decide` does, setup, me), the
   top bar's `pill` ("Guild · Team") and the

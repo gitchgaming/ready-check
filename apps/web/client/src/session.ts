@@ -5,6 +5,8 @@ export type Person = { id: string; displayName: string };
 /** E6.1: the pages the menu offers this person, as the server works them out. */
 export type MenuPage = "home" | "schedule" | "roster" | "requests" | "setup" | "me";
 export type ClosedReason = "not_open" | "starting" | "not_allowed";
+/** Why it's closed to them (about themselves only), for the words: see the closed page in text.ts. */
+export type ClosedWhy = "raiders_off" | "waiting" | "not_member" | "no_server";
 /** The plan's switches, as the server was started with them (all off until it says). */
 export type Features = { freelancers: boolean; multipleGuilds: boolean; multipleTeams: boolean; alts: boolean; raidersOnSite: boolean };
 
@@ -26,7 +28,7 @@ export type SessionState =
   | { status: "unreachable" }
   | { status: "busy"; retryAfter: number }
   | { status: "open"; person: Person; pages: MenuPage[]; waiting: number; pill: string | null; setup: SetupNext | null; viewAs: ViewAsState }
-  | { status: "closed"; person: Person; reason: ClosedReason; inAllowedServer: boolean; viewAs: ViewAsState };
+  | { status: "closed"; person: Person; reason: ClosedReason; inAllowedServer: boolean; why?: ClosedWhy; viewAs: ViewAsState };
 
 /** Seconds from a 429's Retry-After, at least 1 and at most 5 minutes. */
 export function retryAfterSeconds(res: Response): number {
@@ -63,6 +65,7 @@ export async function fetchSession(): Promise<SessionState> {
     me?: Person;
     viewing?: Viewing | null;
     canViewAs?: boolean;
+    why?: ClosedWhy;
   };
   if (!body.signedIn || !body.person) return { status: "signedOut", ended: body.ended === true };
   if (body.access === "open") shown = { freelancers: body.features?.freelancers === true, multipleGuilds: body.features?.multipleGuilds === true, multipleTeams: body.features?.multipleTeams === true, alts: body.features?.alts === true, raidersOnSite: body.features?.raidersOnSite === true };
@@ -74,6 +77,7 @@ export async function fetchSession(): Promise<SessionState> {
     person: body.person,
     reason: body.reason ?? "not_open",
     inAllowedServer: body.inAllowedServer === true,
+    why: body.why,
   };
 }
 

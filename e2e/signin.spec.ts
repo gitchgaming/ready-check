@@ -52,7 +52,7 @@ test.describe("off the allowlist", () => {
   for (const path of ["/", "/setup"]) {
     test(`a raider sees the closed page on ${path}`, async ({ page }) => {
       await signInAs(page, "raider", path);
-      await expect(page.getByRole("heading", { name: "Ready Check isn't open yet" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Join your guild first" })).toBeVisible();
       await expect(page.getByText("Officer? Ask your guild leader to map the Officer role.")).toBeVisible();
       await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
       await expect(page.getByRole("heading", { name: "Guild setup" })).toHaveCount(0);

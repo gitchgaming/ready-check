@@ -16,7 +16,7 @@ test("a leader lets raiders sign in from Settings, and turning it off signs them
   const member = await memberPage(browser);
   try {
     await signInAsMember(member.page);
-    await expect(member.page.getByRole("heading", { name: "Ready Check isn't open yet" })).toBeVisible();
+    await expect(member.page.getByRole("heading", { name: "The website isn't open to raiders yet" })).toBeVisible();
 
     await signInAs(page, "leader", `/settings?guild=${guildIds.main}`);
     const card = page.getByRole("region", { name: "Raiders on the website" });

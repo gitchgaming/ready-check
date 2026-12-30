@@ -81,9 +81,27 @@ export const text = {
   freelancersAddTeamFirst: "The guild has no teams yet: add a team first, then pick their teams on the Roster page.",
   // The page for everyone the allowlist doesn't let in yet (D4).
   closedTitle: "Ready Check isn't open yet",
-  // Phase 2 brings commands back: change this line then, or it goes stale.
-  closedRebuilding: "Ready Check is being rebuilt. Until it's back, keep calling out the way your guild does now.",
-  raiders: "Raiders: there's nothing to do here yet. Your officers will announce it in Discord when it opens.",
+  /** When the server didn't say why. */
+  closedBody: "Ready Check works through your guild's Discord server. Use /help there to see what you can do.",
+  /** The closed page, by why it's closed to them (the server says, about themselves only). */
+  closed: {
+    raiders_off: {
+      title: "The website isn't open to raiders yet",
+      body: "Your guild hasn't opened the website to raiders. Everything you need is in Discord: /attendance to call out, and /character for your character.",
+    },
+    waiting: {
+      title: "Your request is waiting",
+      body: "An officer will look at your request to join. You'll get a message in Discord when it's decided.",
+    },
+    not_member: {
+      title: "Join your guild first",
+      body: "You're not on a guild's roster yet. In your guild's Discord server, press Ask to join on the guild's post, or use /join.",
+    },
+    no_server: {
+      title: "Ready Check works through Discord",
+      body: "Ready Check works through your guild's Discord server. Join your guild's server, then ask to join there.",
+    },
+  },
   officerHint: "Officer? Ask your guild leader to map the Officer role.",
   starting: "Ready Check is starting up. Try again in a minute.",
   busy: (seconds: number) => `Ready Check is busy. Try again in ${seconds} ${seconds === 1 ? "second" : "seconds"}.`,

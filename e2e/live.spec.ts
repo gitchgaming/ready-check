@@ -86,7 +86,7 @@ test("a Discord role the officer loses closes their page within 2 seconds", asyn
   expect((await apiGet(officer, "/api/home")).status).toBe(401);
   // Signing in again gets them only the closed page.
   await signInAs(officer, "officer", "/");
-  await expect(officer.getByRole("heading", { name: "Ready Check isn't open yet" })).toBeVisible();
+  await expect(officer.getByRole("heading", { name: "Join your guild first" })).toBeVisible();
 });
 
 /** Waits until a page has made no API request (other than its stream) for a second, then forgets what it saw. */

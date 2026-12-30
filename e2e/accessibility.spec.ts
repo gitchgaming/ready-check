@@ -96,8 +96,8 @@ const states = (guild: string): State[] => [
       await expect(page.getByRole("group", { name: /^Officer roles/ }).getByText("Saved ✓")).toBeVisible();
     },
   },
-  { name: "closed, home", who: "raider", path: "/", ready: "Ready Check isn't open yet" },
-  { name: "closed, setup", who: "raider", path: "/setup", ready: "Ready Check isn't open yet" },
+  { name: "closed, home", who: "raider", path: "/", ready: "Join your guild first" },
+  { name: "closed, setup", who: "raider", path: "/setup", ready: "Join your guild first" },
   {
     name: "starting",
     who: "leader",
