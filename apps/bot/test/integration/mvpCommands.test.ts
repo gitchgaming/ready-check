@@ -15,7 +15,7 @@ import { buttonId, buttonLabels, fakeButton, fakeChatInput, fakeClient, fakeGuil
 import { makeCharacter, makeForeverTeam, makeGuild, makeGuildMember, makeGuildRole, makePerson, makeRosterCharacter, makeTeamMember, resetForever } from "../../../../test/forever.js";
 import { FakeDirectory } from "../../../../packages/core/test/integration/access/directory.js";
 
-// The raiders' MVP commands: /callout (and the post's buttons), /character and
+// The raiders' MVP commands: /attendance (and the post's buttons), /character and
 // /help, through the router as Discord sends them.
 
 const SERVER = "111111111111111111";
@@ -146,10 +146,10 @@ describe("Call out and I'm in on the post", () => {
   });
 });
 
-describe("/callout and Future raids", () => {
+describe("/attendance and Future raids", () => {
   it("lists the coming nights in a dropdown, saves the ticked ones, and undoes them", async () => {
     const listed = await nights();
-    const picker = reply(await cmd("callout"));
+    const picker = reply(await cmd("attendance"));
     expect(said(picker)).toContain("Which nights will you miss?");
     const options = optionsOf(picker);
     expect(options.length).toBeGreaterThanOrEqual(2);
@@ -171,7 +171,7 @@ describe("/callout and Future raids", () => {
   it("unticking brings them back in; nothing ticked or unticked changes nothing", async () => {
     const listed = await nights();
     await press(`rc-att:out:${listed[1]!.id}`);
-    const picker = reply(await cmd("callout"));
+    const picker = reply(await cmd("attendance"));
     const same = await run(fakeSelect(selectId(picker), [listed[1]!.id], base(LYRA)));
     expect(said(updated(same))).toContain(CALLOUT_TEXT.nothingChanged);
     const back = await run(fakeSelect(selectId(picker), [], base(LYRA)));
@@ -181,7 +181,7 @@ describe("/callout and Future raids", () => {
 
   it("an Undo after the list changed does nothing and says so", async () => {
     const listed = await nights();
-    const picker = reply(await cmd("callout"));
+    const picker = reply(await cmd("attendance"));
     const saved = await run(fakeSelect(selectId(picker), [listed[1]!.id], base(LYRA)));
     await weeklyNight(directory, OFFICER, team.id, 5, 19, 0, ["BARROW"]); // a new Friday night joins the list
     const undo = await press(buttonId(updated(saved), CALLOUT_TEXT.undo));
@@ -190,8 +190,8 @@ describe("/callout and Future raids", () => {
   });
 
   it("says there's nothing to call out of with no nights, and points a stranger at the join post", async () => {
-    expect(said(reply(await cmd("callout")))).toBe(CALLOUT_TEXT.noNights);
-    expect(said(reply(await cmd("callout", STRANGER)))).toBe(CALLOUT_TEXT.notOnAnyTeam);
+    expect(said(reply(await cmd("attendance")))).toBe(CALLOUT_TEXT.noNights);
+    expect(said(reply(await cmd("attendance", STRANGER)))).toBe(CALLOUT_TEXT.notOnAnyTeam);
   });
 });
 

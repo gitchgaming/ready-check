@@ -65,7 +65,7 @@ export async function routeInteraction(
     }
 
     // The schedule post's Call out, I'm in, Sign up and Future raids, their
-    // answers' Undos, and /callout's dropdown. The old post's Status button
+    // answers' Undos, and /attendance's dropdown. The old post's Status button
     // (rc-att:status:) and /raidlead's officer Undo (rc-att:of:) are retired.
     if (
       (interaction.isButton() || interaction.isStringSelectMenu()) &&

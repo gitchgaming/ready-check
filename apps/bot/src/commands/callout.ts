@@ -29,7 +29,7 @@ import { askToJoinButton, directoryOf } from "./join.js";
 // I'm in and Sign up answer privately with what happened and an Undo,
 // which sets the state it names (never toggles), so a misclick is one
 // press to fix; pressing what you already are says so and offers the
-// other. Future raids and /callout open one dropdown of the coming raid
+// other. Future raids and /attendance open one dropdown of the coming raid
 // nights with the ones you're out of ticked: closing it saves, and Undo
 // puts every night back. Ids, all parsed strictly:
 //   rc-att:out:<nightId> · rc-att:in:<nightId> · rc-att:signup:<nightId> (the post)
@@ -61,7 +61,7 @@ export const CALLOUT_TEXT = {
   cancelSignUp: "Cancel sign-up",
   change: "Change",
   pickTitle: "**Which nights will you miss?**",
-  pickHelp: (zone: string) => `-# Tick any number. Times are in the guild's timezone (${zone}). You're in for everything you leave unticked.`,
+  pickHelp: (zone: string) => `-# Tick the nights you'll miss. Untick a night to be back in. Times are in the guild's timezone (${zone}).`,
   placeholder: "Pick the nights you'll miss",
   nowOut: (whens: string) => `❌ You're out for **${whens}**.`,
   nowIn: (whens: string) => `✅ You're back in for **${whens}**.`,
@@ -85,7 +85,8 @@ export const CALLOUT_TEXT = {
   and: (items: string[]) => (items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`),
 } as const;
 
-export const data = new SlashCommandBuilder().setName("callout").setDescription("Pick the raid nights you'll miss");
+// /attendance (owner, 2026-12-30; it was /callout): the same list, for going out and back in.
+export const data = new SlashCommandBuilder().setName("attendance").setDescription("Pick the raid nights you'll miss, or untick one to be back in");
 
 const NO_PINGS = { parse: [] as [] };
 const privately = { flags: MessageFlags.Ephemeral, allowedMentions: NO_PINGS } as const;
@@ -162,7 +163,7 @@ async function signUpAnswer(r: { nightId: string; startsAt: Date; signedUp: bool
     : { content: CALLOUT_TEXT.signUpCancelled(when), components: [undo] };
 }
 
-// ---------------------------------------------------------------- Future raids and /callout
+// ---------------------------------------------------------------- Future raids and /attendance
 
 /** The nights the dropdown lists: raid nights that expect people, or that they're out of, soonest first, at most 25. */
 export function listedNights(teams: MyTeam[]): { team: MyTeam; night: MyNight }[] {
@@ -295,7 +296,7 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
     await interaction.reply("content" in reply ? { ...reply, ...privately } : { ...reply, ...v2Private });
   } catch (err) {
     const said = await refusalText(err, interaction.guildId);
-    if (!said) console.error("/callout:", err);
+    if (!said) console.error("/attendance:", err);
     await interaction.reply({ ...(said ?? { content: CALLOUT_TEXT.wentWrong }), ...privately });
   }
 }

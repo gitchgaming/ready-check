@@ -528,7 +528,7 @@ describe("/trial is gone", () => {
     for (const env of [{}, { GHOSTS_ENABLED: "1", RAILWAY_ENVIRONMENT_NAME: "staging" }]) {
       expect(commandList(env).map((c) => c.data.name)).not.toContain("trial");
       expect(commandList(env).map((c) => c.data.name)).not.toContain("raidlead");
-      expect(commandList(env).map((c) => c.data.name)).toEqual(expect.arrayContaining(["join", "callout"]));
+      expect(commandList(env).map((c) => c.data.name)).toEqual(expect.arrayContaining(["join", "attendance"]));
     }
     const old = withContext(fakeButton("trial:next", { userId: RAIDER, guild: server as any }), RAIDER);
     await route(old);

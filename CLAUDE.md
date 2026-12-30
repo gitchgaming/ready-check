@@ -7,7 +7,7 @@ player's characters. The plan is the "Forever raiding: attendance and
 roster rework" doc (linked from `docs/future-features.md`). Phase 0 removed
 today's raid commands and views (C4). The bot MVP (`/mnt/project-files/discord-bot/mvp-handoff.md`,
 and the site design spec's "Discord bot" section) gives raiders five
-commands, `/join`, `/callout`, `/character`, `/site` and `/help`, and posts
+commands, `/join`, `/attendance`, `/character`, `/site` and `/help`, and posts
 the Ask to join post, each join request in the officer channel, each team's
 schedule post and DMs; officers have no commands, as their work is all on
 the site. Production keeps its last release until a new one.
@@ -162,7 +162,7 @@ Vite 8 with Tailwind 4, in the bot's own process.
   list: `/join` (`join.ts`, E3: asking to join a guild in two private steps; its
   draft lives in its custom ids, `rc-join:<action>:<guildId>:<state>`, so
   a restart never loses it; `joinPost` draws the Ask to join post with a
-  Privacy link), `/callout` (`callout.ts`: a private dropdown of the coming
+  Privacy link), `/attendance` (`callout.ts`, once `/callout`: a private dropdown of the coming
   raid nights, at most 25, saved with one Undo,
   `rc-att:pick:<scope>:<fingerprint>` and `rc-att:fundo:…`; the schedule
   post's Call out, I'm in and Sign up, `rc-att:out|in|signup:<nightId>`,

@@ -14,7 +14,7 @@ export interface Command {
 }
 
 // The first release's five commands, all for raiders (the Discord bot
-// page of the canvas): /join, /callout, /character, /site and /help.
+// page of the canvas): /join, /attendance, /character, /site and /help.
 // Officers have none: their work is on the website. /ghosts exists only on
 // staging.
 export function commandList(env: Record<string, string | undefined> = process.env): Command[] {
