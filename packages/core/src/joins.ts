@@ -1,6 +1,6 @@
 import { prisma } from "./db.js";
 import { FeatureOff, featureOn, requireFeature } from "./features.js";
-import { AccessDenied, authorize, guildStanding, holdsMappedRole, type Actor, type MemberDirectory, type Standing } from "./accessControl.js";
+import { AccessDenied, authorize, guildStanding, holdsMappedRole, mappedLevels, type Actor, type MemberDirectory, type Standing } from "./accessControl.js";
 import { withAudit, type Tx } from "./audit.js";
 import { AlreadyOnTeam, cleanReason, InvalidPlaceType, InvalidReason, InvalidRoster, MainElsewhere, NotApprovedMember, placeInTx, TeamRemoved } from "./teams.js";
 import { applyLimitInTx, freelancerLimitOf, lockFreelancerChoiceInTx, readFreelancerChoice, startFreelancerInTx, type FreelancerLimit, type FreelancerTeamsChoice } from "./freelancers.js";
@@ -474,8 +474,8 @@ export interface WaitingRequest {
   isTest: boolean;
   /** False only for the officer's own request when they aren't a guild leader (OwnRequest). */
   mayDecide: boolean;
-  /** They hold a role the guild maps (Guild Leader or Officer), so Approve starts them as a Raider. */
-  leads: boolean;
+  /** The highest role they hold that the guild maps: their badge, and Approve starts them as a Raider. */
+  lead: "GUILD_LEADER" | "OFFICER" | null;
   characters: { id: string; firstName: string; lastName: string; class: string; main: string | null; off: string | null; mainRole: SpecRole | null; offRole: SpecRole | null }[];
 }
 
@@ -505,12 +505,11 @@ export async function listJoinRequests(directory: MemberDirectory, actor: Actor,
       },
     },
     }),
-    prisma.guild.findUniqueOrThrow({ where: { id: guildId }, select: { serverId: true, roles: { select: { roleId: true } } } }),
+    prisma.guild.findUniqueOrThrow({ where: { id: guildId }, select: { serverId: true } }),
     guildStanding(directory, actor, guildId),
   ]);
   const me = actingPersonId(actor);
-  const mapped = new Set(guild.roles.map((r) => r.roleId));
-  const leads = (discordId: string) => directory.roles(guild.serverId, discordId).some((id) => mapped.has(id));
+  const levelOf = await mappedLevels(directory, guildId);
   return rows.map((r) => ({
     memberId: r.id,
     personId: r.personId,
@@ -526,7 +525,7 @@ export async function listJoinRequests(directory: MemberDirectory, actor: Actor,
         : null,
     isTest: r.person.isTest,
     mayDecide: r.personId !== me || standing === "GUILD_LEADER",
-    leads: leads(r.person.discordId),
+    lead: levelOf(r.person.discordId),
     characters: r.person.characters.map((c) => ({
       id: c.id,
       firstName: c.firstName,

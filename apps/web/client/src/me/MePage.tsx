@@ -11,7 +11,7 @@ import { editCall, getMe, type Saving, type SpecSave, type MyCharacter, type MyT
 import { text } from "../text.js";
 import { MyNightRow, toggleMine } from "../schedule/MyNights.js";
 import { ToastLine, useToast, type Toast } from "../schedule/parts.js";
-import { SavedFlash } from "../components/Saved.js";
+import { InlineProblem, SavedFlash } from "../components/Saved.js";
 import { shortDate, type PageNight } from "../schedule/api.js";
 
 // My character: the person's own characters with Main spec and Off-spec,
@@ -58,7 +58,7 @@ function Me({ control }: { control: GateControl }) {
   const onToggle = async (night: PageNight, zone: string) => {
     const done = await toggleMine(night, zone);
     await refetch();
-    if (!done) return setToast({ words: M.refusal.failed, tone: "problem" });
+    if (!done) return setToast({ words: M.refusal.failed, tone: "problem", quiet: "nights" });
     // The button is the confirmation: no Undo, "Saved ✓" by the heading (UX, 2026-12-30).
     setToast({ words: done.words, tone: "done", quiet: "nights" });
   };
@@ -133,7 +133,7 @@ function CharacterCard({
   place: string | null;
   onSaved: Saving;
   setToast: (t: Toast | undefined) => void;
-  saved: unknown;
+  saved: Toast | undefined;
 }) {
   const [mode, setMode] = useState<"view" | "specs" | "rename">("view");
   const name = `${c.firstName} ${c.lastName}`;
@@ -142,7 +142,7 @@ function CharacterCard({
   const save = async (edit: { main?: string; off?: string | null }, words: string) => {
     const sent = await editCall(c.id, edit);
     await onSaved();
-    if (sent.status !== "ok") return setToast({ words: refusalWords(sent), tone: "problem" });
+    if (sent.status !== "ok") return setToast({ words: refusalWords(sent), tone: "problem", quiet: c.id });
     setToast({ words, tone: "done", quiet: c.id });
   };
   return (
@@ -156,7 +156,7 @@ function CharacterCard({
             <h3 id={`char-${c.id}`} className={`text-[17px] font-semibold ${classText(c.class)}`}>
               {name}
             </h3>
-            <SavedFlash when={saved} />
+            <SavedFlash when={saved?.tone === "done" ? saved : undefined} />
           </span>
           <p className="text-[13px] text-muted">{[cls, c.main?.spec, place].filter(Boolean).join(" · ")}</p>
         </div>
@@ -167,6 +167,7 @@ function CharacterCard({
         <SpecRow label={M.offSpec} spec={c.off} />
       </div>
       {mode === "specs" && <SpecEditor character={c} specs={specs} onSave={save} onDone={() => setMode("view")} />}
+      <InlineProblem words={saved?.tone === "problem" ? saved.words : undefined} />
       {mode === "rename" && <Rename character={c} onCancel={() => setMode("view")} onSaved={onSaved} setToast={setToast} done={() => setMode("view")} />}
       {mode === "view" && (
         <div className="flex flex-wrap gap-2 pt-1">
@@ -292,14 +293,14 @@ function Rename({
   );
 }
 
-function TeamNights({ team, several, onToggle, saved }: { team: MyTeam; several: boolean; onToggle: (n: PageNight) => void; saved: unknown }) {
+function TeamNights({ team, several, onToggle, saved }: { team: MyTeam; several: boolean; onToggle: (n: PageNight) => void; saved: Toast | undefined }) {
   return (
     <section className="flex flex-col rounded-xl border border-line bg-surface p-4" aria-labelledby={`nights-${team.teamId}`}>
       <div className="flex items-baseline justify-between gap-3 border-b border-line pb-3">
         <h3 id={`nights-${team.teamId}`} className="text-[15px] font-semibold">
           {several ? M.nightsFor(team.teamName) : M.nights}
         </h3>
-        <SavedFlash when={saved} />
+        <SavedFlash when={saved?.tone === "done" ? saved : undefined} />
       </div>
       {team.nights.length === 0 ? (
         <p className="py-3 text-sm text-muted">{M.noNights}</p>
@@ -310,6 +311,7 @@ function TeamNights({ team, several, onToggle, saved }: { team: MyTeam; several:
           ))}
         </ul>
       )}
+      <InlineProblem words={saved?.tone === "problem" ? saved.words : undefined} />
     </section>
   );
 }

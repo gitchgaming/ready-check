@@ -20,7 +20,7 @@ const shown = (kind: Parameters<typeof groupedChannels>[1]) => groupedChannels(a
 
 describe("groupedChannels", () => {
   it("starts join requests with the channels only officers can see, in Discord's order", () => {
-    expect(shown("officer")).toEqual(["officers:officer-chat", "officers:alerts", "hidden:admins", "everyone:general", "everyone:raids", "cantPost:secret"]);
+    expect(shown("officer")).toEqual(["officers:officer-chat", "officers:alerts", "everyone:general", "everyone:raids", "hidden:admins", "cantPost:secret"]);
   });
 
   it("starts the posts with the channels everyone can see", () => {

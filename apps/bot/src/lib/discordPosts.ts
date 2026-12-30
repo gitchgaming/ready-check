@@ -50,10 +50,12 @@ async function makeSchedulePost(client: Client, post: SchedulePostToMake): Promi
   else await sent.delete().catch(() => undefined); // the channel changed meanwhile
 }
 
-async function keepJoinPost(client: Client, post: JoinPostToKeep): Promise<void> {
+async function keepJoinPost(client: Client, post: JoinPostToKeep, check: boolean): Promise<void> {
   const payload = joinPost({ id: post.guildId, name: post.guildName }, post.message ?? undefined);
   const key = JSON.stringify(payload.components.map((c) => c.toJSON()));
-  if (post.messageId && drawnJoin.get(post.guildId) === `${post.messageId}:${key}`) return;
+  const same = !!post.messageId && drawnJoin.get(post.guildId) === `${post.messageId}:${key}`;
+  // Unchanged: skipped, except on the tick, which fetches it so one deleted by hand is posted again (QA).
+  if (same && !check) return;
   const channel = await channelIn(client, post.channelId, post.serverId);
   if (!channel) return;
   if (post.messageId) {
@@ -62,7 +64,7 @@ async function keepJoinPost(client: Client, post: JoinPostToKeep): Promise<void>
       if (isUnknownMessage(err)) void forgetJoinPost(post.guildId, post.messageId!);
       return null;
     });
-    if (!message) return;
+    if (!message || same) return;
     await message.edit(payload);
     drawnJoin.set(post.guildId, `${post.messageId}:${key}`);
     return;
@@ -81,27 +83,27 @@ async function deleteRetired(client: Client): Promise<void> {
   }
 }
 
-async function sweep(client: Client, guildId?: string): Promise<void> {
+async function sweep(client: Client, guildId?: string, check = false): Promise<void> {
   await deleteRetired(client);
   const posts = await postsToKeep(guildId);
   // Join posts first, then any schedule post left above one moves below it, then schedule posts.
-  for (const post of posts.filter((p) => p.kind === "join")) await keep(client, post);
+  for (const post of posts.filter((p) => p.kind === "join")) await keep(client, post, check);
   if (await schedulePostsBelowJoin(guildId)) await deleteRetired(client);
   for (const post of await postsToKeep(guildId)) if (post.kind === "schedule") await keep(client, post);
 }
 
-async function keep(client: Client, post: SchedulePostToMake | JoinPostToKeep): Promise<void> {
+async function keep(client: Client, post: SchedulePostToMake | JoinPostToKeep, check = false): Promise<void> {
   try {
     if (post.kind === "schedule") await makeSchedulePost(client, post);
-    else await keepJoinPost(client, post);
+    else await keepJoinPost(client, post, check);
   } catch (err) {
     console.error(`Discord post (${post.kind}) failed: ${err instanceof Error ? err.name : typeof err}`);
   }
 }
 
 /** Queues a sweep after the ones before it. */
-export function queueSweep(client: Client, guildId?: string): Promise<void> {
-  queue = queue.then(() => sweep(client, guildId)).catch((err: unknown) => console.error("Discord posts sweep failed:", err instanceof Error ? err.name : typeof err));
+export function queueSweep(client: Client, guildId?: string, check = false): Promise<void> {
+  queue = queue.then(() => sweep(client, guildId, check)).catch((err: unknown) => console.error("Discord posts sweep failed:", err instanceof Error ? err.name : typeof err));
   return queue;
 }
 
@@ -124,7 +126,7 @@ export function startDiscordPosts(client: Client): () => void {
     void queueSweep(client, event.guildId);
   });
   void queueSweep(client);
-  const interval = setInterval(() => void queueSweep(client), TICK_MS);
+  const interval = setInterval(() => void queueSweep(client, undefined, true), TICK_MS);
   return () => {
     stop();
     clearInterval(interval);

@@ -170,6 +170,8 @@ export function ToastBar({ toast, onClose, inWizard = false }: { toast: Toast | 
     );
   return (
     <>
+      {/* Room below the page while a toast stays, so it never covers the end of the page. */}
+      <div aria-hidden="true" className={`h-20 shrink-0 ${inWizard ? "sm:hidden" : "lg:h-14"}`} />
       <div
         {...hold}
         className={`fixed inset-x-3 z-30 mx-auto flex items-center gap-2 rounded-xl border border-line-strong bg-surface px-4 py-2 shadow-xl ${

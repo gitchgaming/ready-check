@@ -1,0 +1,54 @@
+import { text } from "../text.js";
+
+/**
+ * A person's rank badge (UX's "Rank badges", locked by the owner 2026-12-30):
+ * Guild Leader (gold crown), Officer (slate pip), Raider (fuchsia chevrons)
+ * and Trial (teal sprout, dashed edge, so it never reads as Healers' green).
+ * Leaders and officers count as Raiders: their badge replaces Raider's.
+ */
+export type Rank = "GUILD_LEADER" | "OFFICER" | "RAIDER" | "TRIAL";
+
+const RANK_PATH: Record<Rank, string> = {
+  GUILD_LEADER: "M3 7l4 4 5-6 5 6 4-4-2 11H5z",
+  OFFICER: "M12 3l2.4 6.6L21 12l-6.6 2.4L12 21l-2.4-6.6L3 12l6.6-2.4z",
+  RAIDER: "M6 12.5l6-4.5 6 4.5M6 18l6-4.5 6 4.5",
+  TRIAL: "M12 21v-8M12 13c0-4 3-6.5 7-6.5 0 4-3 6.5-7 6.5zM12 15c0-3.2-2.4-5.2-5.6-5.2 0 3.2 2.4 5.2 5.6 5.2z",
+};
+
+export const RANK_STYLE: Record<Rank, { box: string; words: string }> = {
+  GUILD_LEADER: { box: "border border-[#854d0e] bg-[#2e2306] text-[#fde047]", words: "text-[#fde047]" },
+  OFFICER: { box: "border border-[#475569] bg-[#1e2530] text-[#cbd5e1]", words: "text-[#cbd5e1]" },
+  RAIDER: { box: "border border-[#86198f] bg-[#34103a] text-[#f0abfc]", words: "text-[#f0abfc]" },
+  TRIAL: { box: "border border-dashed border-[#115e59] bg-[#0b2b29] text-[#5eead4]", words: "text-[#5eead4]" },
+};
+
+/** The badge a team place shows: a leader's or officer's replaces Raider's (a Trial stays a Trial). */
+export const rankOf = (type: "RAIDER" | "TRIAL", lead: "GUILD_LEADER" | "OFFICER" | null | undefined): Rank => (type === "RAIDER" && lead ? lead : type);
+
+/** The rank's icon alone, decorative, in the colour around it. */
+export function RankGlyph({ rank, size }: { rank: Rank; size: number }) {
+  return (
+    <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0">
+      <path d={RANK_PATH[rank]} />
+    </svg>
+  );
+}
+
+/** The 22 px tile for the roster's Raiders and Trials tiles, as RoleIcon is for Tanks, Healers and Damage. */
+export function RankIcon({ rank }: { rank: Rank }) {
+  return (
+    <span aria-hidden="true" className={`inline-flex size-[22px] items-center justify-center rounded-md ${RANK_STYLE[rank].box}`}>
+      <RankGlyph rank={rank} size={13} />
+    </span>
+  );
+}
+
+/** The rank pill: roster rows and the player page. The word is read; the icon isn't. */
+export function RankPill({ rank }: { rank: Rank }) {
+  return (
+    <span className={`inline-flex h-6 shrink-0 items-center gap-[5px] rounded-full pr-[9px] pl-1.5 text-xs font-medium whitespace-nowrap ${RANK_STYLE[rank].box}`}>
+      <RankGlyph rank={rank} size={14} />
+      {text.rank[rank]}
+    </span>
+  );
+}

@@ -39,3 +39,13 @@ export function useAutoClose(toast: unknown, onClose: () => void, ms = 8000) {
     onBlur: () => setHeld(false),
   };
 }
+
+/** A change that failed, said under its control rather than in a toast (UX, 2026-12-30). */
+export function InlineProblem({ words }: { words: string | undefined }) {
+  if (!words) return null;
+  return (
+    <p role="alert" className="text-sm text-red-300">
+      {words}
+    </p>
+  );
+}

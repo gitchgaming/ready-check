@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { DateTime } from "luxon";
 import { FeatureOff, featureOn } from "./features.js";
 import { prisma } from "./db.js";
-import { authorize, checkAccess, guildStanding, STANDINGS, type Actor, type MemberDirectory } from "./accessControl.js";
+import { authorize, checkAccess, guildStanding, mappedLevels, STANDINGS, type Actor, type MemberDirectory } from "./accessControl.js";
 import { withAudit, type AuditEntry, type Tx } from "./audit.js";
 import { cleanGuildName, cleanParagraph, guildNameKey } from "./guilds.js";
 import { lockPersonCharacters, releaseNamesInGuild } from "./characters.js";
@@ -528,6 +528,8 @@ export interface RosterEntry {
   /** Their Discord display name: officers only (roster.manage); null for everyone else, who sees character names only. */
   displayName: string | null;
   type: TeamMemberType;
+  /** A Guild Leader or Officer by the guild's mapped roles (their badge replaces Raider's; they count as their place does). */
+  lead: "GUILD_LEADER" | "OFFICER" | null;
   /** True for a guild Freelancer listed here without a place on this team. */
   freelancer: boolean;
   /** When this place (or the guild Freelancer place) started (E6.1: a Trial's week). */
@@ -573,7 +575,7 @@ export async function getRoster(directory: MemberDirectory, actor: Actor, teamId
     where: { teamId: id, endedAt: null },
     orderBy: [{ addedAt: "asc" }, { id: "asc" }],
     include: {
-      person: { select: { displayName: true } },
+      person: { select: { displayName: true, discordId: true } },
       characters: { where: { endedAt: null }, include: { character: { include: { specs: true } } } },
     },
   });
@@ -585,6 +587,7 @@ export async function getRoster(directory: MemberDirectory, actor: Actor, teamId
       person: {
         select: {
           displayName: true,
+          discordId: true,
           characters: {
             where: { removedAt: null, claims: { some: { guildId: team.guildId } } },
             orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -618,6 +621,7 @@ export async function getRoster(directory: MemberDirectory, actor: Actor, teamId
   places.sort((a, b) => typeOrder[a.type] - typeOrder[b.type] || mainName(a).localeCompare(mainName(b), "en") || a.id.localeCompare(b.id));
   const guild = await prisma.guild.findUniqueOrThrow({ where: { id: team.guildId }, select: { timezone: true } });
   const endOfToday = DateTime.now().setZone(guild.timezone).endOf("day").toJSDate();
+  const levelOf = await mappedLevels(directory, team.guildId);
   const placed: RosterEntry[] = places.map((p) => ({
     teamMemberId: p.id,
     guildFreelancerId: freelancerOf.get(p.personId) ?? null,
@@ -625,6 +629,7 @@ export async function getRoster(directory: MemberDirectory, actor: Actor, teamId
     personId: p.personId,
     displayName: officer ? p.person.displayName : null,
     type: p.type,
+    lead: levelOf(p.person.discordId),
     freelancer: false,
     addedAt: p.addedAt,
     reviewBy: officer ? p.reviewBy : null,
@@ -649,6 +654,7 @@ export async function getRoster(directory: MemberDirectory, actor: Actor, teamId
       personId: f.personId,
       displayName: officer ? f.person.displayName : null,
       type: "FREE_LANCER",
+      lead: levelOf(f.person.discordId),
       freelancer: true,
       addedAt: f.addedAt,
       reviewBy: null,

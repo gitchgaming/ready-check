@@ -117,6 +117,21 @@ describe("teams", () => {
     expect((results.find((r) => r.status === "rejected") as PromiseRejectedResult).reason).toBeInstanceOf(TeamNameTaken);
   });
 
+  // The rank badges: Guild Leader over Officer, from the guild's mapped roles only (owner, 2026-12-30).
+  it("rosters name who holds a mapped role", async () => {
+    const team = await createTeam(directory, as(officer), { guildId: guild.id, name: "Main Raid" });
+    const ch = await character(raider);
+    await addToTeam(directory, as(officer), { teamId: team.id, personId: raider.id, type: "RAIDER", characterIds: [ch.id], mainId: ch.id });
+    const lead = async () => (await getRoster(directory, as(officer), team.id))[0]!.lead;
+    expect(await lead()).toBeNull();
+    directory.join(SERVER, raider.discordId, ["999"]);
+    expect(await lead()).toBeNull();
+    directory.join(SERVER, raider.discordId, [OFFICER_ROLE]);
+    expect(await lead()).toBe("OFFICER");
+    directory.join(SERVER, raider.discordId, [OFFICER_ROLE, LEADER_ROLE]);
+    expect(await lead()).toBe("GUILD_LEADER");
+  });
+
   it("are removed softly, ending places, and restored with them", async () => {
     const team = await createTeam(directory, as(officer), { guildId: guild.id, name: "Main Raid" });
     const ch = await character(raider);

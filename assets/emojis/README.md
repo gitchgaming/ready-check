@@ -56,3 +56,8 @@ A raider's own status, on "You're in" / "You're out" lines and confirmations:
 edge `#A12D2F`), at about 65% with padding like the role markers, so they sit
 no bigger than the role icons beside them. Fallbacks: ✅ ❌ (select options and
 autocomplete keep these, since they can't show custom emojis at this size).
+
+The schedule post's own buttons: `mark_signup` (a white plus on the status
+green `#3BA55C`, edge `#2D7D46`), on Sign up, and `mark_help` (a white "?" on
+Discord blurple `#5865F2`, edge `#3C45A5`), on How it works. Fallbacks: ➕ ❔.
+Their sources are `assets/icon-src/mark_signup.svg` and `mark_help.svg`.

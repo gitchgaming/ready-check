@@ -709,6 +709,16 @@ Vite 8 with Tailwind 4, in the bot's own process.
   (`schedulePostsBelowJoin` reposts a schedule post left above it). Coming
   up shows each raid night's "N of M in". Its site links show only while
   raiders can sign in.
+- **Rank badges** (owner, 2026-12-30; `components/RankBadge.tsx`, words in
+  `text.rank`): Guild Leader (gold crown), Officer (slate pip), Raider
+  (fuchsia chevrons), Trial (teal sprout, dashed edge so it never reads as
+  Healers' green), on roster rows, the player page, join requests and
+  Approve's Place chips; never on Night or Home. Leader and officer come only
+  from the guild's mapped roles (core's `mappedLevels`, Guild Leader over
+  Officer; `RosterEntry.lead`, `PlayerPage.lead`, `WaitingRequest.lead`),
+  replace the Raider pill, count as Raiders and have no tiles or filters.
+  Someone holding a mapped role starts as a Raider on Approve (both doors)
+  and on auto-approve; asking again keeps `confirmedAsOfficerAt`.
 - **Forget me** happens only on request (`Person.forgottenAt`), never on a
   timer.
 - **Ghost test raiders** (C6, core's `ghosts.ts`) are staging-only test

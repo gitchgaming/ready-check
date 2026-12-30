@@ -16,10 +16,7 @@ export const sizeTile = (size: number) => TILE[size] ?? "bg-zinc-700";
 
 export function RaidTile({ raid, small = false }: { raid: Pick<PageRaid, "instance" | "size">; small?: boolean }) {
   return (
-    <span
-      aria-hidden="true"
-      className={`inline-flex shrink-0 items-center justify-center rounded-md font-semibold text-white ${sizeTile(raid.size)} ${small ? "size-7 text-xs" : "size-10 text-sm"}`}
-    >
+    <span aria-hidden="true" className={`inline-flex shrink-0 items-center justify-center rounded-md font-semibold text-white ${sizeTile(raid.size)} ${small ? "size-7 text-xs" : "size-10 text-sm"}`}>
       {raid.size}
     </span>
   );
@@ -60,6 +57,8 @@ export function useToast(): [Toast | undefined, (t: Toast | undefined) => void] 
 export function ToastLine({ toast, onClose }: { toast: Toast | undefined; onClose: () => void }) {
   const hold = useAutoClose(toast && !toast.quiet ? toast : undefined, onClose);
   if (!toast) return null;
+  // A quiet problem is said under its control (InlineProblem), which is the alert.
+  if (toast.quiet && toast.tone === "problem") return null;
   if (toast.quiet)
     return (
       <p role="status" className="sr-only">
@@ -67,20 +66,24 @@ export function ToastLine({ toast, onClose }: { toast: Toast | undefined; onClos
       </p>
     );
   return (
-    <div
-      {...hold}
-      role={toast.tone === "problem" ? "alert" : "status"}
-      className={`fixed inset-x-4 bottom-20 z-30 mx-auto flex max-w-md items-center justify-between gap-3 rounded-xl border p-3 shadow-xl lg:bottom-6 ${toast.tone === "problem" ? "border-red-500 bg-zinc-900" : "border-line-strong bg-zinc-900"}`}
-    >
-      <span className="grow">{toast.words}</span>
-      {toast.undo && (
-        <button type="button" onClick={toast.undo} className="min-h-11 rounded-md px-3 font-semibold text-indigo-200 hover:bg-zinc-800">
-          {S.undo}
+    <>
+      {/* Room below the page while a toast stays, so it never covers the end of the page (UX: night-cancel-390). */}
+      <div aria-hidden="true" className="h-20 shrink-0 lg:h-14" />
+      <div
+        {...hold}
+        role={toast.tone === "problem" ? "alert" : "status"}
+        className={`fixed inset-x-4 bottom-20 z-30 mx-auto flex max-w-md items-center justify-between gap-3 rounded-xl border p-3 shadow-xl lg:bottom-6 ${toast.tone === "problem" ? "border-red-500 bg-zinc-900" : "border-line-strong bg-zinc-900"}`}
+      >
+        <span className="grow">{toast.words}</span>
+        {toast.undo && (
+          <button type="button" onClick={toast.undo} className="min-h-11 rounded-md px-3 font-semibold text-indigo-200 hover:bg-zinc-800">
+            {S.undo}
+          </button>
+        )}
+        <button type="button" onClick={onClose} className="min-h-11 rounded-md px-3 text-indigo-200 hover:bg-zinc-800">
+          {S.close}
         </button>
-      )}
-      <button type="button" onClick={onClose} className="min-h-11 rounded-md px-3 text-indigo-200 hover:bg-zinc-800">
-        {S.close}
-      </button>
-    </div>
+      </div>
+    </>
   );
 }

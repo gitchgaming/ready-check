@@ -10,8 +10,8 @@ import { siteFeatures, type HomeToday, type HomeWarning, type Person } from "../
 import { text } from "../text.js";
 import { dayOf, fromNow, type PageNight } from "../schedule/api.js";
 import { MyNightRow, toggleMine } from "../schedule/MyNights.js";
-import { RaidTile, Range, Tag, ToastLine, raidTitle, useToast } from "../schedule/parts.js";
-import { SavedFlash } from "../components/Saved.js";
+import { RaidTile, Range, Tag, ToastLine, raidTitle, useToast, type Toast } from "../schedule/parts.js";
+import { InlineProblem, SavedFlash } from "../components/Saved.js";
 import type { WizardStep } from "../router.js";
 
 // Home (the spec's Home): the greeting with the guild and team, the Next
@@ -46,7 +46,7 @@ export function Today({ person, today }: { person: Person; today: HomeToday }) {
   const onToggle = async (night: PageNight) => {
     const done = await toggleMine(night, zone);
     await refetch();
-    if (!done) return setToast({ words: text.me.refusal.failed, tone: "problem" });
+    if (!done) return setToast({ words: text.me.refusal.failed, tone: "problem", quiet: "next" });
     // The button is the confirmation: no Undo, "Saved ✓" on the card (UX, 2026-12-30).
     setToast({ words: done.words, tone: "done", quiet: "next" });
   };
@@ -81,7 +81,7 @@ export function Today({ person, today }: { person: Person; today: HomeToday }) {
   );
 }
 
-function NextNight({ today, onToggle, saved }: { today: HomeToday; onToggle: (night: PageNight) => void; saved?: unknown }) {
+function NextNight({ today, onToggle, saved }: { today: HomeToday; onToggle: (night: PageNight) => void; saved?: Toast | undefined }) {
   const id = useId();
   const night = today.next;
   const zone = today.timezone;
@@ -114,7 +114,7 @@ function NextNight({ today, onToggle, saved }: { today: HomeToday; onToggle: (ni
           {off && <Tag tone="off">{text.schedule.offNightTag}</Tag>}
           {night.cancelled && <Tag tone="warn">{text.schedule.cancelledTag}</Tag>}
           <span className="ml-auto">
-            <SavedFlash when={saved} />
+            <SavedFlash when={saved?.tone === "done" ? saved : undefined} />
           </span>
         </p>
         <h3 id={`${id}-h`} className="text-xl font-bold">
@@ -155,6 +155,7 @@ function NextNight({ today, onToggle, saved }: { today: HomeToday; onToggle: (ni
           </button>
         )}
       </div>
+      <InlineProblem words={saved?.tone === "problem" ? saved.words : undefined} />
     </section>
   );
 }

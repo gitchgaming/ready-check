@@ -191,9 +191,14 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
                 {off ? N.editOffNight : N.changeDay}
               </button>
             )}
-            {nightItems.length > 0 && <Menu label={S.nightMenu(title)} items={nightItems} />}
+            {nightItems.length > 0 && (
+              <span className="max-sm:hidden">
+                <Menu label={S.nightMenu(title)} items={nightItems} />
+              </span>
+            )}
           </>
         }
+        titleAction={nightItems.length > 0 && <Menu label={S.nightMenu(title)} items={nightItems} />}
       />
 
       <div className="grid gap-5 lg:grid-cols-12 lg:items-start">

@@ -91,7 +91,7 @@ describe("the schedule post", () => {
     expect(drawn).toContain("**4 of 4 in** · 0 called out");
     expect(drawn).toContain("-# **COMING UP**\n**<t:");
     // Each coming raid night's attendance comes first, counted as Next up's (owner, 2026-12-30).
-    expect(drawn).toMatch(/-# \*\*4 of 4 in\*\* · Ends <t:\d+:t> · Hyjal Summit/);
+    expect(drawn).toMatch(/-# \*\*4 of 4 in\*\* · Hyjal Summit/);
     expect(here.sent.at(-1)!.payloads[0]).toMatchObject({ allowedMentions: { parse: [] } });
     const saved = await prisma.team.findUniqueOrThrow({ where: { id: team.id } });
     expect([saved.channelId, saved.messageId]).toEqual([here.id, here.sent.at(-1)!.id]);
@@ -108,7 +108,7 @@ describe("the schedule post", () => {
     await prisma.callOut.create({ data: { guildId: guild.id, teamId: team.id, raidNightId: later.id, teamMemberId: place.id, personId: place.personId } });
     await post();
     expect(text(here)).toContain("**4 of 4 in** · 0 called out");
-    expect(text(here)).toMatch(/-# \*\*3 of 4 in\*\* · Ends <t:\d+:t> · Hyjal Summit/);
+    expect(text(here)).toMatch(/-# \*\*3 of 4 in\*\* · Hyjal Summit/);
   });
 
   it("says when a night has no raids, so nobody is expected, and when one is cancelled", async () => {
@@ -174,7 +174,7 @@ describe("the schedule post", () => {
     expect(drawn).toContain("Onyxia's Lair 1 (40) · Onyxia's Lair 2 (40) · Hyjal Summit (20)");
     expect(drawn).toContain("**40 of 40 in**");
     expect(drawn).toContain("Onyxia's Lair ×2 · Hyjal Summit");
-    expect(drawn.match(/^-# \*\*40 of 40 in\*\* · Ends /gm)).toHaveLength(4);
+    expect(drawn.match(/^-# \*\*40 of 40 in\*\* · /gm)).toHaveLength(4);
   });
 
   it("forgets a post deleted by hand, so redraws stop (the sweep posts it again)", async () => {
@@ -182,6 +182,18 @@ describe("the schedule post", () => {
     here.sent[0]!.deleted = true;
     stop = startSchedulePosts(client, 0);
     await mondayAndWednesday();
+    await schedulePostsIdle();
+    await vi.waitFor(async () => expect((await prisma.team.findUniqueOrThrow({ where: { id: team.id } })).messageId).toBeNull());
+  });
+
+  // QA: an unchanged post is never edited, so only the tick's fetch notices it's gone.
+  it("notices on the tick that an unchanged post was deleted by hand", async () => {
+    await post();
+    stop = startSchedulePosts(client, 0);
+    await schedulePostsIdle();
+    stop();
+    here.sent[0]!.deleted = true;
+    stop = startSchedulePosts(client, 0); // starting runs a tick
     await schedulePostsIdle();
     await vi.waitFor(async () => expect((await prisma.team.findUniqueOrThrow({ where: { id: team.id } })).messageId).toBeNull());
   });

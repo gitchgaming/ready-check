@@ -153,7 +153,8 @@ function nightLines(n: PostNight, tz: string, titles = true, team = 0): string {
   if (n.cancelled) return `~~**${raidTime(n.startsAt)}**~~\n-# ${POST_TEXT.cancelled}`;
   // A raid night's attendance first, counted as Next up's (owner, 2026-12-30): "48 of 50 in".
   const count = n.kind === "MANDATORY" && team > 0 && nightExpectsPeople(n) ? [POST_TEXT.inOf(team - n.outIds.length, team)] : [];
-  const second = [...count, POST_TEXT.ends(discordTime(n.endsAt, "t")), escapeName(raidsShort(n.raids, titles))];
+  // No end time: the start is on the line above and the end on Open the night, so this fits two lines on a phone (UX).
+  const second = [...count, escapeName(raidsShort(n.raids, titles))];
   if (n.movedFrom) second.push(POST_TEXT.movedFrom(weekday(n.movedFrom, tz)));
   if (n.kind === "OFF_NIGHT") second.push(POST_TEXT.signedUp(n.signedUp));
   return `**${raidTime(n.startsAt)}**\n-# ${second.join(" · ")}`;
@@ -296,6 +297,8 @@ export async function postFor(teamId: string): Promise<{ state: SchedulePostStat
 const timers = new Map<string, NodeJS.Timeout>();
 const running = new Map<string, Promise<void>>();
 const drawn = new Map<string, string>();
+/** Teams whose post the next redraw fetches even when unchanged, so one deleted by hand is noticed and posted again (the tick, QA). */
+const checkDue = new Set<string>();
 /** Lookups of which teams a change touches, still running (tests wait for them). */
 const looking = new Set<Promise<unknown>>();
 const track = <T>(p: Promise<T>): Promise<T> => {
@@ -315,7 +318,8 @@ async function redraw(client: Client, teamId: string): Promise<void> {
   const { state, payload } = drawnNow;
   if (!state.channelId || !state.messageId) return;
   const key = `${state.messageId}:${payloadKey(payload)}`;
-  if (drawn.get(teamId) === key) return;
+  const check = checkDue.delete(teamId);
+  if (drawn.get(teamId) === key && !check) return;
   const channel = (await client.channels.fetch(state.channelId).catch(() => null)) as unknown as Editable | null;
   // The channel must be in the team's own guild's server, as when it was posted.
   if (!channel || !("messages" in channel) || channel.guildId !== state.serverId) return;
@@ -324,7 +328,7 @@ async function redraw(client: Client, teamId: string): Promise<void> {
     if (err && typeof err === "object" && "code" in err && err.code === 10008) void forgetSchedulePost(teamId, state.messageId!);
     return null;
   });
-  if (!message) return;
+  if (!message || drawn.get(teamId) === key) return;
   try {
     await message.edit(payload);
   } catch (err) {
@@ -387,6 +391,7 @@ export function resetSchedulePosts(): void {
   timers.clear();
   running.clear();
   drawn.clear();
+  checkDue.clear();
 }
 
 /** Remembers what a fresh post holds, so the first redraw doesn't edit it for nothing. */
@@ -400,7 +405,11 @@ export function startSchedulePosts(client: Client, delay = REDRAW_MS): () => voi
     if (event.kind !== "record" || !event.guildId) return;
     return track(postedTeams(event.guildId).then((ids) => ids.forEach((id) => queueRedraw(client, id, delay))));
   });
-  const tick = () => track(postedTeams()).then((ids) => ids.forEach((id) => queueRedraw(client, id, delay)), (err) => console.error("Schedule post tick failed:", err));
+  const tick = () =>
+    track(postedTeams()).then(
+      (ids) => ids.forEach((id) => (checkDue.add(id), queueRedraw(client, id, delay))),
+      (err) => console.error("Schedule post tick failed:", err),
+    );
   void tick();
   const interval = setInterval(tick, TICK_MS);
   return () => {

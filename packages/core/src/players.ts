@@ -1,5 +1,5 @@
 import { prisma } from "./db.js";
-import { authorize, checkAccess, type Actor, type MemberDirectory } from "./accessControl.js";
+import { authorize, checkAccess, mappedLevels, type Actor, type MemberDirectory } from "./accessControl.js";
 import { cleanParagraph } from "./guilds.js";
 import { audited, NothingToChange } from "./teams.js";
 import { comingNightsFor, type PageNight } from "./schedulePage.js";
@@ -35,6 +35,8 @@ export interface PlayerPage {
   teamMemberId: string;
   version: number;
   type: TeamMemberType;
+  /** A Guild Leader or Officer by the guild's mapped roles: their badge replaces Raider's. */
+  lead: "GUILD_LEADER" | "OFFICER" | null;
   ended: boolean;
   addedAt: Date;
   reviewBy: Date | null;
@@ -89,6 +91,7 @@ export async function playerPage(directory: MemberDirectory, actor: Actor, teamM
     teamMemberId: place.id,
     version: place.version,
     type: place.type,
+    lead: (await mappedLevels(directory, guildId))(place.person.discordId),
     ended: place.endedAt !== null,
     addedAt: place.addedAt,
     reviewBy: place.reviewBy,

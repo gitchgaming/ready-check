@@ -1,4 +1,5 @@
 import { classText } from "../components/classColors.js";
+import { RankPill, rankOf } from "../components/RankBadge.js";
 import { AttendanceCard } from "../components/AttendanceCard.js";
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useSearch } from "@tanstack/react-router";
@@ -102,7 +103,10 @@ function Loaded({ data, back }: { data: PlayerData; back: ReactNode }) {
         titleClass={classText(data.character?.class)}
         intro={
           <>
-            {c?.main && <p>{text.me.roleSpec(R.className[c.class as keyof typeof R.className], c.main.spec)}</p>}
+            <p className="flex flex-wrap items-center gap-2">
+              <RankPill rank={rankOf(data.type === "TRIAL" ? "TRIAL" : "RAIDER", data.lead)} />
+              {c?.main && <span>{text.me.roleSpec(R.className[c.class as keyof typeof R.className], c.main.spec)}</span>}
+            </p>
             <UpdatedJustNow guildId={data.guild.id} />
           </>
         }

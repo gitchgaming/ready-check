@@ -27,6 +27,8 @@ export type RosterPlace = {
   /** The listed row's version, which Manage's buttons carry (feature 4). */
   version: number;
   personId: string;
+  /** A Guild Leader or Officer by the guild's mapped roles: their badge replaces Raider's. */
+  lead: "GUILD_LEADER" | "OFFICER" | null;
   /** Their Discord name: officers only (null for raiders, who see character names). */
   displayName: string | null;
   type: PlaceType;
@@ -161,6 +163,7 @@ export type PlayerData = {
   teamMemberId: string;
   version: number;
   type: "RAIDER" | "TRIAL" | "FREE_LANCER";
+  lead: "GUILD_LEADER" | "OFFICER" | null;
   ended: boolean;
   addedAt: string;
   reviewBy: string | null;

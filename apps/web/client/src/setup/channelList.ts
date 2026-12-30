@@ -12,7 +12,7 @@ export type ChannelKind = "officer" | "schedule" | "join";
 export type ChannelGroup = "officers" | "hidden" | "everyone" | "cantPost";
 
 const ORDER: Record<ChannelKind, ChannelGroup[]> = {
-  officer: ["officers", "hidden", "everyone", "cantPost"],
+  officer: ["officers", "everyone", "hidden", "cantPost"],
   schedule: ["everyone", "hidden", "officers", "cantPost"],
   join: ["everyone", "hidden", "officers", "cantPost"],
 };

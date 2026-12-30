@@ -18,7 +18,7 @@ import { prisma } from "@ready-check/core/db.js";
 import { AccessDenied, type Actor } from "@ready-check/core/accessControl.js";
 import { attendanceRefusal, myAttendance, setAttendance, setSignUp, type MyNight, type MyTeam } from "@ready-check/core/callOuts.js";
 import { raidNames } from "@ready-check/core/raidInstances.js";
-import { raidTime } from "@ready-check/core/time.js";
+import { raidTime, zoneGenericName } from "@ready-check/core/time.js";
 import { personFor } from "../lib/people.js";
 import { raidsShort } from "../lib/schedulePosts.js";
 import { nightLabel } from "../lib/serverTeams.js";
@@ -61,7 +61,7 @@ export const CALLOUT_TEXT = {
   cancelSignUp: "Cancel sign-up",
   change: "Change",
   pickTitle: "**Which nights will you miss?**",
-  pickHelp: (zone: string) => `-# Tick the nights you'll miss. Untick a night to be back in. Times are in the guild's timezone (${zone}).`,
+  pickHelp: (zone: string) => `-# Tick the nights you'll miss, untick to come back. Times are in ${zone}.`,
   placeholder: "Pick the nights you'll miss",
   nowOut: (whens: string) => `❌ You're out for **${whens}**.`,
   nowIn: (whens: string) => `✅ You're back in for **${whens}**.`,
@@ -194,7 +194,7 @@ async function pickerReply(interaction: Interaction, scope: string): Promise<Sai
   const listed = listedNights(teams);
   if (listed.length === 0) return { content: CALLOUT_TEXT.noNights };
   const several = teams.length > 1;
-  const zone = nightLabel(listed[0]!.night.startsAt, listed[0]!.team.timezone).split(" ").pop()!;
+  const zone = zoneGenericName(listed[0]!.team.timezone);
   const menu = new StringSelectMenuBuilder()
     .setCustomId(`${ATT_PREFIX}pick:${scope}:${fingerprint(listed.map((l) => l.night.id))}`)
     .setPlaceholder(CALLOUT_TEXT.placeholder)

@@ -232,6 +232,8 @@ export const text = {
     starting: "Ready Check is starting up. Try again in a minute.",
     unreachable: "Couldn't reach Ready Check. Try again.",
   },
+  /** The rank badges' words (UX's "Rank badges"). */
+  rank: { GUILD_LEADER: "Guild Leader", OFFICER: "Officer", RAIDER: "Raider", TRIAL: "Trial" },
   // Feature 4, slice 1: Add, Take off, Make and Remove a Freelancer, and Undo, on the roster page.
   manage: {
     manage: "Manage",
@@ -479,7 +481,7 @@ export const text = {
       clear: "Clear the channel: don't post it",
       groups: {
         officers: "Only officers can see",
-        hidden: "Hidden from @everyone",
+        hidden: "Private: officer roles can't see it",
         everyone: "Everyone can see",
         cantPost: "Ready Check can't post here",
       },
@@ -539,6 +541,8 @@ export const text = {
       nextJoin: "Raiders ask to join with the button in your join post. Settings shows its channel and can post it again.",
       nextWeekly: "Add or change raid nights, their times and lengths, and raids any time on the Schedule page's Weekly tab.",
     },
+    /** Settings' Edit of a step that saves each pick at once: nothing to cancel. */
+    editDone: "Done",
     cancel: "Cancel",
     save: "Save",
     stepsLabel: "Setup steps",

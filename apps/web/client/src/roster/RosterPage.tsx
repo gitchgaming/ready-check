@@ -9,6 +9,7 @@ import { fetchHome, siteFeatures, type ApiResult, type Person } from "../session
 import { text } from "../text.js";
 import { getRoster, getTeams, type RosterData, type RosterPlace, type TeamsData } from "./api.js";
 import { ROLE_STYLE, RoleBadge, RoleIcon, type SpecRole } from "../components/RoleBadge.js";
+import { RANK_STYLE, RankIcon, RankPill, rankOf, type Rank } from "../components/RankBadge.js";
 import { PageHeader } from "../components/PageHeader.js";
 import { getRequests } from "../requests/api.js";
 import { NoTeamFreelancers } from "./NoTeamFreelancers.js";
@@ -172,6 +173,7 @@ function TeamGone({ guildId, firstTeamId }: { guildId: string; firstTeamId: stri
 type Tile = "everyone" | "raiders" | "trials" | "tanks" | "healers" | "damage";
 const TILES: Tile[] = ["everyone", "raiders", "trials", "tanks", "healers", "damage"];
 const TILE_ROLE: Partial<Record<Tile, SpecRole>> = { tanks: "TANK", healers: "HEALER", damage: "DAMAGE" };
+const TILE_RANK: Partial<Record<Tile, Rank>> = { raiders: "RAIDER", trials: "TRIAL" };
 const ROLES: SpecRole[] = ["TANK", "HEALER", "DAMAGE"];
 const roleOf = (p: RosterPlace): SpecRole => mainOf(p)?.mainRole ?? "DAMAGE";
 const TILE_TEST: Record<Tile, (p: RosterPlace) => boolean> = {
@@ -233,10 +235,15 @@ function TeamRoster({ guildId, guildName, teamId, control, picker }: { guildId: 
               className={`relative flex min-h-16 flex-col items-start justify-center rounded-xl border px-3 py-2 text-left ${on ? "border-indigo-400 bg-indigo-950" : "border-line bg-surface hover:bg-zinc-900"}`}
             >
               <span className="text-2xl leading-tight font-semibold">{n}</span>{" "}
-              <span className={`text-[13px] ${TILE_ROLE[t] ? ROLE_STYLE[TILE_ROLE[t]].words : "text-muted"}`}>{T.tiles[t]}</span>
+              <span className={`text-[13px] ${TILE_ROLE[t] ? ROLE_STYLE[TILE_ROLE[t]].words : TILE_RANK[t] ? RANK_STYLE[TILE_RANK[t]].words : "text-muted"}`}>{T.tiles[t]}</span>
               {TILE_ROLE[t] && (
                 <span className="absolute top-2.5 right-2.5">
                   <RoleIcon role={TILE_ROLE[t]} />
+                </span>
+              )}
+              {TILE_RANK[t] && (
+                <span className="absolute top-2.5 right-2.5">
+                  <RankIcon rank={TILE_RANK[t]} />
                 </span>
               )}
             </button>
@@ -332,23 +339,23 @@ function RosterRow({ place, canManage, sharedFirstNames }: { place: RosterPlace;
             {`${text.night.role[roleOf(place)]}${off && off !== roleOf(place) ? ` · OS ${text.night.role[off]}` : ""}`}
           </span>
         </span>
-        <span className="truncate text-sm text-muted lg:w-48 lg:shrink-0">
-          <span className="lg:hidden">{[main ? T.className[main.class] : T.noCharacter, main?.main, text.manage.place[place.type as "RAIDER" | "TRIAL"]].filter(Boolean).join(" · ")}</span>
-          <span className="hidden lg:inline">{[main ? T.className[main.class] : T.noCharacter, main?.main].filter(Boolean).join(" · ")}</span>
+        <span className="truncate text-sm text-muted lg:w-48 lg:shrink-0">{[main ? T.className[main.class] : T.noCharacter, main?.main].filter(Boolean).join(" · ")}</span>
+        {/* The rank pill, with a Trial's review chip beside it on phones (the third line) and under it from 1024 px, in a
+            column wide enough for "Guild Leader", so class, rank and chevron line up on every row (owner, 2026-12-30). */}
+        <span className="flex flex-wrap items-center gap-1.5 pt-1 lg:w-28 lg:shrink-0 lg:flex-col lg:items-start lg:gap-1 lg:pt-0">
+          <RankPill rank={rankOf(place.type as "RAIDER" | "TRIAL", place.lead)} />
+          {place.type === "TRIAL" && place.reviewBy && (
+            <span className={`shrink-0 rounded-full border px-2 py-0.5 text-xs font-medium whitespace-nowrap ${place.reviewDue ? "border-amber-500 bg-warning-ground text-amber-200" : "border-amber-700 text-amber-200"}`}>
+              {place.reviewDue ? T.reviewDue : T.reviewOn(reviewDate(place.reviewBy))}
+            </span>
+          )}
         </span>
-        {/* From 1024 px the place has its own column, as the spec's table does. */}
-        <span className="hidden text-sm text-zinc-300 lg:inline lg:w-20 lg:shrink-0">{text.manage.place[place.type as "RAIDER" | "TRIAL"]}</span>
         {alts.map((alt) => (
           <span key={alt.id} className="truncate text-sm text-muted">
             {altLine(alt, main!, { className: T.className[alt.class], fullMain: sharedFirstNames.has(main!.firstName) })}
           </span>
         ))}
       </span>
-      {place.type === "TRIAL" && place.reviewBy && (
-        <span className={`shrink-0 rounded-full border px-2 py-0.5 text-xs font-medium ${place.reviewDue ? "border-amber-500 bg-warning-ground text-amber-200" : "border-amber-700 text-amber-200"}`}>
-          {place.reviewDue ? T.reviewDue : T.reviewOn(reviewDate(place.reviewBy))}
-        </span>
-      )}
       {canManage && (
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" className="shrink-0 text-muted" aria-hidden="true">
           <path d="m9 6 6 6-6 6" />

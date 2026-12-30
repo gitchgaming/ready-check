@@ -284,17 +284,26 @@ export async function guildStanding(
 }
 
 /**
- * Whether this Discord user holds a role the guild maps (Guild Leader or
- * Officer), in the guild's own server. Approve and auto-approve start such a
- * person as a Raider, not a Trial (owner, 2026-12-30: leaders and officers
- * are treated as Raiders). Read from the member cache, like standing.
+ * The highest level of the guild's mapped roles each Discord user holds, in
+ * the guild's own server (Guild Leader over Officer): the rank badges, and
+ * Approve's Raider start (owner, 2026-12-30: leaders and officers are
+ * treated as Raiders). Read from the member cache, like standing; a cold
+ * cache answers null for everyone.
  */
+export async function mappedLevels(directory: MemberDirectory, guildId: string): Promise<(discordId: string) => "GUILD_LEADER" | "OFFICER" | null> {
+  const guild = await prisma.guild.findUnique({ where: { id: guildId }, select: { serverId: true, roles: { select: { roleId: true, level: true } } } });
+  if (!guild || !directory.ready(guild.serverId)) return () => null;
+  const levelOf = new Map(guild.roles.map((r) => [r.roleId, r.level]));
+  return (discordId) => {
+    if (!discordId) return null;
+    const held = directory.roles(guild.serverId, discordId).map((id) => levelOf.get(id));
+    return held.includes("GUILD_LEADER") ? "GUILD_LEADER" : held.includes("OFFICER") ? "OFFICER" : null;
+  };
+}
+
+/** Whether this Discord user holds a role the guild maps (Guild Leader or Officer). */
 export async function holdsMappedRole(directory: MemberDirectory, guildId: string, discordId: string): Promise<boolean> {
-  if (!discordId) return false;
-  const guild = await prisma.guild.findUnique({ where: { id: guildId }, select: { serverId: true, roles: { select: { roleId: true } } } });
-  if (!guild || !directory.ready(guild.serverId)) return false;
-  const held = new Set(directory.roles(guild.serverId, discordId));
-  return guild.roles.some((r) => held.has(r.roleId));
+  return (await mappedLevels(directory, guildId))(discordId) !== null;
 }
 
 /** Throws AccessDenied unless the actor may do `action` on `target`. */

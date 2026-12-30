@@ -14,6 +14,7 @@ import { text } from "../text.js";
 import { getTeams, type PlaceType } from "../roster/api.js";
 import { approve, decline, getRequests, type DecisionResult, type RequestCard, type RequestsData } from "./api.js";
 import { Chip } from "../components/Chip.js";
+import { RANK_STYLE, RankGlyph, RankPill } from "../components/RankBadge.js";
 import { approvePayload, canApprove, pickTeam, setMode, setPlace, showsTeamChoice, startPick, type Pick } from "./approveTeams.js";
 
 // E6.3: a guild's join requests, oldest first, for officers and guild
@@ -221,7 +222,10 @@ function GuildRequests({ guildId, guildName, control, pick, picker }: { guildId:
                     >
                       {main?.mainRole && <RoleBadge role={main.mainRole} off={main.offRole && main.offRole !== main.mainRole ? main.offRole : null} />}
                       <span className="flex min-w-0 flex-col gap-0.5">
-                        <span className={`font-semibold ${classText(main?.class)}`}>{main ? fullName(main) : card.displayName}</span>
+                        <span className="flex flex-wrap items-center gap-2">
+                          <span className={`font-semibold ${classText(main?.class)}`}>{main ? fullName(main) : card.displayName}</span>
+                          {card.lead && <RankPill rank={card.lead} />}
+                        </span>
                         {main?.mainRole && <RoleWords role={main.mainRole} off={main.offRole} />}
                         <span className="flex items-center gap-2 text-[13px] text-muted">
                           {[main ? R.className[main.class] : null, T.listWants[siteFeatures().freelancers ? card.commitment : "EVERY_RAID"], ago(card.requestedAtMs, Date.now())].filter(Boolean).join(" · ")}
@@ -586,7 +590,7 @@ function ApprovePanel({
   const list = (drawn?.teams ?? live).map((t) => live.find((l) => l.id === t.id) ?? t);
   const ids = list.map((t) => t.id);
   const nameOf = (id: string) => list.find((t) => t.id === id)?.name ?? "";
-  const current: Pick = pick ?? startPick(card.commitment, ids, siteFeatures().freelancers, card.leads);
+  const current: Pick = pick ?? startPick(card.commitment, ids, siteFeatures().freelancers, card.lead !== null);
   const shownTeams = current.teams.filter((id) => ids.includes(id));
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<{ text: string; final: boolean }>();
@@ -680,7 +684,20 @@ function ApprovePanel({
                 inputRef={current.place === t ? firstChip : undefined}
                 checked={current.place === t}
                 onChange={() => setPick(setPlace(current, t, ids))}
-                label={T.place[t]}
+                tight
+                label={
+                  // The selected chip's ✓ takes the icon's place, so all three still fit one row at 360 px.
+                  t === "FREE_LANCER" || current.place === t ? (
+                    T.place[t]
+                  ) : (
+                    <>
+                      <span className={RANK_STYLE[t].words}>
+                        <RankGlyph rank={t} size={14} />
+                      </span>
+                      {T.place[t]}
+                    </>
+                  )
+                }
               />
             ))}
           </div>

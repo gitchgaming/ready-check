@@ -274,6 +274,9 @@ export function Wizard({ person, control }: { person: Person; control: GateContr
             : undefined;
   const formFor =
     step === "guild" && server && (!guildId || data) ? WIZARD_GUILD_FORM : step === "team" && !(siteFeatures().multipleTeams && teamList.length > 1) && !waitsFor ? WIZARD_TEAM_FORM : undefined;
+  // QA: in Settings' Edit, a step with no form (roles, join requests, posts, nights, raids) saves each pick at once, so
+  // there's nothing to cancel or save: one Done goes back to Settings.
+  const instant = editing && !formFor;
   const primaryClass = `inline-flex min-h-12 cursor-pointer items-center justify-center rounded-[10px] px-5.5 font-semibold ${waitsFor ? "bg-zinc-800 text-muted" : "bg-accent text-white hover:bg-indigo-500"}`;
 
   let primary: ReactNode;
@@ -293,16 +296,18 @@ export function Wizard({ person, control }: { person: Person; control: GateContr
   else
     primary = (
       <button key={`next-${String(step)}`} type="button" className={primaryClass} aria-disabled={waitsFor ? "true" : undefined} onClick={() => (waitsFor ? setBlocked(waitsFor) : after(nextStep))}>
-        {nextLabel}
+        {instant ? W.editDone : nextLabel}
       </button>
     );
 
   const actions = (
     <>
       {editing ? (
-        <button type="button" className={`${secondaryClass} min-h-12`} onClick={backToSettings}>
-          {W.cancel}
-        </button>
+        !instant && (
+          <button type="button" className={`${secondaryClass} min-h-12`} onClick={backToSettings}>
+            {W.cancel}
+          </button>
+        )
       ) : (
         index > 0 && (
           <button type="button" className={`${secondaryClass} min-h-12 px-4.5`} onClick={() => go(WIZARD_STEPS[index - 1]!)}>
@@ -340,7 +345,7 @@ export function Wizard({ person, control }: { person: Person; control: GateContr
             </span>
           )}
           <Link to={editing ? PAGES.settings : PAGES.home} search={editing && guildId ? { guild: guildId } : {}} className="inline-flex min-h-11 items-center px-3.5 text-sm text-indigo-300 underline">
-            {editing ? W.cancel : W.saveExit}
+            {instant ? W.backToSettings : editing ? W.cancel : W.saveExit}
           </Link>
         </header>
         {!editing && (

@@ -24,6 +24,7 @@ import { SPECS } from "@ready-check/core/specs.js";
 import { personFor } from "../lib/people.js";
 import { CLASS_NAME } from "../lib/words.js";
 import { directoryOf } from "./join.js";
+import { featureOn } from "@ready-check/core/features.js";
 import { frontPage } from "./site.js";
 
 // /character (the Discord bot page's cmd-character board): a raider's one
@@ -140,7 +141,7 @@ function cardLines(m: Loaded, label: string): string {
 }
 
 /** The card: name, class and place, MS and OS, and its three buttons. */
-export function card(m: Loaded, site = frontPage()) {
+export function card(m: Loaded, site = featureOn("raidersOnSite") ? frontPage() : undefined) {
   const c = m.character!;
   const buttons = new ActionRowBuilder<ButtonBuilder>().addComponents(btn(`${CHAR_PREFIX}specs:${c.id}`, CHAR_TEXT.changeSpecs, ButtonStyle.Primary), btn(`${CHAR_PREFIX}rename:${c.id}`, CHAR_TEXT.rename));
   if (site) buttons.addComponents(new ButtonBuilder().setURL(`${site}me`).setLabel(CHAR_TEXT.openSite).setStyle(ButtonStyle.Link));
