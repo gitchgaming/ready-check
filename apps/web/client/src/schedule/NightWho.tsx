@@ -327,7 +327,8 @@ export function RoleSections({
     const row = document.getElementById(`night-row-${ring.id}`);
     row?.scrollIntoView({ behavior: "smooth", block: "center" });
     // The checked radio (a selector list would take the first input, In, in document order).
-    (row?.querySelector<HTMLElement>("input:checked") ?? row?.querySelector<HTMLElement>("input"))?.focus({ preventScroll: true });
+    const target = (row?.querySelector("input:checked") ?? row?.querySelector("input")) as HTMLElement | null | undefined;
+    target?.focus({ preventScroll: true });
   }, [ring?.id, ring?.n]);
   const ringed = ring?.id ?? null;
   useEffect(() => {
