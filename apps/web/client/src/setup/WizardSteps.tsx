@@ -432,7 +432,7 @@ function ChannelCard({
       <span className={`mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full ${picked ? "border-[6px] border-indigo-400" : "border-[1.5px] border-zinc-500"}`} aria-hidden="true" />
       <span className="flex min-w-0 flex-col gap-0.5">
         <span className="font-semibold break-words">{`#${channel.name ?? ""}`}</span>
-        {showCategory && channel.category && <span className="text-[13px] text-muted">{W.channels.inCategory(channel.category)}</span>}
+        {showCategory && <span className="text-[13px] text-muted">{channel.category ? W.channels.inCategory(channel.category) : W.channels.noCategory}</span>}
         <span className={`text-[13px] ${warn ? "text-amber-300" : "text-muted"}`}>{note}</span>
       </span>
     </button>
@@ -472,7 +472,9 @@ export function JoinCards({ setup, settle, onToast, undoWith }: { setup: GuildSe
           currentId={current}
           canChange={can}
           card={(c, showCategory) => {
-            const note = c.name === null ? S.channelGone : c.missing.length ? J.cantPost(needs(c)) : c.everyoneCanView ? J.everyoneNote : J.privateNote;
+            // In a long list, a public channel's warning is short; the full sentence once it's picked (UX).
+            const everyone = showCategory && c.id !== current ? J.everyoneShort : J.everyoneNote;
+            const note = c.name === null ? S.channelGone : c.missing.length ? J.cantPost(needs(c)) : c.everyoneCanView ? everyone : J.privateNote;
             return (
               <ChannelCard
                 key={c.id}

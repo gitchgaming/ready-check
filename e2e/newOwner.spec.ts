@@ -27,6 +27,12 @@ test("a new owner goes from Home through the wizard, and comes back to where the
   await expect(stepHeading(page, "Who runs the guild?")).toBeVisible();
   await expect(page.getByText(/^Step 2 of 8\b/).filter({ visible: true })).toBeVisible();
   await expect(page).toHaveURL(/step=roles/);
+  // Only Guild is checked: the one team that comes with the guild doesn't check Team off before it's reached (owner, 2026-12-30).
+  if (test.info().project.name === "desktop") {
+    const steps = page.getByRole("navigation", { name: "Setup steps" });
+    await expect(steps.getByText("1 (done)")).toBeAttached();
+    await expect(steps.getByText(/\(done\)/)).toHaveCount(1);
+  }
 
   // Save and exit, then back in from Home: setup carries on at Roles.
   await page.getByRole("link", { name: "Save and exit" }).click();

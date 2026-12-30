@@ -57,7 +57,7 @@ export function Wizard({ person, control }: { person: Person; control: GateContr
   useApiRefusal(setup.data, control);
 
   const raidCount = weekly?.nights.reduce((n, night) => n + night.raids.length, 0) ?? 0;
-  // One rule for the stepper and the phone bars: a step is done once what it sets is saved, whichever step is open.
+  // What each step sets is saved (the stepper shows its summary, in grey while it's ahead).
   const done: Record<WizardStep, boolean> = {
     guild: !!data,
     roles: !!data && data.mappings.leader.length > 0,
@@ -76,9 +76,18 @@ export function Wizard({ person, control }: { person: Person; control: GateContr
   useEffect(() => {
     if (!search.step && resume) void navigate({ to: PAGES.setup, search: { ...search, ...(guildId ? { guild: guildId } : {}), step: resume }, replace: true });
   }, [search, resume, guildId, navigate]);
+  // The furthest step opened here: a step ahead of it never shows a check,
+  // even when something it sets already exists (the guild's one team comes
+  // with it), and going back keeps the checks on steps already passed.
+  const openIndex = search.step ? WIZARD_STEPS.indexOf(search.step) : 0;
+  const [reached, setReached] = useState(openIndex);
+  useEffect(() => setReached((r) => Math.max(r, openIndex)), [openIndex]);
   if (lockedOut) return <LockedOut />;
   const step: WizardStep | undefined = search.step;
   const index = step ? WIZARD_STEPS.indexOf(step) : 0;
+  // One rule for the stepper and the phone bars (UX, after the owner's 2026-12-30 test): a check only
+  // on a step that's saved and behind the furthest one opened.
+  const passed = (s: WizardStep) => done[s] && s !== step && WIZARD_STEPS.slice(0, Math.max(reached, index)).includes(s);
 
   /** Why a step can't be opened yet: the guild comes first, the raid steps need a team, and the officer steps a role. */
   const needs = (s: WizardStep): string | undefined => {
@@ -310,14 +319,14 @@ export function Wizard({ person, control }: { person: Person; control: GateContr
         <div className="flex flex-col gap-1.5 px-5 pt-3 lg:hidden">
           <div className="grid grid-cols-8 gap-1" aria-hidden="true">
             {WIZARD_STEPS.map((s, i) => (
-              <span key={s} className={`h-1 rounded ${i === index ? "bg-indigo-500" : done[s] ? "bg-green-500" : "bg-zinc-700"}`} />
+              <span key={s} className={`h-1 rounded ${i === index ? "bg-indigo-500" : passed(s) ? "bg-green-500" : "bg-zinc-700"}`} />
             ))}
           </div>
           {step && <p className="text-xs text-muted">{W.barLabel(index + 1, WIZARD_STEPS.length, W.steps[step].label, OPTIONAL.has(step))}</p>}
         </div>
       )}
       <div className="flex min-h-0 grow">
-        {!editing && <Stepper step={step} done={done} sub={sub} locked={(s) => !!needs(s)} onGo={(s) => go(s)} />}
+        {!editing && <Stepper step={step} done={done} passed={passed} sub={sub} locked={(s) => !!needs(s)} onGo={(s) => go(s)} />}
         <main id="wizard-main" className="min-w-0 grow overflow-y-auto">
           <div className="mx-auto flex max-w-[640px] flex-col gap-6 px-5 pt-6 pb-8 lg:px-10 lg:pt-12 lg:pb-14">
             {step && (
@@ -352,12 +361,14 @@ export function Wizard({ person, control }: { person: Person; control: GateContr
 function Stepper({
   step,
   done,
+  passed,
   sub,
   locked,
   onGo,
 }: {
   step: WizardStep | undefined;
   done: Record<WizardStep, boolean>;
+  passed: (s: WizardStep) => boolean;
   sub: Record<WizardStep, string>;
   locked: (s: WizardStep) => boolean;
   onGo: (s: WizardStep) => void;
@@ -367,9 +378,9 @@ function Stepper({
       <ol className="flex flex-col gap-1">
         {WIZARD_STEPS.map((s, i) => {
           const current = s === step;
-          const finished = done[s] && !current;
-          // The canvas: a finished step shows what it holds; one not done yet only its name, with Optional under the optional ones.
-          const line = finished || (current && done[s]) || (current && s === "done") ? sub[s] : OPTIONAL.has(s) ? W.optional : "";
+          const finished = passed(s);
+          // The canvas: a saved step shows what it holds (in grey while it's ahead); one not done yet only its name, with Optional under the optional ones.
+          const line = done[s] || (current && s === "done") ? sub[s] : OPTIONAL.has(s) ? W.optional : "";
           const shut = locked(s) && !current;
           return (
             <li key={s}>
