@@ -211,7 +211,7 @@ export function AddRaidDialog({ data, start, onClose, onDone }: { data: Schedule
                 </div>
               </div>
               <p id={ids.ends} className="text-sm text-muted">
-                {`${A.endsAt(endClock(at.hour, at.minute, lengthNow), zoneShortName)}${kind === "MANDATORY" ? ` ${A.takesNight}` : ""}`}
+                {`${A.endsAt(endClock(at.hour, at.minute, lengthNow), zoneShortName)}${kind === "MANDATORY" ? `. ${A.takesNight}` : ""}`}
               </p>
             </div>
           <div className="flex flex-col gap-1">
