@@ -127,6 +127,7 @@ export function siteDirectory(client: Client): SiteDirectory {
               history: bot?.has(PermissionFlagsBits.ReadMessageHistory) ?? false,
             },
             everyoneCanView: everyone?.has(PermissionFlagsBits.ViewChannel) ?? false,
+            category: c.parent?.name ?? null,
           };
         })
         .sort((a, b) => a.position - b.position);

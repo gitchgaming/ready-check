@@ -421,6 +421,7 @@ export const channelJson = (channel: SiteChannel) => ({
   name: channel.name,
   missing: missingPermissions(channel),
   everyoneCanView: channel.everyoneCanView,
+  category: channel.category ?? null,
 });
 
 /**

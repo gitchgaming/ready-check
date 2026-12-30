@@ -35,6 +35,7 @@ describe("shownRoles", () => {
     expect(shown.roles).toHaveLength(1 + ROLES_LIKELY);
     expect(shown.roles.some((r) => r.name === "@everyone")).toBe(false);
     expect(shown.hidden).toBe(204 - 1 - ROLES_LIKELY);
+    expect(shown.roles.some((r) => r.mappedAs === "GUILD_LEADER")).toBe(false);
     expect(shownRoles(roles, "GUILD_LEADER", "").roles[0]!.name).toBe("Guild Master");
   });
 
@@ -53,5 +54,12 @@ describe("shownRoles", () => {
     const none = shownRoles(roles, "OFFICER", "zzz");
     expect(none.roles.map((r) => r.name)).toEqual(["Officers"]);
     expect(none.hidden).toBe(0);
+  });
+});
+
+describe("shownRoles for someone who can't change roles", () => {
+  it("shows only the picked ones, with no search", () => {
+    const roles = [...many(40), role(700, { name: "Officers", mappedAs: "OFFICER" })];
+    expect(shownRoles(roles, "OFFICER", "", false)).toMatchObject({ searchable: false, roles: [{ name: "Officers" }] });
   });
 });

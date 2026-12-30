@@ -66,7 +66,7 @@ describe("PUT /api/guilds/:guildId/settings", () => {
     const { json } = await setup(leader);
     expect(json.settings).toEqual({
       autoApprove: true,
-      channel: { id: CH.officers, name: "officers", missing: [], everyoneCanView: false, hiddenFrom: [] },
+      channel: { id: CH.officers, name: "officers", missing: [], everyoneCanView: false, category: null, hiddenFrom: [] },
     });
     expect(json.channels.map((c: { name: string }) => c.name)).toEqual(["officers", "general", "announcements"]);
     expect(await prisma.auditLog.count({ where: { action: "guild.settings" } })).toBe(2);

@@ -57,6 +57,7 @@ export function Wizard({ person, control }: { person: Person; control: GateContr
   useApiRefusal(setup.data, control);
 
   const raidCount = weekly?.nights.reduce((n, night) => n + night.raids.length, 0) ?? 0;
+  // One rule for the stepper and the phone bars: a step is done once what it sets is saved, whichever step is open.
   const done: Record<WizardStep, boolean> = {
     guild: !!data,
     roles: !!data && data.mappings.leader.length > 0,
@@ -309,7 +310,7 @@ export function Wizard({ person, control }: { person: Person; control: GateContr
         <div className="flex flex-col gap-1.5 px-5 pt-3 lg:hidden">
           <div className="grid grid-cols-8 gap-1" aria-hidden="true">
             {WIZARD_STEPS.map((s, i) => (
-              <span key={s} className={`h-1 rounded ${i < index ? "bg-green-500" : i === index ? "bg-indigo-500" : "bg-zinc-700"}`} />
+              <span key={s} className={`h-1 rounded ${i === index ? "bg-indigo-500" : done[s] ? "bg-green-500" : "bg-zinc-700"}`} />
             ))}
           </div>
           {step && <p className="text-xs text-muted">{W.barLabel(index + 1, WIZARD_STEPS.length, W.steps[step].label, OPTIONAL.has(step))}</p>}
@@ -335,6 +336,7 @@ export function Wizard({ person, control }: { person: Person; control: GateContr
                 {blocked}
               </p>
             )}
+            <ToastBar toast={toast} onClose={() => setToast(undefined)} inWizard />
             <div className="hidden items-center gap-2.5 border-t border-line pt-5 sm:flex">{actions}</div>
           </div>
         </main>
@@ -342,7 +344,6 @@ export function Wizard({ person, control }: { person: Person; control: GateContr
       <footer className="shrink-0 border-t border-line bg-[#0c0c0e] sm:hidden">
         <div className="flex items-center gap-2.5 px-4 py-3">{actions}</div>
       </footer>
-      <ToastBar toast={toast} onClose={() => setToast(undefined)} aboveFooter />
     </div>
   );
 }

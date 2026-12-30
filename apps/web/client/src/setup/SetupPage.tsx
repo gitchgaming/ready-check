@@ -143,12 +143,20 @@ export function Notice({ notice }: { notice: string | undefined }) {
 }
 
 /** The change's toast, with Undo while it can, and room under the page so it never covers its end. */
-export function ToastBar({ toast, onClose, aboveFooter = false }: { toast: Toast | undefined; onClose: () => void; aboveFooter?: boolean }) {
+/**
+ * The toast, centred on the page's column. `inWizard`: above the pinned bar
+ * on phones, and from 640 px in the step's column, just above its buttons
+ * (the owner's 2026-12-30 test: floating, it sat on its own centre and
+ * could cover the buttons).
+ */
+export function ToastBar({ toast, onClose, inWizard = false }: { toast: Toast | undefined; onClose: () => void; inWizard?: boolean }) {
   if (!toast) return null;
   return (
     <>
       <div
-        className={`fixed inset-x-3 z-30 mx-auto flex max-w-[616px] items-center gap-2 rounded-xl border border-line-strong bg-surface px-4 py-2 shadow-xl ${aboveFooter ? "bottom-24 sm:bottom-6" : "bottom-20 lg:bottom-6"}`}
+        className={`fixed inset-x-3 z-30 mx-auto flex items-center gap-2 rounded-xl border border-line-strong bg-surface px-4 py-2 shadow-xl ${
+          inWizard ? "bottom-24 max-w-[600px] sm:static sm:mx-0 sm:max-w-none sm:shadow-none" : "bottom-20 max-w-[616px] lg:bottom-6"
+        }`}
         role="status"
       >
         <p className="grow break-words">{toast.message}</p>

@@ -5,7 +5,8 @@ import { browserZone, zones } from "../timezones.js";
 import { createTeamCall, getUnmapPreview, joinPostCall, renameTeamCall, rolePath, schedulePostCall, type CreatedGuild, type Settle, type Toast, type UndoWith } from "./api.js";
 import type { TeamSummary } from "../roster/api.js";
 import { ConfirmBox, type Server } from "./parts.js";
-import { shownRoles } from "./roleList.js";
+import { ROLES_ALL, shownRoles } from "./roleList.js";
+import { CHANNELS_ALL, shownChannels, type ChannelKind } from "./channelList.js";
 
 // The setup wizard's steps, drawn as the canvas draws them: open fields,
 // role chips, channel option cards, a switch. Every change saves through
@@ -220,11 +221,12 @@ export function RoleChips({
     const leaders = level === "GUILD_LEADER";
     const canChange = leaders ? setup.can.mapLeaderRoles : setup.can.mapOfficerRoles;
     const big = setup.roles.find((r) => r.mappedAs === level && r.holders >= BIG_ROLE);
-    const shown = shownRoles(setup.roles, level, query[level]);
+    const shown = shownRoles(setup.roles, level, query[level], canChange);
     const searching = query[level].trim() !== "";
+    const manyRoles = shown.total > ROLES_ALL;
     return (
       <ChoiceGroup key={level} title={leaders ? R.leaderTitle : R.officerTitle} hint={leaders ? R.leaderHint : R.officerHint}>
-        {shown.searchable && canChange && (
+        {shown.searchable && (
           <label className="flex flex-col gap-1.5 text-sm font-medium">
             {leaders ? R.findLeader : R.findOfficer}
             <input
@@ -267,6 +269,7 @@ export function RoleChips({
             );
           })}
         </div>
+        {!canChange && manyRoles && <p className="text-sm text-muted">{R.pickedSoFar}</p>}
         {shown.searchable && (
           <p className="text-sm text-muted" aria-live="polite">
             {searching ? (shown.roles.some((r) => r.mappedAs !== level) ? R.foundMore(shown.hidden) : R.noneFound) : R.manyRoles(shown.total, shown.hidden)}
@@ -358,7 +361,66 @@ export function TeamName({
 }
 
 /** A channel as an option card: a radio circle, its name and one note. */
-function ChannelCard({ channel, picked, note, warn, disabled, onPick }: { channel: SetupChannel; picked: boolean; note: string; warn: boolean; disabled: boolean; onPick: () => void }) {
+/**
+ * A step's channel cards (channelList.ts): every channel on a small server;
+ * on a big one the saved and current picks, a few likely ones and a search.
+ */
+function ChannelChoices({
+  all,
+  kind,
+  firstId,
+  currentId,
+  canChange,
+  card,
+}: {
+  all: SetupChannel[];
+  kind: ChannelKind;
+  firstId: string | undefined;
+  currentId: string | null;
+  canChange: boolean;
+  card: (c: SetupChannel, showCategory: boolean) => ReactNode;
+}) {
+  const C = W.channels;
+  const [query, setQuery] = useState("");
+  const shown = shownChannels(all, kind, { firstId, currentId, query, canChange });
+  const big = shown.total > CHANNELS_ALL;
+  const searching = query.trim() !== "";
+  return (
+    <>
+      {shown.searchable && (
+        <label className="flex flex-col gap-1.5 text-sm font-medium">
+          {C.find}
+          <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={C.findPlaceholder} className={fieldClass} />
+        </label>
+      )}
+      {shown.channels.map((c) => card(c, big))}
+      {big && !canChange && <p className="text-sm text-muted">{C.pickedSoFar}</p>}
+      {shown.searchable && (
+        <p className="text-sm text-muted" aria-live="polite">
+          {searching ? (shown.channels.some((c) => c.name !== null && c.name.toLocaleLowerCase().includes(query.trim().replace(/^#/, "").toLocaleLowerCase())) ? C.foundMore(shown.hidden) : C.noneFound) : C.many(shown.hidden)}
+        </p>
+      )}
+    </>
+  );
+}
+
+function ChannelCard({
+  channel,
+  picked,
+  note,
+  warn,
+  disabled,
+  onPick,
+  showCategory = false,
+}: {
+  channel: SetupChannel;
+  picked: boolean;
+  note: string;
+  warn: boolean;
+  disabled: boolean;
+  onPick: () => void;
+  showCategory?: boolean;
+}) {
   return (
     <button
       type="button"
@@ -370,6 +432,7 @@ function ChannelCard({ channel, picked, note, warn, disabled, onPick }: { channe
       <span className={`mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full ${picked ? "border-[6px] border-indigo-400" : "border-[1.5px] border-zinc-500"}`} aria-hidden="true" />
       <span className="flex min-w-0 flex-col gap-0.5">
         <span className="font-semibold break-words">{`#${channel.name ?? ""}`}</span>
+        {showCategory && channel.category && <span className="text-[13px] text-muted">{W.channels.inCategory(channel.category)}</span>}
         <span className={`text-[13px] ${warn ? "text-amber-300" : "text-muted"}`}>{note}</span>
       </span>
     </button>
@@ -382,7 +445,7 @@ const needs = (channel: SetupChannel) => channel.missing.map((p) => S.permission
 export function JoinCards({ setup, settle, onToast, undoWith }: { setup: GuildSetup; settle: Settle; onToast: ToastFn; undoWith: UndoWith }) {
   const J = W.joinStep;
   const [firstPick] = useState(() => setup.settings.channel?.id);
-  const channels = savedFirst(setup.channels ?? (setup.settings.channel ? [setup.settings.channel] : []), firstPick);
+  const channels = setup.channels ?? (setup.settings.channel ? [setup.settings.channel] : []);
   const can = setup.can.editSettings;
   const [busy, setBusy] = useState(false);
   const save = async (body: { alertsChannelId?: string | null; autoApprove?: boolean }, done: string, undoBody: typeof body) => {
@@ -402,20 +465,28 @@ export function JoinCards({ setup, settle, onToast, undoWith }: { setup: GuildSe
     <div className="flex flex-col gap-6">
       <ChoiceGroup title={J.officerChannel}>
         {channels.length === 0 && <p className="text-sm text-muted">{J.noChannels}</p>}
-        {channels.map((c) => {
-          const note = c.name === null ? S.channelGone : c.missing.length ? J.cantPost(needs(c)) : c.everyoneCanView ? J.everyoneNote : J.privateNote;
-          return (
-            <ChannelCard
-              key={c.id}
-              channel={c}
-              picked={c.id === current}
-              note={note}
-              warn={c.name === null || c.missing.length > 0 || c.everyoneCanView}
-              disabled={!can}
-              onPick={() => void save({ alertsChannelId: c.id }, S.channelSaved(c.name ?? c.id), { alertsChannelId: current })}
-            />
-          );
-        })}
+        <ChannelChoices
+          all={channels}
+          kind="officer"
+          firstId={firstPick}
+          currentId={current}
+          canChange={can}
+          card={(c, showCategory) => {
+            const note = c.name === null ? S.channelGone : c.missing.length ? J.cantPost(needs(c)) : c.everyoneCanView ? J.everyoneNote : J.privateNote;
+            return (
+              <ChannelCard
+                key={c.id}
+                channel={c}
+                picked={c.id === current}
+                note={note}
+                warn={c.name === null || c.missing.length > 0 || c.everyoneCanView}
+                disabled={!can}
+                showCategory={showCategory}
+                onPick={() => void save({ alertsChannelId: c.id }, S.channelSaved(c.name ?? c.id), { alertsChannelId: current })}
+              />
+            );
+          }}
+        />
       </ChoiceGroup>
       <div className="flex items-start gap-4 rounded-xl border border-line bg-surface p-4">
         <span className="flex grow flex-col gap-0.5">
@@ -472,18 +543,27 @@ export function PostCards({ setup, settle, onToast }: { setup: GuildSetup; settl
   // Each list is sorted once, when the step opens: the saved pick first, then the server's order.
   // A tap never moves a channel, so the list doesn't jump under a finger (UX).
   const [firstPicks] = useState(() => ({ join: posts.join.channel?.id, teams: new Map(posts.teams.map((t) => [t.id, t.channel?.id])) }));
-  const cards = (current: SetupChannel | null, join: boolean, onPick: (c: SetupChannel) => void, firstId?: string) =>
-    savedFirst(channels, firstId).map((c) => (
-      <ChannelCard
-        key={c.id}
-        channel={c}
-        picked={c.id === current?.id}
-        note={noteFor(c, join)}
-        warn={c.name === null || c.missing.length > 0 || !c.everyoneCanView}
-        disabled={!can}
-        onPick={() => onPick(c)}
-      />
-    ));
+  const cards = (current: SetupChannel | null, join: boolean, onPick: (c: SetupChannel) => void, firstId?: string) => (
+    <ChannelChoices
+      all={channels}
+      kind={join ? "join" : "schedule"}
+      firstId={firstId}
+      currentId={current?.id ?? null}
+      canChange={can}
+      card={(c, showCategory) => (
+        <ChannelCard
+          key={c.id}
+          channel={c}
+          picked={c.id === current?.id}
+          note={noteFor(c, join)}
+          warn={c.name === null || c.missing.length > 0 || !c.everyoneCanView}
+          disabled={!can}
+          showCategory={showCategory}
+          onPick={() => onPick(c)}
+        />
+      )}
+    />
+  );
   const one = posts.teams.length === 1;
   return (
     <div className="flex flex-col gap-7">
@@ -524,12 +604,7 @@ export function PostCards({ setup, settle, onToast }: { setup: GuildSetup; settl
       <div className="flex flex-col gap-2">
         <span className="text-[13px] text-muted">{P.previewIn(posts.join.channel?.name ?? null)}</span>
         <div className="flex gap-3 rounded-xl bg-[#313338] px-4 py-3.5 text-[#dbdee1]">
-          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-green-900" aria-hidden="true">
-            <svg width="20" height="20" viewBox="0 0 28 28">
-              <circle cx="14" cy="14" r="12" fill="none" stroke="#22c55e" strokeWidth="3" />
-              <path d="M8.5 14.5l3.5 3.5 7.5-8" fill="none" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          </span>
+          <img src="/icon.svg" alt="" width={36} height={36} className="h-9 w-9 shrink-0 rounded-full" />
           <span className="flex min-w-0 flex-col gap-1.5">
             <span className="font-semibold text-[#f2f3f5]">
               {text.appName} <span className="rounded bg-[#5865f2] px-1 py-px text-[11px] font-semibold text-white">{P.app}</span>
@@ -548,8 +623,3 @@ export function PostCards({ setup, settle, onToast }: { setup: GuildSetup; settl
   );
 }
 
-/** The saved pick first, then the rest in the server's order. */
-function savedFirst(channels: SetupChannel[], firstId: string | undefined): SetupChannel[] {
-  const first = channels.find((c) => c.id === firstId);
-  return first ? [first, ...channels.filter((c) => c !== first)] : channels;
-}

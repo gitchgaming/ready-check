@@ -33,6 +33,8 @@ export type SiteChannel = {
   position: number;
   botCan: { view: boolean; send: boolean; history: boolean };
   everyoneCanView: boolean;
+  /** Its category's name, so a search tells apart channels named alike ("in RAIDING"); null when it has none. */
+  category?: string | null;
 };
 
 /** A directory that knows no server: nothing is ever ready. */

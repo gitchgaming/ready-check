@@ -19,7 +19,7 @@ const LIKELY: Record<Level, RegExp> = {
 
 export type ShownRoles = {
   roles: ServerRole[];
-  /** Whether the server has enough roles to need the search. */
+  /** Whether the server has enough roles to need the search (never for someone who can't change them). */
   searchable: boolean;
   /** Pickable roles not shown (the search finds them). */
   hidden: number;
@@ -27,11 +27,13 @@ export type ShownRoles = {
   total: number;
 };
 
-export function shownRoles(all: readonly ServerRole[], level: Level, query: string): ShownRoles {
+export function shownRoles(all: readonly ServerRole[], level: Level, query: string, canChange = true): ShownRoles {
   const roles = all.filter((r) => r.reason !== "managed");
   const total = roles.length;
   if (total <= ROLES_ALL) return { roles, searchable: false, hidden: 0, total };
   const picked = roles.filter((r) => r.mappedAs === level);
+  // Someone who can't change roles has no search: only what's picked.
+  if (!canChange) return { roles: picked, searchable: false, hidden: 0, total };
   const needle = query.trim().toLocaleLowerCase();
   const rest = roles.filter((r) => r.mappedAs !== level && r.mappable);
   let more: ServerRole[];
@@ -41,6 +43,7 @@ export function shownRoles(all: readonly ServerRole[], level: Level, query: stri
     return { roles: [...picked, ...more], searchable: true, hidden: found.length - more.length, total };
   }
   const score = (r: ServerRole) => (LIKELY[level].test(r.name) ? 2 : 0) + (r.youHold ? 1 : 0);
-  more = [...rest].sort((a, b) => score(b) - score(a) || b.position - a.position).slice(0, ROLES_LIKELY);
+  // A role mapped at the other level isn't suggested (UX): it takes a slot for a move nobody meant.
+  more = rest.filter((r) => r.mappedAs === undefined).sort((a, b) => score(b) - score(a) || b.position - a.position).slice(0, ROLES_LIKELY);
   return { roles: [...picked, ...more], searchable: true, hidden: total - picked.length - more.length, total };
 }

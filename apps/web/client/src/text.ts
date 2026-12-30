@@ -452,10 +452,20 @@ export const text = {
       findLeader: "Find a Guild Leader role",
       findOfficer: "Find an Officer role",
       findPlaceholder: "Type part of a role's name",
-      manyRoles: (total: number, hidden: number) =>
-        `This server has ${String(total)} roles. Showing the ones you picked and a few likely ones${Number(hidden) > 0 ? `; search to find the other ${String(hidden)}` : ""}.`,
+      manyRoles: (_total: number, hidden: number) => `Showing picked and likely roles.${Number(hidden) > 0 ? ` Search to find the other ${String(hidden)}.` : ""}`,
+      pickedSoFar: "Showing the roles picked so far.",
       foundMore: (hidden: number) => (Number(hidden) > 0 ? `${String(hidden)} more match. Keep typing to narrow it down.` : "That's every match."),
       noneFound: "No role matches that.",
+    },
+    /** A step's channel cards on a server with many channels (setup/channelList.ts). */
+    channels: {
+      find: "Find a channel",
+      findPlaceholder: "Type part of a channel's name",
+      inCategory: (category: string) => `in ${String(category).toUpperCase()}`,
+      many: (hidden: number) => `Showing picked and likely channels.${Number(hidden) > 0 ? ` Search to find the other ${String(hidden)}.` : ""}`,
+      foundMore: (hidden: number) => (Number(hidden) > 0 ? `${String(hidden)} more match. Keep typing to narrow it down.` : "That's every match."),
+      noneFound: "No channel matches that.",
+      pickedSoFar: "Showing the channel picked so far.",
     },
     needsRole: "Only officers and guild leaders can set this up. Map a Guild Leader role you hold in step 2, or ask a guild leader to finish setup.",
     teamStep: {

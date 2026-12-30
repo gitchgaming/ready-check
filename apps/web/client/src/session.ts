@@ -232,6 +232,8 @@ export type SetupChannel = {
   name: string | null;
   missing: ChannelPermission[];
   everyoneCanView: boolean;
+  /** Its Discord category, shown under a search result; null when none (or not known). */
+  category?: string | null;
   /** The saved channel only: mapped roles that can't view it. */
   hiddenFrom?: { roleId: string; name: string }[];
 };
