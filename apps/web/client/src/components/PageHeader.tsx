@@ -34,7 +34,7 @@ export function PageHeader({
         </h2>
         {intro && <div className="text-muted">{intro}</div>}
       </div>
-      {actions && <div className="flex flex-wrap gap-2.5">{actions}</div>}
+      {actions && <div className="flex flex-wrap gap-2.5 max-sm:w-full">{actions}</div>}
     </div>
   );
 }

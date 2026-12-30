@@ -55,7 +55,7 @@ export type Actor =
 
 /** The background jobs the system actor runs. */
 // join.notify (E4): the bot reads a request to draw its officer post and DM the outcome.
-// team.one (the plan's switches): at boot, while several teams are switched off, a guild with no live team gets its one team.
+// team.one: retired (it gave a guild with no team one named after it at boot); kept so its old audit rows still read.
 export const SYSTEM_JOBS = ["raid.sync", "person.forget", "join.notify", "team.one"] as const;
 export type SystemJob = (typeof SYSTEM_JOBS)[number];
 
@@ -132,6 +132,8 @@ export const ACTION_RULES = {
   "guild.editBasics": "leaderOrServerOwner",
   "guild.create": "serverOwner",
   "guild.viewSetup": "officerOrServerOwner",
+  // The wizard's place (guild.setupStep): whoever may open setup moves it on.
+  "guild.setupProgress": "officerOrServerOwner",
   "site.enter": "siteAllowlist",
 } as const satisfies Record<string, Rule>;
 

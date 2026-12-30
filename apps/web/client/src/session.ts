@@ -12,12 +12,16 @@ let shown: Features = { freelancers: false, multipleGuilds: false, multipleTeams
 /** The switches from the last open session: pages hide what's switched off. */
 export const siteFeatures = (): Features => shown;
 
+/** The setup banner's guild and next required wizard step (null guild: the owner's server has none yet). */
+export type SetupStep = "guild" | "roles" | "team" | "joins" | "posts" | "nights" | "raids";
+export type SetupNext = { guildId: string | null; next: SetupStep };
+
 export type SessionState =
   | { status: "loading" }
   | { status: "signedOut"; ended: boolean }
   | { status: "unreachable" }
   | { status: "busy"; retryAfter: number }
-  | { status: "open"; person: Person; pages: MenuPage[]; waiting: number; pill: string | null }
+  | { status: "open"; person: Person; pages: MenuPage[]; waiting: number; pill: string | null; setup: SetupNext | null }
   | { status: "closed"; person: Person; reason: ClosedReason; inAllowedServer: boolean };
 
 /** Seconds from a 429's Retry-After, at least 1 and at most 5 minutes. */
@@ -50,11 +54,12 @@ export async function fetchSession(): Promise<SessionState> {
     pages?: MenuPage[];
     waiting?: number;
     pill?: string | null;
+    setup?: SetupNext | null;
     features?: Partial<Features>;
   };
   if (!body.signedIn || !body.person) return { status: "signedOut", ended: body.ended === true };
   if (body.access === "open") shown = { freelancers: body.features?.freelancers === true, multipleGuilds: body.features?.multipleGuilds === true, multipleTeams: body.features?.multipleTeams === true, alts: body.features?.alts === true, raidersOnSite: body.features?.raidersOnSite === true };
-  if (body.access === "open") return { status: "open", person: body.person, pages: body.pages ?? ["home"], waiting: body.waiting ?? 0, pill: body.pill ?? null };
+  if (body.access === "open") return { status: "open", person: body.person, pages: body.pages ?? ["home"], waiting: body.waiting ?? 0, pill: body.pill ?? null, setup: body.setup ?? null };
   return {
     status: "closed",
     person: body.person,
@@ -140,7 +145,9 @@ export function signInHref(next: string): string {
 
 /** The page someone is on, to come back to after signing in. */
 export function currentPath(): string {
-  return window.location.pathname + window.location.search;
+  // Through globalThis, so the tests' type-check (no DOM types) can read this file's types.
+  const { location } = globalThis as unknown as { location: { pathname: string; search: string } };
+  return location.pathname + location.search;
 }
 
 /** What a change answered: ok with its body, or why not, for the pages to say. */
@@ -232,13 +239,16 @@ export type SetupChannel = {
   name: string | null;
   missing: ChannelPermission[];
   everyoneCanView: boolean;
+  /** Hidden from @everyone and visible to a mapped role, from Discord's permissions (the channels list only). */
+  officerOnly?: boolean;
   /** Its Discord category, shown under a search result; null when none (or not known). */
   category?: string | null;
   /** The saved channel only: mapped roles that can't view it. */
   hiddenFrom?: { roleId: string; name: string }[];
 };
 export type GuildSetup = {
-  guild: { id: string; name: string; timezone: string; serverId: string; serverName: string | null };
+  /** setupStep: the furthest wizard step opened while setup is unfinished; null once Done is reached. */
+  guild: { id: string; name: string; timezone: string; serverId: string; serverName: string | null; setupStep: SetupStep | null };
   can: { mapLeaderRoles: boolean; mapOfficerRoles: boolean; editSettings: boolean; manageTeams: boolean; editPosts: boolean };
   mappings: { leader: MappedRole[]; officer: MappedRole[] };
   roles: ServerRole[];

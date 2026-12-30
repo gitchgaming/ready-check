@@ -11,6 +11,17 @@ const names = (list: SetupChannel[]) => list.map((c) => c.name);
 const base = { query: "", canChange: true };
 
 describe("shownChannels", () => {
+  it("puts officers' own channels first for join requests, by permissions not name, and only where the bot can post (owner, 2026-12-30)", () => {
+    const small = [ch("general"), ch("raids"), ch("officer-alerts", { everyoneCanView: false, officerOnly: true }), ch("secret", { everyoneCanView: false, officerOnly: true, missing: ["send"] })];
+    expect(names(shownChannels(small, "officer", base).channels)).toEqual(["officer-alerts", "general", "raids", "secret"]);
+    // The schedule post and the join post keep Discord's order.
+    expect(names(shownChannels(small, "join", base).channels)).toEqual(["general", "raids", "officer-alerts", "secret"]);
+    const big = [...filler(20), ch("staff-room"), ch("leads", { everyoneCanView: false, officerOnly: true })];
+    expect(names(shownChannels(big, "officer", base).channels)).toEqual(["leads", "staff-room"]);
+    // The saved pick still comes first.
+    expect(names(shownChannels(small, "officer", { ...base, firstId: "raids" }).channels)).toEqual(["raids", "officer-alerts", "general", "secret"]);
+  });
+
   it("shows every channel on a small server, the saved pick first", () => {
     const all = filler(CHANNELS_ALL);
     const shown = shownChannels(all, "officer", { ...base, firstId: "chat-3" });

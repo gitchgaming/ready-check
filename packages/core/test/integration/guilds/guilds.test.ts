@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@ready-check/core/db.js";
 import { AccessDenied, type Actor } from "@ready-check/core/accessControl.js";
-import { GuildNameTaken, InvalidGuildInput, createGuild, updateGuildBasics } from "@ready-check/core/guilds.js";
+import { GuildNameTaken, InvalidGuildInput, createGuild, recordSetupStep, updateGuildBasics } from "@ready-check/core/guilds.js";
 import type { Guild, Person } from "@ready-check/core/generated/prisma/client.js";
 import { makeGuild, makeGuildMember, makeGuildRole, makePerson, resetForever } from "../../../../../test/forever.js";
 import { FakeDirectory } from "../access/directory.js";
@@ -294,5 +294,39 @@ describe("updateGuildBasics", () => {
     expect(JSON.stringify(rows[0]!.change)).not.toContain("Night Watch");
     expect(JSON.stringify(rows[0]!.change)).not.toContain("Ascend");
     expect(rows[0]!.texts.map((t) => t.text)).toContain("Night Watch");
+  });
+});
+
+// The wizard's place (owner, 2026-12-30): setup carries on at the step they left off at.
+describe("recordSetupStep", () => {
+  it("starts at Roles, only moves forward, and Done ends it; each move is audited", async () => {
+    const guild = await createGuild(directory, as(owner), input(), listed);
+    expect(guild.setupStep).toBe("roles");
+    await makeGuildRole(guild, owner, { roleId: LEADER_ROLE, level: "GUILD_LEADER" });
+    expect(await recordSetupStep(directory, as(leader), guild.id, "posts")).toBe("posts");
+    expect(await recordSetupStep(directory, as(leader), guild.id, "roles")).toBe("posts");
+    expect(await recordSetupStep(directory, as(leader), guild.id, "done")).toBeNull();
+    // Done is the end: opening a step afterwards changes nothing.
+    expect(await recordSetupStep(directory, as(leader), guild.id, "team")).toBeNull();
+    const rows = await prisma.auditLog.findMany({ where: { action: "guild.setupStep" }, orderBy: { at: "asc" } });
+    expect(rows.map((r) => r.change)).toEqual([
+      { before: { setupStep: "roles" }, after: { setupStep: "posts" } },
+      { before: { setupStep: "posts" }, after: { setupStep: null } },
+    ]);
+  });
+
+  it("refuses a step that isn't one, and anyone who can't open setup", async () => {
+    const guild = await createGuild(directory, as(owner), input(), listed);
+    expect((await refusal(recordSetupStep(directory, as(owner), guild.id, "lineup"))) as InvalidGuildInput).toMatchObject({ field: "setupStep" });
+    expect(await refusal(recordSetupStep(directory, as(member), guild.id, "roles"))).toBeInstanceOf(AccessDenied);
+    // The server owner opens setup, so they move it on.
+    expect(await recordSetupStep(directory, as(owner), guild.id, "team")).toBe("team");
+  });
+
+  it("leaves a guild from before it was kept (null) alone", async () => {
+    const guild = await makeGuild({ serverId: SERVER, name: "Old" });
+    await makeGuildRole(guild, owner, { roleId: LEADER_ROLE, level: "GUILD_LEADER" });
+    expect(await recordSetupStep(directory, as(leader), guild.id, "raids")).toBeNull();
+    expect(await prisma.auditLog.count({ where: { action: "guild.setupStep" } })).toBe(0);
   });
 });

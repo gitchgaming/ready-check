@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Gate, secondaryClass, type GateControl } from "../App.js";
 import { UpdatedJustNow } from "../LiveUpdates.js";
+import { useSetupBanner } from "../SetupBanner.js";
 import { PAGES } from "../pages.js";
 import type { WizardStep } from "../router.js";
 import { sendApi, type GuildSetup, type SetupChannel } from "../session.js";
@@ -37,10 +38,21 @@ function Settings({ control }: { control: GateControl }) {
   const team = teamList[0];
   const nights = useQuery({ queryKey: ["guild", guildId, "nights", team?.id], queryFn: () => getNights(team!.id), enabled: team !== undefined });
   const data: GuildSetup | undefined = guild.data?.status === "ok" ? guild.data.data : undefined;
+  // The wizard's way in (UX): the setup banner while setup is unfinished; after that, a header
+  // button, for whoever may change at least one step. With no step it carries on where setup
+  // stopped: the first required step not saved, else Done (owner, 2026-12-30).
+  const banner = useSetupBanner(guildId);
+  const canChange = !!data && Object.values(data.can).some(Boolean);
+  const wizard = data && canChange && !banner && (
+    <Link to={PAGES.setup} search={{ guild: data.guild.id }} className={`${secondaryClass} justify-center max-sm:w-full`}>
+      {S.wizardButton}
+    </Link>
+  );
   const header = (
     <PageHeader
       eyebrow={data?.guild.name}
       title={S.title}
+      actions={wizard || undefined}
       intro={
         <>
           <p>{S.intro}</p>
@@ -77,9 +89,6 @@ function Settings({ control }: { control: GateControl }) {
       <div className="flex flex-col gap-5">
         <Summary data={data} teams={teamList} weekly={weekly} zone={zoneShort(zone)} onEdit={edit} settings />
         <PostsCard data={data} onEdit={(step) => edit(step)} />
-        <Link to={PAGES.setup} search={{ guild: data.guild.id, step: "guild" }} className="min-h-11 content-center self-start text-sm text-indigo-300 underline">
-          {S.allSteps}
-        </Link>
       </div>
     </>
   );

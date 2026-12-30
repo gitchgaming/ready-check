@@ -49,6 +49,7 @@ export const ALLOWED: Record<(typeof ACTIONS)[number], readonly Persona[]> = {
   // and guild leaders of any guild there, guild B's included.
   "site.enter": [...officers, "owner", "bOfficer", "bLeader"],
   "guild.viewSetup": [...officers, "owner"],
+  "guild.setupProgress": [...officers, "owner"],
   "guild.settings": leaders,
   "guild.mapOfficerRole": leaders,
   "officer.confirm": leaders,

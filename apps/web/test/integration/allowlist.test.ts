@@ -89,8 +89,16 @@ describe("GET /api/session", () => {
 
   it.each(["officer", "leader", "owner"] as const)("is open for the %s", async (who) => {
     const { body } = await get(site(), "/api/session", await cookieFor(people[who]));
-    expect(body).toEqual({ signedIn: true, person: { id: people[who].id, displayName: people[who].displayName }, access: "open", features: { freelancers: true, multipleGuilds: true, multipleTeams: true, alts: true, raidersOnSite: false }, pages: expect.any(Array), waiting: expect.any(Number), pill: expect.any(String) });
+    expect(body).toEqual({ signedIn: true, person: { id: people[who].id, displayName: people[who].displayName }, access: "open", features: { freelancers: true, multipleGuilds: true, multipleTeams: true, alts: true, raidersOnSite: false }, pages: expect.any(Array), waiting: expect.any(Number), pill: expect.any(String), setup: SETUP[who] });
   });
+
+  // The setup banner: the first guild whose required setup isn't saved, at a step this person may do.
+  const SETUP = {
+    officer: { guildId: "00000000-0000-4000-8003-000000000001", next: "team" },
+    leader: { guildId: "00000000-0000-4000-8003-000000000001", next: "team" },
+    // The owner can't add a team, so the banner skips to a guild with no Guild Leader role.
+    owner: { guildId: "00000000-0000-4000-8003-000000000003", next: "roles" },
+  };
 
   it.each(["member", "stranger"] as const)("is closed, not open yet, for a %s", async (who) => {
     const { body } = await get(site(), "/api/session", await cookieFor(people[who]));

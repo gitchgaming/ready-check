@@ -111,6 +111,11 @@ model Guild {
   approvedRoleId         String?
   membersSeeAuditLog     Boolean   @default(false)
   leaderConfirmsOfficers Boolean   @default(false)
+  /// The furthest setup wizard step opened while setup is unfinished, so
+  /// setup carries on there (owner, 2026-12-30); null once Done is reached,
+  /// and for guilds made before it was kept.
+  // Rule guild_setup_step: one of the steps before Done (hand-written SQL).
+  setupStep              String?
   createdAt              DateTime  @default(now())
 
   roles           GuildRole[]

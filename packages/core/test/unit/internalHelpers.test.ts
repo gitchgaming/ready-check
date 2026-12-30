@@ -30,9 +30,8 @@ it("uses placeGhostInTx only in teams.ts and ghosts.ts", () => {
   expect(users("placeGhostInTx")).toEqual(["packages/core/src/ghosts.ts", "packages/core/src/teams.ts"]);
 });
 
-// guilds.ts: createOneTeamInTx, the guild's one team made in another change's transaction (the plan's switches).
-it("uses writeAudit only in audit.ts, characters.ts and guilds.ts", () => {
-  expect(users("writeAudit")).toEqual(["packages/core/src/audit.ts", "packages/core/src/characters.ts", "packages/core/src/guilds.ts"]);
+it("uses writeAudit only in audit.ts and characters.ts", () => {
+  expect(users("writeAudit")).toEqual(["packages/core/src/audit.ts", "packages/core/src/characters.ts"]);
 });
 
 it("uses placeInTx only in teams.ts, joins.ts (E4's approve) and seed.ts (E5)", () => {

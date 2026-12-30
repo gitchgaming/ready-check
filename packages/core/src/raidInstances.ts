@@ -4,11 +4,14 @@
 // Sources, checked 2026-12-29: the first tier opened on 9 December 2026 with
 // Barrow Deeps (10), Hyjal Summit (20) and Onyxia's Lair (40); the next raids
 // (a 10 and a 20, spring 2027) aren't named yet. Add them here when they are.
+// Boss counts, checked 2026-12-30: Onyxia's Lair 1; Hyjal Summit 13 (Blizzard's
+// raid overview, worldofwarcraft.blizzard.com/news/24303009); Barrow Deeps 8
+// (Warcraft Wiki and RankedBoost; from beta data, so names may still change).
 
 export const RAID_INSTANCES = {
-  BARROW: { name: "Barrow Deeps", size: 10 },
-  HYJAL: { name: "Hyjal Summit", size: 20 },
-  ONY: { name: "Onyxia's Lair", size: 40 },
+  BARROW: { name: "Barrow Deeps", size: 10, bosses: 8 },
+  HYJAL: { name: "Hyjal Summit", size: 20, bosses: 13 },
+  ONY: { name: "Onyxia's Lair", size: 40, bosses: 1 },
 } as const;
 
 /**

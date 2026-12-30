@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@ready-check/core/db.js";
 import type { Actor } from "@ready-check/core/accessControl.js";
 import { FeatureOff, readFeatures, setFeatures } from "@ready-check/core/features.js";
-import { ensureOneTeams, featureLines } from "@ready-check/core/featureChecks.js";
+import { featureLines } from "@ready-check/core/featureChecks.js";
 import { approveRequest, decisionRefusal, requestToJoin, resetJoinAttempts } from "@ready-check/core/joins.js";
 import { addFreelancer, endFreelancer, restoreFreelancer } from "@ready-check/core/freelancers.js";
 import { addToTeam, createTeam, getRoster, LastTeam, listTeams, removeTeam, restoreTeam, setRosterCharacters } from "@ready-check/core/teams.js";
@@ -47,18 +47,21 @@ afterEach(() => setFeatures());
 
 
 const NEW_SERVER = "333333333333333333";
-/** A brand-new guild made through setup with every switch off, its leader mapped, and Maelis asking to join. */
+/** A brand-new guild made through setup with every switch off, its officer mapped and its one team named on the Team step. */
 async function brandNew() {
   directory.join(NEW_SERVER, p.owner.discordId).setOwner(NEW_SERVER, p.owner.discordId).join(NEW_SERVER, p.officer.discordId, ["702"]).join(NEW_SERVER, p.maelis.discordId);
   const g = await createGuild(directory, as(p.owner), { serverId: NEW_SERVER, name: "Fresh Start", timezone: "Europe/London" }, { allowedServerIds: [NEW_SERVER] });
   await makeGuildRole(g, p.owner, { roleId: "702", level: "OFFICER" });
   await makeGuildMember(g, p.officer);
+  // The guild comes with no team: the wizard's Team step names it (owner, 2026-12-30).
+  expect(await prisma.team.count({ where: { guildId: g.id } })).toBe(0);
+  await createTeam(directory, as(p.officer), { guildId: g.id, name: "Fresh Start" } as never);
   return g;
 }
 const teamsOf = (g: Guild) => prisma.team.findMany({ where: { guildId: g.id, removedAt: null } });
 
 describe("QA: a brand-new guild, every switch off", () => {
-  it("setup makes exactly one team, named after the guild, audited", async () => {
+  it("setup makes exactly one team, the one the Team step names, audited", async () => {
     const g = await brandNew();
     const t = await teamsOf(g);
     expect(t.map((x) => x.name)).toEqual(["Fresh Start"]);
@@ -116,19 +119,16 @@ describe("QA: a brand-new guild, every switch off", () => {
     expect(await teamsOf(g)).toHaveLength(1);
   });
 
-  it("boot's one-team fix leaves a guild alone once it has one, and gives it one after its only team is removed", async () => {
+  it("the one team can't be removed while several teams is off, and nothing makes one behind the scenes", async () => {
     const g = await brandNew();
     const [old] = await teamsOf(g);
-    await ensureOneTeams(); // the beforeEach guild has none of its own
-    expect(await ensureOneTeams()).toBe(0);
     // Removing the one team is refused while several teams is off (LastTeam,
     // engineering's review of PR 92), so it's removed as if before the switch.
     await expect(removeTeam(directory, as(p.officer), old!.id)).rejects.toBeInstanceOf(LastTeam);
     setFeatures({ multipleTeams: true });
     await removeTeam(directory, as(p.officer), old!.id);
     setFeatures({ multipleTeams: false });
-    expect(await ensureOneTeams()).toBe(1);
-    expect(await teamsOf(g)).toHaveLength(1);
+    expect(await teamsOf(g)).toHaveLength(0);
   });
 });
 

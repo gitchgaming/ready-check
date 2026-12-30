@@ -39,6 +39,8 @@ export type Unmap = (includesYou: boolean) => Promise<void>;
 
 // The plan's piece 2: create and rename teams.
 export type SavedTeam = { team: { id: string; name: string } };
+/** The wizard's place (owner, 2026-12-30): only moves forward; Done ends it. */
+export const setSetupStepCall = (guildId: string, step: string) => sendApi<{ setupStep: string | null }>("PUT", `/api/guilds/${guildId}/setup-step`, { step });
 export const createTeamCall = (guildId: string, name: string) => sendApi<SavedTeam>("POST", `/api/guilds/${guildId}/teams`, { name });
 export const renameTeamCall = (teamId: string, name: string) => sendApi<SavedTeam>("PATCH", `/api/teams/${teamId}`, { name });
 /** A name form's answer: true when it went through, or the words saying why not. */
@@ -50,8 +52,9 @@ export type TeamDone = (saved: SavedTeam) => Toast;
 // The wizard's raid steps: a team's weekly nights and their raids.
 export type WeeklyRaid = { id: string; instance: string; kind: string; size: number; title: string | null; name: string };
 export type WeeklyNight = { id: string; weekday: number; hour: number; minute: number; lengthMinutes: number; raids: WeeklyRaid[] };
-export type RaidChoice = { code: string; name: string; size: number };
-export type WeeklyNights = { teamId: string; timezone: string; nights: WeeklyNight[]; instances: RaidChoice[] };
+export type RaidChoice = { code: string; name: string; size: number; bosses?: number };
+/** nights come in lockout order, from resetWeekday (1 = Monday; Tuesday unless the guild changed it). */
+export type WeeklyNights = { teamId: string; timezone: string; resetWeekday?: number; nights: WeeklyNight[]; instances: RaidChoice[] };
 
 export const getNights = (teamId: string) => fetchApi<WeeklyNights>(`/api/teams/${teamId}/nights`);
 export const addNightCall = (teamId: string, night: { weekday: number; hour: number; minute: number; lengthMinutes?: number }) =>

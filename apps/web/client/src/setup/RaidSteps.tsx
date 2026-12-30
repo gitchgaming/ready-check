@@ -53,6 +53,12 @@ export function weeklyRange(hour: number, minute: number, length: number): strin
 export const nightHeading = (night: Pick<WeeklyNight, "weekday" | "hour" | "minute" | "lengthMinutes">, zone: string) =>
   W.nightCards.heading(W.days[night.weekday - 1] ?? "", weeklyRange(night.hour, night.minute, night.lengthMinutes), zone);
 
+/** The weekdays (1 = Monday) in lockout order, from the guild's reset day (owner, 2026-12-30: Tuesday first). */
+export const lockoutDays = (resetWeekday = 2) => Array.from({ length: 7 }, (_, i) => ((resetWeekday - 1 + i) % 7) + 1);
+
+/** Core's RAIDS_PER_NIGHT_MAX: a night's most raids (12 from 2026-12-30). */
+const RAIDS_PER_NIGHT = 12;
+
 /** Every weekly night in a line, in lockout order (Tuesday first), nights at the same time together. */
 export function nightsTogether(nights: Pick<WeeklyNight, "weekday" | "hour" | "minute" | "lengthMinutes">[], zone: string): string {
   const groups = new Map<string, string[]>();
@@ -152,9 +158,9 @@ export function NightsStep({ data, settle, onToast }: { data: WeeklyNights; sett
               <label className="flex flex-col gap-1 text-[13px] text-muted">
                 <span>{W.day}</span>
                 <select className={selectClass} value={night.weekday} disabled={night.raids.length > 0} title={night.raids.length > 0 ? C.dayKept : undefined} onChange={(e) => moveDay(night, Number(e.target.value))}>
-                  {W.days.map((day, i) => (
-                    <option key={day} value={i + 1}>
-                      {day}
+                  {lockoutDays(data.resetWeekday).map((weekday) => (
+                    <option key={weekday} value={weekday}>
+                      {W.days[weekday - 1]}
                     </option>
                   ))}
                 </select>
@@ -207,11 +213,15 @@ export function NightsStep({ data, settle, onToast }: { data: WeeklyNights; sett
 export function RaidsStep({ data, settle, onToast }: { data: WeeklyNights; settle: Settle; onToast: (toast: Toast | undefined) => void }) {
   const zone = zoneShort(data.timezone);
   const [problem, setProblem] = useState<string>();
+  // A refusal on adding shows on that night, not at the top (the coordinator, 2026-12-30).
+  const [nightProblem, setNightProblem] = useState<{ nightId: string; text: string }>();
   if (data.nights.length === 0) return <p className="rounded-xl border border-dashed border-line-strong p-5 text-muted">{W.raidsGoOnNights}</p>;
   const add = async (night: WeeklyNight, instance: string, name: string, size: number) => {
     setProblem(undefined);
+    setNightProblem(undefined);
     onToast(undefined);
-    if (await sendChange(await addRaidCall(night.id, instance), settle, setProblem)) onToast({ message: W.raidAdded(`${name} (${size})`, nightName(night, zone)) });
+    const onNight = (text: string | undefined) => setNightProblem(text ? { nightId: night.id, text } : undefined);
+    if (await sendChange(await addRaidCall(night.id, instance), settle, onNight)) onToast({ message: W.raidAdded(`${name} (${size})`, nightName(night, zone)) });
   };
   const remove = async (raid: WeeklyRaid) => {
     setProblem(undefined);
@@ -235,6 +245,7 @@ export function RaidsStep({ data, settle, onToast }: { data: WeeklyNights; settl
       )}
       {data.nights.map((night) => {
         const heading = nightHeading(night, zone);
+        const full = night.raids.length >= RAIDS_PER_NIGHT;
         return (
           <section key={night.id} className="overflow-hidden rounded-[14px] border border-line bg-surface">
             <h3 className="m-0 flex flex-wrap justify-between gap-2 border-b border-line px-4 py-3.5 text-[15px] font-semibold">
@@ -246,20 +257,31 @@ export function RaidsStep({ data, settle, onToast }: { data: WeeklyNights; settl
                 <RaidRow key={`${raid.id}:${raid.title ?? ""}`} raid={raid} onTitle={(t) => void retitle(raid, t)} onRemove={() => void remove(raid)} />
               ))}
               <span className="mt-1 text-[13px] text-muted">{W.addRaid}</span>
-              <div className="grid grid-cols-3 gap-2" role="group" aria-label={`${W.addRaid}: ${heading}`}>
+              <div className="grid grid-cols-3 gap-2" role="group" aria-label={`${W.addRaid}: ${heading}`} aria-describedby={full ? `${night.id}-full` : undefined}>
                 {data.instances.map((i) => (
                   <button
                     key={i.code}
                     type="button"
-                    onClick={() => void add(night, i.code, i.name, i.size)}
+                    aria-disabled={full || undefined}
+                    onClick={() => (full ? undefined : void add(night, i.code, i.name, i.size))}
                     aria-label={W.addRaidLabel(i.name, i.size)}
-                    className="flex min-h-14 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-[10px] border border-line-strong bg-ground px-1 py-2 hover:bg-zinc-900"
+                    className={`flex min-h-14 flex-col items-center justify-center gap-0.5 rounded-[10px] border border-line-strong bg-ground px-1 py-2 ${full ? "cursor-not-allowed opacity-50" : "cursor-pointer hover:bg-zinc-900"}`}
                   >
                     <span className="text-center text-[13px] leading-tight font-semibold">{i.name}</span>
-                    <span className="text-xs text-muted">{W.players(i.size)}</span>
+                    <span className="text-xs text-muted">{W.sizeAndBosses(i.size, i.bosses)}</span>
                   </button>
                 ))}
               </div>
+              {full && (
+                <p id={`${night.id}-full`} className="text-sm text-muted">
+                  {W.nightFull(RAIDS_PER_NIGHT)}
+                </p>
+              )}
+              {nightProblem?.nightId === night.id && (
+                <p className="text-sm text-amber-200" role="alert">
+                  {nightProblem.text}
+                </p>
+              )}
             </div>
           </section>
         );
@@ -281,11 +303,15 @@ function RaidRow({ raid, onTitle, onRemove }: { raid: WeeklyRaid; onTitle: (titl
           {raid.title ?? fallback}
           <span className="font-normal text-muted">{W.raidCards.players(raid.size)}</span>
         </span>
+        {/* The name it gets with no title shows in grey (owner, 2026-12-30); left empty, that's its name. */}
+        <span className="text-xs text-muted" aria-hidden="true">
+          {W.titleVisible}
+        </span>
         <input
-          className="min-h-10 w-full rounded-lg border border-line-strong bg-ground px-2.5 text-[15px] text-zinc-100"
+          className="min-h-10 w-full rounded-lg border border-line-strong bg-ground px-2.5 text-[15px] text-zinc-100 placeholder:text-zinc-500"
           value={title}
           maxLength={40}
-          placeholder={W.titlePlaceholder}
+          placeholder={fallback}
           aria-label={W.titleLabel(`${raid.name} (${raid.size})`)}
           onChange={(e) => setTitle(e.target.value)}
           onBlur={() => onTitle(title)}

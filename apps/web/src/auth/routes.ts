@@ -11,7 +11,8 @@ import {
   SessionRefused,
 } from "@ready-check/core/sessions.js";
 import type { AuthConfig } from "../config.js";
-import { checkAccess } from "@ready-check/core/accessControl.js";
+import { checkAccess, type Action } from "@ready-check/core/accessControl.js";
+import { SETUP_STEPS, type SetupStep } from "@ready-check/core/guilds.js";
 import { prisma } from "@ready-check/core/db.js";
 import { features } from "@ready-check/core/features.js";
 import { actorFor, currentSession, guardedRoute, siteContext, siteRefusal, type SignedIn } from "../access.js";
@@ -190,10 +191,10 @@ export function authRoutes(
  * server, who sets the guild up there. Raiders (the switch) see Home,
  * Schedule, Roster and My character.
  */
-async function menuPages(c: Context, found: SignedIn): Promise<{ pages: MenuPage[]; waiting: number; pill: string | null }> {
+async function menuPages(c: Context, found: SignedIn): Promise<{ pages: MenuPage[]; waiting: number; pill: string | null; setup: SetupNext | null }> {
   const { directory, allowedServerIds } = siteContext(c);
   const actor = actorFor(found);
-  const guilds = await prisma.guild.findMany({ where: { serverId: { in: [...allowedServerIds] } }, select: { id: true } });
+  const guilds = await prisma.guild.findMany({ where: { serverId: { in: [...allowedServerIds] } }, select: { id: true }, orderBy: { createdAt: "asc" } });
   let roster = false;
   let schedule = false;
   let setup = allowedServerIds.some((id) => directory.ready(id) && directory.ownerId(id) === found.discordId);
@@ -219,7 +220,51 @@ async function menuPages(c: Context, found: SignedIn): Promise<{ pages: MenuPage
     ...(setup ? (["setup"] as const) : []),
     "me",
   ];
-  return { pages, waiting, pill };
+  return { pages, waiting, pill, setup: await setupNext(c, found, guilds.map((g) => g.id)) };
+}
+
+/** The setup banner's next step: a required wizard step not saved yet. */
+export type SetupNext = { guildId: string | null; next: Exclude<SetupStep, "done"> };
+
+/** Who may do each step, so the banner only asks someone who can act on it. */
+const STEP_ACTION = {
+  guild: "guild.editBasics",
+  roles: "guild.mapLeaderRole",
+  team: "team.manage",
+  joins: "guild.settings",
+  posts: "raid.manage",
+  nights: "raid.manage",
+  raids: "raid.manage",
+} as const satisfies Record<Exclude<SetupStep, "done">, Action>;
+
+/**
+ * Every signed-in page's banner (owner, 2026-12-30): the first guild, oldest
+ * first, that hasn't reached the wizard's Done, or whose required setup
+ * (Roles, Team, Join requests) isn't saved, and whose next step this person may do;
+ * else, while no listed server has a guild, the owner of one.
+ */
+async function setupNext(c: Context, found: SignedIn, guildIds: string[]): Promise<SetupNext | null> {
+  const { directory, allowedServerIds } = siteContext(c);
+  const actor = actorFor(found);
+  for (const id of guildIds) {
+    const guild = await prisma.guild.findUniqueOrThrow({
+      where: { id },
+      select: { setupStep: true, alertsChannelId: true, roles: { where: { level: "GUILD_LEADER" }, select: { id: true }, take: 1 }, teams: { where: { removedAt: null }, select: { id: true }, take: 1 } },
+    });
+    // Where the wizard carries on (owner, 2026-12-30): the step they left off at, or an
+    // earlier required step still not saved; with Done reached (null), only an unsaved required step.
+    const unsaved = guild.roles.length === 0 ? "roles" : guild.teams.length === 0 ? "team" : !guild.alertsChannelId ? "joins" : null;
+    const stored = guild.setupStep as Exclude<SetupStep, "done"> | null;
+    const next = unsaved && (!stored || SETUP_STEPS.indexOf(unsaved) < SETUP_STEPS.indexOf(stored)) ? unsaved : stored;
+    if (next && (await checkAccess(directory, actor, STEP_ACTION[next], { guildId: id }))) return { guildId: id, next };
+  }
+  // A new owner, with no guild in any listed server yet; an owner who has one isn't asked about their other servers.
+  if (guildIds.length > 0) return null;
+  for (const serverId of allowedServerIds) {
+    if (!directory.ready(serverId) || directory.ownerId(serverId) !== found.discordId) continue;
+    if ((await prisma.guild.count({ where: { serverId } })) === 0) return { guildId: null, next: "guild" };
+  }
+  return null;
 }
 
 /**

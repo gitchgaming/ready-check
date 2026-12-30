@@ -3,7 +3,7 @@ import { prisma } from "./db.js";
 import { authorize, checkAccess, actingPerson, type Actor, type MemberDirectory } from "./accessControl.js";
 import { TeamRemoved } from "./teams.js";
 import { countedPlaces, NightNotFound, type RosterPerson } from "./nightRoster.js";
-import { endsAt, weekStartOf, WEEKS_AHEAD } from "./raidNights.js";
+import { endsAt, inLockoutOrder, weekStartOf, WEEKS_AHEAD } from "./raidNights.js";
 import { marksOf } from "./nightMarks.js";
 import { INSTANCE_CODES, RAID_INSTANCES, instanceName, raidNames } from "./raidInstances.js";
 import type { NightKind, SpecRole } from "./generated/prisma/client.js";
@@ -147,11 +147,13 @@ export async function schedulePage(directory: MemberDirectory, actor: Actor, tea
   const until = DateTime.fromJSDate(from).plus({ weeks: WEEKS_AHEAD }).toJSDate();
   const person = actingPerson(actor);
   const [weekly, nights, people, place, manage, removeOffNight] = await Promise.all([
-    prisma.teamNight.findMany({
-      where: { teamId, removedAt: null },
-      orderBy: [{ weekday: "asc" }, { hour: "asc" }, { minute: "asc" }],
-      include: { raids: { where: { removedAt: null }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] } },
-    }),
+    prisma.teamNight
+      .findMany({
+        where: { teamId, removedAt: null },
+        orderBy: [{ weekday: "asc" }, { hour: "asc" }, { minute: "asc" }],
+        include: { raids: { where: { removedAt: null }, orderBy: [{ size: "desc" }, { instance: "asc" }, { createdAt: "asc" }, { id: "asc" }] } },
+      })
+      .then((w) => inLockoutOrder(w, team.guild.resetWeekday)),
     prisma.raidNight.findMany({
       where: { teamId, removedAt: null, weekStart: { gte: from, lt: until } },
       orderBy: [{ startsAt: "asc" }, { id: "asc" }],

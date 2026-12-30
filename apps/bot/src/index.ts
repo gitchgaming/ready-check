@@ -4,7 +4,7 @@ import { BOT_INTENTS } from "./lib/intents.js";
 import { routeInteraction } from "./interactions/router.js";
 import { backupConfig, dailyKeys, runBackup } from "./lib/backup.js";
 import { loadAppEmojis } from "@ready-check/core/emojis.js";
-import { ensureOneTeams, featureLines } from "@ready-check/core/featureChecks.js";
+import { featureLines } from "@ready-check/core/featureChecks.js";
 import { retiredRaidsLine, syncAll as syncRaidNights } from "@ready-check/core/raidNights.js";
 import { startSchedulePosts } from "./lib/schedulePosts.js";
 import { startDiscordPosts } from "./lib/discordPosts.js";
@@ -51,8 +51,6 @@ featureLines()
     for (const warning of warnings) console.warn(warning);
     const retired = await retiredRaidsLine();
     if (retired) console.warn(retired);
-    const made = await ensureOneTeams();
-    if (made) console.log(`Gave ${made} guild(s) with no team their one team.`);
   })
   .catch((err) => console.error("Couldn't check the switches against the database:", err));
 const site = await startSite({ directory, allowedServerIds });

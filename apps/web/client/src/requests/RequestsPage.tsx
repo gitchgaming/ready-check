@@ -6,6 +6,7 @@ import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Gate, buttonClass, secondaryClass, type GateControl } from "../App.js";
 import { UpdatedJustNow } from "../LiveUpdates.js";
+import { useSetupBanner } from "../SetupBanner.js";
 import { PageHeader } from "../components/PageHeader.js";
 import { PAGES } from "../pages.js";
 import { fetchHome, siteFeatures, type ApiResult, type Person } from "../session.js";
@@ -121,6 +122,8 @@ type Kept = { card: RequestCard; done?: string };
 function GuildRequests({ guildId, guildName, control, pick, picker }: { guildId: string; guildName: string; control: GateControl; pick?: string; picker?: ReactNode }) {
   const query = useQuery({ queryKey: ["guild", guildId, "requests"], queryFn: () => getRequests(guildId) });
   useGateOn(query.data, control, true);
+  // While the setup banner is up, it's the way to the officer channel (UX).
+  const banner = useSetupBanner(guildId);
   const [kept, setKept] = useState<Map<string, Kept>>(new Map());
   // The request open on the right (from 1024 px), or full page on a phone; none means the first, and a phone shows the list.
   // A request's own link (/requests/<id>, the Discord post's Requests button) opens with it picked.
@@ -178,11 +181,17 @@ function GuildRequests({ guildId, guildName, control, pick, picker }: { guildId:
       />
       {!data.officerChannelSet && (
         <p className="rounded-[10px] border border-amber-800 bg-amber-950/40 px-4 py-3 text-sm text-amber-100">
-          {T.noOfficerChannel}{" "}
-          <Link to={PAGES.setup} search={{ guild: guildId, step: "joins", from: "settings" }} className="text-indigo-300 underline">
-            {T.setupLink}
-          </Link>
-          .
+          {banner ? (
+            T.finishSetup
+          ) : (
+            <>
+              {T.noOfficerChannel}{" "}
+              <Link to={PAGES.setup} search={{ guild: guildId, step: "joins", from: "settings" }} className="text-indigo-300 underline">
+                {T.setupLink}
+              </Link>
+              .
+            </>
+          )}
         </p>
       )}
       {cards.length === 0 ? (

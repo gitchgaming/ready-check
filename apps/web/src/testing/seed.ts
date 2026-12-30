@@ -4,7 +4,7 @@
 // Leader role, the guild leader maps the Officer role and seeds E5's pool.
 import type { MemberDirectory } from "@ready-check/core/accessControl.js";
 import { prisma } from "@ready-check/core/db.js";
-import { createGuild } from "@ready-check/core/guilds.js";
+import { createGuild, recordSetupStep } from "@ready-check/core/guilds.js";
 import { mapGuildRole } from "@ready-check/core/guildRoles.js";
 import { personForDiscordUser } from "@ready-check/core/sessions.js";
 import { seedGuild } from "@ready-check/core/seed.js";
@@ -57,6 +57,10 @@ export async function seed(directory: MemberDirectory): Promise<Seeded> {
 
   const second = await createGuild(directory, as("owner"), GUILD.second, options);
   await mapGuildRole(directory, as("owner"), { guildId: second.id, roleId: ROLE.secondLeader, level: "GUILD_LEADER" });
+
+  // Both guilds have been through the wizard, so setup carries on at Done (a test starts a new guild for the rest).
+  await recordSetupStep(directory, as("leader"), main.id, "done");
+  await recordSetupStep(directory, as("owner"), second.id, "done");
 
   return { guildIds: { main: main.id, second: second.id }, personIds };
 }

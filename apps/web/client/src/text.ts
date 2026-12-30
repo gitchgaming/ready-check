@@ -28,6 +28,14 @@ export const text = {
   nextPages: "Raider and officer pages come next.",
   setupUnfinished: "Setup isn't finished. Carry on where you left off.",
   continueSetup: "Continue setup",
+  // Every page's banner until a guild's required setup is saved (owner, 2026-12-30); phones get the short words.
+  setupBanner: {
+    wide: (step: string) => `Guild setup isn't finished. Next: ${String(step)}.`,
+    short: "Setup isn't finished.",
+    button: "Continue setup",
+    buttonShort: "Continue",
+    label: (step: string) => `Continue setup: ${String(step)}`,
+  },
   ownerNext: "Next: set up your guild here.",
   noGuild: "No guild set up yet.",
   serverLabel: (name: string) => `Server: ${name}`,
@@ -119,6 +127,7 @@ export const text = {
     guildLabel: "Guild",
     count: (n: number) => (n === 0 ? "Nobody is waiting to join." : n === 1 ? "1 person is waiting." : `${n} people are waiting, oldest first.`),
     noOfficerChannel: "No officer channel is set, so requests aren't posted in Discord. A guild leader can set one in",
+    finishSetup: "Finish setup to post requests in Discord.",
     setupLink: "Settings",
     /** "Lyra · @lyra"; a ghost is a test raider. */
     who: (displayName: string, username: string | null) => (username ? `${displayName} · @${username}` : displayName),
@@ -471,8 +480,9 @@ export const text = {
     needsRole: "Only officers and guild leaders can set this up. Map a Guild Leader role you hold in step 2, or ask a guild leader to finish setup.",
     teamStep: {
       name: "Team name",
-      hint: "Like Main Raid. You can rename it later.",
-      about: "Officers approve people onto this team as Raiders or Trials. Its raid nights come next.",
+      suggested: "Main Raid",
+      hint: "Left empty, it's Main Raid. You can rename it later.",
+      about: "Officers approve people onto this team as Raiders or Trials.",
       saved: (name: string) => `Saved: ${name}.`,
     },
     joinStep: {
@@ -657,10 +667,12 @@ export const text = {
     raidsGoOnNights: "Raids go on raid nights, and there are none yet. Go back a step to add one, or skip this.",
     raidCount: (n: number) => (n === 0 ? "No raids" : n === 1 ? "1 raid" : `${n} raids`),
     players: (n: number) => `${n} players`,
+    sizeAndBosses: (size: number, bosses?: number) => (bosses ? `${String(size)} players · ${String(bosses)} ${bosses === 1 ? "boss" : "bosses"}` : `${String(size)} players`),
+    nightFull: (n: number) => `This night has ${String(n)} raids, the most it can hold.`,
     addRaid: "Add a raid",
     addRaidLabel: (raid: string, size: number) => `Add ${raid}, ${size} players`,
     titleLabel: (raid: string) => `Title for ${raid}`,
-    titlePlaceholder: "Add a title (optional)",
+    titleVisible: "Title",
     titleHint: "Up to 40 characters. Saved when you leave the box.",
     removeRaid: (raid: string) => `Remove ${raid}`,
     raidAdded: (raid: string, night: string) => `${raid} added to ${night}.`,
@@ -675,7 +687,7 @@ export const text = {
         case "too_many_nights":
           return "A team has at most 7 weekly nights.";
         case "too_many_raids":
-          return "A night holds at most 6 raids.";
+          return "A night holds at most 12 raids.";
         case "bad_input":
           return "That doesn't look right. A title is up to 40 characters, with no line breaks.";
         case "not_found":
@@ -984,7 +996,7 @@ export const text = {
         case "night_taken":
           return "There's already a night at that time.";
         case "too_many_raids":
-          return "A night can hold at most 6 raids.";
+          return "A night can hold at most 12 raids.";
         case "night_cancelled":
           return "That night is cancelled. Restore it first.";
         case "same_night":
@@ -1222,7 +1234,7 @@ export const text = {
     notPosted: "No channel",
     changeChannel: "Change channel",
     choose: "Choose a channel",
-    allSteps: "Open the setup wizard",
+    wizardButton: "Setup wizard",
     lastPosted: (ago: string) => `last posted ${ago}`,
     repost: "Repost",
     reposting: "Reposting…",

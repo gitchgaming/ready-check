@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { buttonClass, secondaryClass } from "../App.js";
 import { PageHeader } from "../components/PageHeader.js";
 import { UpdatedJustNow } from "../LiveUpdates.js";
+import { useSetupBanner } from "../SetupBanner.js";
 import { PAGES } from "../pages.js";
 import { siteFeatures, type HomeToday, type HomeWarning, type Person } from "../session.js";
 import { text } from "../text.js";
@@ -163,7 +164,10 @@ function NextNight({ today, onToggle }: { today: HomeToday; onToggle: (night: Pa
 function NeedsYou({ guildId, needs }: { guildId: string; needs: NonNullable<HomeToday["needs"]> }) {
   const id = useId();
   const freelancers = siteFeatures().freelancers ? needs.freelancersWithNoTeam : 0;
-  const nothing = needs.waiting === 0 && needs.trialsDue === 0 && freelancers === 0 && needs.warnings.length === 0;
+  // While the setup banner is up, it says what No officer channel would (UX).
+  const banner = useSetupBanner(guildId);
+  const warnings = banner ? needs.warnings.filter((w) => w !== "no_officer_channel") : needs.warnings;
+  const nothing = needs.waiting === 0 && needs.trialsDue === 0 && freelancers === 0 && warnings.length === 0;
   return (
     <section className={listCard} aria-labelledby={`${id}-h`}>
       <h3 id={`${id}-h`} className={listHead}>
@@ -199,7 +203,7 @@ function NeedsYou({ guildId, needs }: { guildId: string; needs: NonNullable<Home
               </Link>
             </Need>
           )}
-          {needs.warnings.map((w) => (
+          {warnings.map((w) => (
             <Need key={w} title={T.warning[w]} sub={T.warningSub[w]} warn>
               <Link to={PAGES.setup} search={{ guild: guildId, step: FIX_STEP[w] }} className={needButton}>
                 {T.fix}

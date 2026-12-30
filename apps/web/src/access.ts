@@ -32,6 +32,7 @@ export const ROUTE_ACTIONS: Readonly<Record<string, RouteAction>> = Object.freez
   "DELETE /api/guilds/:guildId/officer-roles/:roleId": "guild.mapOfficerRole",
   // E4: the officer channel and auto-approve.
   "PUT /api/guilds/:guildId/settings": "guild.settings",
+  "PUT /api/guilds/:guildId/setup-step": "guild.setupProgress",
   "PUT /api/guilds/:guildId/join-post": "join.post",
   "PUT /api/teams/:teamId/schedule-post": "raid.manage",
   "POST /api/guilds/:guildId/join-post/repost": "join.post",

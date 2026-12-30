@@ -221,14 +221,22 @@ describe("/help", () => {
     const help = reply(await cmd("help"));
     const text = payloadText(help);
     expect(text).toContain(HELP_TEXT.title);
-    expect(text).toContain(`Use Call out on the post in <#${SCHEDULE}>`);
+    expect(text).toContain(`press **Call out** on the post in <#${SCHEDULE}>`);
+    // No Lineups line until the bot posts lineups.
+    expect(text).not.toMatch(/Lineups/);
     expect(text).toContain(HELP_TEXT.site);
     expect((help as { allowedMentions?: unknown }).allowedMentions).toEqual({ parse: [] });
   });
 
-  it("links the site and its privacy page when the site has an address", () => {
+  it("links the privacy page, and the site only while raiders can sign in there", () => {
+    setFeatures({ raidersOnSite: false });
+    const without = JSON.stringify(helpReply("#x", "https://example.test/"));
+    expect(without).not.toContain('"url":"https://example.test/"');
+    expect(without).toContain('"url":"https://example.test/privacy"');
+    setFeatures({ raidersOnSite: true });
     const links = JSON.stringify(helpReply("#x", "https://example.test/"));
     expect(links).toContain('"url":"https://example.test/"');
     expect(links).toContain('"url":"https://example.test/privacy"');
+    setFeatures();
   });
 });

@@ -3,7 +3,7 @@ import type { Context, Hono } from "hono";
 import { z } from "zod";
 import { AccessDenied, checkAccess, guildStanding, type Target } from "@ready-check/core/accessControl.js";
 import { prisma } from "@ready-check/core/db.js";
-import { GuildNameTaken, InvalidGuildInput, createGuild, updateGuildBasics, updateGuildSettings } from "@ready-check/core/guilds.js";
+import { GuildNameTaken, InvalidGuildInput, createGuild, recordSetupStep, updateGuildBasics, updateGuildSettings } from "@ready-check/core/guilds.js";
 import {
   MappingConflict,
   RoleNotMappable,
@@ -164,7 +164,7 @@ export function setupRoutes(app: Hono, endSessions: EndSessions = endSessionsIfR
       const mappedAs = new Map(guild.roles.map((r) => [r.roleId, r.level]));
       const held = new Set(directory.roles(serverId, found.discordId));
       return c.json({
-        guild: { ...guildJson(guild), serverName: directory.serverName(serverId) ?? null },
+        guild: { ...guildJson(guild), serverName: directory.serverName(serverId) ?? null, setupStep: guild.setupStep },
         can,
         mappings: { leader: mappings("GUILD_LEADER"), officer: mappings("OFFICER") },
         // E4: where join requests are posted, and auto-approve. Channel
@@ -190,7 +190,7 @@ export function setupRoutes(app: Hono, endSessions: EndSessions = endSessionsIfR
             })
           ).map((t) => ({ id: t.id, name: t.name, channel: chosenChannel(channels, t.channelId), posted: t.messageId !== null, postedAt: t.postedAt?.toISOString() ?? null })),
         },
-        ...(can.editSettings || can.editPosts ? { channels: channels.map(channelJson) } : {}),
+        ...(can.editSettings || can.editPosts ? { channels: channels.map((c) => ({ ...channelJson(c), officerOnly: officerOnly(directory, serverId, c, guild.roles) })) } : {}),
         roles: roles.map((role) => {
           const reason = mappingRefusal(directory, serverId, role.id);
           return {
@@ -347,6 +347,27 @@ export function setupRoutes(app: Hono, endSessions: EndSessions = endSessionsIfR
     { target: guildTarget },
   );
 
+  // The wizard's place (owner, 2026-12-30): opening a step records it, so
+  // setup carries on there from anywhere; it only moves forward.
+  guardedRoute(
+    app,
+    "PUT",
+    "/api/guilds/:guildId/setup-step",
+    async (c) => {
+      const found = signedIn(c);
+      const { directory } = siteContext(c);
+      const body = await jsonObject(c);
+      if (!body) return invalid(c, "body");
+      const guild = await routeGuild(c);
+      try {
+        return c.json({ setupStep: await recordSetupStep(directory, actorFor(found), guild.id, body.step) });
+      } catch (err) {
+        return answerError(c, err);
+      }
+    },
+    { target: guildTarget },
+  );
+
   for (const [segment, level] of [
     ["leader-roles", "GUILD_LEADER"],
     ["officer-roles", "OFFICER"],
@@ -437,6 +458,15 @@ function hiddenFrom(directory: SiteDirectory, serverId: string, channelId: strin
     .filter((m) => roles.has(m.roleId) && !directory.roleCanView(serverId, channelId, m.roleId))
     .sort((a, b) => rank(a.level) - rank(b.level) || roles.get(b.roleId)!.position - roles.get(a.roleId)!.position)
     .map((m) => ({ roleId: m.roleId, name: roles.get(m.roleId)!.name }));
+}
+
+/**
+ * Whether a channel is for officers, from Discord's permissions, never its
+ * name (owner, 2026-12-30): @everyone can't view it and a mapped role can.
+ * Join requests lists these first.
+ */
+function officerOnly(directory: SiteDirectory, serverId: string, channel: SiteChannel, mapped: readonly { roleId: string }[]): boolean {
+  return !channel.everyoneCanView && mapped.some((m) => directory.roleCanView(serverId, channel.id, m.roleId));
 }
 
 /** A role's holders by name, never a ghost, even if the directory lists one. */

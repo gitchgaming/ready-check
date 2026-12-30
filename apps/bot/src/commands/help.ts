@@ -10,6 +10,7 @@ import {
   type ChatInputCommandInteraction,
 } from "discord.js";
 import { prisma } from "@ready-check/core/db.js";
+import { featureOn } from "@ready-check/core/features.js";
 import { frontPage } from "./site.js";
 
 // /help (the Discord bot page's cmd-help board): how Ready Check works in
@@ -18,13 +19,13 @@ import { frontPage } from "./site.js";
 // nobody; the schedule channel is a channel mention, which never notifies.
 
 export const HELP_TEXT = {
+  // The owner's cleanup (2026-12-30). Lineups come back when the bot posts them.
   title: "### How Ready Check works",
-  nights: (where: string) =>
-    `**Raid nights:** you're in for every raid night unless you call out. Use Call out on the post in ${where}, or Future raids there (or /callout) to tick any later nights you'll miss.`,
-  offNights: "**Off-night raids** are opt-in: Sign up on the post. They never count for attendance.",
-  lineups: (where: string) => `**Lineups:** once officers publish a night, each raid's lineup is posted in ${where} until the night is over.`,
-  character: "**Your character:** /character changes your specs or name.",
-  site: "-# You never need to sign in. The website has the full schedule, lineups and roster if you want them.",
+  nights: (where: string) => `**Raid nights:** Attendance is required for Raiders and Trials. You're marked as in unless you press **Call out** on the post in ${where}.`,
+  ahead: "**Planning ahead:** Press **Future raids** or use `/callout` to pick later nights you'll miss.",
+  offNights: "**Off-night raids:** These are optional and don't count toward attendance. Press **Sign up** to join one.",
+  character: "**Your character:** Use `/character` to change your name or specs.",
+  site: "-# Everything works right here in Discord, no sign-in needed.",
   theSchedule: "the schedule channel",
   openSite: "Open the site",
   privacy: "Privacy",
@@ -47,12 +48,13 @@ export function helpReply(where: string, site = frontPage()) {
   const box = new ContainerBuilder()
     .setAccentColor(0x5865f2)
     .addTextDisplayComponents(
-      new TextDisplayBuilder().setContent([HELP_TEXT.title, HELP_TEXT.nights(where), HELP_TEXT.offNights, HELP_TEXT.lineups(where), HELP_TEXT.character, HELP_TEXT.site].join("\n")),
+      new TextDisplayBuilder().setContent([HELP_TEXT.title, HELP_TEXT.nights(where), HELP_TEXT.ahead, HELP_TEXT.offNights, HELP_TEXT.character, HELP_TEXT.site].join("\n")),
     );
   if (site)
     box.addActionRowComponents(
       new ActionRowBuilder<ButtonBuilder>().addComponents(
-        new ButtonBuilder().setURL(site).setLabel(HELP_TEXT.openSite).setStyle(ButtonStyle.Link),
+        // Open the site only once raiders can sign in there (the coordinator, 2026-12-30); Privacy always.
+        ...(featureOn("raidersOnSite") ? [new ButtonBuilder().setURL(site).setLabel(HELP_TEXT.openSite).setStyle(ButtonStyle.Link)] : []),
         new ButtonBuilder().setURL(`${site}privacy`).setLabel(HELP_TEXT.privacy).setStyle(ButtonStyle.Link),
       ),
     );

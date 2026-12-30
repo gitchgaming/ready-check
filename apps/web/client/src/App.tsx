@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Today } from "./home/Today.js";
 import { LiveUpdates, UpdatedJustNow } from "./LiveUpdates.js";
 import { PAGES } from "./pages.js";
+import { SetupBanner, SetupProvider, useSetupBanner } from "./SetupBanner.js";
 import {
   currentPath,
   fetchHome,
@@ -17,6 +18,7 @@ import {
   type MenuPage,
   type Person,
   type SessionState,
+  type SetupNext,
 } from "./session.js";
 import { text, type SignInFailureReason } from "./text.js";
 
@@ -128,7 +130,7 @@ export function Gate({
   if (session.status === "open" && bare) return <>{content}</>;
   if (session.status === "open")
     return (
-      <Shell person={session.person} pages={session.pages} waiting={session.waiting} pill={session.pill} narrow={narrow} focus={focus}>
+      <Shell person={session.person} pages={session.pages} waiting={session.waiting} pill={session.pill} setup={session.setup} narrow={narrow} focus={focus}>
         {content}
       </Shell>
     );
@@ -285,6 +287,7 @@ function OfficerHome({ person, busy, onSignedOut, onClosed }: { person: Person; 
     queryFn: fetchHome,
   });
   const home: ApiResult<HomeData> | { status: "loading" } = query.data ?? { status: "loading" };
+  const bannerUp = useSetupBanner();
   useEffect(() => {
     // Signed out or refused since the session was read: show that page instead.
     if (home.status === "signedOut") onSignedOut();
@@ -310,6 +313,7 @@ function OfficerHome({ person, busy, onSignedOut, onClosed }: { person: Person; 
     );
   } else if (home.status === "ok") {
     const { guilds, ownedServersWithoutGuild, today } = home.data;
+    // The banner is the one way into setup while it's up (UX).
     body = today ? (
       <Today person={person} today={today} />
     ) : (
@@ -318,9 +322,11 @@ function OfficerHome({ person, busy, onSignedOut, onClosed }: { person: Person; 
           !guilds.some(setupUnfinished) && <p className="text-zinc-300">{text.nextPages}</p>
         ) : ownedServersWithoutGuild.length > 0 ? (
           <>
-            <Link to={PAGES.setup} className={buttonClass}>
-              {text.ownerNext}
-            </Link>
+            {!bannerUp && (
+              <Link to={PAGES.setup} className={buttonClass}>
+                {text.ownerNext}
+              </Link>
+            )}
             <ul className="flex flex-col gap-1 text-sm text-muted">
               {ownedServersWithoutGuild.map((server) => (
                 <li key={server.id}>{server.name ? text.serverLabel(server.name) : text.unknownServer}</li>
@@ -343,7 +349,8 @@ function OfficerHome({ person, busy, onSignedOut, onClosed }: { person: Person; 
 const setupUnfinished = (guild: HomeGuild) => guild.leaderRoles.length === 0 || guild.hasTeams === false;
 
 function GuildCard({ guild }: { guild: HomeGuild }) {
-  const unfinished = setupUnfinished(guild);
+  // While the banner is up for this guild it's the one way back into setup (UX).
+  const unfinished = setupUnfinished(guild) && !useSetupBanner(guild.id);
   return (
     <section className="flex flex-col gap-3 rounded-xl border border-line bg-surface p-4" aria-labelledby={`guild-${guild.id}`}>
       <h2 id={`guild-${guild.id}`} className="text-lg font-semibold">
@@ -473,19 +480,18 @@ function Icon({ d }: { d: string }) {
   );
 }
 
-/** E6.3: the waiting count for the menu, refetched on live updates (the "menu" key). */
-function useWaiting(pages: MenuPage[], first: number): number {
-  const count = useQuery({
+/** E6.3: the waiting count for the menu, and the setup banner, refetched on live updates (the "menu" key). */
+function useMenu(first: { waiting: number; setup: SetupNext | null }): { waiting: number; setup: SetupNext | null } {
+  const menu = useQuery({
     queryKey: ["menu"],
     queryFn: async () => {
       const s = await fetchSession();
-      return s.status === "open" ? s.waiting : first;
+      return s.status === "open" ? { waiting: s.waiting, setup: s.setup } : first;
     },
     initialData: first,
     staleTime: Infinity,
-    enabled: pages.includes("requests"),
   });
-  return count.data ?? first;
+  return menu.data ?? first;
 }
 
 /**
@@ -499,6 +505,7 @@ function Shell({
   pages,
   waiting: first = 0,
   pill = null,
+  setup: firstSetup = null,
   narrow,
   focus,
   children,
@@ -507,12 +514,13 @@ function Shell({
   pages: MenuPage[];
   waiting?: number;
   pill?: string | null;
+  setup?: SetupNext | null;
   narrow: boolean;
   focus: boolean;
   children: ReactNode;
 }) {
   const path = useRouterState({ select: (s) => s.location.pathname });
-  const waiting = useWaiting(pages, first);
+  const { waiting, setup } = useMenu({ waiting: first, setup: firstSetup });
   const menu = !focus && pages.length > 0;
   return (
     <div className="flex min-h-dvh flex-col">
@@ -560,9 +568,14 @@ function Shell({
             </ul>
           </nav>
         )}
+        <div className="flex min-w-0 grow flex-col">
+        {setup && !focus && <SetupBanner next={setup} />}
+        <SetupProvider value={focus ? null : setup}>
         <main className={`mx-auto flex w-full min-w-0 flex-col gap-6 px-4 pt-6 lg:px-10 lg:pt-10 ${menu ? "pb-[calc(7rem+env(safe-area-inset-bottom))] lg:pb-14" : "pb-14"} ${narrow ? "max-w-[880px]" : "max-w-[1040px]"}`}>
           {children}
         </main>
+        </SetupProvider>
+        </div>
       </div>
       {menu && <TabBar pages={pages} path={path} waiting={waiting} />}
     </div>

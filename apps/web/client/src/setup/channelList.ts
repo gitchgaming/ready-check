@@ -3,7 +3,8 @@ import type { SetupChannel } from "../session.js";
 // Which channels a wizard step shows as cards (owner feedback, 2026-12-30;
 // UX's pattern, as for roles). A small server shows them all, the saved pick
 // first. From CHANNELS_ALL + 1 on: the saved pick, the current pick, up to
-// CHANNELS_LIKELY likely ones by name that the bot can post in, and a search
+// CHANNELS_LIKELY likely ones the bot can post in (for join requests, officer-only
+// channels first, then by name), and a search
 // for the rest. The list is worked out from what was saved when the step
 // opened, so a tap never moves a card.
 
@@ -28,8 +29,11 @@ export function shownChannels(
 ): ShownChannels {
   const total = all.length;
   const first = all.find((c) => c.id === opts.firstId);
-  const rest = all.filter((c) => c !== first);
-  if (total <= CHANNELS_ALL) return { channels: first ? [first, ...rest] : [...all], searchable: false, hidden: 0, total };
+  // Join requests: officers' own channels first, the ones a mapped role can see and @everyone can't,
+  // from Discord's permissions, never the name, and only where the bot can post (owner, 2026-12-30).
+  const ours = (c: SetupChannel) => kind === "officer" && c.officerOnly === true && c.missing.length === 0;
+  const rest = [...all.filter((c) => c !== first && ours(c)), ...all.filter((c) => c !== first && !ours(c))];
+  if (total <= CHANNELS_ALL) return { channels: first ? [first, ...rest] : rest, searchable: false, hidden: 0, total };
   const current = all.find((c) => c.id === opts.currentId && c !== first);
   const head = first ? [first] : [];
   if (!opts.canChange) return { channels: [...head, ...(current ? [current] : [])], searchable: false, hidden: 0, total };
@@ -41,7 +45,7 @@ export function shownChannels(
     const shown = found.slice(0, CHANNELS_FOUND);
     return { channels: withCurrent(shown), searchable: true, hidden: found.length - shown.length, total };
   }
-  const likely = rest.filter((c) => c.name !== null && c.missing.length === 0 && LIKELY[kind].test(c.name)).slice(0, CHANNELS_LIKELY);
+  const likely = rest.filter((c) => ours(c) || (c.name !== null && c.missing.length === 0 && LIKELY[kind].test(c.name))).slice(0, CHANNELS_LIKELY);
   const channels = withCurrent(likely);
   return { channels, searchable: true, hidden: total - channels.length, total };
 }

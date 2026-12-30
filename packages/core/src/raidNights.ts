@@ -22,7 +22,7 @@ export const WEEKLY_NIGHTS_MAX = 7;
 /** A raid title's most characters. */
 export const RAID_TITLE_MAX = 40;
 /** At most this many raids on one night. */
-export const RAIDS_PER_NIGHT_MAX = 6;
+export const RAIDS_PER_NIGHT_MAX = 12;
 /** One-off nights can be added at most this far ahead. */
 const ONE_OFF_DAYS_MAX = 120;
 
@@ -476,11 +476,13 @@ export async function teamSchedule(directory: MemberDirectory, actor: Actor, tea
   const from = weekStartOf(team.guild, now);
   const until = DateTime.fromJSDate(from).plus({ weeks }).toJSDate();
   const [weekly, nights] = await Promise.all([
-    prisma.teamNight.findMany({
-      where: { teamId, removedAt: null },
-      orderBy: [{ weekday: "asc" }, { hour: "asc" }, { minute: "asc" }],
-      include: { raids: { where: { removedAt: null }, orderBy: [{ size: "desc" }, { instance: "asc" }, { createdAt: "asc" }, { id: "asc" }] } },
-    }),
+    prisma.teamNight
+      .findMany({
+        where: { teamId, removedAt: null },
+        orderBy: [{ weekday: "asc" }, { hour: "asc" }, { minute: "asc" }],
+        include: { raids: { where: { removedAt: null }, orderBy: [{ size: "desc" }, { instance: "asc" }, { createdAt: "asc" }, { id: "asc" }] } },
+      })
+      .then((w) => inLockoutOrder(w, team.guild.resetWeekday)),
     prisma.raidNight.findMany({
       where: { teamId, removedAt: null, weekStart: { gte: from, lt: until } },
       orderBy: [{ startsAt: "asc" }, { id: "asc" }],
@@ -862,20 +864,34 @@ export async function setWeeklyRaidTitle(directory: MemberDirectory, actor: Acto
   });
 }
 
-/** A team's weekly nights with their raids, for the setup page: live ones, by weekday and time. */
+/**
+ * Weekly nights in lockout order (owner, 2026-12-30): from the guild's reset
+ * weekday (Guild.resetWeekday, Tuesday unless changed) to the day before it,
+ * then by time. The one place that order is worked out.
+ */
+export function inLockoutOrder<T extends { weekday: number; hour: number; minute: number }>(nights: T[], resetWeekday: number): T[] {
+  const day = (w: number) => (w - resetWeekday + 7) % 7;
+  return [...nights].sort((a, b) => day(a.weekday) - day(b.weekday) || a.hour - b.hour || a.minute - b.minute);
+}
+
+/** A team's weekly nights with their raids, for the setup page: live ones, in lockout order. */
 export async function weeklyNights(directory: MemberDirectory, actor: Actor, teamIdRaw: unknown) {
   const teamId = asUuid(teamIdRaw);
   await authorize(directory, actor, "raid.view", { teamId });
-  const team = await prisma.team.findUnique({ where: { id: teamId }, include: { guild: { select: { timezone: true } } } });
+  const team = await prisma.team.findUnique({ where: { id: teamId }, include: { guild: { select: { timezone: true, resetWeekday: true } } } });
   if (!team || team.removedAt) throw new RaidRefused("team_removed");
-  const nights = await prisma.teamNight.findMany({
-    where: { teamId, removedAt: null },
-    orderBy: [{ weekday: "asc" }, { hour: "asc" }, { minute: "asc" }],
-    include: { raids: { where: { removedAt: null }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] } },
-  });
+  const nights = inLockoutOrder(
+    await prisma.teamNight.findMany({
+      where: { teamId, removedAt: null },
+      orderBy: [{ weekday: "asc" }, { hour: "asc" }, { minute: "asc" }],
+      include: { raids: { where: { removedAt: null }, orderBy: [{ size: "desc" }, { instance: "asc" }, { createdAt: "asc" }, { id: "asc" }] } },
+    }),
+    team.guild.resetWeekday,
+  );
   return {
     teamId,
     timezone: team.guild.timezone,
+    resetWeekday: team.guild.resetWeekday,
     nights: nights.map((n) => ({
       id: n.id,
       weekday: n.weekday,

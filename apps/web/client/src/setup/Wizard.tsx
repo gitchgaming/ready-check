@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { BrandCheck, buttonClass, secondaryClass, type GateControl } from "../App.js";
 import { PAGES } from "../pages.js";
 import { WIZARD_STEPS, type WizardStep } from "../router.js";
@@ -8,7 +8,7 @@ import { siteFeatures, type GuildSetup, type Person } from "../session.js";
 import { text } from "../text.js";
 import { zoneLabel } from "../timezones.js";
 import { getTeams, type TeamSummary } from "../roster/api.js";
-import { getGuild, getNights, type WeeklyNights } from "./api.js";
+import { getGuild, getNights, setSetupStepCall, type WeeklyNights } from "./api.js";
 import { NightsStep, RaidsStep, nightsTogether, zoneShort } from "./RaidSteps.js";
 import { InWizard, Select } from "./parts.js";
 import { LockedOut, Notice, ServerPicker, ToastBar, useApiRefusal, useSetupChoice, useSetupState } from "./SetupPage.js";
@@ -68,26 +68,42 @@ export function Wizard({ person, control }: { person: Person; control: GateContr
     raids: raidCount > 0,
     done: false,
   };
-  // Without a step in the link (Home, the menu, a new owner), carry on where setup stopped:
-  // the first required step not done yet, or the summary once they all are.
-  const loaded = setup.data !== undefined && (guildId === undefined || (guild.data !== undefined && (!officerTools || teams.data !== undefined)));
-  const resume: WizardStep | undefined = !loaded ? undefined : guildId === undefined || !data ? "guild" : (REQUIRED.find((s) => !done[s]) ?? "done");
+  // Without a step in the link (the banner, Settings, Home, /setup), carry on where setup stopped
+  // (owner, 2026-12-30): the step they left off at (stored with the guild, so any device or a closed
+  // tab carries on too), unless an earlier required step isn't saved; Done once it's been reached.
+  // Fresh data only: a cached guild from earlier in the visit holds an old place.
+  const loaded = setup.data !== undefined && (guildId === undefined || (guild.isFetchedAfterMount && !guild.isFetching && (!officerTools || teams.data !== undefined)));
+  const stored: WizardStep = data?.guild.setupStep ?? "done";
+  const unsaved = REQUIRED.find((s) => !done[s]);
+  const resume: WizardStep | undefined =
+    !loaded ? undefined : guildId === undefined || !data ? "guild" : unsaved && WIZARD_STEPS.indexOf(unsaved) < WIZARD_STEPS.indexOf(stored) ? unsaved : stored;
   // Then the step goes in the link, so a save on that step never moves the page on by itself.
   useEffect(() => {
     if (!search.step && resume) void navigate({ to: PAGES.setup, search: { ...search, ...(guildId ? { guild: guildId } : {}), step: resume }, replace: true });
   }, [search, resume, guildId, navigate]);
   // The furthest step opened here: a step ahead of it never shows a check,
-  // even when something it sets already exists (the guild's one team comes
-  // with it), and going back keeps the checks on steps already passed.
+  // even when something it sets already exists (a team made on Settings or
+  // the roster), and going back keeps the checks on steps already passed.
   const openIndex = search.step ? WIZARD_STEPS.indexOf(search.step) : 0;
   const [reached, setReached] = useState(openIndex);
   useEffect(() => setReached((r) => Math.max(r, openIndex)), [openIndex]);
+  // Opening a step past the stored one records it (never from Settings' Edit), so the banner and
+  // every way back in name it; it only moves forward, and Done ends it.
+  const queries = useQueryClient();
+  const storedAt = data ? WIZARD_STEPS.indexOf(stored) : -1;
+  useEffect(() => {
+    if (!guildId || storedAt < 0 || search.from === "settings" || !search.step || openIndex <= storedAt) return;
+    void setSetupStepCall(guildId, search.step).then(() => {
+      void queries.invalidateQueries({ queryKey: ["guild", guildId] });
+      void queries.invalidateQueries({ queryKey: ["menu"] });
+    });
+  }, [guildId, storedAt, openIndex, search.step, search.from, queries]);
   if (lockedOut) return <LockedOut />;
   const step: WizardStep | undefined = search.step;
   const index = step ? WIZARD_STEPS.indexOf(step) : 0;
   // One rule for the stepper and the phone bars (UX, after the owner's 2026-12-30 test): a check only
   // on a step that's saved and behind the furthest one opened.
-  const behind = (s: WizardStep) => s !== step && WIZARD_STEPS.slice(0, Math.max(reached, index)).includes(s);
+  const behind = (s: WizardStep) => s !== step && WIZARD_STEPS.slice(0, Math.max(reached, index, storedAt)).includes(s);
   const passed = (s: WizardStep) => done[s] && behind(s);
   // An optional step left empty on the way past says "Skipped" (UX), so it doesn't look unreached.
   const skipped = (s: WizardStep) => OPTIONAL.has(s) && !done[s] && behind(s);
@@ -100,9 +116,10 @@ export function Wizard({ person, control }: { person: Person; control: GateContr
     if (at > WIZARD_STEPS.indexOf("team") && teams.data?.status === "ok" && teamList.length === 0) return W.needsTeam;
     return undefined;
   };
-  const go = (s: WizardStep, guild = guildId) => {
+  // saved: the step just saved what the next one needs, which this render's data can't know yet.
+  const go = (s: WizardStep, guild = guildId, saved = false) => {
     const why = s === "done" && !data ? W.needsGuild : needs(s);
-    if (why && guild === guildId) {
+    if (why && guild === guildId && !saved) {
       setBlocked(why);
       return;
     }
@@ -200,7 +217,7 @@ export function Wizard({ person, control }: { person: Person; control: GateContr
         <Teams key={guildId} guildId={guildId} settle={settle} onToast={setToast} undoWith={undoWith} />
       </InWizard.Provider>
     ) : (
-      teams.data && <TeamName key={team?.id ?? "new"} guildId={guildId} team={team} settle={settle} onToast={setToast} onDone={() => after(nextStep)} />
+      teams.data && <TeamName key={team?.id ?? "new"} guildId={guildId} team={team} settle={settle} onToast={setToast} onDone={() => (editing ? backToSettings() : go(nextStep, guildId, true))} />
     );
   else if (step === "joins" && data) body = <JoinCards setup={data} settle={settle} onToast={setToast} undoWith={undoWith} />;
   else if (step === "posts" && data) body = <PostCards key={guildId} setup={data} settle={settle} onToast={setToast} />;
@@ -257,13 +274,15 @@ export function Wizard({ person, control }: { person: Person; control: GateContr
     );
   else if (formFor && !waitsFor)
     primary = (
-      <button type="submit" form={formFor} className={primaryClass}>
+      // A new node on every step (QA): reusing the last step's button let its click submit the next step's form.
+      <button key={`submit-${String(step)}`} type="submit" form={formFor} className={primaryClass}>
         {nextLabel}
       </button>
     );
   else
     primary = (
       <button
+        key={`next-${String(step)}`}
         type="button"
         className={primaryClass}
         aria-disabled={waitsFor ? "true" : undefined}

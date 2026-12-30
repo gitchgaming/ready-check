@@ -323,14 +323,16 @@ export function TeamName({
   onToast: ToastFn;
   onDone: () => void;
 }) {
+  // A new team's name shows Main Raid in grey; left empty, Save and continue uses it (owner, 2026-12-30).
   const [name, setName] = useState(team?.name ?? "");
   const [problem, setProblem] = useState<string>();
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setProblem(undefined);
     onToast(undefined);
-    if (team && name.trim() === team.name) return onDone();
-    const result = team ? await renameTeamCall(team.id, name) : await createTeamCall(guildId, name);
+    const chosen = name.trim() || (team ? team.name : W.teamStep.suggested);
+    if (team && chosen === team.name) return onDone();
+    const result = team ? await renameTeamCall(team.id, chosen) : await createTeamCall(guildId, chosen);
     if (result.status === "nameTaken") return setProblem(S.teams.nameTaken);
     if (result.status === "invalid") return setProblem(S.teams.invalidName);
     if (!(await settle(result)) || result.status !== "ok") return;
@@ -341,7 +343,15 @@ export function TeamName({
     <form id={WIZARD_TEAM_FORM} className="flex flex-col gap-5" onSubmit={(e) => void submit(e)}>
       <label className={labelClass}>
         {W.teamStep.name}
-        <input type="text" required minLength={2} maxLength={50} value={name} onChange={(e) => setName(e.target.value)} className={fieldClass} aria-invalid={problem ? true : undefined} />
+        <input
+          type="text"
+          maxLength={50}
+          value={name}
+          placeholder={team ? team.name : W.teamStep.suggested}
+          onChange={(e) => setName(e.target.value)}
+          className={`${fieldClass} placeholder:text-zinc-500`}
+          aria-invalid={problem ? true : undefined}
+        />
         <span className={hintClass}>{W.teamStep.hint}</span>
       </label>
       {problem && (

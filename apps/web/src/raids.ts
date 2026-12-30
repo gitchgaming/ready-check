@@ -28,9 +28,10 @@ const idParam = (c: Context, name: string) => {
 };
 
 /** The nights, and the raids that can be added (WoW Forever's, each at its one size), so the page never keeps its own list. */
-export type WeeklyNightsResponse = Awaited<ReturnType<typeof weeklyNights>> & { instances: { code: string; name: string; size: number }[] };
-const INSTANCES = INSTANCE_CODES.map((code) => ({ code, name: RAID_INSTANCES[code].name, size: RAID_INSTANCES[code].size })).sort(
-  (a, b) => a.size - b.size,
+export type WeeklyNightsResponse = Awaited<ReturnType<typeof weeklyNights>> & { instances: { code: string; name: string; size: number; bosses: number }[] };
+// Largest first, as a night runs (owner, 2026-12-30).
+const INSTANCES = INSTANCE_CODES.map((code) => ({ code, name: RAID_INSTANCES[code].name, size: RAID_INSTANCES[code].size, bosses: RAID_INSTANCES[code].bosses })).sort(
+  (a, b) => b.size - a.size,
 );
 
 /** The target of a team, a weekly night or a weekly raid, read from its row; unknown checks against no guild (403). */

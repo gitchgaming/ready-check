@@ -222,7 +222,7 @@ describe("GET /api/guilds/:guildId/setup", () => {
   it("shows a guild leader the guild, what they can change, the mappings with counts, and the roles", async () => {
     const { status, body, raw } = await setup("leader");
     expect(status).toBe(200);
-    expect(body.guild).toEqual({ id: one.id, name: "Guild One", timezone: "America/Chicago", serverId: S1, serverName: "Main Server" });
+    expect(body.guild).toEqual({ id: one.id, name: "Guild One", timezone: "America/Chicago", serverId: S1, serverName: "Main Server", setupStep: null });
     expect(body.can).toEqual({ mapLeaderRoles: true, mapOfficerRoles: true, editSettings: true, manageTeams: true, editPosts: true });
     expect(body.mappings.leader).toEqual([{ roleId: ROLE.leader, name: "Guild Master", holders: 1 }]);
     expect(body.mappings.officer).toEqual([{ roleId: ROLE.officer, name: "Officer", holders: 1 }]);

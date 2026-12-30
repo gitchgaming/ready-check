@@ -3,6 +3,7 @@ import { setFeatures } from "@ready-check/core/features.js";
 import { prisma } from "@ready-check/core/db.js";
 import { createGuild, updateGuildSettings } from "@ready-check/core/guilds.js";
 import { mapGuildRole } from "@ready-check/core/guildRoles.js";
+import { createTeam } from "@ready-check/core/teams.js";
 import { requestToJoin, resetJoinAttempts } from "@ready-check/core/joins.js";
 import { createSession } from "@ready-check/core/sessions.js";
 import type { Actor } from "@ready-check/core/accessControl.js";
@@ -99,11 +100,11 @@ afterEach(() => {
 
 describe("the whole stack, every switch off", () => {
   it("runs from a fresh guild to removing someone", async () => {
-    // A fresh guild comes with its one team; the owner maps the officer role and picks the officer channel.
+    // A fresh guild comes with no team; the owner maps the officer role, who names the one team and picks the officer channel.
     guild = await createGuild(directory, as(owner), { serverId: SERVER, name: "Ascend", timezone: "America/Chicago" }, { allowedServerIds: [SERVER] });
-    team = await prisma.team.findFirstOrThrow({ where: { guildId: guild.id } });
-    expect(team.name).toBe("Ascend");
+    expect(await prisma.team.count({ where: { guildId: guild.id } })).toBe(0);
     await mapGuildRole(directory, as(owner), { guildId: guild.id, roleId: OFFICER_ROLE, level: "GUILD_LEADER" });
+    team = await createTeam(directory, as(officer), { guildId: guild.id, name: "Main Raid" });
     await updateGuildSettings(directory, as(officer), guild.id, { alertsChannelId: ALERTS });
 
     // Lyra asks to join; the post appears; the officer approves her as a Raider onto the one team.
@@ -124,7 +125,7 @@ describe("the whole stack, every switch off", () => {
       await settle();
       view = b.updates[0] as never;
     }
-    expect(payloadText(view)).toContain("approved as Raider on Ascend");
+    expect(payloadText(view)).toContain("approved as Raider on Main Raid");
     expect(await prisma.teamMember.count({ where: { teamId: team.id, personId: lyra.id, endedAt: null } })).toBe(1);
 
     // A Monday night with Onyxia's Lair (40) and Barrow Deeps (10), then the schedule post.
@@ -158,7 +159,7 @@ describe("the whole stack, every switch off", () => {
     await settle();
     expect(post()).toContain("**1 of 1 in**");
     const preview = await site("GET", `/api/guilds/${guild.id}/members/${lyra.id}/removal`, officer);
-    expect(preview.body).toMatchObject({ ok: true, teams: ["Ascend"], freelancer: false });
+    expect(preview.body).toMatchObject({ ok: true, teams: ["Main Raid"], freelancer: false });
     const { version, fingerprint } = preview.body as { version: number; fingerprint: string };
     expect((await site("POST", `/api/guilds/${guild.id}/members/${lyra.id}/remove`, officer, { version, fingerprint })).body).toEqual({ ok: true });
     await settle();
