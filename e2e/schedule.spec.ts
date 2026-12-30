@@ -85,10 +85,17 @@ test("an officer adds a raid night and an off-night raid, then opens the night",
   const first = page.getByRole("group", { name: /'s attendance$/ }).first();
   await first.getByRole("radio", { name: "Out" }).click();
   await expect(page.getByText(/ in · 1 called out$/)).toBeVisible();
-  // They move to Called out, with In to bring them back.
+  // Option B: they stay in their role, dimmed, with the heading's count; Called out lists them
+  // with no switches, and a name there goes back to their row.
+  await expect(page.locator("section[data-role]").getByText(/ in · 1 out$/)).toHaveCount(1);
   const out = page.getByRole("region", { name: /^Called out/ });
-  await expect(out.getByRole("group", { name: /'s attendance$/ })).toHaveCount(1);
-  await expect(out.getByText("Press In to bring someone back. They move back to their role.")).toBeVisible();
+  await expect(out.getByRole("group")).toHaveCount(0);
+  await expect(out.getByText("Press In to bring someone back.", { exact: false })).toHaveCount(0);
+  await out.getByRole("button").first().click();
+  await expect(page.locator("li.ring-2")).toHaveCount(1);
+  await expect(page.locator("li.ring-2").getByRole("radio", { name: "Out" })).toBeChecked();
+  await shots(page, "night-ring");
+  await expect(page.locator("li.ring-2")).toHaveCount(0, { timeout: 4000 });
   // The name filter narrows every list; one that matches nobody says so.
   const find = page.getByRole("searchbox", { name: "Find someone by name" });
   await find.fill("zzzz");

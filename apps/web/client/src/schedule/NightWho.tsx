@@ -4,7 +4,7 @@ import { Menu, type MenuItem } from "../components/Menu.js";
 import { ROLE_STYLE, RoleBadge } from "../components/RoleBadge.js";
 import { classText } from "../components/classColors.js";
 import { text } from "../text.js";
-import { addRaidCall, clockOf, localDate, localTime, personCall, raidStateCall, shortDate, zoneName, type NightData, type NightPerson, type Settle, type SpecRole } from "./api.js";
+import { addRaidCall, clockOf, localDate, localTime, mineCall, personCall, raidStateCall, shortDate, zoneName, type NightData, type NightPerson, type Settle, type SpecRole } from "./api.js";
 import { RaidTile, raidLabel, raidTitle, sizeTile } from "./parts.js";
 
 // The Night page's option D (owner and UX, 2026-12-30; the MVP canvas's
@@ -60,8 +60,11 @@ function Highlight({ words, q }: { words: string; q: string }) {
 
 const specClass = (p: NightPerson) => [p.spec, p.wowClass ? (N.classes[p.wowClass] ?? p.wowClass) : null].filter(Boolean).join(" ");
 
-/** In and Out (or Signed up and Not signed up) as two native radios, 44 × 36 each. */
-export function StateSwitch({ person, data, onSettle }: { person: NightPerson; data: NightData; onSettle: Settle }) {
+/**
+ * In and Out (or Signed up and Not signed up) as two native radios, 44 × 36 each. `mine` is
+ * your own card's, one size up (56 × 40, 44 px tall filling the bar on phones), sent as your own.
+ */
+export function StateSwitch({ person, data, onSettle, mine = false }: { person: NightPerson; data: NightData; onSettle: Settle; mine?: boolean }) {
   const name = useId();
   const off = data.night.kind === "OFF_NIGHT";
   const yes = off ? person.signedUp : !person.out;
@@ -75,19 +78,23 @@ export function StateSwitch({ person, data, onSettle }: { person: NightPerson; d
         { value: false, label: N.states.out, on: "has-checked:bg-[#9a3412] has-checked:text-white" },
       ];
   return (
-    <fieldset className="flex shrink-0 overflow-hidden rounded-[10px] border border-line-strong">
-      <legend className="sr-only">{off ? N.signUpLabel(nameOf(person)) : N.stateLabel(nameOf(person))}</legend>
+    <fieldset className={`flex shrink-0 overflow-hidden rounded-[10px] border border-line-strong ${mine ? "max-lg:grid max-lg:w-full max-lg:grid-cols-2" : ""}`}>
+      <legend className="sr-only">{mine ? (off ? N.mine.signUpLabel : N.mine.stateLabel) : off ? N.signUpLabel(nameOf(person)) : N.stateLabel(nameOf(person))}</legend>
       {options.map((o) => (
         <label
           key={o.label}
-          className={`relative flex h-9 min-w-11 cursor-pointer xl:max-[1439px]:min-w-[42px] xl:max-[1439px]:px-1.5 items-center justify-center px-2.5 text-[13px] font-semibold text-muted not-first:border-l not-first:border-line-strong has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-indigo-300 ${o.on}`}
+          className={`relative flex cursor-pointer items-center justify-center font-semibold ${mine ? "h-11 min-w-14 px-3 text-sm lg:h-10" : "h-9 min-w-11 px-2.5 text-[13px] xl:max-[1439px]:min-w-[42px] xl:max-[1439px]:px-1.5"} text-muted not-first:border-l not-first:border-line-strong has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-indigo-300 ${o.on}`}
         >
           <input
             type="radio"
             name={name}
             className="absolute inset-0 m-0 size-full cursor-pointer appearance-none opacity-0"
             checked={yes === o.value}
-            onChange={() => void personCall(data.night.id, person.teamMemberId, off ? { signedUp: o.value } : { out: !o.value }).then((r) => onSettle(r, S.done.saved))}
+            onChange={() => {
+              const change = off ? { signedUp: o.value } : { out: !o.value };
+              // No toast: a mis-tap is put right in place (UX, option B).
+              void (mine ? mineCall(data.night.id, change) : personCall(data.night.id, person.teamMemberId, change)).then((r) => onSettle(r, ""));
+            }}
           />
           {o.label}
         </label>
@@ -180,7 +187,14 @@ export function SearchBox({ q, setQ, shown, of, wide }: { q: string; setQ: (q: s
   );
 }
 
-/** Who called out (or hasn't signed up): a card, always open. */
+/** Asks the role sections to show someone's row: unfold their role, scroll to it and ring it for 2 s. */
+const SHOW_ROW = "rc-night-show-row";
+const rowId = (p: NightPerson) => `night-row-${p.teamMemberId}`;
+
+/**
+ * Who called out (or hasn't signed up): a card, always open. On a raid night it's a plain
+ * list (option B): each name goes to their row, which stays in its role (owner, 2026-12-30).
+ */
 export function CalledOutCard({ people, data, expects, onSettle, q }: { people: NightPerson[]; data: NightData; expects: boolean; onSettle: Settle; q: string }) {
   const off = data.night.kind === "OFF_NIGHT";
   const shown = people.filter((p) => matches(p, q)).sort((a, b) => ROLES.indexOf(a.role) - ROLES.indexOf(b.role) || byRoleOrder(a, b));
@@ -190,15 +204,31 @@ export function CalledOutCard({ people, data, expects, onSettle, q }: { people: 
   else
     list = (
       <ul className="flex flex-col gap-1 px-2 pb-2">
-        {shown.map((p) => (
-          <li key={p.teamMemberId} className={`rounded-lg px-2.5 py-1 ${off ? "bg-zinc-900" : "bg-[#1c1407]"}`}>
-            <PersonLine person={p} data={data} expects={expects} onSettle={onSettle} q={q} out />
-          </li>
-        ))}
+        {shown.map((p) =>
+          off ? (
+            <li key={p.teamMemberId} className="rounded-lg bg-zinc-900 px-2.5 py-1">
+              <PersonLine person={p} data={data} expects={expects} onSettle={onSettle} q={q} out />
+            </li>
+          ) : (
+            <li key={p.teamMemberId}>
+              <button
+                type="button"
+                onClick={() => window.dispatchEvent(new CustomEvent(SHOW_ROW, { detail: p.teamMemberId }))}
+                className="flex min-h-11 w-full items-center gap-2 rounded-lg bg-[#1c1407] px-2.5 text-left hover:bg-[#2a1d0a]"
+              >
+                <span className={`min-w-0 flex-1 truncate text-sm font-semibold ${classText(p.wowClass)}`}>
+                  <Highlight words={nameOf(p)} q={q} />
+                </span>
+                {p.me && <span className="shrink-0 rounded-full border border-indigo-400/60 px-1.5 text-[11px] leading-4 font-semibold text-indigo-200">{N.you}</span>}
+                <span className="shrink-0 text-xs text-muted">{p.wowClass ? (N.classes[p.wowClass] ?? p.wowClass) : ""}</span>
+              </button>
+            </li>
+          ),
+        )}
       </ul>
     );
   const hasOut = people.length !== 0;
-  const footer = hasOut && data.can.attendance && expects ? <p className="border-t border-line px-4 py-2.5 text-xs text-muted">{off ? N.railFooterOff : N.railFooter}</p> : null;
+  const footer = off && hasOut && data.can.attendance && expects ? <p className="border-t border-line px-4 py-2.5 text-xs text-muted">{N.railFooterOff}</p> : null;
   return (
     <section aria-labelledby="out-title" className="flex flex-col rounded-[14px] border border-line bg-surface">
       <h3 id="out-title" className="flex items-baseline justify-between gap-2 px-4 pt-3.5 pb-2 text-base font-bold">
@@ -248,6 +278,9 @@ export function RoleSections({
 }) {
   const [folded, setFolded] = useState<SpecRole[]>(() => (foldable ? readFolded(data.teamId) : []));
   const [current, setCurrent] = useState<SpecRole>("TANK");
+  const [ringed, setRinged] = useState<string | null>(null);
+  const off = data.night.kind === "OFF_NIGHT";
+  const isIn = (p: NightPerson) => (off ? p.signedUp : !p.out);
   const heads = useRef<Partial<Record<SpecRole, HTMLElement | null>>>({});
   const id = useId();
   const setFold = (role: SpecRole, closed: boolean) => {
@@ -259,6 +292,27 @@ export function RoleSections({
       // A private window without storage just forgets.
     }
   };
+  // The Called out list's names: unfold the role, scroll to the row and ring it for 2 s.
+  const ringTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(ringTimer.current), []);
+  useEffect(() => {
+    const show = (e: Event) => {
+      const id = (e as CustomEvent<string>).detail;
+      const person = people.find((p) => p.teamMemberId === id);
+      if (!person) return;
+      if (folded.includes(person.role)) setFold(person.role, false);
+      setRinged(id);
+      requestAnimationFrame(() => {
+        const row = document.getElementById(rowId(person));
+        row?.scrollIntoView({ behavior: "smooth", block: "center" });
+        row?.querySelector<HTMLElement>("input:checked, input")?.focus({ preventScroll: true });
+      });
+      clearTimeout(ringTimer.current);
+      ringTimer.current = setTimeout(() => setRinged(null), 2000);
+    };
+    window.addEventListener(SHOW_ROW, show);
+    return () => window.removeEventListener(SHOW_ROW, show);
+  });
   useEffect(() => {
     if (!foldable) return;
     const seen = new Map<SpecRole, boolean>();
@@ -303,17 +357,19 @@ export function RoleSections({
       <div className="flex flex-col rounded-[14px] border border-line bg-surface">
         {ROLES.map((role) => {
           const all = people.filter((p) => p.role === role).sort(byRoleOrder);
+          const inCount = all.filter(isIn).length;
+          const outCount = all.length - inCount;
           const shown = all.filter((p) => matches(p, q));
           const closed = foldable && folded.includes(role);
           const headWords = (
             <>
               <span className={`text-xs font-bold tracking-[0.05em] uppercase ${ROLE_STYLE[role].words}`}>{N.group[role]}</span>
-              <span className="text-xs text-muted">{N.countIn(all.length)}</span>
+              <span className="text-xs text-muted">{off ? N.countIn(inCount) : N.countInOut(inCount, outCount)}</span>
               <span className={`h-px grow opacity-30 ${ROLE_STYLE[role].line}`} aria-hidden="true" />
             </>
           );
           return (
-            <section key={role} aria-label={N.roleSection(N.group[role], all.length)} data-role={role} ref={(el) => void (heads.current[role] = el)} className="scroll-mt-28">
+            <section key={role} aria-label={off ? N.roleSection(N.group[role], inCount) : N.roleSectionOut(N.group[role], inCount, outCount)} data-role={role} ref={(el) => void (heads.current[role] = el)} className="scroll-mt-28">
               {foldable ? (
                 <h4>
                   <button
@@ -339,8 +395,14 @@ export function RoleSections({
                   ) : (
                     <ul className={grid}>
                       {shown.map((p) => (
-                        <li key={p.teamMemberId} className={cells === 1 ? "border-t border-line py-1 first:border-t-0" : "rounded-[10px] border border-line px-2.5 py-1"}>
-                          <PersonLine person={p} data={data} expects={expects} onSettle={onSettle} q={q} out={false} />
+                        <li
+                          key={p.teamMemberId}
+                          id={rowId(p)}
+                          className={`scroll-mt-28 ${cells === 1 ? "border-t border-line py-1 first:border-t-0" : "rounded-[10px] border border-line px-2.5 py-1"} ${ringed === p.teamMemberId ? "rounded-[10px] ring-2 ring-indigo-400" : ""}`}
+                        >
+                          <div className={isIn(p) ? "" : "opacity-60"}>
+                            <PersonLine person={p} data={data} expects={expects} onSettle={onSettle} q={q} out={!isIn(p)} />
+                          </div>
                         </li>
                       ))}
                     </ul>

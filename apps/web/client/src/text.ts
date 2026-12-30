@@ -1138,7 +1138,11 @@ export const text = {
     roles: (tanks: number, healers: number, damage: number) =>
       `${tanks} Tank${tanks === 1 ? "" : "s"} · ${healers} Healer${healers === 1 ? "" : "s"} · ${damage} Damage`,
     ofThoseIn: (roles: string) => `Of those in: ${roles}.`,
+    /** Under the bar while fewer are in than the target (40 on a raid night): "2 short of 40." */
+    short: (missing: number, size: number) => `${missing} short of ${size}.`,
     countIn: (n: number) => `${n} in`,
+    /** A role's heading on a raid night: "7 in · 1 out", or "7 in" with nobody out. */
+    countInOut: (n: number, out: number) => (out === 0 ? `${n} in` : `${n} in · ${out} out`),
     countOut: (n: number) => `${n} called out`,
     countUp: (n: number, of: number) => `${n} signed up of ${of}`,
     soon: (when: string) => `${String(when).charAt(0).toUpperCase()}${String(when).slice(1)}.`,
@@ -1163,12 +1167,12 @@ export const text = {
     notSignedUpTitle: "Not signed up",
     outByYou: "Out · by you",
     outShort: "Out",
-    railFooter: "Press In to bring someone back. They move back to their role.",
     railFooterOff: "Press Signed up to add someone. They move to their role.",
     nobodyOut: "Nobody has called out.",
     everyoneUp: "Everyone has signed up.",
     roleBar: "Jump to a role",
     roleSection: (role: string, n: number) => `${role}, ${n} in`,
+    roleSectionOut: (role: string, n: number, out: number) => (out === 0 ? `${role}, ${n} in` : `${role}, ${n} in, ${out} out`),
     foldRole: (role: string) => `Show or hide ${role}`,
     filterCount: (label: string, n: number) => `${label} (${n})`,
     group: { TANK: "Tanks", HEALER: "Healers", DAMAGE: "Damage" },
@@ -1186,7 +1190,7 @@ export const text = {
     you: "You",
     states: { in: "In", out: "Out", up: "Signed up", notUp: "Not signed up" },
     markedByYou: "Marked out by you",
-    mine: { in: "You're in", out: "You called out", up: "You're signed up", notUp: "You're not signed up", callOut: "Call out", imIn: "I'm in", signUp: "Sign up", cancelSignUp: "Cancel sign-up" },
+    mine: { in: "You're in", out: "You called out", up: "You're signed up", notUp: "You're not signed up", callOut: "Call out", imIn: "I'm in", signUp: "Sign up", cancelSignUp: "Cancel sign-up", stateLabel: "Your attendance", signUpLabel: "Your sign-up" },
     /** The toast after a change, in the bot's words: "You're out for Wed, Dec 30." */
     toast: {
       out: (day: string) => `You're out for ${day}.`,

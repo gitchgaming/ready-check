@@ -48,7 +48,7 @@ test("an officer may change it too", async ({ page, request, baseURL }) => {
   await expect(card.getByRole("switch", { name: "Let raiders sign in" })).toBeEnabled();
 });
 
-test("a raider sees themselves in their role section on a night, marked You, and in Called out once out", async ({ page, browser, request, baseURL }) => {
+test("a raider sees themselves in their role section on a night, marked You, and stays there once out", async ({ page, browser, request, baseURL }) => {
   const { guildIds } = await reset(request, baseURL!);
   await signInAs(page, "leader", `/schedule?guild=${guildIds.main}`);
   const call = (method: string, path: string, body?: unknown) =>
@@ -70,6 +70,8 @@ test("a raider sees themselves in their role section on a night, marked You, and
     await signInAsMember(member.page, "/schedule");
     await member.page.getByRole("article", { name: /^Wednesday/ }).first().getByRole("link", { name: /^Wednesday/ }).click();
     const name = `${MEMBER.character.firstName} ${MEMBER.character.lastName}`;
+    // A raid night is measured against 40 whatever its raids: the team's 39 are one short, in yellow.
+    await expect(member.page.getByText("1 short of 40.")).toBeVisible();
     const sections = member.page.locator("section[data-role]");
     const mine = sections.filter({ hasText: name });
     await expect(mine).toHaveCount(1);
@@ -78,12 +80,18 @@ test("a raider sees themselves in their role section on a night, marked You, and
     await member.page.getByRole("searchbox").fill(MEMBER.character.lastName);
     await expect(mine.getByText("You", { exact: true })).toBeVisible();
     await member.page.getByRole("searchbox").fill("");
-    // Called out: they leave their role section and show in Called out.
-    await member.page.getByRole("button", { name: "Call out" }).first().click();
+    // Called out with their own card's switch (option B): they stay in their role section,
+    // which counts them out, and show in Called out too. No toast.
+    await member.page.getByRole("group", { name: "Your attendance" }).getByRole("radio", { name: "Out" }).click();
     const out = member.page.getByRole("region", { name: /^Called out/ });
     await expect(out.getByText(name)).toBeVisible();
     await expect(out.getByText("You", { exact: true })).toBeVisible();
-    await expect(sections.filter({ hasText: name })).toHaveCount(0);
+    await expect(mine).toHaveCount(1);
+    await expect(mine.getByText(/ in · 1 out$/)).toBeVisible();
+    await expect(mine.getByText("Out", { exact: true })).toBeVisible();
+    await expect(member.page.getByText("Saved")).toHaveCount(0);
+    await expect(member.page.getByText("2 short of 40.")).toBeVisible();
+    await member.page.screenshot({ path: `test-results/night-short-${test.info().project.name}.png` });
   } finally {
     await member.ctx.close();
   }

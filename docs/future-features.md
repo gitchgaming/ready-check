@@ -16,6 +16,14 @@ Teams pick a raid size (20 or 25) and get fixed role targets (`roleTargets` in
 targets per team, more sizes, and a size per night or per raid for a team
 that runs several sizes from one roster.
 
+## Officer-set Who's coming target
+
+The Night page's Who's coming bar measures every raid night against 40 (green
+at 40, yellow from 30, red below). The owner wants officers and guild leaders
+to set that target and the yellow and red thresholds per guild in a later
+release. They're named constants today (`FULL_RAID`, `NEAR_SHARE` in
+`apps/web/client/src/schedule/NightPage.tsx`).
+
 ## Smaller production image
 
 npm 11 counts TypeScript as a production dependency, because Prisma lists it as

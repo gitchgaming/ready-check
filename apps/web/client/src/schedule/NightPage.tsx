@@ -29,7 +29,7 @@ import { AfterNightDialog } from "./AfterNight.js";
 import { Range, Tag, ToastLine, useToast } from "./parts.js";
 import { RoleBadge } from "../components/RoleBadge.js";
 import { classText } from "../components/classColors.js";
-import { CalledOutCard, RaidList, RaidStrip, RoleSections, SearchBox, matches, nameOf, useMedia } from "./NightWho.js";
+import { CalledOutCard, RaidList, RaidStrip, RoleSections, SearchBox, StateSwitch, matches, nameOf, useMedia } from "./NightWho.js";
 
 // The Night page: one night's raids, and one list of who's coming, by role
 // (Tanks, Healers, Damage, A to Z), each row with a role badge and its role
@@ -113,6 +113,11 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
   // A change's toast; a cancel's comes with Undo, which restores it.
   const settle = async (sent: Sent, done: string, undo?: UndoCall) => {
     const code = refusedCode(sent);
+    // A switch shows what it saved, so it sends no words and gets no toast, only a refusal (option B).
+    if (!code && done === "") {
+      await refresh();
+      return;
+    }
     setToast(
       code
         ? { words: S.refusal(code), tone: "problem" }
@@ -144,10 +149,16 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
   const roleCount = (r: SpecRole) => inPeople.filter((p) => p.role === r).length;
   const counts = { everyone: data.people.length, yes: inPeople.length, no: data.people.length - inPeople.length };
   // Your own row is on top for a quick Call out, and you're listed with everyone else too, marked You,
-  // so the sections add up to the counts and search finds you (owner, 2026-12-30).
+  // so the sections add up to the counts and search finds you (owner, 2026-12-30). On a raid night
+  // nobody moves: those out stay in their role, dimmed, and Called out lists them (option B).
   const notIn = data.people.filter((p) => !yes(p));
-  const others = inPeople;
+  const others = off ? inPeople : data.people;
   const expects = !n.cancelled && n.raids.some((r) => !r.cancelled);
+  // Owner, 2026-12-30: a raid night is measured against 40, the biggest raid size, whatever its raids;
+  // an off-night against its own biggest raid (UX). Green at the target, yellow from 75%, red below.
+  const liveRaids = n.cancelled ? [] : n.raids.filter((r) => !r.cancelled);
+  const target = liveRaids.length === 0 ? null : off ? Math.max(...liveRaids.map((r) => r.size)) : FULL_RAID;
+  const level = target === null ? null : barLevel(counts.yes, target);
   const manage = data.can.manage && live;
   const nightItems: MenuItem[] = !manage
     ? []
@@ -166,18 +177,23 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
         </h3>
         <p className="text-[13px] font-semibold">
           {off ? (
-            <span className="text-indigo-200">{N.countUp(counts.yes, counts.everyone)}</span>
+            <span className={level ? LEVEL_TEXT[level] : "text-indigo-200"}>{N.countUp(counts.yes, counts.everyone)}</span>
           ) : (
             <>
-              <span className="text-green-300">{N.countIn(counts.yes)}</span>
+              <span className={level ? LEVEL_TEXT[level] : "text-[#4ade80]"}>{N.countIn(counts.yes)}</span>
               <span className="text-muted"> · </span>
-              <span className="text-amber-300">{N.countOut(counts.no)}</span>
+              <span className="text-[#fbbf24]">{N.countOut(counts.no)}</span>
             </>
           )}
         </p>
       </div>
-      <Bar part={counts.yes} whole={counts.everyone} off={off} />
-      <p className="text-[13px] text-muted">{off ? N.ruleOff : `${N.ofThoseIn(N.roles(roleCount("TANK"), roleCount("HEALER"), roleCount("DAMAGE")))} ${N.rule}`}</p>
+      <Bar part={counts.yes} whole={target ?? counts.everyone} level={level} off={off} />
+      <p className="text-[13px] text-muted">
+        {target !== null && level !== "full" && level !== null && (
+          <span className={`font-semibold ${LEVEL_TEXT[level]}`}>{`${N.short(target - counts.yes, target)} `}</span>
+        )}
+        {off ? N.ruleOff : `${N.ofThoseIn(N.roles(roleCount("TANK"), roleCount("HEALER"), roleCount("DAMAGE")))} ${N.rule}`}
+      </p>
       <SearchBox q={q} setQ={setQ} shown={data.people.filter((p) => matches(p, q)).length} of={data.people.length} wide={wide} />
     </section>
   );
@@ -300,7 +316,6 @@ function MyRow({ person, data, onSettle }: { person: NightPerson; data: NightDat
   const yes = off ? person.signedUp : !person.out;
   const canChange = !n.started && !n.cancelled && n.raids.some((r) => !r.cancelled);
   const state = off ? (yes ? N.mine.up : N.mine.notUp) : yes ? N.mine.in : N.mine.out;
-  const label = off ? (yes ? N.mine.cancelSignUp : N.mine.signUp) : yes ? N.mine.callOut : N.mine.imIn;
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-lg border border-accent-line p-3">
       <RoleBadge role={person.role} off={person.offRole} />
@@ -314,26 +329,38 @@ function MyRow({ person, data, onSettle }: { person: NightPerson; data: NightDat
       </div>
       {canChange && (
         <div className="fixed inset-x-0 bottom-16 z-20 border-t border-line bg-bar p-3 lg:static lg:border-0 lg:bg-transparent lg:p-0">
-          <button
-            type="button"
-            className={`${buttonClass} w-full lg:w-auto`}
-            onClick={() => void mineCall(n.id, off ? { signedUp: !yes } : { out: yes }).then((r) => onSettle(r, S.done.saved))}
-          >
-            {label}
-          </button>
+          <StateSwitch person={person} data={data} onSettle={onSettle} mine />
         </div>
       )}
     </div>
   );
 }
 
-function Bar({ part, whole, off }: { part: number; whole: number; off: boolean }) {
+// The Who's coming bar's rule (owner, 2026-12-30). Fixed for now, named so they can become
+// officers' settings later (docs/future-features.md).
+/** Every raid night's bar is measured against this, the biggest raid size. */
+const FULL_RAID = 40;
+/** Yellow from this share of the target (30 of 40); red below it. */
+const NEAR_SHARE = 0.75;
+type BarLevel = "full" | "near" | "low";
+function barLevel(n: number, target: number): BarLevel {
+  return n >= target ? "full" : n >= Math.ceil(target * NEAR_SHARE) ? "near" : "low";
+}
+const LEVEL_TEXT: Record<BarLevel, string> = { full: "text-[#4ade80]", near: "text-[#facc15]", low: "text-[#f87171]" };
+const LEVEL_FILL: Record<BarLevel, string> = {
+  full: "[&::-moz-progress-bar]:bg-[#22c55e] [&::-webkit-progress-value]:bg-[#22c55e]",
+  near: "[&::-moz-progress-bar]:bg-[#facc15] [&::-webkit-progress-value]:bg-[#facc15]",
+  low: "[&::-moz-progress-bar]:bg-[#ef4444] [&::-webkit-progress-value]:bg-[#ef4444]",
+};
+
+function Bar({ part, whole, level, off }: { part: number; whole: number; level: BarLevel | null; off: boolean }) {
+  const fill = level ? LEVEL_FILL[level] : off ? "[&::-moz-progress-bar]:bg-indigo-500 [&::-webkit-progress-value]:bg-indigo-500" : LEVEL_FILL.full;
   return (
     <progress
-      value={part}
+      value={Math.min(part, Math.max(whole, 1))}
       max={Math.max(whole, 1)}
       aria-hidden="true"
-      className={`h-2 w-full overflow-hidden rounded-full bg-zinc-800 [&::-moz-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-zinc-800 [&::-webkit-progress-value]:rounded-full ${off ? "[&::-moz-progress-bar]:bg-indigo-500 [&::-webkit-progress-value]:bg-indigo-500" : "[&::-moz-progress-bar]:bg-green-500 [&::-webkit-progress-value]:bg-green-500"}`}
+      className={`block h-2 w-full overflow-hidden rounded-full bg-zinc-800 [&::-moz-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-zinc-800 [&::-webkit-progress-value]:rounded-full ${fill}`}
     />
   );
 }

@@ -606,6 +606,15 @@ Vite 8 with Tailwind 4, in the bot's own process.
   officers-only (notes, join notes, decline reasons, waiting requests,
   review dates, the audit log). 
   messages use Discord timestamps.
+- **The Night page's In / Out** (owner, option B, 2026-12-30). On a raid
+  night nobody moves: everyone stays in their role section, those out dimmed
+  with Out lit, and each heading says "7 in · 1 out". Called out is a plain
+  list whose names unfold, scroll to and ring their row for 2 s. Your own card
+  has the same switch, one size up (a 44 px bar on phones). Switches show what
+  they saved, so they get no toast, only a refusal. Off-nights keep the Not
+  signed up card. Who's coming measures a raid night against 40 (`FULL_RAID`;
+  green at it, yellow from 75%, `NEAR_SHARE`, red below; an off-night against
+  its biggest raid), with "N short of 40." under the bar.
 - **Change type and Remove from the guild** (feature 4 slices 2 and 3, the
   site first; Discord's Manage doesn't have them yet). Change type takes the
   place's version, tells the person, and its Undo puts the old type and
