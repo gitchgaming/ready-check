@@ -139,6 +139,13 @@ describe("sign-ups and call-outs", () => {
     expect(mine!.nights.every((n) => n.weekly)).toBe(true);
   });
 
+  it("lists off-night raids apart, with whether they're signed up (My attendance in Discord)", async () => {
+    const { night } = await addRaid(directory, as(officer), { teamId: team.id, ...offNight });
+    expect((await myAttendance(directory, as(rae), { serverId: SERVER }))[0]!.offNights).toEqual([expect.objectContaining({ id: night.id, signedUp: false })]);
+    await setSignUp(directory, as(rae), { raidNightId: night.id, on: true });
+    expect((await myAttendance(directory, as(rae), { serverId: SERVER }))[0]!.offNights).toEqual([expect.objectContaining({ id: night.id, signedUp: true })]);
+  });
+
   it("refuses a sign-up once the night has started", async () => {
     const { night } = await addRaid(directory, as(officer), { teamId: team.id, ...offNight });
     vi.setSystemTime(new Date(night.startsAt.getTime() + 60_000));

@@ -53,12 +53,13 @@ export const POST_TEXT = {
   ends: (at: string) => `Ends ${at}`,
   signedUp: (n: number) => `${n} signed up`,
   offNights: "-# **OFF-NIGHT RAIDS · OPT-IN**",
-  further: "**Out for a night further ahead?**\nPick any coming raid nights to call out of.",
-  footer: "-# Attendance is required for Raiders and Trials. Times show in your own timezone.",
+  further: "**Your nights, with your status**\nCall out, come back in or sign up, just for you.",
+  footer: (team: string) => `-# Everyone on ${escapeName(team)} is in unless they call out. Times show in your own timezone.`,
   callOut: "Call out",
   imIn: "I'm in",
   signUp: "Sign up",
   future: "Future raids",
+  myAttendance: "My attendance",
   openNight: "Open the night",
   howItWorks: "How it works",
   openSite: "Open the site",
@@ -132,6 +133,7 @@ export const POST_IDS = {
   in: (nightId: string) => `rc-att:in:${nightId}`,
   signUp: (nightId: string) => `rc-att:signup:${nightId}`,
   future: (teamId: string) => `rc-att:future:${teamId}`,
+  my: (teamId: string) => `rc-att:my:${teamId}`,
   help: "rc-help:post",
 } as const;
 
@@ -253,27 +255,20 @@ function drawFitted(s: SchedulePostState, people: RosterPerson[], now: Date, sit
     if (site && featureOn("raidersOnSite")) row.addComponents(link(`${site}night?id=${n.id}`, POST_TEXT.openNight));
     if (row.components.length) box.addActionRowComponents(row);
   }
-  const section = (night: PostNight, id: string, label: string, emoji: string) =>
-    new SectionBuilder().addTextDisplayComponents(text(nightLines(night, s.timezone, fit.comingTitles, people.length))).setButtonAccessory(button(id, label, emoji));
+  // Coming up is to read: each person's own buttons are in My attendance (owner, 2026-12-30).
   if (s.raidNights.length) {
     box.addSeparatorComponents(line()).addTextDisplayComponents(text(POST_TEXT.comingUp));
-    for (const night of s.raidNights.slice(0, fit.raidNights)) {
-      if (night.cancelled || !nightExpectsPeople(night)) box.addTextDisplayComponents(text(nightLines(night, s.timezone, fit.comingTitles, people.length)));
-      else box.addSectionComponents(section(night, POST_IDS.out(night.id), POST_TEXT.callOut, icons.out()));
-    }
+    for (const night of s.raidNights.slice(0, fit.raidNights)) box.addTextDisplayComponents(text(nightLines(night, s.timezone, fit.comingTitles, people.length)));
   }
   if (s.offNights.length) {
     box.addSeparatorComponents(line()).addTextDisplayComponents(text(POST_TEXT.offNights));
-    for (const night of s.offNights.slice(0, fit.offNights)) {
-      if (night.cancelled || !nightExpectsPeople(night)) box.addTextDisplayComponents(text(nightLines(night, s.timezone, fit.comingTitles)));
-      else box.addSectionComponents(section(night, POST_IDS.signUp(night.id), POST_TEXT.signUp, icons.signUp()));
-    }
+    for (const night of s.offNights.slice(0, fit.offNights)) box.addTextDisplayComponents(text(nightLines(night, s.timezone, fit.comingTitles)));
   }
   box
     .addSeparatorComponents(line())
-    .addSectionComponents(new SectionBuilder().addTextDisplayComponents(text(POST_TEXT.further)).setButtonAccessory(button(POST_IDS.future(s.teamId), POST_TEXT.future, icons.future(), ButtonStyle.Primary)))
+    .addSectionComponents(new SectionBuilder().addTextDisplayComponents(text(POST_TEXT.further)).setButtonAccessory(button(POST_IDS.my(s.teamId), POST_TEXT.myAttendance, icons.future(), ButtonStyle.Primary)))
     .addSeparatorComponents(line())
-    .addTextDisplayComponents(text(POST_TEXT.footer));
+    .addTextDisplayComponents(text(POST_TEXT.footer(s.teamName)));
   const foot = new ActionRowBuilder<ButtonBuilder>().addComponents(button(POST_IDS.help, POST_TEXT.howItWorks, icons.help()));
   // The site's links only while raiders can sign in there (the coordinator, 2026-12-30): until then they'd reach a closed page.
   if (site && featureOn("raidersOnSite")) foot.addComponents(link(site, POST_TEXT.openSite));

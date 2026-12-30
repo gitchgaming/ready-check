@@ -5,6 +5,7 @@ import type { Character, Guild, Person, Team } from "@ready-check/core/generated
 import { commandList } from "../../src/commands/index.js";
 import * as join from "../../src/commands/join.js";
 import { CALLOUT_TEXT } from "../../src/commands/callout.js";
+import { MY_SHOWN, MY_TEXT } from "../../src/commands/myAttendance.js";
 import { CHAR_TEXT } from "../../src/commands/character.js";
 import { HELP_TEXT, helpReply } from "../../src/commands/help.js";
 import { routeInteraction } from "../../src/interactions/router.js";
@@ -146,10 +147,75 @@ describe("Call out and I'm in on the post", () => {
   });
 });
 
-describe("/attendance and Future raids", () => {
+// The MVP canvas's "My attendance in Discord" (owner, 2026-12-30).
+describe("My attendance and /attendance", () => {
+  const offNight = async () =>
+    (
+      await addRaid(directory, { kind: "person", person: await prisma.person.findFirstOrThrow({ where: { discordId: OFFICER } }) }, {
+        teamId: team.id,
+        kind: "OFF_NIGHT",
+        date: DateTime.fromJSDate(NOW, { zone: "America/Chicago" }).plus({ days: 2 }).toISODate(),
+        hour: 22,
+        minute: 0,
+        instance: "BARROW",
+      })
+    ).night;
+
+  it("shows their own status on each night with one button, and a press updates the same message with no Undo", async () => {
+    const listed = await nights();
+    const off = await offNight();
+    const view = reply(await cmd("attendance"));
+    expect(said(view)).toContain(MY_TEXT.header("Main Raid"));
+    const shown = Number(/You're in for \*\*(\d+) of the next \1\*\* raid nights\./.exec(said(view))?.[1]);
+    expect(shown).toBeGreaterThanOrEqual(2);
+    expect(said(view)).toContain(MY_TEXT.offNights);
+    expect(said(view)).toContain(MY_TEXT.notSignedUp);
+    expect(said(view)).toContain(MY_TEXT.footer);
+    expect(buttonId(view, MY_TEXT.signUp)).toBe(`rc-att:mset:all:${off.id}:on`);
+
+    const pressed = await press(`rc-att:mset:all:${listed[1]!.id}:out`);
+    const after = updated(pressed);
+    expect(said(after)).toMatch(/^❌ You're out for <t:\d+:F>\./);
+    expect(said(after)).toContain(`You're in for **${shown - 1} of the next ${shown}** raid nights.`);
+    expect(buttonId(after, MY_TEXT.imIn)).toBe(`rc-att:mset:all:${listed[1]!.id}:in`);
+    expect(buttonLabels(after).map((b) => b.label)).not.toContain(CALLOUT_TEXT.undo);
+    expect(await outCount()).toBe(1);
+
+    const signed = updated(await press(`rc-att:mset:all:${off.id}:on`));
+    expect(said(signed)).toMatch(/^✅ You're signed up for <t:\d+:F>\./);
+    expect(buttonId(signed, MY_TEXT.leave)).toBe(`rc-att:mset:all:${off.id}:off`);
+  });
+
+  it("is the post's My attendance button, for that team", async () => {
+    await nights();
+    const view = reply(await press(`rc-att:my:${team.id}`));
+    expect(said(view)).toContain(MY_TEXT.header("Main Raid"));
+  });
+
+  it("puts later raid nights past the eight shown in a dropdown, saved in place", async () => {
+    for (let d = 1; d <= 7; d++) await weeklyNight(directory, OFFICER, team.id, d, 21, 0, ["ONY"]).catch(() => undefined);
+    const view = reply(await cmd("attendance"));
+    const sections = flattenComponents(view).filter((c) => String(c.custom_id ?? c.data?.custom_id ?? "").startsWith("rc-att:mset:"));
+    expect(sections).toHaveLength(MY_SHOWN);
+    const later = optionsOf(view);
+    expect(later.length).toBeGreaterThan(0);
+    const saved = await run(fakeSelect(selectId(view), [later[0]!.value], base(LYRA)));
+    expect(said(updated(saved))).toMatch(/^❌ You're out for/);
+    expect(await outCount()).toBe(1);
+  });
+
+  it("tells someone not on the team there's nothing to call out of, with Ask to join and How it works", async () => {
+    const view = reply(await press(`rc-att:my:${team.id}`, STRANGER));
+    expect(said(view)).toBe(MY_TEXT.notOnTeam("Main Raid"));
+    expect(buttonId(view, "Ask to join")).toMatch(/^rc-join:start:/);
+    expect(buttonId(view, MY_TEXT.howItWorks)).toBe("rc-help:post");
+  });
+});
+
+describe("Future raids (old posts' dropdown)", () => {
   it("lists the coming nights in a dropdown, saves the ticked ones, and undoes them", async () => {
     const listed = await nights();
-    const picker = reply(await cmd("attendance"));
+    const picker = reply(await press("rc-att:future:all"));
     expect(said(picker)).toContain("Which nights will you miss?");
     const options = optionsOf(picker);
     expect(options.length).toBeGreaterThanOrEqual(2);
@@ -171,7 +237,7 @@ describe("/attendance and Future raids", () => {
   it("unticking brings them back in; nothing ticked or unticked changes nothing", async () => {
     const listed = await nights();
     await press(`rc-att:out:${listed[1]!.id}`);
-    const picker = reply(await cmd("attendance"));
+    const picker = reply(await press("rc-att:future:all"));
     const same = await run(fakeSelect(selectId(picker), [listed[1]!.id], base(LYRA)));
     expect(said(updated(same))).toContain(CALLOUT_TEXT.nothingChanged);
     const back = await run(fakeSelect(selectId(picker), [], base(LYRA)));
@@ -181,7 +247,7 @@ describe("/attendance and Future raids", () => {
 
   it("an Undo after the list changed does nothing and says so", async () => {
     const listed = await nights();
-    const picker = reply(await cmd("attendance"));
+    const picker = reply(await press("rc-att:future:all"));
     const saved = await run(fakeSelect(selectId(picker), [listed[1]!.id], base(LYRA)));
     await weeklyNight(directory, OFFICER, team.id, 5, 19, 0, ["BARROW"]); // a new Friday night joins the list
     const undo = await press(buttonId(updated(saved), CALLOUT_TEXT.undo));
@@ -190,8 +256,8 @@ describe("/attendance and Future raids", () => {
   });
 
   it("says there's nothing to call out of with no nights, and points a stranger at the join post", async () => {
-    expect(said(reply(await cmd("attendance")))).toBe(CALLOUT_TEXT.noNights);
-    expect(said(reply(await cmd("attendance", STRANGER)))).toBe(CALLOUT_TEXT.notOnAnyTeam);
+    expect(said(reply(await press("rc-att:future:all")))).toBe(CALLOUT_TEXT.noNights);
+    expect(said(reply(await press("rc-att:future:all", STRANGER)))).toBe(CALLOUT_TEXT.notOnAnyTeam);
   });
 });
 

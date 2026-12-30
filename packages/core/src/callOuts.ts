@@ -230,6 +230,8 @@ export interface MyTeam {
   timezone: string;
   type: "RAIDER" | "TRIAL";
   nights: MyNight[];
+  /** Coming off-night raids, opt-in, with whether they're signed up (My attendance in Discord). */
+  offNights: (MyNight & { signedUp: boolean })[];
 }
 
 /** How many nights the personal view lists per team. */
@@ -271,6 +273,15 @@ export async function myAttendance(directory: MemberDirectory, actor: Actor, inp
         callOuts: { where: { teamMemberId: place.id, endedAt: null }, select: { id: true } },
       },
     });
+    const offNights = await prisma.raidNight.findMany({
+      where: { teamId: place.teamId, removedAt: null, kind: "OFF_NIGHT", startsAt: { gt: now } },
+      orderBy: [{ startsAt: "asc" }, { id: "asc" }],
+      take: MY_NIGHTS_MAX,
+      include: {
+        raids: { where: { removedAt: null }, orderBy: [{ size: "desc" }, { instance: "asc" }, { weekly: { createdAt: "asc" } }, { createdAt: "asc" }, { id: "asc" }] },
+        signUps: { where: { teamMemberId: place.id, endedAt: null }, select: { id: true } },
+      },
+    });
     out.push({
       teamId: place.teamId,
       teamName: place.team.name,
@@ -283,6 +294,15 @@ export async function myAttendance(directory: MemberDirectory, actor: Actor, inp
         cancelled: n.cancelledAt !== null,
         raids: n.raids.map((r) => ({ instance: r.instance, size: r.size, title: r.title, cancelled: r.cancelledAt !== null })),
         out: n.callOuts.length > 0,
+      })),
+      offNights: offNights.map((n) => ({
+        id: n.id,
+        startsAt: n.startsAt,
+        weekly: false,
+        cancelled: n.cancelledAt !== null,
+        raids: n.raids.map((r) => ({ instance: r.instance, size: r.size, title: r.title, cancelled: r.cancelledAt !== null })),
+        out: false,
+        signedUp: n.signUps.length > 0,
       })),
     });
   }

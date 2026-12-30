@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { setFeatures } from "@ready-check/core/features.js";
 import { POST_TEXT, drawSchedulePost } from "../../src/lib/schedulePosts.js";
+import { MY_TEXT } from "../../src/commands/myAttendance.js";
 import { CHAR_TEXT } from "../../src/commands/character.js";
 import { CALLOUT_TEXT } from "../../src/commands/callout.js";
 import { teamsPickedText } from "../../src/lib/joinPosts.js";
@@ -24,7 +25,9 @@ describe("names with brackets never make a link", () => {
     for (const line of [
       POST_TEXT.nextUpLabel(TEAM),
       POST_TEXT.nothing(TEAM),
-      POST_TEXT.footer,
+      POST_TEXT.footer(TEAM),
+      MY_TEXT.header(TEAM),
+      MY_TEXT.notOnTeam(TEAM),
       POST_TEXT.removed(TEAM),
       CHAR_TEXT.label(GUILD),
       CHAR_TEXT.specsLabel(GUILD),

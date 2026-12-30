@@ -93,6 +93,14 @@ describe("the schedule post", () => {
     // Each coming raid night's attendance comes first, counted as Next up's (owner, 2026-12-30).
     expect(drawn).toMatch(/-# \*\*4 of 4 in\*\* · Hyjal Summit/);
     expect(here.sent.at(-1)!.payloads[0]).toMatchObject({ allowedMentions: { parse: [] } });
+    // My attendance (owner, 2026-12-30): Coming up has no buttons; Next up keeps Call out and I'm in.
+    const ids = JSON.stringify(here.sent.at(-1)!.payloads.at(-1)).match(/rc-att:[a-z]+:[0-9a-f-]+/g) ?? [];
+    const wed = (await prisma.raidNight.findFirstOrThrow({ where: { teamId: team.id, startsAt: { gt: new Date("2027-01-06T00:00:00Z") } }, orderBy: { startsAt: "asc" } })).id;
+    expect(ids.some((i) => i.endsWith(wed))).toBe(false);
+    expect(ids).toEqual(expect.arrayContaining([`rc-att:my:${team.id}`]));
+    expect(ids.filter((i) => i.startsWith("rc-att:out:") || i.startsWith("rc-att:in:"))).toHaveLength(2);
+    expect(drawn).toContain("**Your nights, with your status**");
+    expect(drawn).toContain("-# Everyone on Main Raid is in unless they call out. Times show in your own timezone.");
     const saved = await prisma.team.findUniqueOrThrow({ where: { id: team.id } });
     expect([saved.channelId, saved.messageId]).toEqual([here.id, here.sent.at(-1)!.id]);
     expect(await prisma.auditLog.count({ where: { action: "team.post" } })).toBe(1);

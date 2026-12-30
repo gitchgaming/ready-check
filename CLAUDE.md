@@ -162,12 +162,17 @@ Vite 8 with Tailwind 4, in the bot's own process.
   list: `/join` (`join.ts`, E3: asking to join a guild in two private steps; its
   draft lives in its custom ids, `rc-join:<action>:<guildId>:<state>`, so
   a restart never loses it; `joinPost` draws the Ask to join post with a
-  Privacy link), `/attendance` (`callout.ts`, once `/callout`: a private dropdown of the coming
-  raid nights, at most 25, saved with one Undo,
-  `rc-att:pick:<scope>:<fingerprint>` and `rc-att:fundo:…`; the schedule
-  post's Call out, I'm in and Sign up, `rc-att:out|in|signup:<nightId>`,
-  each answered privately with an Undo that sets the state it names,
-  `rc-att:set:` and `rc-att:su:`; Future raids is `rc-att:future:<teamId|all>`),
+  Privacy link), `/attendance` (`callout.ts`, once `/callout`) opens My attendance
+  (`myAttendance.ts`, also the post's My attendance button,
+  `rc-att:my:<teamId|all>`): one private message with their own status on
+  up to `MY_SHOWN` (8) nights, raid nights first, then off-night raids, one
+  button each (`rc-att:mset:<scope>:<nightId>:<out|in|on|off>`) that updates
+  the same message with what changed on top and no Undo, and later raid
+  nights in a dropdown (`rc-att:mpick:<scope>:<fingerprint>`); Next up's
+  Call out and I'm in, `rc-att:out|in:<nightId>`, answer privately with an
+  Undo (`rc-att:set:`, `rc-att:su:`); old posts' Sign up and Future raids
+  (`rc-att:signup:`, `rc-att:future:`, its dropdown `rc-att:pick:` and
+  `rc-att:fundo:`) still work,
   `/character` (`character.ts`: their character card, MS and OS dropdowns
   with Undo, and a Rename form, `rc-char:` ids), `/site` (`site.ts`: a link
   to the site) and `/help` (`help.ts`: how it works, naming the schedule
@@ -535,7 +540,8 @@ Vite 8 with Tailwind 4, in the bot's own process.
   bar, the roles and who called out (first names, `CALLED_OUT_SHOWN`), with
   Call out or I'm in for each raider's own answer; Coming Up lists up to
   `POST_RAID_NIGHTS_MAX` raid nights and `POST_OFF_NIGHTS_MAX` off-night
-  raids (Sign up), then Future raids, How it works and Open the site. An
+  raids as text only (owner, 2026-12-30: each person's buttons are in My
+  attendance), then the My attendance button, How it works and Open the site. An
   edit that fails deletes the message and forgets it, so the sweep posts
   it again. One per team
   (`Team.channelId`, `messageId`), posted where officers chose (Discord
