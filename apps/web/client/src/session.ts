@@ -90,6 +90,7 @@ export type HomeToday = {
   team: { id: string; name: string } | null;
   timezone: string;
   onTeam: boolean;
+  rank: "GUILD_LEADER" | "OFFICER" | "RAIDER" | "TRIAL" | null;
   next: PageNight | null;
   mine: PageNight[];
   needs: { waiting: number; oldestWaitingSince: string | null; trialsDue: number; trialsDueNames: string[]; freelancersWithNoTeam: number; warnings: HomeWarning[] } | null;

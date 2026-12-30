@@ -1,6 +1,6 @@
 import { featureOn } from "@ready-check/core/features.js";
 import type { Hono } from "hono";
-import { checkAccess } from "@ready-check/core/accessControl.js";
+import { checkAccess, mappedLevels } from "@ready-check/core/accessControl.js";
 import { prisma } from "@ready-check/core/db.js";
 import { comingNightsFor, type PageNight } from "@ready-check/core/schedulePage.js";
 import { actorFor, guardedRoute, signedIn, siteContext, type SignedIn } from "./access.js";
@@ -22,6 +22,8 @@ export type HomeToday = {
   team: { id: string; name: string } | null;
   timezone: string;
   onTeam: boolean;
+  /** Their own rank badge beside the greeting: a mapped role's, else their place's type (owner, 2026-12-30: ranks wherever a name shows). */
+  rank: "GUILD_LEADER" | "OFFICER" | "RAIDER" | "TRIAL" | null;
   next: PageNight | null;
   mine: PageNight[];
   needs: { waiting: number; oldestWaitingSince: Date | null; trialsDue: number; trialsDueNames: string[]; freelancersWithNoTeam: number; warnings: HomeWarning[] } | null;
@@ -107,6 +109,12 @@ export function homeRoutes(app: Hono): void {
   });
 }
 
+function rankFor(lead: "GUILD_LEADER" | "OFFICER" | null | undefined, type: string | undefined): HomeToday["rank"] {
+  if (type === "TRIAL") return "TRIAL";
+  if (lead) return lead;
+  return type === "RAIDER" ? "RAIDER" : null;
+}
+
 async function homeToday(directory: SiteDirectory, found: SignedIn, servers: string[]): Promise<HomeToday | null> {
   const actor = actorFor(found);
   const guilds = await prisma.guild.findMany({ where: { serverId: { in: servers } }, orderBy: { name: "asc" } });
@@ -174,6 +182,7 @@ async function homeToday(directory: SiteDirectory, found: SignedIn, servers: str
     team: team ? { id: team.id, name: team.name } : null,
     timezone: guild.timezone,
     onTeam: place !== null,
+    rank: rankFor((await mappedLevels(directory, guild.id))(found.discordId), place?.type),
     next: nights[0] ? { ...nights[0], mine: place ? nights[0].mine : null } : null,
     mine: place ? nights : [],
     needs,

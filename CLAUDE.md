@@ -720,8 +720,11 @@ Vite 8 with Tailwind 4, in the bot's own process.
 - **Rank badges** (owner, 2026-12-30; `components/RankBadge.tsx`, words in
   `text.rank`): Guild Leader (gold crown), Officer (slate pip), Raider
   (fuchsia chevrons), Trial (teal sprout, dashed edge so it never reads as
-  Healers' green), on roster rows, the player page, join requests and
-  Approve's Place chips; never on Night or Home. Leader and officer come only
+  Healers' green), beside every person's name the site shows (owner,
+  2026-12-30): roster rows, the player page, join requests, Approve's Place
+  chips, the Night page (`RankMark`), My character and Home's greeting (their
+  own, `HomeToday.rank`). A Freelancer has none unless they hold a mapped
+  role; a list that is all one rank (Home's Trials due) needn't repeat it. Leader and officer come only
   from the guild's mapped roles (core's `mappedLevels`, Guild Leader over
   Officer; `RosterEntry.lead`, `PlayerPage.lead`, `WaitingRequest.lead`),
   replace the Raider pill, count as Raiders and have no tiles or filters.

@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { buttonClass, secondaryClass } from "../App.js";
 import { PageHeader } from "../components/PageHeader.js";
+import { RankMark } from "../components/RankBadge.js";
 import { UpdatedJustNow } from "../LiveUpdates.js";
 import { useSetupBanner } from "../SetupBanner.js";
 import { PAGES } from "../pages.js";
@@ -53,7 +54,7 @@ export function Today({ person, today }: { person: Person; today: HomeToday }) {
   const needs = today.needs && <NeedsYou guildId={today.guild.id} needs={today.needs} />;
   return (
     <>
-      <PageHeader eyebrow={T.where(today.guild.name, today.team?.name ?? null)} title={T.greeting(new Date().getHours(), person.displayName)} intro={<UpdatedJustNow guildId={today.guild.id} />} />
+      <PageHeader eyebrow={T.where(today.guild.name, today.team?.name ?? null)} title={<>{T.greeting(new Date().getHours(), person.displayName)}{today.rank && <RankMark rank={today.rank} />}</>} intro={<UpdatedJustNow guildId={today.guild.id} />} />
       {/* One column on a phone in the spec's order; from 1024 px, 7 to 5 with Needs you on the right. */}
       {/* With nothing in Needs you (a raider), one column at the full width. */}
       <div className={`flex flex-col gap-5 ${needs ? "lg:grid lg:grid-cols-12 lg:items-start" : ""}`}>

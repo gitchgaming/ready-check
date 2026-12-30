@@ -102,7 +102,7 @@ describe("an approved Raider, with the switch on", () => {
 
   it("Home has no Needs you", async () => {
     const body = (await (await get("/api/home")).json()) as { today: { needs: unknown; onTeam: boolean } };
-    expect(body.today).toMatchObject({ onTeam: true, needs: null });
+    expect(body.today).toMatchObject({ onTeam: true, needs: null, rank: "RAIDER" });
   });
 
   it("is refused every officers-only route", async () => {

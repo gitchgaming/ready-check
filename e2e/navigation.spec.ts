@@ -7,6 +7,8 @@ test("an officer's home: greeting, the guild, Needs you with the waiting request
   await reset(request, baseURL!);
   await signInAs(page, "officer");
   await expect(page.getByRole("heading", { name: /^Good (morning|afternoon|evening), /, level: 2 })).toBeVisible();
+  // Their own rank mark beside the greeting (owner, 2026-12-30: ranks wherever a name shows).
+  await expect(page.getByRole("heading", { level: 2 }).getByRole("img", { name: "Officer" })).toBeVisible();
   await expect(page.getByText(new RegExp(`^${GUILD.main.name}`)).filter({ visible: true }).first()).toBeVisible();
   await expect(page.getByRole("heading", { name: "Next night", exact: true, level: 3 })).toBeVisible();
   const needs = page.getByRole("region", { name: "Needs you" }).filter({ visible: true });
