@@ -7,7 +7,8 @@ export const CLASS_BG: Record<string, string> = {
   PALADIN: "bg-[#f48cba]",
   PRIEST: "bg-[#ffffff]",
   ROGUE: "bg-[#fff468]",
-  SHAMAN: "bg-[#0070dd]",
+  // One value per class for dots and names (UX, 2026-12-30): the game's #0070dd is lost on the dark ground.
+  SHAMAN: "bg-[#2b8cff]",
   WARLOCK: "bg-[#8788ee]",
   WARRIOR: "bg-[#c69b6d]",
 };
