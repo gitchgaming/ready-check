@@ -83,7 +83,7 @@ export function StateSwitch({ person, data, onSettle, mine = false }: { person: 
       {options.map((o) => (
         <label
           key={o.label}
-          className={`relative flex cursor-pointer items-center justify-center font-semibold ${mine ? "h-11 min-w-14 px-3 text-sm lg:h-10" : "h-9 min-w-11 px-2.5 text-[13px] xl:max-[1439px]:min-w-[42px] xl:max-[1439px]:px-1.5"} text-muted not-first:border-l not-first:border-line-strong has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-indigo-300 ${o.on}`}
+          className={`relative flex cursor-pointer items-center justify-center font-semibold ${mine ? "h-11 min-w-14 px-3 text-sm lg:h-10" : "h-9 min-w-11 px-2.5 text-[13px] pointer-coarse:h-11 pointer-coarse:min-w-11 xl:max-[1439px]:min-w-[42px] xl:max-[1439px]:px-1.5"} text-muted not-first:border-l not-first:border-line-strong has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-indigo-300 ${o.on}`}
         >
           <input
             type="radio"
@@ -152,7 +152,7 @@ export function SearchBox({ q, setQ, shown, of, wide }: { q: string; setQ: (q: s
   const typing = q.trim().length > 0;
   return (
     <div className="flex flex-wrap items-center gap-3">
-      <div className={`relative flex h-10 items-center rounded-[10px] border bg-ground ${typing ? "border-indigo-400" : "border-line-strong"} ${wide ? "w-[280px] min-[2200px]:w-[320px]" : "w-full"}`}>
+      <div className={`relative flex h-10 items-center rounded-[10px] border bg-ground ${typing ? "border-indigo-400" : "border-line-strong"} ${wide ? "w-[280px] min-[2200px]:w-[320px]" : "w-full"} pointer-coarse:h-[46px]`}>
         <label htmlFor={id} className="sr-only">
           {N.search}
         </label>
@@ -473,7 +473,7 @@ export function RaidStrip({ data, settle }: { data: NightData; settle: Settle })
               {raidTitle(raid)}
               <span className="sr-only"> ({raid.size})</span>
             </span>
-            <span className="[&_button]:size-8">
+            <span className="[&_button]:size-8 pointer-coarse:[&_button]:size-11">
               <Menu label={N.raidMenu(raidLabel(raid))} items={raidItems(raid, data, settle)} />
             </span>
           </li>

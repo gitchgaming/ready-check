@@ -12,7 +12,8 @@ const S = text.schedule;
 // Raid sizes' colours, all with white text: 40 gold, 20 cyan, 10 slate
 // (owner decision), kept apart from the role, selection and called-out colours.
 const TILE: Record<number, string> = { 40: "bg-[#a16207]", 20: "bg-[#0e7490]", 10: "bg-[#475569]" };
-export const sizeTile = (size: number) => TILE[size] ?? "bg-zinc-700";
+/** A tile's background and its white text, together, so no tile inherits an off-white (QA: 4.47:1). */
+export const sizeTile = (size: number) => `${TILE[size] ?? "bg-zinc-700"} text-white`;
 
 export function RaidTile({ raid, small = false }: { raid: Pick<PageRaid, "instance" | "size">; small?: boolean }) {
   return (

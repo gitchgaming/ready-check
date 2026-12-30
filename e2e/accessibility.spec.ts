@@ -14,8 +14,8 @@ type State = {
   ready: string;
   before?: (ctx: { request: import("@playwright/test").APIRequestContext; baseURL: string }) => Promise<void>;
   after?: (page: Page) => Promise<void>;
-  /** Why this state's tap targets aren't checked yet: a known gap, named, never silent. */
-  smallTargetsKnown?: string;
+  /** Checks 44 px tap targets only on touch (pointer: coarse), as UX asked; a mouse gets WCAG 2.2 AA's 24 px. */
+  smallTargetsFine?: boolean;
   /** Fakes the network before the page loads (busy, unreachable). */
   route?: (page: Page) => Promise<void>;
 };
@@ -104,7 +104,9 @@ const states = (guild: string): State[] => [
     who: "officer",
     path: "/schedule?tab=weekly",
     ready: "+ Add a raid night",
-    smallTargetsKnown: "The Night page's switches (44×36, 42×36 at 1280–1439 px), the raid ⋯ (32 px) and search (38 px) are UX's sizes; not yet raised to 44.",
+    // UX: 44 px on touch; with a mouse the switches (44×36, 42×36 at 1280–1439 px), the raid ⋯ (32 px)
+    // and search (40 px) keep their sizes, above WCAG 2.2 AA's 24 px.
+    smallTargetsFine: true,
     after: async (page) => {
       const call = (method: string, path: string, body?: unknown) =>
         page.evaluate(
@@ -117,7 +119,8 @@ const states = (guild: string): State[] => [
       const teams = (await call("GET", `/api/guilds/${guild}/teams`)) as { teams: { id: string; name: string }[] };
       const team = teams.teams.find((t) => t.name === "Main Raid")!;
       const { night } = (await call("POST", `/api/teams/${team.id}/nights`, { weekday: 3, hour: 20, minute: 0 })) as { night: { id: string } };
-      await call("POST", `/api/nights/${night.id}/raids`, { instance: "BARROW" });
+      // One of each size, so axe checks every tile colour.
+      for (const instance of ["ONY", "HYJAL", "BARROW"]) await call("POST", `/api/nights/${night.id}/raids`, { instance });
       await page.goto("/schedule");
       await page.getByRole("article", { name: /^Wednesday/ }).first().getByRole("link", { name: /^Wednesday/ }).click();
       await expect(page.getByRole("heading", { name: "Who's coming" })).toBeVisible();
@@ -271,7 +274,8 @@ for (const name of STATE_NAMES) {
       .map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`);
     expect.soft(serious, "axe").toEqual([]);
 
-    if (!state.smallTargetsKnown) expect.soft(await smallTargets(page), "tap targets under 44 px").toEqual([]);
+    const coarse = await page.evaluate(() => (globalThis as unknown as { matchMedia(q: string): { matches: boolean } }).matchMedia("(pointer: coarse)").matches);
+    if (!state.smallTargetsFine || coarse) expect.soft(await smallTargets(page), "tap targets under 44 px").toEqual([]);
     // Nothing scrolls sideways, and no page ever shows the API's raw answer.
     const { scrollWidth, innerWidth, text } = await page.evaluate(() => {
       const g = globalThis as unknown as { document: { documentElement: { scrollWidth: number }; body: { innerText: string } }; innerWidth: number };
