@@ -117,7 +117,8 @@ export function calledOutText(people: RosterPerson[], outIds: string[], fit: Pic
   const names = shortNames(people);
   const out = people
     .filter((p) => outIds.includes(p.teamMemberId))
-    .sort((a, b) => (names.get(a.teamMemberId) ?? "").localeCompare(names.get(b.teamMemberId) ?? "") || a.teamMemberId.localeCompare(b.teamMemberId));
+    // By class, A to Z, then name (the approved board, mvp-handoff.md).
+    .sort((a, b) => (a.wowClass ?? "~").localeCompare(b.wowClass ?? "~") || (names.get(a.teamMemberId) ?? "").localeCompare(names.get(b.teamMemberId) ?? "") || a.teamMemberId.localeCompare(b.teamMemberId));
   const shown = out.slice(0, fit.calledOut).map((p) => {
     const icon = fit.classes ? CLASS_ICON(p.wowClass) : "";
     const marked = fit.marks ? appEmoji(ROLE_MARK[p.role]) : "";

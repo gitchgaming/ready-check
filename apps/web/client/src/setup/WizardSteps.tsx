@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useId, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { sendApi, siteFeatures, type GuildSetup, type Level, type ServerRole, type SetupChannel } from "../session.js";
 import { text } from "../text.js";
 import { browserZone, zones } from "../timezones.js";
@@ -43,6 +43,22 @@ export function ChoiceGroup({ title, hint, saved, children }: { title: string; h
 }
 
 /** The server this guild lives in, as a card with its first letter. */
+/** Step 1 before a server is picked: the name field, disabled, so the step's title reads right (UX). */
+export function GuildNameWaiting() {
+  const hint = useId();
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label className={labelClass}>
+        {W.guildName}
+        <input type="text" disabled aria-describedby={hint} className={fieldClass} />
+      </label>
+      <span id={hint} className={hintClass}>
+        {W.pickServerFirst}
+      </span>
+    </div>
+  );
+}
+
 function ServerCard({ name, icon, youOwn }: { name: string; icon: string | null; youOwn: boolean }) {
   // The server's own icon from Discord; the first letter when it has none, or the image fails to load.
   const [broken, setBroken] = useState(false);

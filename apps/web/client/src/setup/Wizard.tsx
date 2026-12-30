@@ -13,7 +13,7 @@ import { NightsStep, RaidsStep, nightsTogether, zoneShort } from "./RaidSteps.js
 import { InWizard, Select } from "./parts.js";
 import { LockedOut, Notice, SavedContext, ServerPicker, ToastBar, useApiRefusal, useSetupChoice, useSetupState } from "./SetupPage.js";
 import { Teams } from "./Teams.js";
-import { GuildFields, JoinCards, PostCards, RoleChips, TeamName, WIZARD_GUILD_FORM, WIZARD_TEAM_FORM } from "./WizardSteps.js";
+import { GuildFields, GuildNameWaiting, JoinCards, PostCards, RoleChips, TeamName, WIZARD_GUILD_FORM, WIZARD_TEAM_FORM } from "./WizardSteps.js";
 
 // The setup wizard, drawn as the canvas draws it: its own top bar (the brand,
 // "Guild setup", the server as a chip, Save and exit), a full-height stepper
@@ -197,6 +197,7 @@ export function Wizard({ person, control }: { person: Person; control: GateContr
             }}
           />
         )}
+        {!guildId && !server && setup.data?.status === "ok" && setup.data.data.servers.length > 1 && <GuildNameWaiting />}
         {server && (!guildId || data) && (
           <GuildFields
             key={`${server.id}:${data?.guild.id ?? "new"}`}

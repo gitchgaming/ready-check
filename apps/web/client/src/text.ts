@@ -440,7 +440,6 @@ export const text = {
     showing: (label: string, n: number) => (label === "Everyone" ? `Everyone · ${n}` : `Showing ${label} · ${n}`),
     // Class quick filters (owner, 2026-12-30): one class at a time, with the tiles and the search.
     classes: { label: "Class", short: "CLASS", all: "All classes" },
-    classChip: (name: string, n: number) => `${name}, ${n}`,
     withClass: (label: string, cls: string) => (label === "Everyone" ? `${cls}s` : `${label}, ${cls}s`),
     pickSomeone: "Pick someone to see or change their place",
     noMatch: "No one matches.",
@@ -471,6 +470,7 @@ export const text = {
     serverOwned: "The Discord server this guild lives in. You own it.",
     serverOther: "The Discord server this guild lives in.",
     guildName: "Guild name",
+    pickServerFirst: "Pick a server first",
     guildNameHint: "As your guild is known in game, 2 to 50 characters.",
     timezone: "Timezone",
     timezoneHint: (now: string) => `It's ${now} there now. Raid nights are set in this timezone, and everyone sees times in their own.`,

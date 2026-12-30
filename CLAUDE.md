@@ -579,7 +579,8 @@ Vite 8 with Tailwind 4, in the bot's own process.
   officer (`attendance.manage`, agent refused) can change someone's even
   after it starts, audited with the officer as actor. Freelancers don't call
   out; they'll sign up. Every change answers privately with an Undo that
-  sets the state it names.
+  sets the state it names, except My attendance, whose row button flips
+  back (owner, 2026-12-30).
 - **After the night and the attendance card** (piece 8, `nightMarks.ts`,
   `NightMark`, migration `20270106000000_night_marks`). Once a raid night
   has started, an officer (`attendance.manage`) marks those who were in as

@@ -269,12 +269,11 @@ function TeamRoster({ guildId, guildName, teamId, control, picker }: { guildId: 
                 key={c ?? "all"}
                 type="button"
                 aria-pressed={on}
-                aria-label={T.classChip(name, n)}
                 onClick={() => setCls(c)}
-                className={`inline-flex h-10 shrink-0 items-center gap-2 rounded-full border px-3.5 text-sm whitespace-nowrap lg:h-11 ${on ? "border-[#818cf8] bg-[#1e1b4b]" : "border-line-strong bg-surface hover:bg-zinc-900"}`}
+                className={`inline-flex h-11 shrink-0 items-center gap-2 rounded-full border px-3.5 text-sm whitespace-nowrap ${on ? "border-[#818cf8] bg-[#1e1b4b]" : "border-line-strong bg-surface hover:bg-zinc-900"}`}
               >
                 {c !== null && <span aria-hidden="true" className={`size-2.5 rounded-full ${classBg(c)}`} />}
-                <span className={c === null ? "text-zinc-100" : classText(c)}>{name}</span>
+                <span className={c === null ? "text-zinc-100" : classText(c)}>{name}</span>{" "}
                 <span className="text-muted">{n}</span>
               </button>
             );

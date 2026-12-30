@@ -685,9 +685,10 @@ function ApprovePanel({
                 checked={current.place === t}
                 onChange={() => setPick(setPlace(current, t, ids))}
                 tight
+                icon={t !== "FREE_LANCER"}
                 label={
-                  // The selected chip's ✓ takes the icon's place, so all three still fit one row at 360 px.
-                  t === "FREE_LANCER" || current.place === t ? (
+                  // A rank keeps its icon when selected; the fill shows the pick (UX), so all three still fit one row at 360 px.
+                  t === "FREE_LANCER" ? (
                     T.place[t]
                   ) : (
                     <>
