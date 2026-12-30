@@ -35,6 +35,8 @@ test("approve onto Main Raid as a Trial: the line takes focus, and the roster ga
   await expect(line).toBeVisible();
   await expect(line).toBeFocused();
   await expect(page.getByText("5 people are waiting, oldest first.")).toBeVisible();
+  // The list's own count follows at once (hidden behind the open request on a phone).
+  await expect(page.getByText("Waiting · 5", { exact: true })).toHaveCount(1);
   await expect(line).toBeVisible();
   await (await menuLink(page, "Roster")).click();
   await expect(tile(page, "Trials")).toHaveAccessibleName("6 Trials");

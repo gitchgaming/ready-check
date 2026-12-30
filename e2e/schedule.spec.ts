@@ -38,15 +38,16 @@ test("an officer adds a raid night and an off-night raid, then opens the night",
   await expect(night.getByText(/8:00–11:00 PM/)).toBeVisible();
   await expect(night.getByText("40 players")).toBeVisible();
 
-  // Add raid: step 1's Continue waits for a kind.
+  // Add raid: step 1 starts on Mandatory, so Continue works straight away.
   await page.getByRole("button", { name: "Add raid", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Add raid" });
-  await expect(dialog.getByText("Step 1 of 2")).toBeVisible();
-  await expect(dialog.getByRole("button", { name: "Continue" })).toHaveAttribute("aria-disabled", "true");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("heading", { name: "What kind of raid?" })).toBeVisible();
+  await expect(dialog.getByText("Add raid · Step 1 of 2")).toBeVisible();
+  await expect(dialog.getByRole("radio", { name: /^Mandatory/ })).toBeChecked();
   await dialog.getByRole("radio", { name: /^Off-night/ }).check();
   await shots(page, "add-kind");
   await dialog.getByRole("button", { name: "Continue" }).click();
-  await expect(dialog.getByText("Step 2 of 2")).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: "Off-night raid details" })).toBeVisible();
   await dialog.getByRole("radio", { name: "Barrow Deeps (10)" }).check();
   // A Thursday, away from the Wednesday raid night.
   const thursday = await dialog.getByLabel("Date").locator("option").filter({ hasText: /^Thursday/ }).first().getAttribute("value");
@@ -91,8 +92,10 @@ test("an officer adds a raid night and an off-night raid, then opens the night",
   // Change day or time: this week only, nobody messaged.
   await page.getByRole("button", { name: "Change day or time" }).click();
   const change = page.getByRole("dialog", { name: "Change day or time" });
-  await expect(change.getByText("Call-outs carry over. Raiders who can make the new day can switch to I'm in.")).toBeVisible();
+  await expect(change.getByText("Nothing has changed yet. Pick a new day, time or length.")).toBeVisible();
+  await expect(change.getByRole("button", { name: "Save change" })).toHaveAttribute("aria-disabled", "true");
   await change.getByLabel(/^Starts/).selectOption({ label: "9:00 PM" });
+  await expect(change.getByText("Call-outs carry over. Raiders who can make the new day can switch to I'm in.")).toBeVisible();
   await expect(change.getByText(/^Becomes .+ · 9:00 PM–12:00 AM/)).toBeVisible();
   await shots(page, "change");
   await change.getByRole("button", { name: "Save change" }).click();

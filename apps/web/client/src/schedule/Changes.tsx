@@ -1,6 +1,6 @@
 import { useId, useState, type FormEvent } from "react";
 import { buttonClass, secondaryClass } from "../App.js";
-import { Dialog } from "../components/Dialog.js";
+import { Dialog, dialogFooter } from "../components/Dialog.js";
 import { text } from "../text.js";
 import {
   clockAt,
@@ -61,10 +61,15 @@ export function ChangeNightDialog({
   const ids = { day: useId(), dayHint: useId(), starts: useId(), length: useId() };
   const at = START_TIMES[time]!;
   const zoneShortName = zoneName(zone);
+  const startDate = localDate(night.startsAt, zone);
+  // Nothing to save until the day, time or length changes.
+  const changed = date !== startDate || (startIndex === -1 ? true : time !== startIndex) || length !== night.lengthMinutes;
+  const short = (d: string) => new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(`${d}T12:00:00Z`));
+  const weekday = (d: string) => new Intl.DateTimeFormat("en-US", { weekday: "long", timeZone: "UTC" }).format(new Date(`${d}T12:00:00Z`));
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (busy) return;
+    if (busy || !changed) return;
     setBusy(true);
     setProblem(undefined);
     const result = await moveNightCall(night.id, { date, hour: at.hour, minute: at.minute, lengthMinutes: length });
@@ -75,7 +80,7 @@ export function ChangeNightDialog({
   };
 
   return (
-    <Dialog title={off ? D.titleOff : D.title} onClose={onClose}>
+    <Dialog title={off ? D.titleOff : D.title} eyebrow={D.eyebrow(dateLabel(startDate))} onClose={onClose}>
       <form className="flex flex-col gap-4" onSubmit={(e) => void submit(e)}>
         <div className="flex flex-col gap-1">
           <label htmlFor={ids.day} className="text-sm text-zinc-300">
@@ -89,7 +94,7 @@ export function ChangeNightDialog({
             ))}
           </select>
           <p id={ids.dayHint} className="text-sm text-muted">
-            {off ? D.dayHintOff : D.dayHint}
+            {off ? D.dayHintOff : D.dayHint(short(weekDays[0]!), short(weekDays[6]!))}
           </p>
         </div>
         <div className="grid grid-cols-2 gap-3">
@@ -118,28 +123,37 @@ export function ChangeNightDialog({
             </select>
           </div>
         </div>
-        <p className="rounded-md border border-accent-line bg-accent-soft p-3 font-medium text-indigo-100" aria-live="polite">
-          {D.becomes(dateLabel(date), rangeAt(at.hour, at.minute, length), zoneShortName)}
-        </p>
-        {off ? (
-          <p className="text-sm text-zinc-300">{D.told}</p>
-        ) : (
-          <ul className="flex list-disc flex-col gap-1 pl-5 text-sm text-zinc-300">
-            <li>{D.thisWeek}</li>
-            <li>{D.carry}</li>
-            <li>{D.nobody}</li>
-          </ul>
-        )}
+        {/* What saving does, as prose: the bold new day and time first, then what moves and who hears. */}
+        <div className="flex flex-col gap-2 rounded-[10px] border border-line bg-ground p-3 text-sm text-zinc-300" aria-live="polite">
+          {changed ? (
+            <>
+              <p>
+                <strong className="font-semibold text-zinc-100">{D.becomes(dateLabel(date), rangeAt(at.hour, at.minute, length), zoneShortName)}</strong>{" "}
+                {off ? "" : D.thisWeek(weekday(startDate))}
+              </p>
+              {off ? (
+                <p>{D.told}</p>
+              ) : (
+                <>
+                  <p>{D.carry}</p>
+                  <p>{D.nobody(weekday(startDate))}</p>
+                </>
+              )}
+            </>
+          ) : (
+            <p>{D.unchanged}</p>
+          )}
+        </div>
         {problem && (
           <p role="alert" className="text-red-300">
             {problem}
           </p>
         )}
-        <div className="flex flex-wrap justify-end gap-2">
+        <div className={dialogFooter}>
           <button type="button" className={secondaryClass} onClick={onClose}>
             {D.cancel}
           </button>
-          <button type="submit" className={buttonClass} aria-disabled={busy}>
+          <button type="submit" className={buttonClass} aria-disabled={busy || !changed}>
             {D.save}
           </button>
         </div>

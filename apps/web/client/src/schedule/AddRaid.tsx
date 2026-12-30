@@ -1,7 +1,8 @@
 import { useId, useState, type FormEvent } from "react";
 import { buttonClass, secondaryClass } from "../App.js";
 import { Chip } from "../components/Chip.js";
-import { Dialog } from "../components/Dialog.js";
+import { Dialog, dialogFooter } from "../components/Dialog.js";
+import { sizeTile } from "./parts.js";
 import { text } from "../text.js";
 import {
   addRaidCall,
@@ -29,7 +30,19 @@ import {
 const A = text.schedule.add;
 const fieldClass = "min-h-11 w-full rounded-md border border-line-strong bg-zinc-900 px-3 text-base text-zinc-100";
 const cardClass =
-  "relative flex min-h-36 flex-col gap-2 rounded-xl border-2 border-line-strong bg-zinc-900 p-4 text-left has-checked:border-indigo-400 has-checked:bg-accent-soft has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-indigo-300";
+  "relative flex min-h-44 flex-col gap-2 rounded-xl border-2 border-line-strong bg-zinc-900 p-4 text-left has-checked:border-indigo-400 has-checked:bg-accent-soft has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-indigo-300";
+
+/** The kind cards' icon tiles: a calendar for a raid night, a moon for an off-night raid. */
+function KindIcon({ kind }: { kind: NightKind }) {
+  const mandatory = kind === "MANDATORY";
+  return (
+    <span aria-hidden="true" className={`inline-flex size-10 items-center justify-center rounded-[10px] ${mandatory ? "bg-green-900 text-green-300" : "bg-indigo-950 text-indigo-300"}`}>
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+        <path d={mandatory ? "M4 6h16v14H4zM4 10h16M8 3v5M16 3v5M9 15l2 2 4-4" : "M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"} />
+      </svg>
+    </span>
+  );
+}
 
 export type AddStart = { kind?: NightKind; date?: string };
 
@@ -38,7 +51,8 @@ export function AddRaidDialog({ data, start, onClose, onDone }: { data: Schedule
   const zoneShortName = zoneName(zone);
   const dates = comingDates(zone);
   const [step, setStep] = useState<1 | 2>(start.kind ? 2 : 1);
-  const [kind, setKind] = useState<NightKind | undefined>(start.kind);
+  // Mandatory starts picked, as the spec shows, so Continue is never greyed out.
+  const [kind, setKind] = useState<NightKind>(start.kind ?? "MANDATORY");
   const [date, setDate] = useState(start.date && dates.includes(start.date) ? start.date : dates[1] ?? dates[0]!);
   const [time, setTime] = useState(40); // 8:00 PM
   const [length, setLength] = useState(LENGTH_DEFAULT);
@@ -54,11 +68,16 @@ export function AddRaidDialog({ data, start, onClose, onDone }: { data: Schedule
       ? data.weeks.flatMap((w) => w.nights).find((n) => n.kind === "MANDATORY" && !n.cancelled && !n.started && localDate(n.startsAt, zone) === date)
       : undefined;
   const at = joins ? localTime(joins.startsAt, zone) : START_TIMES[time]!;
+  const joinsIndex = joins ? START_TIMES.findIndex((t) => t.hour === at.hour && t.minute === at.minute) : -1;
+  // The name it gets with no title: the next number among that night's untitled raids of its kind.
+  const picked = data.instances.find((i) => i.code === instance);
+  const sameKind = joins ? joins.raids.filter((r) => r.kind === picked?.name && !r.title).length : 0;
+  const placeholder = picked ? (sameKind ? A.numbered(picked.name, sameKind + 1) : picked.name) : A.titleExample;
   const lengthNow = joins ? joins.lengthMinutes : length;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (busy || !kind) return;
+    if (busy) return;
     if (!instance) return setProblem(A.pickRaid);
     setBusy(true);
     setProblem(undefined);
@@ -79,17 +98,17 @@ export function AddRaidDialog({ data, start, onClose, onDone }: { data: Schedule
   };
 
   return (
-    <Dialog title={A.title} eyebrow={A.stepOf(step)} onClose={onClose}>
+    <Dialog title={step === 1 ? A.kindQuestion : kind === "MANDATORY" ? A.detailsMandatory : A.detailsOffNight} eyebrow={A.stepOf(step)} progress={{ step, of: 2 }} onClose={onClose}>
       {step === 1 ? (
         <form
           className="flex flex-col gap-4"
           onSubmit={(e) => {
             e.preventDefault();
-            if (kind) setStep(2);
+            setStep(2);
           }}
         >
           <fieldset className="flex flex-col gap-3">
-            <legend id={ids.kind} className="mb-2 text-lg font-semibold">
+            <legend id={ids.kind} className="sr-only">
               {A.kindQuestion}
             </legend>
             <div className="grid grid-cols-2 gap-3">
@@ -102,8 +121,14 @@ export function AddRaidDialog({ data, start, onClose, onDone }: { data: Schedule
                     checked={kind === k}
                     onChange={() => setKind(k)}
                   />
+                  {kind === k && (
+                    <span aria-hidden="true" className="absolute top-3 right-3 inline-flex size-5 items-center justify-center rounded-full bg-indigo-500 text-xs text-white">
+                      ✓
+                    </span>
+                  )}
+                  <KindIcon kind={k} />
                   <span className="text-lg font-semibold">{k === "MANDATORY" ? A.mandatory : A.offNight}</span>
-                  <span className="text-sm text-zinc-300">{k === "MANDATORY" ? A.mandatoryWhat : A.offNightWhat}</span>
+                  <span className="text-sm text-zinc-300">{k === "MANDATORY" ? A.mandatoryWhat(data.teamName) : A.offNightWhat}</span>
                   <span className={`mt-auto text-sm font-medium ${k === "MANDATORY" ? "text-green-300" : "text-indigo-200"}`}>
                     {k === "MANDATORY" ? A.mandatoryCounts : A.offNightCounts}
                   </span>
@@ -111,11 +136,11 @@ export function AddRaidDialog({ data, start, onClose, onDone }: { data: Schedule
               ))}
             </div>
           </fieldset>
-          <div className="flex flex-wrap justify-end gap-2">
+          <div className={dialogFooter}>
             <button type="button" className={secondaryClass} onClick={onClose}>
               {A.cancel}
             </button>
-            <button type="submit" className={buttonClass} aria-disabled={!kind}>
+            <button type="submit" className={buttonClass}>
               {A.continue}
             </button>
           </div>
@@ -126,7 +151,22 @@ export function AddRaidDialog({ data, start, onClose, onDone }: { data: Schedule
             <legend className="mb-1 text-sm text-zinc-300">{A.raidLabel}</legend>
             <div className="flex flex-wrap gap-2">
               {data.instances.map((i) => (
-                <Chip key={i.code} type="radio" name={ids.raid} checked={instance === i.code} onChange={() => setInstance(i.code)} label={`${i.name} (${i.size})`} />
+                <Chip
+                  key={i.code}
+                  type="radio"
+                  name={ids.raid}
+                  checked={instance === i.code}
+                  onChange={() => setInstance(i.code)}
+                  label={
+                    <>
+                      <span aria-hidden="true" className={`-ml-1.5 inline-flex size-7 items-center justify-center rounded-full text-xs font-semibold text-white ${sizeTile(i.size)}`}>
+                        {i.size}
+                      </span>
+                      {i.name}
+                      <span className="sr-only">{` (${i.size})`}</span>
+                    </>
+                  }
+                />
               ))}
             </div>
           </fieldset>
@@ -142,18 +182,14 @@ export function AddRaidDialog({ data, start, onClose, onDone }: { data: Schedule
               ))}
             </select>
           </div>
-          {joins ? (
-            <p className="rounded-md border border-line-strong p-3 text-sm text-zinc-200">
-              {A.noteJoin(`${dateLabel(date)} · ${rangeOf(joins.startsAt, joins.endsAt, zone)} ${zoneShortName}`)}
-            </p>
-          ) : (
+          {/* On a raid night the raid takes that night's time and length, so they show it and can't change. */}
             <div className="flex flex-col gap-1">
               <div className="grid grid-cols-2 gap-3">
                 <div className="flex flex-col gap-1">
                   <label htmlFor={ids.starts} className="text-sm text-zinc-300">
                     {A.startsLabel(zoneShortName)}
                   </label>
-                  <select id={ids.starts} aria-describedby={ids.ends} className={fieldClass} value={time} onChange={(e) => setTime(Number(e.target.value))}>
+                  <select id={ids.starts} aria-describedby={ids.ends} className={fieldClass} value={joins && joinsIndex !== -1 ? joinsIndex : time} disabled={!!joins} onChange={(e) => setTime(Number(e.target.value))}>
                     {START_TIMES.map((t, i) => (
                       <option key={i} value={i}>
                         {clockAt(t.hour, t.minute)}
@@ -165,7 +201,7 @@ export function AddRaidDialog({ data, start, onClose, onDone }: { data: Schedule
                   <label htmlFor={ids.length} className="text-sm text-zinc-300">
                     {A.lengthLabel}
                   </label>
-                  <select id={ids.length} aria-describedby={ids.ends} className={fieldClass} value={length} onChange={(e) => setLength(Number(e.target.value))}>
+                  <select id={ids.length} aria-describedby={ids.ends} className={fieldClass} value={lengthNow} disabled={!!joins} onChange={(e) => setLength(Number(e.target.value))}>
                     {LENGTHS.map((m) => (
                       <option key={m} value={m}>
                         {text.schedule.length(m)}
@@ -175,26 +211,27 @@ export function AddRaidDialog({ data, start, onClose, onDone }: { data: Schedule
                 </div>
               </div>
               <p id={ids.ends} className="text-sm text-muted">
-                {A.endsAt(endClock(at.hour, at.minute, lengthNow), zoneShortName)}
+                {`${A.endsAt(endClock(at.hour, at.minute, lengthNow), zoneShortName)}${kind === "MANDATORY" ? ` ${A.takesNight}` : ""}`}
               </p>
             </div>
-          )}
           <div className="flex flex-col gap-1">
             <label htmlFor={ids.title} className="text-sm text-zinc-300">
               {A.titleLabel}
             </label>
-            <input id={ids.title} className={fieldClass} maxLength={40} value={title} aria-describedby={ids.titleHint} onChange={(e) => setTitle(e.target.value)} />
+            <input id={ids.title} className={`${fieldClass} placeholder:text-muted`} maxLength={40} value={title} placeholder={placeholder} aria-describedby={ids.titleHint} onChange={(e) => setTitle(e.target.value)} />
             <p id={ids.titleHint} className="text-sm text-muted">
               {A.titleHint}
             </p>
           </div>
-          <p className="text-sm text-zinc-300">{kind === "MANDATORY" ? A.noteMandatory : A.noteOffNight}</p>
+          <p className="rounded-[10px] border border-line bg-ground p-3 text-sm text-zinc-200">
+            {kind === "OFF_NIGHT" ? A.noteOffNight : joins ? A.noteJoins(dateLabel(date)) : A.noteMandatory}
+          </p>
           {problem && (
             <p role="alert" className="text-red-300">
               {problem}
             </p>
           )}
-          <div className="flex flex-wrap justify-end gap-2">
+          <div className={dialogFooter}>
             <button type="button" className={secondaryClass} onClick={() => (start.kind ? onClose() : setStep(1))}>
               {start.kind ? A.cancel : A.back}
             </button>

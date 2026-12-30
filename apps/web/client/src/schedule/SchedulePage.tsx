@@ -374,9 +374,12 @@ function RaidRow({
               : []),
           ];
   return (
-    <li className={`flex items-center gap-3 ${raid.cancelled ? "opacity-60" : ""}`}>
-      <RaidTile raid={raid} />
-      <div className="flex min-w-0 flex-1 flex-col">
+    <li className="flex items-center gap-3">
+      {/* A cancelled raid is dimmed, but its Restore isn't. */}
+      <span className={raid.cancelled ? "opacity-60" : ""}>
+        <RaidTile raid={raid} />
+      </span>
+      <div className={`flex min-w-0 flex-1 flex-col ${raid.cancelled ? "opacity-60" : ""}`}>
         <span className={`font-medium ${raid.cancelled ? "line-through" : ""}`}>
           {raidTitle(raid)}
           <span className="sr-only"> ({raid.size})</span>
@@ -384,7 +387,7 @@ function RaidRow({
         <span className="text-[13px] text-muted">{S.raidSub(raid.size, raid.cancelled)}</span>
       </div>
       {raid.cancelled && manage && !night.cancelled && (
-        <button type="button" className="inline-flex min-h-10 shrink-0 items-center rounded-lg border border-line-strong px-3 text-sm whitespace-nowrap hover:bg-zinc-800" onClick={restore}>
+        <button type="button" className="inline-flex min-h-11 shrink-0 items-center rounded-lg border border-line-strong px-3 text-sm whitespace-nowrap hover:bg-zinc-800" onClick={restore}>
           {S.restore}
         </button>
       )}

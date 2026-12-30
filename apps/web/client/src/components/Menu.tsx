@@ -3,7 +3,8 @@ import { useEffect, useId, useRef, useState } from "react";
 export type MenuItem = { label: string; onPick: () => void; danger?: boolean };
 
 /**
- * A ⋯ menu: a real button that opens a list of real buttons, a dropdown
+ * A ⋯ menu (the menu button pattern): a button that opens a menu of items,
+ * moved through with the arrow keys, Home and End; Tab closes it, a dropdown
  * from 640 px and a bottom sheet below. Escape or a click outside closes
  * it, and focus goes back to its button. No items, no menu.
  */
@@ -35,6 +36,7 @@ export function Menu({ label, items }: { label: string; items: MenuItem[] }) {
         ref={button}
         type="button"
         aria-label={label}
+        aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={id}
         onClick={() => setOpen((o) => !o)}
@@ -46,12 +48,29 @@ export function Menu({ label, items }: { label: string; items: MenuItem[] }) {
         <div
           ref={list}
           id={id}
+          role="menu"
+          aria-label={label}
+          onKeyDown={(e) => {
+            const all = [...(list.current?.querySelectorAll<HTMLButtonElement>("[role=menuitem]") ?? [])];
+            const at = all.indexOf(document.activeElement as HTMLButtonElement);
+            const go = (i: number) => {
+              e.preventDefault();
+              all[(i + all.length) % all.length]?.focus();
+            };
+            if (e.key === "ArrowDown") go(at + 1);
+            else if (e.key === "ArrowUp") go(at - 1);
+            else if (e.key === "Home") go(0);
+            else if (e.key === "End") go(all.length - 1);
+            else if (e.key === "Tab") setOpen(false);
+          }}
           className="fixed inset-x-0 bottom-0 z-40 flex flex-col gap-1 rounded-t-2xl border border-line bg-surface p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-xl sm:absolute sm:inset-x-auto sm:bottom-auto sm:right-0 sm:top-12 sm:w-64 sm:rounded-xl"
         >
           {items.map((item) => (
             <button
               key={item.label}
               type="button"
+              role="menuitem"
+              tabIndex={-1}
               onClick={() => {
                 setOpen(false);
                 button.current?.focus();

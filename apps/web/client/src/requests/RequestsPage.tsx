@@ -197,7 +197,7 @@ function GuildRequests({ guildId, guildName, control, pick, picker }: { guildId:
         <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[380px_minmax(0,1fr)] lg:items-start">
           {/* The list: always beside the request from 1024 px; on a phone, until one is picked. */}
           <nav aria-label={T.listLabel} className={`flex-col overflow-hidden rounded-[14px] border border-line bg-surface ${open ? "hidden lg:flex" : "flex"}`}>
-            <p className="border-b border-line px-4 py-3 text-[13px] text-muted">{T.waitingHeader(cards.length)}</p>
+            <p className="border-b border-line px-4 py-3 text-[13px] text-muted">{T.waitingHeader(cards.filter((c) => !kept.get(c.memberId)?.done && live.has(c.memberId)).length)}</p>
             <ul className="flex flex-col">
               {cards.map((card) => {
                 const main = card.characters[0];

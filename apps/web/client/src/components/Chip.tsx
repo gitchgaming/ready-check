@@ -1,4 +1,4 @@
-import type { Ref } from "react";
+import type { ReactNode, Ref } from "react";
 
 /** A box in option B's rows: a native radio or checkbox, drawn as a 44 px chip; blue with a check mark when selected. */
 const chipClass =
@@ -9,7 +9,7 @@ export function Chip({ type, name, checked, onChange, label, describedBy, inputR
   name: string;
   checked: boolean;
   onChange: () => void;
-  label: string;
+  label: ReactNode;
   describedBy?: string | undefined;
   inputRef?: Ref<HTMLInputElement> | undefined;
   /** A Freelancer's last selected team, which stays selected: dimmed slightly, as on Discord. */
