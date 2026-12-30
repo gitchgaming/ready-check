@@ -82,7 +82,7 @@ export function PostsStep({ data, settle, onToast }: { data: GuildSetup; settle:
           <textarea
             className="min-h-24 rounded-[10px] border border-line-strong bg-surface p-3 text-zinc-100"
             value={message}
-            maxLength={500}
+            maxLength={1000}
             onChange={(e) => setMessage(e.target.value)}
             aria-describedby="join-message-hint"
           />
@@ -110,9 +110,12 @@ export function PostsStep({ data, settle, onToast }: { data: GuildSetup; settle:
           <p className="text-sm font-medium text-zinc-300">{P.preview}</p>
           <div className="flex flex-col gap-2 rounded-lg border-l-4 border-indigo-400 bg-zinc-800 p-4">
             <p className="text-lg font-bold">{P.previewTitle(data.guild.name)}</p>
-            <p className="text-zinc-200">{P.previewBody(data.guild.name)}</p>
-            {message.trim() && <p className="border-t border-zinc-700 pt-2 whitespace-pre-wrap text-zinc-200">{message.trim()}</p>}
-            <span className="self-start rounded bg-indigo-600 px-4 py-1.5 text-sm font-medium text-white">{P.previewButton}</span>
+            {message.trim() && <p className="whitespace-pre-wrap text-zinc-200">{message.trim()}</p>}
+            <p className="text-xs text-zinc-400">{P.previewSmall(data.guild.name)}</p>
+            <div className="flex flex-wrap gap-2">
+              <span className="rounded bg-indigo-600 px-4 py-1.5 text-sm font-medium text-white">{P.previewButton}</span>
+              <span className="rounded bg-zinc-600 px-4 py-1.5 text-sm font-medium text-white">{P.previewPrivacy}</span>
+            </div>
           </div>
         </div>
       </Step>

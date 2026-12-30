@@ -67,7 +67,9 @@ describe("the rules are the site's", () => {
 describe("the words are the site's", () => {
   const T = text.requests;
   it("every line and label", () => {
-    for (const k of ["pickNow", "decideLater", "tbdLine", "freelancerLaterLine", "pickATeam", "anyTeamLine", "noTeamsLine", "lastTeam", "placeLabel", "teamLabel", "teamsChanged"] as const) {
+    // Discord's Place label is a small capitals heading, as the design draws it.
+    expect(bot.PICKER_TEXT.placeLabel).toBe(`-# **${T.placeLabel.toUpperCase()}**`);
+    for (const k of ["pickNow", "decideLater", "tbdLine", "freelancerLaterLine", "pickATeam", "anyTeamLine", "noTeamsLine", "lastTeam", "teamLabel", "teamsChanged"] as const) {
       expect(bot.PICKER_TEXT[k], k).toBe(T[k]);
     }
     for (const n of [["Main Raid"], ["Alt Raid", "Main Raid"], ["A", "B", "C"]]) expect(bot.PICKER_TEXT.someTeamsLine(n)).toBe(T.someTeamsLine(n));
@@ -92,17 +94,17 @@ describe("the words are the site's", () => {
 describe("the message", () => {
   it("Decide later: Place, then Pick now and Decide later, no team boxes, the line, Approve and Cancel", () => {
     const view = draw(later("TRIAL"));
-    expect(buttonLabels(view).map((b) => b.label)).toEqual(["Raider", "✓ Trial", "Freelancer", "Pick now", "✓ Decide later", "Approve", "Cancel"]);
+    expect(buttonLabels(view).map((b) => b.label)).toEqual(["Raider", "✓ Trial", "Freelancer", "Pick now", "✓ Decide later", "Approve Maelis", "Cancel"]);
     expect(payloadText(view)).toContain("Welcome in the guild now. The officers pick a team soon.");
     expect(payloadText(view)).toContain("Wants to join as a Raider");
   });
 
   it("Pick now: the teams A to Z; with none picked Approve is disabled and the line says why", () => {
     const view = draw(now("TRIAL", []));
-    expect(buttonLabels(view).map((b) => b.label)).toEqual(["Raider", "✓ Trial", "Freelancer", "✓ Pick now", "Decide later", "Alt Raid", "Main Raid", "Weekend Raid", "Approve", "Cancel"]);
+    expect(buttonLabels(view).map((b) => b.label)).toEqual(["Raider", "✓ Trial", "Freelancer", "✓ Pick now", "Decide later", "Alt Raid", "Main Raid", "Weekend Raid", "Approve Maelis", "Cancel"]);
     expect(payloadText(view)).toContain("Pick a team, or choose Decide later.");
-    expect(buttonLabels(view).find((b) => b.label === "Approve")!.disabled).toBe(true);
-    expect(buttonLabels(draw(now("TRIAL", [AZ[1]!]))).find((b) => b.label === "Approve")!.disabled).toBe(false);
+    expect(buttonLabels(view).find((b) => b.label.startsWith("Approve "))!.disabled).toBe(true);
+    expect(buttonLabels(draw(now("TRIAL", [AZ[1]!]))).find((b) => b.label.startsWith("Approve "))!.disabled).toBe(false);
   });
 
   it("a Freelancer: every team selected, any team; one left is disabled with the hint; Decide later says they wait", () => {
@@ -116,7 +118,7 @@ describe("the message", () => {
 
   it("no teams: no Teams choice, and says so", () => {
     const view = draw(bot.startPick("WHEN_FREE", []), []);
-    expect(buttonLabels(view).map((b) => b.label)).toEqual(["Raider", "Trial", "✓ Freelancer", "Approve", "Cancel"]);
+    expect(buttonLabels(view).map((b) => b.label)).toEqual(["Raider", "Trial", "✓ Freelancer", "Approve Maelis", "Cancel"]);
     expect(payloadText(view)).toContain("This guild has no teams yet. They can sign up for any team you add.");
     expect(bot.decision(bot.startPick("WHEN_FREE", []), [])).toEqual({ teams: "all" });
     expect(bot.decision(bot.startPick("EVERY_RAID", []), [])).toEqual({});
@@ -158,16 +160,16 @@ describe("the message", () => {
   it("above 20 teams: no team boxes, approve on the site; a Freelancer on Pick now is any team, on Decide later waits", () => {
     const teams = Array.from({ length: 21 }, (_, i) => team(i + 1));
     const view = draw(bot.startPick("WHEN_FREE", teams.map((t) => t.id)), teams);
-    expect(buttonLabels(view).map((b) => b.label)).toEqual(["Raider", "Trial", "✓ Freelancer", "✓ Pick now", "Decide later", "Approve", "Cancel"]);
+    expect(buttonLabels(view).map((b) => b.label)).toEqual(["Raider", "Trial", "✓ Freelancer", "✓ Pick now", "Decide later", "Approve Maelis", "Cancel"]);
     expect(payloadText(view)).toContain("To choose teams, approve on the site.");
-    const ok = buttonLabels(view).find((b) => b.label === "Approve")!.id;
+    const ok = buttonLabels(view).find((b) => b.label.startsWith("Approve "))!.id;
     const parsed = bot.parsePickerId(ok)!;
     expect(bot.decision(bot.decodeState(parsed.state, teams)!, teams)).toEqual({ teams: "all" });
     expect(bot.decision(later("FREE_LANCER"), teams)).toEqual({ teams: "later" });
     // A Raider or Trial's team is the site's above 20: here they wait.
     const trial = draw(now("TRIAL", []), teams);
-    expect(buttonLabels(trial).map((b) => b.label)).toEqual(["Raider", "✓ Trial", "Freelancer", "Approve", "Cancel"]);
-    expect(buttonLabels(trial).find((b) => b.label === "Approve")!.disabled).toBe(false);
+    expect(buttonLabels(trial).map((b) => b.label)).toEqual(["Raider", "✓ Trial", "Freelancer", "Approve Maelis", "Cancel"]);
+    expect(buttonLabels(trial).find((b) => b.label.startsWith("Approve "))!.disabled).toBe(false);
   });
 });
 

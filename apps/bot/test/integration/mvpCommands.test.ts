@@ -1,0 +1,234 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setFeatures } from "@ready-check/core/features.js";
+import { prisma } from "@ready-check/core/db.js";
+import type { Character, Guild, Person, Team } from "@ready-check/core/generated/prisma/client.js";
+import { commandList } from "../../src/commands/index.js";
+import * as join from "../../src/commands/join.js";
+import { CALLOUT_TEXT } from "../../src/commands/callout.js";
+import { CHAR_TEXT } from "../../src/commands/character.js";
+import { HELP_TEXT, helpReply } from "../../src/commands/help.js";
+import { routeInteraction } from "../../src/interactions/router.js";
+import { weeklyNight } from "../raidSetup.js";
+import { buttonId, buttonLabels, fakeButton, fakeChatInput, fakeClient, fakeGuild, fakeModalSubmit, fakeSelect, flattenComponents, payloadText } from "../../../../test/discord.js";
+import { makeCharacter, makeForeverTeam, makeGuild, makeGuildMember, makeGuildRole, makePerson, makeRosterCharacter, makeTeamMember, resetForever } from "../../../../test/forever.js";
+import { FakeDirectory } from "../../../../packages/core/test/integration/access/directory.js";
+
+// The raiders' MVP commands: /callout (and the post's buttons), /character and
+// /help, through the router as Discord sends them.
+
+const SERVER = "111111111111111111";
+const OWNER = "900000000000000009";
+const OFFICER = "900000000000000002";
+const OFFICER_ROLE = "502";
+const LYRA = "900000000000000005";
+const STRANGER = "900000000000000006";
+const JOIN_CHANNEL = "333333333333333335";
+const SCHEDULE = "333333333333333334";
+const NOW = new Date("2027-01-04T15:00:00Z"); // Monday 9:00 AM Central
+
+let directory: FakeDirectory;
+let guild: Guild;
+let team: Team;
+let lyra: Person;
+let character: Character;
+const client = fakeClient();
+const discordGuild = fakeGuild({ id: SERVER });
+const base = (userId: string) => ({ userId, guild: discordGuild as never, client });
+const commands = () => new Map(commandList({}).map((c) => [c.data.name, c]));
+async function run<T>(i: T): Promise<T> {
+  await routeInteraction(i as never, client as never, commands());
+  return i;
+}
+const cmd = (commandName: string, userId = LYRA) => run(fakeChatInput({ commandName, ...base(userId) }));
+const press = (id: string, userId = LYRA) => run(fakeButton(id, base(userId)));
+const reply = (i: { replies: unknown[] }) => i.replies.at(-1) as never;
+const updated = (i: { updates: unknown[] }) => i.updates.at(-1) as never;
+const said = (p: never) => ((p as { content?: string }).content ?? payloadText(p));
+const selectOf = (p: never) => flattenComponents(p).find((c) => c.type === 3 || c.data?.type === 3);
+const selectId = (p: never) => {
+  const s = selectOf(p);
+  return (s.custom_id ?? s.data?.custom_id) as string;
+};
+const optionsOf = (p: never) => {
+  const s = selectOf(p);
+  return (s.options ?? []).map((o: { data?: object }) => o.data ?? o) as { label: string; value: string; default?: boolean }[];
+};
+const outCount = () => prisma.callOut.count({ where: { endedAt: null } });
+
+async function nights() {
+  await weeklyNight(directory, OFFICER, team.id, 1, 19, 0, ["ONY"]); // tonight
+  await weeklyNight(directory, OFFICER, team.id, 3, 19, 0, ["HYJAL"]);
+  return prisma.raidNight.findMany({ where: { teamId: team.id }, orderBy: { startsAt: "asc" } });
+}
+
+beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(NOW);
+  setFeatures();
+  await resetForever();
+  const owner = await makePerson({ discordId: OWNER, displayName: "Owner" });
+  lyra = await makePerson({ discordId: LYRA, displayName: "Lyra" });
+  await makePerson({ discordId: STRANGER, displayName: "Stranger" });
+  await makePerson({ discordId: OFFICER, displayName: "Mira" });
+  directory = new FakeDirectory().join(SERVER, OWNER).setOwner(SERVER, OWNER).join(SERVER, OFFICER, [OFFICER_ROLE]).join(SERVER, LYRA).join(SERVER, STRANGER).defineRole(SERVER, OFFICER_ROLE);
+  join.setJoinDirectory(() => directory);
+  guild = await makeGuild({ serverId: SERVER, name: "Ascend", timezone: "America/Chicago", joinChannelId: JOIN_CHANNEL });
+  team = await makeForeverTeam(guild, { channelId: SCHEDULE });
+  await makeGuildMember(guild, owner);
+  await makeGuildRole(guild, owner, { roleId: OFFICER_ROLE, level: "OFFICER" });
+  await makeGuildMember(guild, lyra);
+  character = await makeCharacter(lyra, { firstName: "Lyra", lastName: "Dawn", class: "PRIEST" }, { spec: "Holy", role: "HEALER" });
+  await makeRosterCharacter(await makeTeamMember(team, lyra), character);
+});
+afterEach(() => {
+  setFeatures();
+  vi.useRealTimers();
+});
+
+describe("Call out and I'm in on the post", () => {
+  it("calls out of one night with an Undo that brings them back", async () => {
+    const [tonight] = await nights();
+    const out = await press(`rc-att:out:${tonight!.id}`);
+    expect(said(reply(out))).toMatch(/^You're out for \*\*<t:\d+:F>\*\*\./);
+    expect(await outCount()).toBe(1);
+    const undo = await press(buttonId(reply(out), CALLOUT_TEXT.undo));
+    expect(said(updated(undo))).toMatch(/^You're back in for/);
+    expect(await outCount()).toBe(0);
+  });
+
+  it("says so when they're already in, offering Call out", async () => {
+    const [tonight] = await nights();
+    const again = await press(`rc-att:in:${tonight!.id}`);
+    expect(said(reply(again))).toMatch(/^You're already in for/);
+    expect(buttonLabels(reply(again)).map((b) => b.label)).toEqual([CALLOUT_TEXT.callOut]);
+  });
+
+  it("refuses someone not on the team, pointing at the join channel", async () => {
+    const [tonight] = await nights();
+    const out = await press(`rc-att:out:${tonight!.id}`, STRANGER);
+    expect(said(reply(out))).toBe(CALLOUT_TEXT.notOnTeam("Main Raid", `<#${JOIN_CHANNEL}>`));
+    expect(await outCount()).toBe(0);
+  });
+
+  it("refuses a night from another server, and an id that doesn't parse", async () => {
+    const other = await makeGuild({ serverId: "222222222222222222", name: "Elsewhere" });
+    const theirs = await makeForeverTeam(other);
+    await weeklyNight(directory, OFFICER, theirs.id, 1, 19, 0, ["ONY"]).catch(() => undefined);
+    const night = await prisma.raidNight.findFirst({ where: { teamId: theirs.id } });
+    if (night) expect(said(reply(await press(`rc-att:out:${night.id}`)))).toBe(CALLOUT_TEXT.notHere);
+    expect(said(reply(await press("rc-att:out:not-a-uuid")))).toBe(CALLOUT_TEXT.notHere);
+    expect(said(reply(await press("rc-att:frobnicate")))).toBe(CALLOUT_TEXT.wentWrong);
+  });
+
+  it("closes call-outs once the night starts", async () => {
+    const [tonight] = await nights();
+    vi.setSystemTime(new Date(tonight!.startsAt.getTime() + 60_000));
+    expect(said(reply(await press(`rc-att:out:${tonight!.id}`)))).toBe(CALLOUT_TEXT.started);
+  });
+});
+
+describe("/callout and Future raids", () => {
+  it("lists the coming nights in a dropdown, saves the ticked ones, and undoes them", async () => {
+    const listed = await nights();
+    const picker = reply(await cmd("callout"));
+    expect(said(picker)).toContain("Which nights will you miss?");
+    const options = optionsOf(picker);
+    expect(options.length).toBeGreaterThanOrEqual(2);
+    expect(options.every((o) => !o.default)).toBe(true);
+    const picked = [listed[0]!.id, listed[1]!.id];
+    const saved = await run(fakeSelect(selectId(picker), picked, base(LYRA)));
+    expect(said(updated(saved))).toMatch(/^You're out for <t:\d+:F> and <t:\d+:F>\./);
+    expect(await outCount()).toBe(2);
+
+    // Opening it again ticks what they're out of.
+    const again = reply(await press(`rc-att:future:all`));
+    expect(optionsOf(again).filter((o) => o.default).map((o) => o.value).sort()).toEqual([...picked].sort());
+
+    const undo = await press(buttonId(updated(saved), CALLOUT_TEXT.undo));
+    expect(said(updated(undo))).toContain(CALLOUT_TEXT.undone);
+    expect(await outCount()).toBe(0);
+  });
+
+  it("unticking brings them back in; nothing ticked or unticked changes nothing", async () => {
+    const listed = await nights();
+    await press(`rc-att:out:${listed[1]!.id}`);
+    const picker = reply(await cmd("callout"));
+    const same = await run(fakeSelect(selectId(picker), [listed[1]!.id], base(LYRA)));
+    expect(said(updated(same))).toContain(CALLOUT_TEXT.nothingChanged);
+    const back = await run(fakeSelect(selectId(picker), [], base(LYRA)));
+    expect(said(updated(back))).toMatch(/^You're back in for/);
+    expect(await outCount()).toBe(0);
+  });
+
+  it("an Undo after the list changed does nothing and says so", async () => {
+    const listed = await nights();
+    const picker = reply(await cmd("callout"));
+    const saved = await run(fakeSelect(selectId(picker), [listed[1]!.id], base(LYRA)));
+    await weeklyNight(directory, OFFICER, team.id, 5, 19, 0, ["BARROW"]); // a new Friday night joins the list
+    const undo = await press(buttonId(updated(saved), CALLOUT_TEXT.undo));
+    expect(said(updated(undo))).toContain(CALLOUT_TEXT.listChanged);
+    expect(await outCount()).toBe(1);
+  });
+
+  it("says there's nothing to call out of with no nights, and points a stranger at the join post", async () => {
+    expect(said(reply(await cmd("callout")))).toBe(CALLOUT_TEXT.noNights);
+    expect(said(reply(await cmd("callout", STRANGER)))).toBe(CALLOUT_TEXT.notOnAnyTeam(`<#${JOIN_CHANNEL}>`));
+  });
+});
+
+describe("/character", () => {
+  it("shows their character card, privately", async () => {
+    const card = reply(await cmd("character"));
+    const text = payloadText(card);
+    expect(text).toContain(CHAR_TEXT.label("Ascend"));
+    expect(text).toContain("Lyra Dawn");
+    expect(text).toContain("**MS** Holy · Healer");
+    expect(text).toContain(CHAR_TEXT.osNone);
+    expect(buttonLabels(card).map((b) => b.label)).toEqual(expect.arrayContaining([CHAR_TEXT.changeSpecs, CHAR_TEXT.rename]));
+  });
+
+  it("changes the OS from its dropdown, never offering the MS, and Undo puts it back", async () => {
+    const specs = await press(`rc-char:specs:${character.id}`);
+    const view = updated(specs);
+    const osMenu = flattenComponents(view).find((c) => (c.custom_id ?? c.data?.custom_id) === `rc-char:pick:${character.id}:off`);
+    const osValues = (osMenu.options ?? []).map((o: { data?: { value: string }; value?: string }) => o.data?.value ?? o.value);
+    expect(osValues[0]).toBe("none");
+    expect(osValues).not.toContain("Holy");
+    const saved = await run(fakeSelect(`rc-char:pick:${character.id}:off`, ["Shadow"], base(LYRA)));
+    expect(payloadText(updated(saved))).toContain(CHAR_TEXT.saved);
+    expect(optionsOf(updated(saved)).length).toBeGreaterThan(0);
+    expect(await prisma.characterSpec.findFirst({ where: { characterId: character.id, slot: "OFF" } })).toMatchObject({ spec: "Shadow" });
+    const undo = await press(buttonId(updated(saved), CHAR_TEXT.undo));
+    expect(await prisma.characterSpec.findFirst({ where: { characterId: character.id, slot: "OFF" } })).toBeNull();
+  });
+
+  it("renames from the form, and a refused name offers Try again with what was typed", async () => {
+    const renamed = await run(fakeModalSubmit(`rc-char:form:${character.id}`, { first: "lyria", last: "dawn" }, base(LYRA)));
+    expect(payloadText(updated(renamed))).toContain(CHAR_TEXT.renamed("Lyria Dawn"));
+    const bad = await run(fakeModalSubmit(`rc-char:form:${character.id}`, { first: "L", last: "Dawn" }, base(LYRA)));
+    expect(said(reply(bad))).toBe(CHAR_TEXT.badName("first"));
+    expect(buttonId(reply(bad), CHAR_TEXT.tryAgain)).toBe(`rc-char:again:${character.id}:L:Dawn`);
+  });
+
+  it("refuses someone else's character, and tells a stranger how to join", async () => {
+    expect(said(reply(await press(`rc-char:specs:${character.id}`, STRANGER)))).toBe(CHAR_TEXT.notYours);
+    expect(said(reply(await cmd("character", STRANGER)))).toBe(CHAR_TEXT.notJoined("Ascend", `<#${JOIN_CHANNEL}>`));
+  });
+});
+
+describe("/help", () => {
+  it("names the schedule channel, never pinging", async () => {
+    const help = reply(await cmd("help"));
+    const text = payloadText(help);
+    expect(text).toContain(HELP_TEXT.title);
+    expect(text).toContain(`Use Call out on the post in <#${SCHEDULE}>`);
+    expect(text).toContain(HELP_TEXT.site);
+    expect((help as { allowedMentions?: unknown }).allowedMentions).toEqual({ parse: [] });
+  });
+
+  it("links the site and its privacy page when the site has an address", () => {
+    const links = JSON.stringify(helpReply("#x", "https://example.test/"));
+    expect(links).toContain('"url":"https://example.test/"');
+    expect(links).toContain('"url":"https://example.test/privacy"');
+  });
+});

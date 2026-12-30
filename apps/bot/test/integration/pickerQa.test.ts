@@ -234,7 +234,7 @@ describe("QA: 0, 1, 20 and 21 teams", () => {
     setup();
     await ask({ commitment: "WHEN_FREE" });
     const view = await picker();
-    expect(labels(view)).toEqual(["Raider", "Trial", "✓ Freelancer", "Approve", "Cancel"]);
+    expect(labels(view)).toEqual(["Raider", "Trial", "✓ Freelancer", "Approve Zul", "Cancel"]);
     expect(payloadText(view)).toContain("This guild has no teams yet. They can sign up for any team you add.");
     await tap(view, "Approve");
     expect((await freelancerRow()).limited).toBe(false);
@@ -245,7 +245,7 @@ describe("QA: 0, 1, 20 and 21 teams", () => {
     setup();
     await ask();
     const view = await picker();
-    expect(labels(view)).toEqual(["Raider", "✓ Trial", "Freelancer", "Approve", "Cancel"]);
+    expect(labels(view)).toEqual(["Raider", "✓ Trial", "Freelancer", "Approve Zul", "Cancel"]);
     expect(payloadText(view)).toContain("The officers pick a team soon.");
   });
 

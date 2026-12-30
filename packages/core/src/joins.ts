@@ -773,7 +773,7 @@ export interface RequestForPost {
   /** The officer who removed them from the guild (status LEFT), or null for none or one who was forgotten since. */
   removedBy: { id: string; displayName: string; discordId: string } | null;
   decidedType: TeamMemberType | null;
-  decidedTeam: { id: string; name: string } | null;
+  decidedTeam: { id: string; name: string; channelId?: string | null; reviewBy?: Date | null } | null;
   /** A Freelancer approved for some teams: their names as decided, A to Z (removed teams too); null for any team. */
   decidedLimit: string[] | null;
   /** True when approved with no officer (auto-approve). */
@@ -835,7 +835,14 @@ export async function requestForPost(memberIdRaw: unknown): Promise<RequestForPo
     officer(row.decidedById),
     // Only for a request that ended undecided: a decided post keeps its decision.
     row.status === "LEFT" && row.decidedType === null ? officer(row.removedById) : null,
-    row.decidedTeamId ? prisma.team.findUnique({ where: { id: row.decidedTeamId }, select: { id: true, name: true } }) : null,
+    row.decidedTeamId
+      ? prisma.team
+          .findUnique({
+            where: { id: row.decidedTeamId },
+            select: { id: true, name: true, channelId: true, members: { where: { personId: row.personId, endedAt: null }, select: { reviewBy: true }, take: 1 } },
+          })
+          .then((t) => (t ? { id: t.id, name: t.name, channelId: t.channelId, reviewBy: t.members[0]?.reviewBy ?? null } : null))
+      : null,
     row.status === "DECLINED" && row.decidedAt
       ? prisma.auditLog.findFirst({
           where: { action: "join.decline", targetIds: { has: row.id }, at: { gte: new Date(row.decidedAt.getTime() - 60_000) } },
@@ -955,6 +962,21 @@ export async function postedRequestsOf(guildId: string, personIds: readonly stri
   if (personIds.length === 0) return [];
   const rows = await prisma.guildMember.findMany({
     where: { guildId: asUuid(guildId), personId: { in: personIds.map(asUuid) }, requestMessageId: { not: null }, decidedAt: null },
+    orderBy: { requestedAt: "asc" },
+    select: { id: true },
+  });
+  return rows.map((r) => r.id);
+}
+
+/** For joinPosts.ts: how many requests wait in the guild, for each post's "N waiting". */
+export async function waitingInGuild(guildId: string): Promise<number> {
+  return prisma.guildMember.count({ where: { guildId: asUuid(guildId), status: "PENDING", person: { forgottenAt: null } } });
+}
+
+/** For joinPosts.ts: the guild's waiting requests that have a post, so their counts redraw when another arrives or is decided. */
+export async function postedWaitingIn(guildId: string): Promise<string[]> {
+  const rows = await prisma.guildMember.findMany({
+    where: { guildId: asUuid(guildId), status: "PENDING", requestMessageId: { not: null } },
     orderBy: { requestedAt: "asc" },
     select: { id: true },
   });

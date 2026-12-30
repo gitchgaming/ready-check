@@ -49,7 +49,7 @@ async function stepOneFor(userId = USER) {
 describe("/join", () => {
   it("walks both steps and sends the request", async () => {
     let view = await stepOneFor();
-    expect(payloadText(view)).toContain("Join Ascend · step 1 of 2");
+    expect(payloadText(view)).toContain("ASCEND · ASK TO JOIN · STEP 1 OF 2");
     expect(payloadText(view)).toContain("Pick a class and a main spec to go on.");
     expect(payloadText(view)).toContain("✓ **Raider** (picked)");
     expect(payloadText(view)).toContain("Raiders get spots first. Freelancers fill the rest.");
@@ -172,6 +172,6 @@ describe("the router", () => {
     expect(press.replies[0]).toMatchObject({ content: RETIRED_VIEW_REPLY });
     const start = fakeButton(`${join.PREFIX}start:${guild.id}`, base());
     await routeInteraction(start, fakeClient());
-    expect(payloadText(start.replies[0] as never)).toContain("step 1 of 2");
+    expect(payloadText(start.replies[0] as never)).toContain("STEP 1 OF 2");
   });
 });

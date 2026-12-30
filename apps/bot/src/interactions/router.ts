@@ -1,13 +1,12 @@
 import { ContainerBuilder, MessageFlags, TextDisplayBuilder, type Client, type Interaction } from "discord.js";
 import { commands, type Command } from "../commands/index.js";
 import * as join from "../commands/join.js";
-import * as roster from "../commands/roster.js";
-import * as attendance from "../commands/attendance.js";
+import * as callout from "../commands/callout.js";
+import * as character from "../commands/character.js";
+import * as help from "../commands/help.js";
 import { handleRequest } from "./joinRequests.js";
 import { REQ_PREFIX, outcomeNotices } from "../lib/joinPosts.js";
 import { waitingNotices } from "../lib/personNotices.js";
-import { MANAGE_PREFIX } from "../lib/manageView.js";
-import { handleManage } from "./manage.js";
 import { actingFooter } from "../lib/people.js";
 import { actingAs } from "../lib/actingAs.js";
 import { prisma } from "@ready-check/core/db.js";
@@ -22,7 +21,7 @@ const defaultCommandsByName = new Map(commands.map((c) => [c.data.name, c]));
 export const RETIRED_VIEW_REPLY =
   "This view was retired while Ready Check is being rebuilt. Its buttons no longer do anything.";
 
-/** Sends each interaction to its slash command, by command name; any component gets the retired reply, but /join's. */
+/** Sends each interaction to its slash command, by command name; a component of a retired view (/roster's, the old post's Status) gets the retired reply. */
 export async function routeInteraction(
   interaction: Interaction,
   client: Client,
@@ -65,21 +64,28 @@ export async function routeInteraction(
       return;
     }
 
-    // The schedule post's Status button and the call-outs' Undo (piece 6). An
-    // officer's Undo from /raidlead attendance (rc-att:of:) went with it.
-    if (interaction.isButton() && interaction.customId.startsWith(attendance.ATT_PREFIX) && !interaction.customId.startsWith(`${attendance.ATT_PREFIX}of:`)) {
-      await attendance.handleComponent(interaction);
+    // The schedule post's Call out, I'm in, Sign up and Future raids, their
+    // answers' Undos, and /callout's dropdown. The old post's Status button
+    // (rc-att:status:) and /raidlead's officer Undo (rc-att:of:) are retired.
+    if (
+      (interaction.isButton() || interaction.isStringSelectMenu()) &&
+      interaction.customId.startsWith(callout.ATT_PREFIX) &&
+      !interaction.customId.startsWith(`${callout.ATT_PREFIX}of:`) &&
+      !interaction.customId.startsWith(`${callout.ATT_PREFIX}status:`)
+    ) {
+      await callout.handleComponent(interaction);
       return;
     }
 
-    // /roster's Manage message (feature 4).
-    if ((interaction.isMessageComponent() || interaction.isModalSubmit()) && interaction.customId.startsWith(MANAGE_PREFIX)) {
-      await handleManage(interaction);
+    // /character's card, dropdowns and Rename form.
+    if ((interaction.isButton() || interaction.isStringSelectMenu() || interaction.isModalSubmit()) && interaction.customId.startsWith(character.CHAR_PREFIX)) {
+      await character.handleComponent(interaction);
       return;
     }
-    // /roster's Previous, Next, Refresh and team dropdown (E6.2).
-    if (interaction.isMessageComponent() && interaction.customId.startsWith(roster.ROSTER_PREFIX)) {
-      await roster.handleComponent(interaction);
+
+    // The schedule post's How it works.
+    if (interaction.isButton() && interaction.customId === "rc-help:post") {
+      await help.handleComponent(interaction);
       return;
     }
 

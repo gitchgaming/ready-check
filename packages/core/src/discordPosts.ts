@@ -13,7 +13,7 @@ import { lockTeamShare, RaidRefused } from "./raidNights.js";
 // channels may be chosen is the site's to check, since only its directory
 // knows channels and the bot's permissions in them.
 
-export const JOIN_MESSAGE_MAX = 500;
+export const JOIN_MESSAGE_MAX = 1000;
 const SNOWFLAKE = /^\d{17,20}$/;
 
 /** A channel id, or null for none; anything else is bad_input. */

@@ -45,7 +45,7 @@ it("registers /ghosts only on staging with GHOSTS_ENABLED=1", () => {
   const names = (env: Record<string, string>) =>
     commandList(env)
       .map((c) => c.data.name)
-      .filter((n) => !["site", "join", "roster", "attendance", "schedule", "timezone", "profile", "howitworks"].includes(n));
+      .filter((n) => !["site", "join", "callout", "character", "help"].includes(n));
   expect(names({ GHOSTS_ENABLED: "1", RAILWAY_ENVIRONMENT_NAME: "staging" })).toEqual(["ghosts"]);
   expect(names({ GHOSTS_ENABLED: "1", RAILWAY_ENVIRONMENT_NAME: "production" })).toEqual([]);
   expect(names({ RAILWAY_ENVIRONMENT_NAME: "staging" })).toEqual([]);

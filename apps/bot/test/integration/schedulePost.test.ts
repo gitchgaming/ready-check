@@ -5,7 +5,7 @@ import { markMembersCached, resetMembersCached } from "../../src/lib/memberDirec
 import { resetSchedulePosts, schedulePostsIdle, startSchedulePosts } from "../../src/lib/schedulePosts.js";
 import { resetDiscordPosts } from "../../src/lib/discordPosts.js";
 import { cancelNightAs, chooseScheduleChannel, postSchedule, weeklyNight, weeklyRaid } from "../raidSetup.js";
-import { fakeChannel, fakeClient, fakeGuild, fakeMember, fakeRole, type FakeChannel, type FakeGuild } from "../../../../test/discord.js";
+import { payloadText, fakeChannel, fakeClient, fakeGuild, fakeMember, fakeRole, type FakeChannel, type FakeGuild } from "../../../../test/discord.js";
 import { makeForeverTeam, makeGuild, makeGuildMember, makeGuildRole, makePerson, makeTeamMember, resetForever } from "../../../../test/forever.js";
 
 // Piece 5: the schedule post, which the bot posts where officers chose on the
@@ -27,7 +27,7 @@ let here: FakeChannel;
 let there: FakeChannel;
 let stop: (() => void) | undefined;
 const post = (channel = here) => postSchedule(client, OFFICER, team.id, channel.id);
-const text = (c: FakeChannel, n = -1) => (c.sent.at(n)!.payloads.at(-1) as { content: string }).content;
+const text = (c: FakeChannel, n = -1) => payloadText(c.sent.at(n)!.payloads.at(-1) as never);
 
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -86,10 +86,11 @@ describe("the schedule post", () => {
     await post();
     const drawn = text(here);
     const tonight = Math.floor(new Date("2027-01-05T01:00:00Z").getTime() / 1000);
-    expect(drawn).toContain("## Main Raid: raid schedule\n### Next up\n");
-    expect(drawn).toContain(`**<t:${tonight}:F> to <t:${tonight + 3 * 3600}:t>** (<t:${tonight}:R>)\nOnyxia's Lair (40)\n3 Raiders and 1 Trial in`);
-    expect(drawn).toContain("### Coming up\n- <t:");
-    expect(drawn).toMatch(/Hyjal Summit \(20\) · 4 in/);
+    expect(drawn).toContain("-# **MAIN RAID · NEXT UP**\n");
+    expect(drawn).toContain(`## <t:${tonight}:F> – <t:${tonight + 3 * 3600}:t>\n<t:${tonight}:R> · Onyxia's Lair (40)`);
+    expect(drawn).toContain("**4 of 4 in** · 0 called out");
+    expect(drawn).toContain("-# **COMING UP**\n**<t:");
+    expect(drawn).toMatch(/-# Ends <t:\d+:t> · Hyjal Summit/);
     expect(here.sent.at(-1)!.payloads[0]).toMatchObject({ allowedMentions: { parse: [] } });
     const saved = await prisma.team.findUniqueOrThrow({ where: { id: team.id } });
     expect([saved.channelId, saved.messageId]).toEqual([here.id, here.sent.at(-1)!.id]);
@@ -157,8 +158,9 @@ describe("the schedule post", () => {
     expect(drawn.length).toBeLessThanOrEqual(2000);
     expect(drawn).not.toContain("…");
     expect(drawn).toContain("Onyxia's Lair 1 (40) · Onyxia's Lair 2 (40) · Hyjal Summit (20)");
-    expect(drawn).toContain("32 Raiders and 8 Trials in");
-    expect(drawn.match(/^- /gm)).toHaveLength(6);
+    expect(drawn).toContain("**40 of 40 in**");
+    expect(drawn).toContain("Onyxia's Lair ×2 · Hyjal Summit");
+    expect(drawn.match(/^-# Ends /gm)).toHaveLength(4);
   });
 
   it("forgets a post deleted by hand, so redraws stop (the sweep posts it again)", async () => {

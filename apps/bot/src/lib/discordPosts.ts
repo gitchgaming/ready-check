@@ -10,9 +10,8 @@ import {
   type JoinPostToKeep,
   type SchedulePostToMake,
 } from "@ready-check/core/discordPosts.js";
-import { schedulePostState } from "@ready-check/core/raidNights.js";
 import { joinPost } from "../commands/join.js";
-import { drawSchedulePost, rememberPosted, TICK_MS } from "./schedulePosts.js";
+import { payloadKey, postFor, rememberPosted, TICK_MS } from "./schedulePosts.js";
 
 // Discord posts: the bot posts by itself where officers chose on the site.
 // A team's schedule post with a channel and no message is posted (then
@@ -43,11 +42,10 @@ const isUnknownMessage = (err: unknown) => !!err && typeof err === "object" && "
 async function makeSchedulePost(client: Client, post: SchedulePostToMake): Promise<void> {
   const channel = await channelIn(client, post.channelId, post.serverId);
   if (!channel) return;
-  const state = await schedulePostState(post.teamId);
-  if (!state) return;
-  const payload = drawSchedulePost(state);
-  const sent = await channel.send(payload);
-  if (await recordBotSchedulePost(post.teamId, post.channelId, sent.id)) rememberPosted(post.teamId, sent.id, payload.content);
+  const drawn = await postFor(post.teamId);
+  if (!drawn.state) return;
+  const sent = await channel.send(drawn.payload);
+  if (await recordBotSchedulePost(post.teamId, post.channelId, sent.id)) rememberPosted(post.teamId, sent.id, payloadKey(drawn.payload));
   else await sent.delete().catch(() => undefined); // the channel changed meanwhile
 }
 

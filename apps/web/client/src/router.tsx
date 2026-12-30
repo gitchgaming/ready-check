@@ -1,4 +1,4 @@
-import { Link, Outlet, createRootRoute, createRoute, createRouter } from "@tanstack/react-router";
+import { Link, Navigate, Outlet, createRootRoute, createRoute, createRouter, useParams } from "@tanstack/react-router";
 import { Home, Layout, SignInFailed, secondaryClass } from "./App.js";
 import { PAGES } from "./pages.js";
 import { RequestsPage } from "./requests/RequestsPage.js";
@@ -9,6 +9,7 @@ import { SetupPage } from "./setup/SetupPage.js";
 import { SettingsPage } from "./setup/Settings.js";
 import { MePage } from "./me/MePage.js";
 import { PlayerPage } from "./roster/PlayerPage.js";
+import { PrivacyPage } from "./Privacy.js";
 import { text } from "./text.js";
 
 // The pages, on their paths (PAGES, which the server's PAGE_PATHS matches).
@@ -32,7 +33,7 @@ export type WizardStep = (typeof WIZARD_STEPS)[number];
 export type SettingsSearch = { guild?: string };
 export type SetupSearch = { guild?: string; step?: WizardStep; team?: string };
 export type RosterSearch = { guild?: string; team?: string };
-export type RequestsSearch = { guild?: string };
+export type RequestsSearch = { guild?: string; pick?: string };
 export type ScheduleSearch = { guild?: string; team?: string; tab?: "weekly"; view?: "calendar" };
 export type NightSearch = { id?: string };
 export type PlayerSearch = { id?: string };
@@ -66,7 +67,16 @@ const routeTree = root.addChildren([
     path: PAGES.requests,
     component: RequestsPage,
     // E6.3: the picked guild; anything else is dropped.
-    validateSearch: (search: Record<string, unknown>): RequestsSearch => (isId(search.guild) ? { guild: search.guild } : {}),
+    validateSearch: (search: Record<string, unknown>): RequestsSearch => ({
+      ...(isId(search.guild) ? { guild: search.guild } : {}),
+      ...(isId(search.pick) ? { pick: search.pick } : {}),
+    }),
+  }),
+  // A request's own link: the Requests page with it picked.
+  createRoute({
+    getParentRoute: () => root,
+    path: `${PAGES.requests}/$memberId`,
+    component: RequestLink,
   }),
   createRoute({
     getParentRoute: () => root,
@@ -101,6 +111,7 @@ const routeTree = root.addChildren([
     validateSearch: (search: Record<string, unknown>): SettingsSearch => (isId(search.guild) ? { guild: search.guild } : {}),
   }),
   createRoute({ getParentRoute: () => root, path: PAGES.signInFailed, component: SignInFailed }),
+  createRoute({ getParentRoute: () => root, path: PAGES.privacy, component: PrivacyPage }),
 ]);
 
 export const router = createRouter({ routeTree, defaultNotFoundComponent: NotFound });
@@ -109,4 +120,9 @@ declare module "@tanstack/react-router" {
   interface Register {
     router: typeof router;
   }
+}
+
+function RequestLink() {
+  const { memberId } = useParams({ strict: false }) as { memberId?: string };
+  return <Navigate to={PAGES.requests} search={isId(memberId) ? { pick: memberId } : {}} replace />;
 }

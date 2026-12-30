@@ -23,6 +23,7 @@ import {
   type FakeChannel,
   type FakeGuild,
 } from "../../../../test/discord.js";
+import { buttonLabels } from "../../../../test/discord.js";
 import { makeCharacter, makeGuild, makeGuildMember, makeGuildRole, makePerson, resetForever } from "../../../../test/forever.js";
 
 // E3's /join, through the router and the Discord
@@ -147,8 +148,8 @@ describe("step 1", () => {
   it("prefills the class from a class role, with the hint, and starts with no main spec and Next off", async () => {
     const view = last(await slash());
     const text = payloadText(view);
-    expect(text).toContain("Join Forever · step 1 of 2");
-    expect(text).toContain("Picked from your Rogue role");
+    expect(text).toContain("FOREVER · ASK TO JOIN · STEP 1 OF 2");
+    expect(text).toContain("Class picked from your Rogue role");
     const cls = parts(view).find((c) => c.custom_id?.startsWith(join.PREFIX + "cls"));
     expect(cls.options.find((o: any) => o.default)?.label).toBe("Rogue");
     const main = parts(view).find((c) => c.custom_id?.startsWith(join.PREFIX + "main"));
@@ -225,10 +226,9 @@ describe("step 1", () => {
 describe("step 2 and Request sent", () => {
   it("the form has the names and an optional note of at most 300, a title of at most 45, and the summary", async () => {
     const form = await openForm();
-    expect(form.title).toBe("Join Forever · step 2 of 2");
+    expect(form.title).toBe("Ask to join Forever");
     const json = JSON.stringify(form);
-    expect(json).toContain("Officers see what you enter here.");
-    expect(json).toMatch(/Rogue · \w+ · Raider/);
+    expect(json).toContain("Optional. Only officers see it. At most 300 characters.");
     const inputs = parts(form).filter((c) => c.type === 4);
     expect(inputs.map((c: any) => c.custom_id)).toEqual(["first", "last", "note"]);
     expect(inputs.find((c: any) => c.custom_id === "note")).toMatchObject({ max_length: 300, required: false });
@@ -240,12 +240,14 @@ describe("step 2 and Request sent", () => {
     expect([...form.title].length).toBeLessThanOrEqual(45);
   });
 
-  it("sends the request: the row, the character, and Request sent with /profile coming soon", async () => {
+  it("sends the request: the row, the character, and Request sent with what they sent and Withdraw", async () => {
     const form = await openForm(RAIDER, { freelancer: true });
     const done = await submit(form.custom_id, { first: "zul", last: "KY", note: "Weekends\nmostly" });
     const text = payloadText(last(done));
     expect(text).toContain("Request sent");
-    expect(text).toContain("/profile (coming soon)");
+    expect(text).toContain("Request sent to Forever's officers.");
+    expect(text).toContain("Zul Ky · Rogue");
+    expect(buttonLabels(last(done)).map((b) => b.label)).toContain("Withdraw request");
     const person = await prisma.person.findFirstOrThrow({ where: { discordId: RAIDER } });
     expect(await prisma.guildMember.findFirstOrThrow({ where: { guildId: guild.id, personId: person.id } })).toMatchObject({
       status: "PENDING",
@@ -338,7 +340,7 @@ function specsFor(cls: string): string[] {
   const g = { id: "ffffffff-ffff-4fff-bfff-ffffffffffff", name: "G" };
   const s = { mode: "new" as const, cls: cls as any, fromRole: false, main: null, off: null, commitment: "raider" as const };
   // The main spec select lists the class's specs in SPECS order.
-  return parts(join.stepOne(g, s)).find((c) => c.custom_id?.includes("main"))!.options.map((o: any) => o.label.replace(/ \((healer|tank|damage)\)$/, ""));
+  return parts(join.stepOne(g, s)).find((c) => c.custom_id?.includes("main"))!.options.map((o: any) => o.label.replace(/ · (Healer|Tank|Damage)$/, ""));
 }
 
 describe("refused names and Try again", () => {
@@ -392,7 +394,7 @@ describe("refused names and Try again", () => {
     const form = await openForm();
     const i = await submit(form.custom_id, { first: "Zul", last: "Ky" });
     const text = payloadText(last(i));
-    expect(text).toContain("That name is taken in Forever. If it's yours, ask an officer.");
+    expect(text).toContain("**Zul Ky** is already taken in Forever. Names are one per guild. Pick another, or ask an officer if it's yours.");
     expect(text).not.toContain("Other");
     expect(button(last(i), "Try again")).toBeTruthy();
   });
@@ -439,7 +441,7 @@ describe("which guild", () => {
     expect(buttons.map((b: any) => b.label).sort()).toEqual(["Alts", "Forever"]);
     const go = await press(buttons.find((b: any) => b.label === "Alts").custom_id);
     expect(go.updates).toHaveLength(1);
-    expect(payloadText(last(go))).toContain("Join Alts · step 1 of 2");
+    expect(payloadText(last(go))).toContain("ALTS · ASK TO JOIN · STEP 1 OF 2");
     expect(second.id).toBeTruthy();
   });
 
@@ -453,7 +455,7 @@ describe("which guild", () => {
   it("the guild option picks one; another server's guild id or junk reads as gone", async () => {
     const second = await makeGuild({ serverId: SERVER, name: "Alts" });
     const other = await makeGuild({ serverId: OTHER_SERVER, name: "Elsewhere" });
-    expect(payloadText(last(await slash(RAIDER, { guild: second.id })))).toContain("Join Alts");
+    expect(payloadText(last(await slash(RAIDER, { guild: second.id })))).toContain("ALTS · ASK TO JOIN");
     expect(payloadText(last(await slash(RAIDER, { guild: other.id })))).toContain("This guild no longer exists.");
     expect(payloadText(last(await slash(RAIDER, { guild: "' OR 1=1" })))).toContain("This guild no longer exists.");
   });
@@ -472,9 +474,9 @@ describe("standing", () => {
     const form = await openForm();
     await submit(form.custom_id, { first: "Zul", last: "Ky" });
     const view = last(await slash());
-    expect(payloadText(view)).toMatch(/Your request to join Forever is waiting for an officer\. Sent <t:\d+:R>\./);
+    expect(payloadText(view)).toMatch(/Your request to join Forever is waiting for an officer\. You asked <t:\d+:R>\./);
     const ask = await press(button(view, "Withdraw request").custom_id);
-    expect(payloadText(last(ask))).toContain("Withdraw your request to join Forever?");
+    expect(payloadText(last(ask))).toContain("Withdraw your request to join **Forever**? The officers' post will say you withdrew it, and you can ask again any time.");
     const keep = await press(button(last(ask), "Keep it").custom_id);
     expect(payloadText(last(keep))).toContain("is waiting for an officer");
     const person = await prisma.person.findFirstOrThrow({ where: { discordId: RAIDER } });
@@ -526,7 +528,7 @@ describe("/trial is gone", () => {
     for (const env of [{}, { GHOSTS_ENABLED: "1", RAILWAY_ENVIRONMENT_NAME: "staging" }]) {
       expect(commandList(env).map((c) => c.data.name)).not.toContain("trial");
       expect(commandList(env).map((c) => c.data.name)).not.toContain("raidlead");
-      expect(commandList(env).map((c) => c.data.name)).toEqual(expect.arrayContaining(["join", "roster"]));
+      expect(commandList(env).map((c) => c.data.name)).toEqual(expect.arrayContaining(["join", "callout"]));
     }
     const old = withContext(fakeButton("trial:next", { userId: RAIDER, guild: server as any }), RAIDER);
     await route(old);

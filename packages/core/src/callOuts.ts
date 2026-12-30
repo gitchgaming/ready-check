@@ -233,7 +233,7 @@ export interface MyTeam {
 }
 
 /** How many nights the personal view lists per team. */
-export const MY_NIGHTS_MAX = 20;
+export const MY_NIGHTS_MAX = 25;
 
 /**
  * The actor's own coming nights, for each team in the server's guilds where

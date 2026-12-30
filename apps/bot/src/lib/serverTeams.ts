@@ -2,7 +2,7 @@ import { DateTime } from "luxon";
 import type { AutocompleteInteraction, ChatInputCommandInteraction } from "discord.js";
 import { prisma } from "@ready-check/core/db.js";
 import { featureOn } from "@ready-check/core/features.js";
-import { zoneAbbrev } from "@ready-check/core/time.js";
+import { zoneShort } from "@ready-check/core/time.js";
 
 // This server's teams for the raiders' commands (/schedule), and a night's
 // label in pickers (plain text, so in guild time with its zone).
@@ -35,4 +35,4 @@ export async function pickTeam(interaction: ChatInputCommandInteraction | Autoco
   return "pick";
 }
 
-export const nightLabel = (at: Date, tz: string) => `${DateTime.fromJSDate(at).setZone(tz).setLocale("en-US").toFormat("ccc, LLL d · h:mm a")} ${zoneAbbrev(at, tz)}`;
+export const nightLabel = (at: Date, tz: string) => `${DateTime.fromJSDate(at).setZone(tz).setLocale("en-US").toFormat("ccc, LLL d · h:mm a")} ${zoneShort(at, tz)}`;

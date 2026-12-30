@@ -115,7 +115,7 @@ describe("the Ask to join post", () => {
 
   it("refuses a raider and a message too long", async () => {
     expect(await refused(setJoinPost(directory, as(raider), { guildId: guild.id, channelId: CHANNEL_A, message: null }))).toBe("access");
-    expect(await refused(setJoinPost(directory, as(officer), { guildId: guild.id, channelId: CHANNEL_A, message: "x".repeat(501) }))).toBe("bad_input");
+    expect(await refused(setJoinPost(directory, as(officer), { guildId: guild.id, channelId: CHANNEL_A, message: "x".repeat(1001) }))).toBe("bad_input");
   });
 });
 

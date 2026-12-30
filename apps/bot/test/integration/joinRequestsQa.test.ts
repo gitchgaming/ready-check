@@ -160,9 +160,9 @@ async function submit(action: "approve" | "decline", values: Record<string, stri
 // ---------------------------------------------------------------- the post
 
 describe("QA: the post", () => {
-  it("cuts the note at 5 lines with an ellipsis, escapes it, and never pings", async () => {
+  it("cuts the note at 10 lines with an ellipsis, escapes it, and never pings", async () => {
     setup();
-    await ask({ note: "one\ntwo\nthree\nfour\n**five**\nsix\n<@&123> seven" });
+    await ask({ note: "one\ntwo\nthree\nfour\n**five**\n6\n7\n8\n9\n10\nsix\n<@&123> seven" });
     const text = payloadText(latest());
     expect(text).toContain("> one");
     expect(text).toContain("> \\*\\*five\\*\\*");
@@ -177,7 +177,7 @@ describe("QA: the post", () => {
     await ask({ commitment: "WHEN_FREE" });
     const text = payloadText(latest());
     expect(text).not.toContain("Note:");
-    expect(text).toContain("Wants to join as: Freelancer");
+    expect(text).toContain("Wants to join as a Freelancer");
   });
 
   it("lists several characters, the first as main", async () => {
@@ -187,7 +187,7 @@ describe("QA: the post", () => {
     await requestToJoin(directory, as(asker), { guildId: guild.id, fromServerId: SERVER, commitment: "EVERY_RAID" });
     await settle();
     const text = payloadText(latest());
-    expect(text).toMatch(/\*\*Ala Ron\*\*, Priest \(main\) · Holy/);
+    expect(text).toMatch(/\*\*Ala Ron\*\*, Priest · Holy \(main\)/);
     expect(text).toMatch(/\*\*Bel Dor\*\*, Warrior · Arms/);
   });
 
@@ -263,11 +263,11 @@ describe("QA: the forms", () => {
     await prisma.team.update({ where: { id: gone.id }, data: { removedAt: new Date() } });
     await ask();
     const labels = buttonLabels(await picker()).map((b) => b.label);
-    expect(labels).toEqual(["Raider", "✓ Trial", "Freelancer", "✓ Pick now", "Decide later", "✓ Main Raid", "Approve", "Cancel"]);
+    expect(labels).toEqual(["Raider", "✓ Trial", "Freelancer", "✓ Pick now", "Decide later", "✓ Main Raid", "Approve Zul", "Cancel"]);
     await makeForeverTeam(guild, { name: "Alt Raid" });
     const two = await picker();
-    expect(buttonLabels(two).map((b) => b.label)).toEqual(["Raider", "✓ Trial", "Freelancer", "Pick now", "✓ Decide later", "Approve", "Cancel"]);
-    expect(buttonLabels(await tap(two, "Pick now")).map((b) => b.label)).toEqual(["Raider", "✓ Trial", "Freelancer", "✓ Pick now", "Decide later", "Alt Raid", "Main Raid", "Approve", "Cancel"]);
+    expect(buttonLabels(two).map((b) => b.label)).toEqual(["Raider", "✓ Trial", "Freelancer", "Pick now", "✓ Decide later", "Approve Zul", "Cancel"]);
+    expect(buttonLabels(await tap(two, "Pick now")).map((b) => b.label)).toEqual(["Raider", "✓ Trial", "Freelancer", "✓ Pick now", "Decide later", "Alt Raid", "Main Raid", "Approve Zul", "Cancel"]);
   });
 
   it("20 teams fit Discord's limits; a 21st sends team choices to the site", async () => {
@@ -281,19 +281,20 @@ describe("QA: the forms", () => {
     for (const b of buttonLabels(full)) expect(b.id.length).toBeLessThanOrEqual(100);
     await makeForeverTeam(guild, { name: "Team 21" });
     const over = await picker();
-    expect(buttonLabels(over).map((b) => b.label)).toEqual(["Raider", "✓ Trial", "Freelancer", "Approve", "Cancel"]);
+    expect(buttonLabels(over).map((b) => b.label)).toEqual(["Raider", "✓ Trial", "Freelancer", "Approve Zul", "Cancel"]);
     expect(payloadText(over)).toContain("more teams than fit here. To choose teams, approve on the site.");
   });
 
-  it("Decline's form: an optional reason and the ask-again choice, a week picked", async () => {
+  it("Decline's form: an optional reason and one checkbox, Let them ask again straight away, unticked", async () => {
     setup();
     await ask();
     const button = await press("decline");
     const fields = fieldsOf(button.modals[0]);
     expect(fields.get("reason").required).toBe(false);
     const again = fields.get("askAgain");
-    expect(again.options.map((o: { value: string }) => o.value)).toEqual(["week", "now"]);
-    expect(again.options.find((o: { default?: boolean }) => o.default).value).toBe("week");
+    expect(again.type).toBe(23); // Discord's form checkbox
+    expect(again.default ?? false).toBe(false);
+    expect(JSON.stringify(button.modals[0])).toContain("Let them ask again straight away");
   });
 });
 
@@ -306,7 +307,7 @@ describe("QA: refusals", () => {
     const id = idFor("approve");
     await withdrawRequest(directory, as(asker), guild.id);
     await settle();
-    expect(payloadText(latest())).toContain("**They withdrew their request.**");
+    expect(payloadText(latest())).toContain("They withdrew their request.");
     const button = await press("approve", OFFICER, id);
     expect(payloadText(button.replies[0])).toContain("They withdrew their request.");
     expect(button.modals).toHaveLength(0);
@@ -385,13 +386,14 @@ describe("QA: refusals", () => {
     expect((await row()).status).toBe("PENDING");
   });
 
-  // E6.3: a tampered value is core's bad_request refusal, worded like the site's, rather than an error.
-  it("a tampered ask-again value decides nothing", async () => {
+  // A checkbox is ticked or not: anything else reads as unticked, so they wait the 7 days.
+  it("an ask-again value that isn't a tick waits the 7 days", async () => {
     setup();
     await ask();
-    const declined = await submit("decline", { reason: null, askAgain: "never" });
-    expect(payloadText(declined.done.replies[0])).toContain("Something went wrong handling that.");
-    expect((await row()).status).toBe("PENDING");
+    await submit("decline", { reason: null, askAgain: "never" });
+    const declined = await row();
+    expect(declined.status).toBe("DECLINED");
+    expect(declined.mayAskAgainAt!.getTime()).toBeGreaterThan(Date.now() + 6 * 24 * 60 * 60 * 1000);
   });
 
   it("an id that doesn't parse says something went wrong", async () => {

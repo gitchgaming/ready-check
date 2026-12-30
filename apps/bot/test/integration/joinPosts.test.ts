@@ -141,8 +141,8 @@ describe("the post", () => {
     const text = payloadText(latest());
     expect(text).toContain("## Join request · Ascend");
     expect(text).toContain("**Zul Ky**, Rogue");
-    expect(text).toContain("Subtlety (main), Combat (off-spec)");
-    expect(text).toContain("Wants to join as: Raider");
+    expect(text).toContain("**Zul Ky**, Rogue · Subtlety, OS Combat");
+    expect(text).toContain("Wants to join as a Raider");
     expect(text).toContain("OG \\*Lyra\\*");
     expect(text).toContain(`Discord: <@${ASKER}>`);
     expect((latest() as { allowedMentions: unknown }).allowedMentions).toEqual({ parse: [] });
@@ -151,12 +151,12 @@ describe("the post", () => {
     expect(row.requestMessageId).toBe(post().id);
   });
 
-  it("shows at most 5 lines of the note", async () => {
+  it("shows at most 10 lines of the note", async () => {
     await setup();
-    await ask(["one", "two", "three", "four", "five", "six", "seven"].join("\n"));
+    await ask(["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"].join("\n"));
     const text = payloadText(latest());
-    expect(text).toContain("> five");
-    expect(text).not.toContain("six");
+    expect(text).toContain("> ten");
+    expect(text).not.toContain("eleven");
     expect(text).toContain("> …");
   });
 
@@ -228,7 +228,7 @@ describe("the post", () => {
     await ask();
     await withdrawRequest(directory, as(asker), guild.id);
     await settle();
-    expect(payloadText(latest())).toContain("**They withdrew their request.**");
+    expect(payloadText(latest())).toContain("They withdrew their request.");
     expect(ids(latest()).filter((i) => i.startsWith("rc-req:"))).toHaveLength(0);
   });
 
@@ -240,7 +240,7 @@ describe("the post", () => {
     await removeFromGuild(directory, as(leader), { guildId: guild.id, personId: asker.id });
     await settle();
     expect(channel.sent).toHaveLength(1);
-    expect(payloadText(latest())).toContain(`**Removed from the guild** by <@${LEADER}>`);
+    expect(payloadText(latest())).toContain(`Removed from the guild by <@${LEADER}>`);
     expect((latest() as { allowedMentions: unknown }).allowedMentions).toEqual({ parse: [] });
     expect(ids(latest()).filter((i) => i.startsWith("rc-req:"))).toHaveLength(0);
   });
@@ -253,7 +253,7 @@ describe("the post", () => {
     await prisma.person.update({ where: { id: leader.id }, data: { forgottenAt: new Date() } });
     const r = await requestForPost((await prisma.guildMember.findFirstOrThrow({ where: { personId: asker.id } })).id);
     expect(r?.removedBy).toBeNull();
-    expect(payloadText(drawPost(r!) as never)).toContain("**No longer waiting**");
+    expect(payloadText(drawPost(r!) as never)).toContain("No longer waiting.");
     expect(payloadText(drawPost(r!) as never)).not.toContain(LEADER);
   });
 
@@ -317,7 +317,7 @@ describe("the post", () => {
     await prisma.guildMember.updateMany({ where: { personId: asker.id }, data: { status: "LEFT", leftAt: new Date() } });
     await sweepJoinPosts(client, SERVER);
     await settle();
-    expect(payloadText(latest())).toContain("**No longer waiting**");
+    expect(payloadText(latest())).toContain("No longer waiting.");
     expect(ids(latest()).filter((i) => i.startsWith("rc-req:"))).toHaveLength(0);
   });
 
@@ -352,7 +352,7 @@ describe("the post", () => {
     announce({ kind: "record", action: "ghosts.remove", guildId: guild.id, targetIds: people.map((p) => p.id) });
     await new Promise((r) => setTimeout(r, 200));
     await settle();
-    for (const m of channel.sent) expect(payloadText(m.payloads.at(-1) as never)).toContain("**No longer waiting**");
+    for (const m of channel.sent) expect(payloadText(m.payloads.at(-1) as never)).toContain("No longer waiting.");
     expect(most).toBe(1);
   });
 
@@ -417,7 +417,7 @@ describe("Approve and Decline", () => {
     await ask(undefined, "WHEN_FREE");
     const button = await press("approve");
     const labels = buttonLabels(button.replies[0] as never).map((b) => b.label);
-    expect(labels).toEqual(["Raider", "Trial", "✓ Freelancer", "✓ Pick now", "Decide later", "✓ Main Raid", "Approve", "Cancel"]);
+    expect(labels).toEqual(["Raider", "Trial", "✓ Freelancer", "✓ Pick now", "Decide later", "✓ Main Raid", "Approve Zul", "Cancel"]);
     expect(payloadText(button.replies[0] as never)).toContain("Wants to join as a Freelancer");
     expect(payloadText(button.replies[0] as never)).toContain("At least one team stays selected.");
     expect(buttonLabels(button.replies[0] as never).find((b) => b.label === "✓ Main Raid")!.disabled).toBe(true);
@@ -436,7 +436,7 @@ describe("Approve and Decline", () => {
     const tap = fakeButton(buttonId(tbd.updates[0] as never, "Pick now"), base(OFFICER));
     await handleRequest(tap);
     expect(buttonLabels(tap.updates[0] as never).map((b) => b.label)).toContain("✓ Main Raid");
-    expect(payloadText(tap.updates[0] as never)).toContain("Joins Main Raid as a Trial.");
+    expect(payloadText(tap.updates[0] as never)).toContain("Joins Main Raid as a Trial, up for review on <t:");
     await settle();
     expect(post().payloads.length).toBe(before);
     expect((await prisma.guildMember.findFirstOrThrow({ where: { personId: asker.id } })).status).toBe("PENDING");

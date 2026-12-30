@@ -189,7 +189,7 @@ describe("QA: each place with each choice", () => {
     await makeForeverTeam(guild, { name: "Alt Raid" });
     await ask();
     const view = await tap(await picker(), "Pick now");
-    const ok = buttonLabels(view).find((b) => b.label === "Approve") as any;
+    const ok = buttonLabels(view).find((b) => b.label.startsWith("Approve ")) as any;
     expect(ok.disabled ?? ok.data?.disabled).toBe(true);
     expect(payloadText(view)).toContain("Pick a team, or choose Decide later.");
     const b = fakeButton(buttonId(view, "Approve"), base(OFFICER));
@@ -216,7 +216,7 @@ describe("QA: Approve messages open from before the change", () => {
     await handleRequest(b);
     const out = (b.updates[0] ?? b.replies[0]) as never;
     expect(payloadText(out)).not.toContain("Something went wrong");
-    expect(labels(out)).toContain("Approve");
+    expect(labels(out).some((l: string) => l.startsWith("Approve "))).toBe(true);
     expect((await row()).status).toBe("PENDING");
   });
 

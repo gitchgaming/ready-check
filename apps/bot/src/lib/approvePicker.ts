@@ -38,11 +38,13 @@ export const PICKER_ID = "c";
 const OLD_PICKER_ID = "b";
 
 /** The site's words (text.requests), which a test checks for the same inputs. */
+const TRIAL_REVIEW_MS = 28 * 24 * 60 * 60 * 1000;
+
 export const PICKER_TEXT = {
   title: (name: string) => `**Approve ${name}**`,
   wants: { EVERY_RAID: "Wants to join as a Raider", WHEN_FREE: "Wants to join as a Freelancer" } as const,
   place: { RAIDER: "Raider", TRIAL: "Trial", FREE_LANCER: "Freelancer" } as const,
-  placeLabel: "Place",
+  placeLabel: "-# **PLACE**",
   teamLabel: "Teams",
   pickNow: "Pick now",
   /** Over the team boxes under Pick now, so they read as part of it (the site's words). */
@@ -54,13 +56,13 @@ export const PICKER_TEXT = {
   pickATeam: "Pick a team, or choose Decide later.",
   anyTeamLine: "Can sign up for any team, including teams added later.",
   someTeamsLine: (teams: string[]) => `Can sign up for ${listNames(teams)} only.`,
-  joinsLine: (team: string, place: string) => `Joins ${team} as a ${place}.`,
+  joinsLine: (team: string, place: string, reviewBy?: string) => `Joins ${team} as a ${place}${reviewBy ? `, up for review on ${reviewBy}` : ""}.`,
   noTeamsLine: "This guild has no teams yet. They can sign up for any team you add.",
   lastTeam: "At least one team stays selected.",
   tooManyTeams: "This guild has more teams than fit here. To choose teams, approve on the site.",
   teamsChanged: "The guild's teams changed, so the picks were reset.",
   oldPicker: "Approve now asks Pick now or Decide later. Pick again.",
-  approve: "Approve",
+  approve: (first: string) => `Approve ${first}`,
   cancel: "Cancel",
   cancelled: "Nothing was changed.",
   replacedButton: "That button has been replaced. Press Approve on the post again.",
@@ -256,7 +258,9 @@ export function pickerMessage(input: PickerInput) {
             ? PICKER_TEXT.anyTeamLine
             : PICKER_TEXT.someTeamsLine(chosen.map(nameOf));
   } else {
-    line = pick.mode === "later" ? PICKER_TEXT.tbdLine : chosen[0] ? PICKER_TEXT.joinsLine(nameOf(chosen[0]), PICKER_TEXT.place[pick.place]) : PICKER_TEXT.pickATeam;
+    // A Trial's review is 28 days from approval (rule team_member_review), shown as a timestamp.
+    const review = pick.place === "TRIAL" ? `<t:${Math.floor((Date.now() + TRIAL_REVIEW_MS) / 1000)}:D>` : undefined;
+    line = pick.mode === "later" ? PICKER_TEXT.tbdLine : chosen[0] ? PICKER_TEXT.joinsLine(nameOf(chosen[0]), PICKER_TEXT.place[pick.place], review) : PICKER_TEXT.pickATeam;
   }
   const hints: string[] = [];
   if (free && fits && pick.mode === "now" && chosen.length === 1) hints.push(PICKER_TEXT.lastTeam);
@@ -289,7 +293,7 @@ export function pickerMessage(input: PickerInput) {
   container.addTextDisplayComponents((t) => t.setContent([line, ...hints.map((h) => `-# ${h}`)].join("\n")));
   container.addActionRowComponents(
     new ActionRowBuilder<ButtonBuilder>().addComponents(
-      new ButtonBuilder().setCustomId(id("ok")).setLabel(PICKER_TEXT.approve).setStyle(ButtonStyle.Success).setDisabled(!ready),
+      new ButtonBuilder().setCustomId(id("ok")).setLabel(PICKER_TEXT.approve(input.name.split(" ")[0] ?? "").slice(0, 80)).setStyle(ButtonStyle.Success).setDisabled(!ready),
       new ButtonBuilder().setCustomId(id("x")).setLabel(PICKER_TEXT.cancel).setStyle(ButtonStyle.Secondary),
     ),
   );

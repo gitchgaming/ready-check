@@ -1,13 +1,10 @@
 import type { AutocompleteInteraction, ChatInputCommandInteraction, Client } from "discord.js";
 import { ghostsAllowed } from "@ready-check/core/ghosts.js";
-import * as attendance from "./attendance.js";
+import * as callout from "./callout.js";
+import * as character from "./character.js";
 import * as ghosts from "./ghosts.js";
-import * as howitworks from "./howitworks.js";
+import * as help from "./help.js";
 import * as join from "./join.js";
-import * as profile from "./profile.js";
-import * as roster from "./roster.js";
-import * as schedule from "./schedule.js";
-import * as timezone from "./timezone.js";
 import * as site from "./site.js";
 
 export interface Command {
@@ -16,13 +13,12 @@ export interface Command {
   autocomplete?: (interaction: AutocompleteInteraction) => Promise<void>;
 }
 
-// Today's raid commands were removed in phase 0 of the Forever raiding rework;
-// phase 2 rebuilds them on the new model. /site (D5) links to the website,
-// /join (E3) asks to join a guild (officers plan raids, post and decide
-// on the site, which replaced /raidlead), /roster (E6.2) shows a team's roster and /attendance (piece 6)
-// is a raider's call-outs, everywhere; /ghosts (C6) exists only on staging.
+// The first release's five commands, all for raiders (the Discord bot
+// page of the canvas): /join, /callout, /character, /site and /help.
+// Officers have none: their work is on the website. /ghosts exists only on
+// staging.
 export function commandList(env: Record<string, string | undefined> = process.env): Command[] {
-  const everywhere: Command[] = [site, join, roster, attendance, schedule, timezone, profile, howitworks];
+  const everywhere: Command[] = [join, callout, character, site, help];
   return ghostsAllowed(env) ? [...everywhere, ghosts] : everywhere;
 }
 

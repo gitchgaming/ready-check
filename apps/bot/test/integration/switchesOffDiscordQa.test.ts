@@ -158,7 +158,7 @@ describe("QA: every switch off, one team", () => {
     setup();
     await ask();
     const view = await picker();
-    expect(labels(view)).toEqual(["Raider", "✓ Trial", "Approve", "Cancel"]);
+    expect(labels(view)).toEqual(["Raider", "✓ Trial", "Approve Zul", "Cancel"]);
     const done = await tap(view, "Approve");
     expect(payloadText(done)).toContain("approved as Trial on Main Raid");
     expect(await prisma.teamMember.count({ where: { personId: asker.id, teamId: team.id, endedAt: null } })).toBe(1);
@@ -170,7 +170,7 @@ describe("QA: every switch off, one team", () => {
     await ask({ commitment: "WHEN_FREE" });
     allOff();
     const view = await picker();
-    expect(labels(view)).toEqual(["Raider", "✓ Trial", "Approve", "Cancel"]);
+    expect(labels(view)).toEqual(["Raider", "✓ Trial", "Approve Zul", "Cancel"]);
   });
 
   it("a picker opened before the switch went off, still on Freelancer: Approve says why in words, decides nothing, and offers Raider and Trial", async () => {

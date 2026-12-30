@@ -93,7 +93,7 @@ function Requests({ person, control }: { person: Person; control: GateControl })
             </select>
           </div>
         )}
-        <GuildRequests key={guildId} guildId={guildId} control={control} />
+        <GuildRequests key={guildId} guildId={guildId} control={control} pick={search.pick} />
       </>
     );
 
@@ -108,12 +108,13 @@ function Requests({ person, control }: { person: Person; control: GateControl })
 /** What this page keeps of a card across refetches: its last state, and the line once it's decided here. */
 type Kept = { card: RequestCard; done?: string };
 
-function GuildRequests({ guildId, control }: { guildId: string; control: GateControl }) {
+function GuildRequests({ guildId, control, pick }: { guildId: string; control: GateControl; pick?: string }) {
   const query = useQuery({ queryKey: ["guild", guildId, "requests"], queryFn: () => getRequests(guildId) });
   useGateOn(query.data, control, true);
   const [kept, setKept] = useState<Map<string, Kept>>(new Map());
   // The request open on the right (from 1024 px), or full page on a phone; none means the first, and a phone shows the list.
-  const [picked, setPicked] = useState<string | null>(null);
+  // A request's own link (/requests/<id>, the Discord post's Requests button) opens with it picked.
+  const [picked, setPicked] = useState<string | null>(pick ?? null);
   const keep = (card: RequestCard, done?: string) => setKept((m) => new Map(m).set(card.memberId, { card, ...(done ? { done } : {}) }));
   const release = (memberId: string) =>
     setKept((m) => {
@@ -333,6 +334,7 @@ function Card({
           </h4>
           {main?.mainRole && <RoleWords role={main.mainRole} off={main.offRole} spec={main.main} offSpec={main.off} />}
         </div>
+        <CopyLink memberId={card.memberId} />
       </div>
       <p className="text-sm text-muted">{card.isTest ? T.testRaider : T.who(card.member?.displayName ?? card.displayName, card.member?.username ?? null)}</p>
       {/* The class with its dot, then when they asked. */}
@@ -773,5 +775,22 @@ function DeclinePanel({
         <SubmitRow busy={busy} refusal={refusal?.text} final={refusal?.final ?? false} submitLabel={T.decline(first)} onCancel={close} />
       </form>
     </PanelFrame>
+  );
+}
+
+/** Copy link: this request's own address, to share with another officer. */
+function CopyLink({ memberId }: { memberId: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = () => {
+    void navigator.clipboard
+      ?.writeText(`${window.location.origin}/requests/${memberId}`)
+      .then(() => setCopied(true))
+      .catch(() => undefined);
+  };
+  const label = copied ? T.copied : T.copyLink;
+  return (
+    <button type="button" className={`${secondaryClass} ml-auto shrink-0`} onClick={copy} aria-live="polite">
+      {label}
+    </button>
   );
 }

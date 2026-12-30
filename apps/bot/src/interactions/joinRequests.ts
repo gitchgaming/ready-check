@@ -117,6 +117,15 @@ function field(interaction: ModalSubmitInteraction, id: string): string | undefi
   }
 }
 
+/** The form's checkbox: ticked means they may ask again straight away. */
+function askAgainNow(interaction: ModalSubmitInteraction): boolean {
+  try {
+    return interaction.fields.getCheckbox("askAgain");
+  } catch {
+    return false;
+  }
+}
+
 /** Why a decision was refused, as the officer reads it; redraws the post when it's out of date. */
 async function refused(interaction: BaseInteraction, ref: ReqRef, err: unknown, guildName: string): Promise<string | undefined> {
   if (err instanceof AccessDenied) {
@@ -134,18 +143,13 @@ function declineForm(ref: ReqRef, name: string) {
     .setCustomId(`${REQ_PREFIX}decline-form:${ref.memberId}:${ref.requestedAt}${mark(ref)}`)
     .setTitle(`Decline ${name}`.slice(0, 45))
     .addLabelComponents(
-      new LabelBuilder().setLabel("Reason (they'll see it)").setTextInputComponent((t) =>
-        t.setCustomId("reason").setStyle(TextInputStyle.Paragraph).setRequired(false).setMaxLength(REASON_MAX),
-      ),
-      new LabelBuilder().setLabel("They can ask again").setRadioGroupComponent(
-        new RadioGroupBuilder()
-          .setCustomId("askAgain")
-          .setRequired(true)
-          .addOptions(
-            new RadioGroupOptionBuilder().setLabel("In 7 days").setValue("week").setDefault(true),
-            new RadioGroupOptionBuilder().setLabel("Straight away").setValue("now"),
-          ),
-      ),
+      new LabelBuilder()
+        .setLabel("Reason")
+        .setDescription("Optional. Sent to them in the DM. Officers see it on the site.")
+        .setTextInputComponent((t) =>
+          t.setCustomId("reason").setStyle(TextInputStyle.Paragraph).setRequired(false).setMaxLength(REASON_MAX).setPlaceholder("Like: We're full on Druids right now."),
+        ),
+      new LabelBuilder().setLabel("Let them ask again straight away").setDescription("Otherwise they can ask again in 7 days.").setCheckboxComponent((c) => c.setCustomId("askAgain")),
     );
 }
 
@@ -234,7 +238,7 @@ async function onSubmit(interaction: ModalSubmitInteraction, ref: ReqRef) {
         memberId: ref.memberId,
         requestedAt: ref.requestedAt,
         reason: field(interaction, "reason"),
-        askAgain: field(interaction, "askAgain"),
+        askAgain: askAgainNow(interaction) ? "now" : "week",
       });
     }
   } catch (err) {

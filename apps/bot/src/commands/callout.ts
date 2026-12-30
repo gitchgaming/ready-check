@@ -1,0 +1,344 @@
+import { createHash } from "node:crypto";
+import {
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  ContainerBuilder,
+  MessageFlags,
+  SlashCommandBuilder,
+  StringSelectMenuBuilder,
+  TextDisplayBuilder,
+  type ButtonInteraction,
+  type ChatInputCommandInteraction,
+  type Interaction,
+  type StringSelectMenuInteraction,
+} from "discord.js";
+import { prisma } from "@ready-check/core/db.js";
+import { AccessDenied, type Actor } from "@ready-check/core/accessControl.js";
+import { attendanceRefusal, myAttendance, setAttendance, setSignUp, type MyNight, type MyTeam } from "@ready-check/core/callOuts.js";
+import { raidNames } from "@ready-check/core/raidInstances.js";
+import { raidTime } from "@ready-check/core/time.js";
+import { personFor } from "../lib/people.js";
+import { raidsShort } from "../lib/schedulePosts.js";
+import { nightLabel } from "../lib/serverTeams.js";
+import { directoryOf } from "./join.js";
+
+// Call-outs in Discord (the Discord bot page's schedule-replies,
+// callout-later and cmd-callout boards). The schedule post's Call out,
+// I'm in and Sign up answer privately with what happened and an Undo,
+// which sets the state it names (never toggles), so a misclick is one
+// press to fix; pressing what you already are says so and offers the
+// other. Future raids and /callout open one dropdown of the coming raid
+// nights with the ones you're out of ticked: closing it saves, and Undo
+// puts every night back. Ids, all parsed strictly:
+//   rc-att:out:<nightId> · rc-att:in:<nightId> · rc-att:signup:<nightId> (the post)
+//   rc-att:set:<nightId>:<in|out> · rc-att:su:<nightId>:<on|off> (Undo and the other button)
+//   rc-att:future:<teamId|all> (Future raids, Change) · rc-att:pick:<teamId|all>:<fp> (the dropdown)
+//   rc-att:fundo:<teamId|all>:<out mask>:<in mask>:<fp> (Undo of the dropdown)
+// The masks are over the listed nights in order, and fp is 6 hex of their
+// ids' SHA-256, so a list that changed since can't be undone by position.
+// Every id is checked against this server before core runs, and core
+// rechecks everything.
+
+export const ATT_PREFIX = "rc-att:";
+
+export const CALLOUT_TEXT = {
+  out: (when: string) => `You're out for **${when}**.`,
+  outMore: "-# Officers see it straight away. Changed your mind? Undo, or I'm in on the post.",
+  in: (when: string) => `You're back in for **${when}**.`,
+  alreadyOut: (when: string) => `You're already out for **${when}**.`,
+  alreadyIn: (when: string) => `You're already in for **${when}**.`,
+  signedUp: (when: string, raids: string) => `You're signed up for **${when}**${raids ? `, ${raids}` : ""}.`,
+  signedUpMore: "-# Officers pick the lineup from everyone who signs up.",
+  signUpCancelled: (when: string) => `Your sign-up for **${when}** is cancelled.`,
+  alreadySignedUp: (when: string) => `You're already signed up for **${when}**.`,
+  notSignedUp: (when: string) => `You weren't signed up for **${when}**.`,
+  undo: "Undo",
+  imIn: "I'm in",
+  callOut: "Call out",
+  signUp: "Sign up",
+  cancelSignUp: "Cancel sign-up",
+  change: "Change",
+  pickTitle: "**Which nights will you miss?**",
+  pickHelp: (zone: string) => `-# Tick any number. Times are in the guild's timezone (${zone}). You're in for everything you leave unticked.`,
+  placeholder: "Pick the nights you'll miss",
+  nowOut: (whens: string) => `You're out for ${whens}.`,
+  nowIn: (whens: string) => `You're back in for ${whens}.`,
+  skipped: (whens: string) => `-# ${whens} started before you saved, so call-outs were closed.`,
+  nothingChanged: "Nothing changed.",
+  savedMore: "-# Officers see it straight away. Changed your mind? Undo, or Future raids again and untick.",
+  undone: "Undone: your nights are back as they were.",
+  listChanged: "Your nights changed since, so that Undo can't work. Press Change to see them now.",
+  started: "This night has started, so call-outs are closed. Tell an officer if your plans changed.",
+  noNights: "There are no raid nights coming up.",
+  notOnTeam: (team: string, join: string) => `Only ${team}'s Raiders and Trials can call out. Want in? Press Ask to join in ${join}.`,
+  notOnAnyTeam: (join: string) => `Only Raiders and Trials on a team can call out. Want in? Press Ask to join in ${join}.`,
+  theJoinPost: "the join post",
+  notHere: "That isn't in this server.",
+  starting: "Ready Check is still starting up here. Try again in a minute.",
+  wentWrong: "Something went wrong handling that.",
+  cancelled: "That night is cancelled, so there's nothing to call out of.",
+  and: (items: string[]) => (items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`),
+} as const;
+
+export const data = new SlashCommandBuilder().setName("callout").setDescription("Pick the raid nights you'll miss");
+
+const NO_PINGS = { parse: [] as [] };
+const privately = { flags: MessageFlags.Ephemeral, allowedMentions: NO_PINGS } as const;
+const v2Private = { flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2, allowedMentions: NO_PINGS } as const;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const actorOf = async (interaction: Interaction): Promise<Actor> => ({ kind: "person", person: await personFor(interaction.user) });
+const row = (...buttons: ButtonBuilder[]) => new ActionRowBuilder<ButtonBuilder>().addComponents(...buttons);
+const btn = (id: string, label: string, style = ButtonStyle.Secondary) => new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style);
+
+/** The night's team, only if it's in this server (or, from a DM such as a moved raid's Cancel sign-up, any: core checks it's theirs). */
+async function nightHere(serverId: string | null, nightId: string | undefined): Promise<{ teamId: string; teamName: string } | undefined> {
+  if (!nightId || !UUID.test(nightId)) return undefined;
+  const night = await prisma.raidNight.findUnique({ where: { id: nightId }, select: { teamId: true, team: { select: { name: true, guild: { select: { serverId: true } } } } } });
+  if (!night) return undefined;
+  return serverId === null || night.team.guild.serverId === serverId ? { teamId: night.teamId, teamName: night.team.name } : undefined;
+}
+
+/** Where to ask to join: the guild's join channel as a mention (it never pings). */
+async function joinWhere(serverId: string | null, teamId?: string): Promise<string> {
+  const guild = teamId
+    ? (await prisma.team.findUnique({ where: { id: teamId }, select: { guild: { select: { joinChannelId: true } } } }))?.guild
+    : serverId
+      ? await prisma.guild.findFirst({ where: { serverId }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { joinChannelId: true } })
+      : null;
+  return guild?.joinChannelId ? `<#${guild.joinChannelId}>` : CALLOUT_TEXT.theJoinPost;
+}
+
+async function refusalText(err: unknown, serverId: string | null, team?: { teamId: string; teamName: string }): Promise<string | undefined> {
+  const code = attendanceRefusal(err);
+  const notOnTeam = async () => (team ? CALLOUT_TEXT.notOnTeam(team.teamName, await joinWhere(serverId, team.teamId)) : CALLOUT_TEXT.notOnAnyTeam(await joinWhere(serverId)));
+  if (code === "started") return CALLOUT_TEXT.started;
+  if (code === "not_on_team") return notOnTeam();
+  if (code) {
+    const { ATTENDANCE_REFUSALS } = await import("@ready-check/core/callOuts.js");
+    return ATTENDANCE_REFUSALS[code];
+  }
+  if (err instanceof AccessDenied) return err.rule === "cache-not-ready" ? CALLOUT_TEXT.starting : notOnTeam();
+  return undefined;
+}
+
+// ---------------------------------------------------------------- one night: Call out, I'm in, Sign up
+
+/** A call-out's answer: what happened, and the one button that sets it back (or the other way). */
+function attendanceAnswer(r: { nightId: string; startsAt: Date; out: boolean; changed: boolean }) {
+  const when = raidTime(r.startsAt);
+  if (!r.changed)
+    return r.out
+      ? { content: CALLOUT_TEXT.alreadyOut(when), components: [row(btn(`${ATT_PREFIX}set:${r.nightId}:in`, CALLOUT_TEXT.imIn))] }
+      : { content: CALLOUT_TEXT.alreadyIn(when), components: [row(btn(`${ATT_PREFIX}set:${r.nightId}:out`, CALLOUT_TEXT.callOut))] };
+  const undo = row(btn(`${ATT_PREFIX}set:${r.nightId}:${r.out ? "in" : "out"}`, CALLOUT_TEXT.undo));
+  return r.out ? { content: `${CALLOUT_TEXT.out(when)}\n${CALLOUT_TEXT.outMore}`, components: [undo] } : { content: CALLOUT_TEXT.in(when), components: [undo] };
+}
+
+async function raidsOf(nightId: string): Promise<string> {
+  const raids = await prisma.raid.findMany({
+    where: { raidNightId: nightId, removedAt: null, cancelledAt: null },
+    orderBy: [{ size: "desc" }, { instance: "asc" }, { weekly: { createdAt: "asc" } }, { createdAt: "asc" }, { id: "asc" }],
+  });
+  return raidNames(raids).map((r) => r.name).join(" · ");
+}
+
+async function signUpAnswer(r: { nightId: string; startsAt: Date; signedUp: boolean; changed: boolean }) {
+  const when = raidTime(r.startsAt);
+  if (!r.changed)
+    return r.signedUp
+      ? { content: CALLOUT_TEXT.alreadySignedUp(when), components: [row(btn(`${ATT_PREFIX}su:${r.nightId}:off`, CALLOUT_TEXT.cancelSignUp))] }
+      : { content: CALLOUT_TEXT.notSignedUp(when), components: [row(btn(`${ATT_PREFIX}su:${r.nightId}:on`, CALLOUT_TEXT.signUp))] };
+  const undo = row(btn(`${ATT_PREFIX}su:${r.nightId}:${r.signedUp ? "off" : "on"}`, CALLOUT_TEXT.undo));
+  return r.signedUp
+    ? { content: `${CALLOUT_TEXT.signedUp(when, await raidsOf(r.nightId))}\n${CALLOUT_TEXT.signedUpMore}`, components: [undo] }
+    : { content: CALLOUT_TEXT.signUpCancelled(when), components: [undo] };
+}
+
+// ---------------------------------------------------------------- Future raids and /callout
+
+/** The nights the dropdown lists: raid nights that expect people, or that they're out of, soonest first, at most 25. */
+export function listedNights(teams: MyTeam[]): { team: MyTeam; night: MyNight }[] {
+  const all = teams.flatMap((team) => team.nights.filter((n) => (!n.cancelled && n.raids.some((r) => !r.cancelled)) || n.out).map((night) => ({ team, night })));
+  all.sort((a, b) => a.night.startsAt.getTime() - b.night.startsAt.getTime() || a.night.id.localeCompare(b.night.id));
+  return all.slice(0, 25);
+}
+
+export const fingerprint = (ids: string[]) => createHash("sha256").update(ids.join(",")).digest("hex").slice(0, 6);
+const mask = (flags: boolean[]) => flags.reduce((m, f, i) => (f ? m | (1 << i) : m), 0).toString(16);
+const unmask = (hex: string, n: number) => {
+  const m = /^[0-9a-f]{1,7}$/.test(hex) ? parseInt(hex, 16) : -1;
+  return m < 0 ? undefined : Array.from({ length: n }, (_, i) => (m & (1 << i)) !== 0);
+};
+
+async function teamsFor(interaction: Interaction, scope: string): Promise<MyTeam[]> {
+  const actor = await actorOf(interaction);
+  return myAttendance(directoryOf(interaction), actor, { serverId: interaction.guildId ?? "", ...(scope === "all" ? {} : { teamId: scope }) });
+}
+
+/** The private dropdown, or the words for why there's none. */
+async function pickerReply(interaction: Interaction, scope: string): Promise<{ content: string } | { components: ContainerBuilder[] }> {
+  const teams = await teamsFor(interaction, scope);
+  if (teams.length === 0) {
+    const team = scope === "all" ? undefined : await prisma.team.findUnique({ where: { id: scope }, select: { id: true, name: true } });
+    return { content: team ? CALLOUT_TEXT.notOnTeam(team.name, await joinWhere(interaction.guildId, team.id)) : CALLOUT_TEXT.notOnAnyTeam(await joinWhere(interaction.guildId)) };
+  }
+  const listed = listedNights(teams);
+  if (listed.length === 0) return { content: CALLOUT_TEXT.noNights };
+  const several = teams.length > 1;
+  const zone = nightLabel(listed[0]!.night.startsAt, listed[0]!.team.timezone).split(" ").pop()!;
+  const menu = new StringSelectMenuBuilder()
+    .setCustomId(`${ATT_PREFIX}pick:${scope}:${fingerprint(listed.map((l) => l.night.id))}`)
+    .setPlaceholder(CALLOUT_TEXT.placeholder)
+    .setMinValues(0)
+    .setMaxValues(listed.length)
+    .addOptions(
+      listed.map(({ team, night }) => ({
+        label: `${several ? `${team.teamName} · ` : ""}${nightLabel(night.startsAt, team.timezone)}`.slice(0, 100),
+        description: raidsShort(night.raids).slice(0, 100),
+        value: night.id,
+        default: night.out,
+      })),
+    );
+  const box = new ContainerBuilder()
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(`${CALLOUT_TEXT.pickTitle}\n${CALLOUT_TEXT.pickHelp(zone)}`))
+    .addActionRowComponents(new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(menu));
+  return { components: [box] };
+}
+
+/** Saves the dropdown: out for every ticked night, back in for every unticked one they were out of. */
+async function savePicked(interaction: StringSelectMenuInteraction, scope: string, fp: string) {
+  const teams = await teamsFor(interaction, scope);
+  const listed = listedNights(teams);
+  const directory = directoryOf(interaction);
+  const actor = await actorOf(interaction);
+  const picked = new Set(interaction.values);
+  const wentOut: boolean[] = [];
+  const cameIn: boolean[] = [];
+  const outs: string[] = [];
+  const ins: string[] = [];
+  const skipped: string[] = [];
+  const sameList = fingerprint(listed.map((l) => l.night.id)) === fp;
+  for (const { night } of listed) {
+    const want = picked.has(night.id);
+    wentOut.push(false);
+    cameIn.push(false);
+    if (want === night.out) continue;
+    try {
+      const r = await setAttendance(directory, actor, { raidNightId: night.id, out: want });
+      if (!r.changed) continue;
+      (want ? wentOut : cameIn)[wentOut.length - 1] = true;
+      (want ? outs : ins).push(raidTime(r.startsAt));
+    } catch (err) {
+      if (attendanceRefusal(err) === "started") skipped.push(raidTime(night.startsAt));
+      else if (!attendanceRefusal(err)) throw err;
+    }
+  }
+  const lines: string[] = [];
+  if (outs.length) lines.push(CALLOUT_TEXT.nowOut(CALLOUT_TEXT.and(outs)));
+  if (ins.length) lines.push(CALLOUT_TEXT.nowIn(CALLOUT_TEXT.and(ins)));
+  if (!lines.length) lines.push(CALLOUT_TEXT.nothingChanged);
+  if (skipped.length) lines.push(CALLOUT_TEXT.skipped(CALLOUT_TEXT.and(skipped)));
+  if (outs.length || ins.length) lines.push(CALLOUT_TEXT.savedMore);
+  const buttons = [btn(`${ATT_PREFIX}future:${scope}`, CALLOUT_TEXT.change)];
+  if ((outs.length || ins.length) && sameList)
+    buttons.unshift(btn(`${ATT_PREFIX}fundo:${scope}:${mask(wentOut)}:${mask(cameIn)}:${fingerprint(listed.map((l) => l.night.id))}`, CALLOUT_TEXT.undo));
+  return v2Box(lines.join("\n"), row(...buttons));
+}
+
+/** A V2 answer (the dropdown's message is V2, so its updates are too). */
+const v2Box = (content: string, buttons: ActionRowBuilder<ButtonBuilder>) => ({
+  components: [new ContainerBuilder().addTextDisplayComponents(new TextDisplayBuilder().setContent(content)).addActionRowComponents(buttons)],
+  flags: MessageFlags.IsComponentsV2 as const,
+});
+
+/** Undo of the dropdown: back in for what it called out of, out again for what it brought back. */
+async function undoPicked(interaction: ButtonInteraction, scope: string, outHex: string, inHex: string, fp: string) {
+  const listed = listedNights(await teamsFor(interaction, scope));
+  const wentOut = unmask(outHex, listed.length);
+  const cameIn = unmask(inHex, listed.length);
+  const change = row(btn(`${ATT_PREFIX}future:${scope}`, CALLOUT_TEXT.change));
+  if (!wentOut || !cameIn || fingerprint(listed.map((l) => l.night.id)) !== fp) return v2Box(CALLOUT_TEXT.listChanged, change);
+  const directory = directoryOf(interaction);
+  const actor = await actorOf(interaction);
+  const skipped: string[] = [];
+  for (const [i, { night }] of listed.entries()) {
+    if (!wentOut[i] && !cameIn[i]) continue;
+    try {
+      await setAttendance(directory, actor, { raidNightId: night.id, out: !!cameIn[i] });
+    } catch (err) {
+      if (attendanceRefusal(err) === "started") skipped.push(raidTime(night.startsAt));
+      else if (!attendanceRefusal(err)) throw err;
+    }
+  }
+  return v2Box([CALLOUT_TEXT.undone, ...(skipped.length ? [CALLOUT_TEXT.skipped(CALLOUT_TEXT.and(skipped))] : [])].join("\n"), change);
+}
+
+const scopeOk = (scope: string | undefined): scope is string => scope === "all" || (!!scope && UUID.test(scope));
+
+async function scopeHere(serverId: string | null, scope: string): Promise<boolean> {
+  if (scope === "all") return !!serverId;
+  const team = await prisma.team.findUnique({ where: { id: scope }, select: { guild: { select: { serverId: true } } } });
+  return !!serverId && team?.guild.serverId === serverId;
+}
+
+export async function execute(interaction: ChatInputCommandInteraction): Promise<void> {
+  try {
+    const reply = await pickerReply(interaction, "all");
+    await interaction.reply("content" in reply ? { ...reply, ...privately } : { ...reply, ...v2Private });
+  } catch (err) {
+    const text = await refusalText(err, interaction.guildId);
+    if (!text) console.error("/callout:", err);
+    await interaction.reply({ content: text ?? CALLOUT_TEXT.wentWrong, ...privately });
+  }
+}
+
+/** Every rc-att: button and the dropdown. */
+export async function handleComponent(interaction: ButtonInteraction | StringSelectMenuInteraction): Promise<void> {
+  const parts = interaction.customId.split(":");
+  const [, action, id] = parts;
+  const fail = (content: string) => interaction.reply({ content, ...privately });
+  let team: { teamId: string; teamName: string } | undefined;
+  try {
+    const directory = directoryOf(interaction);
+    if (interaction.isStringSelectMenu()) {
+      const [, , scope, fp] = parts;
+      if (action !== "pick" || parts.length !== 4 || !scopeOk(scope) || !/^[0-9a-f]{6}$/.test(fp ?? "") || !(await scopeHere(interaction.guildId, scope))) return void (await fail(CALLOUT_TEXT.notHere));
+      return void (await interaction.update({ ...(await savePicked(interaction, scope, fp!)), allowedMentions: NO_PINGS }));
+    }
+    if ((action === "out" || action === "in" || action === "signup") && parts.length === 3) {
+      team = await nightHere(interaction.guildId, id);
+      if (!team) return void (await fail(CALLOUT_TEXT.notHere));
+      const actor = await actorOf(interaction);
+      if (action === "signup") return void (await interaction.reply({ ...(await signUpAnswer(await setSignUp(directory, actor, { raidNightId: id, on: true }))), ...privately }));
+      return void (await interaction.reply({ ...attendanceAnswer(await setAttendance(directory, actor, { raidNightId: id, out: action === "out" })), ...privately }));
+    }
+    if (action === "set" && parts.length === 4 && (parts[3] === "in" || parts[3] === "out")) {
+      team = await nightHere(interaction.guildId, id);
+      if (!team) return void (await fail(CALLOUT_TEXT.notHere));
+      const result = await setAttendance(directory, await actorOf(interaction), { raidNightId: id, out: parts[3] === "out" });
+      return void (await interaction.update({ ...attendanceAnswer({ ...result, changed: true }), allowedMentions: NO_PINGS }));
+    }
+    if (action === "su" && parts.length === 4 && (parts[3] === "on" || parts[3] === "off")) {
+      team = await nightHere(interaction.guildId, id);
+      if (!team) return void (await fail(CALLOUT_TEXT.notHere));
+      const result = await setSignUp(directory, await actorOf(interaction), { raidNightId: id, on: parts[3] === "on" });
+      return void (await interaction.update({ ...(await signUpAnswer({ ...result, changed: true })), allowedMentions: NO_PINGS }));
+    }
+    if (action === "future" && parts.length === 3 && scopeOk(id)) {
+      if (!(await scopeHere(interaction.guildId, id))) return void (await fail(CALLOUT_TEXT.notHere));
+      // From the post and from Change alike, a new private message.
+      const reply = await pickerReply(interaction, id);
+      return void (await interaction.reply("content" in reply ? { ...reply, ...privately } : { ...reply, ...v2Private }));
+    }
+    if (action === "fundo" && parts.length === 6 && scopeOk(id) && /^[0-9a-f]{6}$/.test(parts[5]!)) {
+      if (!(await scopeHere(interaction.guildId, id))) return void (await fail(CALLOUT_TEXT.notHere));
+      return void (await interaction.update({ ...(await undoPicked(interaction, id, parts[3]!, parts[4]!, parts[5]!)), allowedMentions: NO_PINGS }));
+    }
+    await fail(CALLOUT_TEXT.wentWrong);
+  } catch (err) {
+    const text = await refusalText(err, interaction.guildId, team?.teamName ? team : undefined);
+    if (!text) console.error("Call-out button:", err);
+    await fail(text ?? CALLOUT_TEXT.wentWrong);
+  }
+}

@@ -609,6 +609,10 @@ export { isoDate };
 const LONGEST_NIGHT_MS = 720 * 60_000;
 /** How many nights Coming Up lists after Next Up. */
 export const COMING_UP_MAX = 6;
+/** The Discord post's Coming up: raid nights after Next up. */
+export const POST_RAID_NIGHTS_MAX = 4;
+/** The Discord post's off-night raids after Next up. */
+export const POST_OFF_NIGHTS_MAX = 2;
 
 export interface PostNight {
   id: string;
@@ -626,12 +630,16 @@ export interface PostNight {
   trialsOut: number;
   /** Who signed up for an off-night raid (counted as in the state's totals). */
   signedUp: number;
+  /** The places that called out (counted ones), for the post's Called out list. */
+  outIds: string[];
 }
 
 export interface SchedulePostState {
   teamId: string;
   teamName: string;
+  guildId: string;
   guildName: string;
+  timezone: string;
   serverId: string;
   channelId: string | null;
   messageId: string | null;
@@ -640,6 +648,10 @@ export interface SchedulePostState {
   trials: number;
   next: PostNight | undefined;
   coming: PostNight[];
+  /** The Discord post's Coming up: the raid nights after Next up (POST_RAID_NIGHTS_MAX). */
+  raidNights: PostNight[];
+  /** The Discord post's off-night raids after Next up (POST_OFF_NIGHTS_MAX). */
+  offNights: PostNight[];
 }
 
 /**
@@ -649,7 +661,7 @@ export interface SchedulePostState {
  * unforgotten people with an active place.
  */
 export async function schedulePostState(teamId: string, now = new Date()): Promise<SchedulePostState | undefined> {
-  const team = await prisma.team.findUnique({ where: { id: teamId }, include: { guild: { select: { name: true, serverId: true } } } });
+  const team = await prisma.team.findUnique({ where: { id: teamId }, include: { guild: { select: { name: true, serverId: true, timezone: true } } } });
   if (!team || team.removedAt) return undefined;
   const placed = await prisma.teamMember.findMany({
     where: { teamId, endedAt: null, type: { in: ["RAIDER", "TRIAL"] }, person: { forgottenAt: null, guildMembers: { some: { guildId: team.guildId, status: "APPROVED" } } } },
@@ -660,7 +672,7 @@ export async function schedulePostState(teamId: string, now = new Date()): Promi
   const nights = await prisma.raidNight.findMany({
     where: { teamId, removedAt: null, startsAt: { gt: new Date(now.getTime() - LONGEST_NIGHT_MS) } },
     orderBy: [{ startsAt: "asc" }, { id: "asc" }],
-    take: COMING_UP_MAX + 1 + 16,
+    take: 60,
     include: {
       raids: { where: { removedAt: null }, orderBy: [{ size: "desc" }, { instance: "asc" }, { weekly: { createdAt: "asc" } }, { createdAt: "asc" }, { id: "asc" }] },
       callOuts: { where: { endedAt: null }, select: { teamMemberId: true } },
@@ -670,7 +682,6 @@ export async function schedulePostState(teamId: string, now = new Date()): Promi
   const outOf = (n: (typeof nights)[number], t: string) => n.callOuts.filter((c) => typeOf.get(c.teamMemberId) === t).length;
   const shaped: PostNight[] = nights
     .filter((n) => endsAt(n) > now)
-    .slice(0, COMING_UP_MAX + 1)
     .map((n) => ({
       id: n.id,
       startsAt: n.startsAt,
@@ -683,18 +694,24 @@ export async function schedulePostState(teamId: string, now = new Date()): Promi
       raidersOut: outOf(n, "RAIDER"),
       trialsOut: outOf(n, "TRIAL"),
       signedUp: n.signUps.filter((u) => typeOf.has(u.teamMemberId)).length,
+      outIds: n.callOuts.map((c) => c.teamMemberId).filter((id) => typeOf.has(id)),
     }));
+  const later = shaped.slice(1);
   return {
     teamId,
     teamName: team.name,
+    guildId: team.guildId,
     guildName: team.guild.name,
+    timezone: team.guild.timezone,
     serverId: team.guild.serverId,
     channelId: team.channelId,
     messageId: team.messageId,
     raiders: count("RAIDER"),
     trials: count("TRIAL"),
     next: shaped[0],
-    coming: shaped.slice(1),
+    coming: later.slice(0, COMING_UP_MAX),
+    raidNights: later.filter((n) => n.kind === "MANDATORY").slice(0, POST_RAID_NIGHTS_MAX),
+    offNights: later.filter((n) => n.kind === "OFF_NIGHT").slice(0, POST_OFF_NIGHTS_MAX),
   };
 }
 

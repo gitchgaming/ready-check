@@ -70,7 +70,7 @@ function Settings({ control }: { control: GateControl }) {
       {header}
       <div className="flex max-w-3xl flex-col gap-6">
         <Summary data={data} teams={teamList} weekly={weekly} zone={zoneShort(zone)} onEdit={edit} settings />
-        <PostsCard data={data} onEdit={() => edit("posts")} />
+        <PostsCard data={data} onEdit={(step) => edit(step)} />
         <Link to={PAGES.setup} search={{ guild: data.guild.id, step: "guild" }} className="min-h-11 content-center self-start text-sm text-indigo-300 underline">
           {S.allSteps}
         </Link>
@@ -79,9 +79,12 @@ function Settings({ control }: { control: GateControl }) {
   );
 }
 
-function PostsCard({ data, onEdit }: { data: GuildSetup; onEdit: () => void }) {
+type PostRow = { key: string; label: string; channel: SetupChannel | null; posted: boolean; postedAt: string | null; join: boolean; repost?: string; step?: "posts" | "joins"; note?: string };
+
+function PostsCard({ data, onEdit }: { data: GuildSetup; onEdit: (step: "posts" | "joins") => void }) {
   const id = useId();
-  const rows: { key: string; label: string; channel: SetupChannel | null; posted: boolean; postedAt: string | null; join: boolean; repost: string }[] = [
+  const firstSchedule = data.posts.teams.find((t) => t.channel)?.channel ?? null;
+  const rows: PostRow[] = [
     ...data.posts.teams.map((t) => ({
       key: t.id,
       label: S.schedule(t.name),
@@ -90,7 +93,10 @@ function PostsCard({ data, onEdit }: { data: GuildSetup; onEdit: () => void }) {
       postedAt: t.postedAt,
       join: false,
       repost: `/api/teams/${encodeURIComponent(t.id)}/schedule-post/repost`,
+      step: "posts" as const,
     })),
+    // Lineup posts go under the schedule post, so they follow its channel: nothing to change here.
+    { key: "lineups", label: S.lineups, channel: firstSchedule, posted: false, postedAt: null, join: false, note: S.lineupsNote },
     {
       key: "join",
       label: S.join,
@@ -99,7 +105,10 @@ function PostsCard({ data, onEdit }: { data: GuildSetup; onEdit: () => void }) {
       postedAt: data.posts.join.postedAt,
       join: true,
       repost: `/api/guilds/${encodeURIComponent(data.guild.id)}/join-post/repost`,
+      step: "posts",
     },
+    // Each join request's post, in the officer channel: no Repost (each request posts once).
+    { key: "requests", label: S.requests, channel: data.settings.channel, posted: false, postedAt: null, join: false, step: "joins", note: S.requestsNote },
   ];
   return (
     <section className="flex flex-col rounded-xl border border-line bg-surface" aria-labelledby={`${id}-h`}>
@@ -115,15 +124,18 @@ function PostsCard({ data, onEdit }: { data: GuildSetup; onEdit: () => void }) {
             <div className="flex min-w-0 grow flex-col gap-1">
               <p className="font-medium">{row.label}</p>
               <p className={row.channel ? "text-zinc-100" : "text-muted"}>{row.channel ? (row.channel.name ? `#${row.channel.name}` : text.wizard.posts.gone) : S.notPosted}</p>
-              {row.channel?.name && <ChannelNotes channel={row.channel} posted={row.posted} join={row.join} />}
+              {row.channel?.name && row.repost && <ChannelNotes channel={row.channel} posted={row.posted} join={row.join} />}
+              {row.note && <p className="text-sm text-muted">{row.note}</p>}
               {row.postedAt && <p className="text-sm text-muted">{S.lastPosted(ago(row.postedAt))}</p>}
             </div>
-            <div className="flex flex-wrap gap-2">
-              <button type="button" className={secondaryClass} onClick={onEdit} aria-label={`${row.channel ? S.changeChannel : S.choose}: ${row.label}`}>
-                {row.channel ? S.changeChannel : S.choose}
-              </button>
-              {row.posted && <Repost label={row.label} path={row.repost} />}
-            </div>
+            {row.step && (
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className={secondaryClass} onClick={() => onEdit(row.step!)} aria-label={`${row.channel ? S.changeChannel : S.choose}: ${row.label}`}>
+                  {row.channel ? S.changeChannel : S.choose}
+                </button>
+                {row.posted && row.repost && <Repost label={row.label} path={row.repost} />}
+              </div>
+            )}
           </li>
         ))}
       </ul>

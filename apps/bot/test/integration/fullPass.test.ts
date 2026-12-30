@@ -57,7 +57,7 @@ const cmd = (commandName: string, options: Record<string, unknown>, userId: stri
 const pick = async (commandName: string, focused: string, userId: string, subcommand?: string, group?: string) =>
   (await run(fakeAutocomplete({ commandName, subcommand, group, focused, options: { [focused]: "" }, ...base(userId) }))).responses.at(-1)!;
 const said = (i: { replies: { content?: string }[] }) => i.replies.at(-1)?.content ?? "";
-const post = () => (schedule.sent.at(-1)!.payloads.at(-1) as { content: string }).content;
+const post = () => payloadText(schedule.sent.at(-1)!.payloads.at(-1) as never);
 const settle = async () => {
   await new Promise<void>((r) => setImmediate(() => setImmediate(r)));
   await joinPostsIdle();
@@ -131,36 +131,38 @@ describe("the whole stack, every switch off", () => {
     // Officers do this on the site since /raidlead went.
     await weeklyNight(directory, OFFICER, team.id, 1, 19, 0, ["ONY", "BARROW"]);
     await postSchedule(client, OFFICER, team.id, SCHEDULE, directory);
-    expect(post()).toContain("Onyxia's Lair (40) · Barrow Deeps (10)\n1 Raider and 0 Trials in");
+    expect(post()).toContain("Onyxia's Lair (40) · Barrow Deeps (10)");
+    expect(post()).toContain("**1 of 1 in** · 0 called out");
 
-    // Lyra calls out with Status, sees it on /schedule and the night's roster, and the post follows.
-    const out = await run(fakeButton(`rc-att:status:${team.id}`, base(LYRA)));
-    expect(said(out)).toMatch(/^❌ You're out for/);
+    // Lyra calls out with Call out on the post; it names her under Called out, and I'm in brings her back.
+    const night = await prisma.raidNight.findFirstOrThrow({ where: { teamId: team.id }, orderBy: { startsAt: "asc" } });
+    const out = await run(fakeButton(`rc-att:out:${night.id}`, base(LYRA)));
+    expect(said(out)).toMatch(/^You're out for/);
     await settle();
-    expect(post()).toContain("0 Raiders and 0 Trials in · 1 out");
-    expect(said(await cmd("schedule", {}, LYRA))).toContain("you: ❌ Out");
-    const tonight = (await pick("schedule", "night", LYRA))[0]!.value;
-    expect(said(await cmd("schedule", { night: tonight }, LYRA))).toContain("**Called out (1)**\n`Lyra Dawn` · Priest");
-    expect(said(await cmd("attendance", { night: tonight }, LYRA))).toMatch(/^✅ You're back in/);
+    expect(post()).toContain("**0 of 1 in** · 1 called out");
+    expect(post()).toContain("CALLED OUT · 1");
+    expect(post()).toContain("Lyra");
+    expect(said(await run(fakeButton(`rc-att:in:${night.id}`, base(LYRA))))).toMatch(/^You're back in/);
     await settle();
-    expect(post()).toContain("1 Raider and 0 Trials in");
+    expect(post()).toContain("**1 of 1 in**");
 
-    // /profile fixes a spec; /howitworks says nothing about switched-off things.
-    expect(said(await cmd("profile", { main: "Discipline" }, LYRA))).toContain("Lyra Dawn** · Priest · Discipline (Healer)");
-    const guide = await cmd("howitworks", {}, LYRA);
+    // /character shows her card; /help says nothing about switched-off things.
+    const card = await cmd("character", {}, LYRA);
+    expect(payloadText(card.replies.at(-1) as never)).toContain("Lyra Dawn");
+    const guide = await cmd("help", {}, LYRA);
     expect(payloadText(guide.replies.at(-1) as never)).not.toMatch(/team:|Freelancer|alts/);
 
     // On the site: make her a Trial, then remove her from the guild; the post drops her straight away.
     const place = await prisma.teamMember.findFirstOrThrow({ where: { teamId: team.id, personId: lyra.id, endedAt: null } });
     expect((await site("POST", `/api/places/${place.id}/type`, officer, { type: "TRIAL", version: place.version })).status).toBe(200);
     await settle();
-    expect(post()).toContain("0 Raiders and 1 Trial in");
+    expect(post()).toContain("**1 of 1 in**");
     const preview = await site("GET", `/api/guilds/${guild.id}/members/${lyra.id}/removal`, officer);
     expect(preview.body).toMatchObject({ ok: true, teams: ["Ascend"], freelancer: false });
     const { version, fingerprint } = preview.body as { version: number; fingerprint: string };
     expect((await site("POST", `/api/guilds/${guild.id}/members/${lyra.id}/remove`, officer, { version, fingerprint })).body).toEqual({ ok: true });
     await settle();
     expect(post()).toContain("Nobody on the team yet.");
-    expect(said(await cmd("schedule", {}, LYRA))).toBe("You're not on a team here, so there's no schedule to show. Officers see every team's.");
+    expect(said(await cmd("callout", {}, LYRA))).toMatch(/^Only Ascend's Raiders and Trials can call out|^Only Raiders and Trials on a team can call out/);
   });
 });
