@@ -22,7 +22,7 @@ import { raidTime } from "@ready-check/core/time.js";
 import { personFor } from "../lib/people.js";
 import { raidsShort } from "../lib/schedulePosts.js";
 import { nightLabel } from "../lib/serverTeams.js";
-import { directoryOf } from "./join.js";
+import { askToJoinButton, directoryOf } from "./join.js";
 
 // Call-outs in Discord (the Discord bot page's schedule-replies,
 // callout-later and cmd-callout boards). The schedule post's Call out,
@@ -70,15 +70,16 @@ export const CALLOUT_TEXT = {
   savedMore: "-# Officers see it straight away. Changed your mind? Undo, or Future raids again and untick.",
   undone: "Undone: your nights are back as they were.",
   listChanged: "Your nights changed since, so that Undo can't work. Press Change to see them now.",
-  started: "This night has started, so call-outs are closed. Tell an officer if your plans changed.",
+  started: "This night has started, so attendance can't change here. Tell an officer if your plans changed.",
   noNights: "There are no raid nights coming up.",
-  notOnTeam: (team: string, join: string) => `Only ${escapeName(team)}'s Raiders and Trials can call out. Want in? Press Ask to join in ${join}.`,
-  notOnAnyTeam: (join: string) => `Only Raiders and Trials on a team can call out. Want in? Press Ask to join in ${join}.`,
-  theJoinPost: "the join post",
+  // Whichever button they pressed (Call out, I'm in, Sign up, Future raids): it names none, and
+  // carries its own Ask to join button (owner, 2026-12-30).
+  notOnTeam: (team: string) => `Only ${escapeName(team)}'s Raiders and Trials can mark attendance. Want in?`,
+  notOnAnyTeam: "Only Raiders and Trials on a team can mark attendance. Want in?",
   notHere: "That isn't in this server.",
   starting: "Ready Check is still starting up here. Try again in a minute.",
   wentWrong: "Something went wrong handling that.",
-  cancelled: "That night is cancelled, so there's nothing to call out of.",
+  cancelled: "That night is cancelled, so there's nothing to change.",
   and: (items: string[]) => (items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`),
 } as const;
 
@@ -101,25 +102,28 @@ async function nightHere(serverId: string | null, nightId: string | undefined): 
 }
 
 /** Where to ask to join: the guild's join channel as a mention (it never pings). */
-async function joinWhere(serverId: string | null, teamId?: string): Promise<string> {
-  const guild = teamId
-    ? (await prisma.team.findUnique({ where: { id: teamId }, select: { guild: { select: { joinChannelId: true } } } }))?.guild
+type Said = { content: string; components?: ActionRowBuilder<ButtonBuilder>[] };
+
+/** "Only Main Raid's Raiders and Trials can mark attendance. Want in?" with Ask to join for the team's guild (else this server's first). */
+async function notOnTeamReply(serverId: string | null, team?: { teamId: string; teamName: string }): Promise<Said> {
+  const guildId = team
+    ? (await prisma.team.findUnique({ where: { id: team.teamId }, select: { guildId: true } }))?.guildId
     : serverId
-      ? await prisma.guild.findFirst({ where: { serverId }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { joinChannelId: true } })
-      : null;
-  return guild?.joinChannelId ? `<#${guild.joinChannelId}>` : CALLOUT_TEXT.theJoinPost;
+      ? (await prisma.guild.findFirst({ where: { serverId }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { id: true } }))?.id
+      : undefined;
+  const content = team ? CALLOUT_TEXT.notOnTeam(team.teamName) : CALLOUT_TEXT.notOnAnyTeam;
+  return guildId ? { content, components: [row(askToJoinButton(guildId))] } : { content };
 }
 
-async function refusalText(err: unknown, serverId: string | null, team?: { teamId: string; teamName: string }): Promise<string | undefined> {
+async function refusalText(err: unknown, serverId: string | null, team?: { teamId: string; teamName: string }): Promise<Said | undefined> {
   const code = attendanceRefusal(err);
-  const notOnTeam = async () => (team ? CALLOUT_TEXT.notOnTeam(team.teamName, await joinWhere(serverId, team.teamId)) : CALLOUT_TEXT.notOnAnyTeam(await joinWhere(serverId)));
-  if (code === "started") return CALLOUT_TEXT.started;
-  if (code === "not_on_team") return notOnTeam();
+  if (code === "started") return { content: CALLOUT_TEXT.started };
+  if (code === "not_on_team") return notOnTeamReply(serverId, team);
   if (code) {
     const { ATTENDANCE_REFUSALS } = await import("@ready-check/core/callOuts.js");
-    return ATTENDANCE_REFUSALS[code];
+    return { content: ATTENDANCE_REFUSALS[code] };
   }
-  if (err instanceof AccessDenied) return err.rule === "cache-not-ready" ? CALLOUT_TEXT.starting : notOnTeam();
+  if (err instanceof AccessDenied) return err.rule === "cache-not-ready" ? { content: CALLOUT_TEXT.starting } : notOnTeamReply(serverId, team);
   return undefined;
 }
 
@@ -178,11 +182,11 @@ async function teamsFor(interaction: Interaction, scope: string): Promise<MyTeam
 }
 
 /** The private dropdown, or the words for why there's none. */
-async function pickerReply(interaction: Interaction, scope: string): Promise<{ content: string } | { components: ContainerBuilder[] }> {
+async function pickerReply(interaction: Interaction, scope: string): Promise<Said | { components: ContainerBuilder[] }> {
   const teams = await teamsFor(interaction, scope);
   if (teams.length === 0) {
     const team = scope === "all" ? undefined : await prisma.team.findUnique({ where: { id: scope }, select: { id: true, name: true } });
-    return { content: team ? CALLOUT_TEXT.notOnTeam(team.name, await joinWhere(interaction.guildId, team.id)) : CALLOUT_TEXT.notOnAnyTeam(await joinWhere(interaction.guildId)) };
+    return notOnTeamReply(interaction.guildId, team ? { teamId: team.id, teamName: team.name } : undefined);
   }
   const listed = listedNights(teams);
   if (listed.length === 0) return { content: CALLOUT_TEXT.noNights };
@@ -288,9 +292,9 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
     const reply = await pickerReply(interaction, "all");
     await interaction.reply("content" in reply ? { ...reply, ...privately } : { ...reply, ...v2Private });
   } catch (err) {
-    const text = await refusalText(err, interaction.guildId);
-    if (!text) console.error("/callout:", err);
-    await interaction.reply({ content: text ?? CALLOUT_TEXT.wentWrong, ...privately });
+    const said = await refusalText(err, interaction.guildId);
+    if (!said) console.error("/callout:", err);
+    await interaction.reply({ ...(said ?? { content: CALLOUT_TEXT.wentWrong }), ...privately });
   }
 }
 
@@ -298,7 +302,7 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
 export async function handleComponent(interaction: ButtonInteraction | StringSelectMenuInteraction): Promise<void> {
   const parts = interaction.customId.split(":");
   const [, action, id] = parts;
-  const fail = (content: string) => interaction.reply({ content, ...privately });
+  const fail = (said: string | Said) => interaction.reply({ ...(typeof said === "string" ? { content: said } : said), ...privately });
   let team: { teamId: string; teamName: string } | undefined;
   try {
     const directory = directoryOf(interaction);
@@ -338,8 +342,8 @@ export async function handleComponent(interaction: ButtonInteraction | StringSel
     }
     await fail(CALLOUT_TEXT.wentWrong);
   } catch (err) {
-    const text = await refusalText(err, interaction.guildId, team?.teamName ? team : undefined);
-    if (!text) console.error("Call-out button:", err);
-    await fail(text ?? CALLOUT_TEXT.wentWrong);
+    const said = await refusalText(err, interaction.guildId, team?.teamName ? team : undefined);
+    if (!said) console.error("Call-out button:", err);
+    await fail(said ?? CALLOUT_TEXT.wentWrong);
   }
 }

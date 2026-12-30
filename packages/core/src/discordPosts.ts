@@ -134,8 +134,8 @@ export async function postsToKeep(guildId?: string): Promise<(SchedulePostToMake
     where: { joinChannelId: { not: null }, ...(guildId ? { id: guildId } : {}) },
     select: { id: true, name: true, serverId: true, joinChannelId: true, joinMessageId: true, joinMessage: true },
   });
+  // Join posts first, so in a shared channel the Ask to join post goes above.
   return [
-    ...teams.map((t) => ({ kind: "schedule" as const, teamId: t.id, serverId: t.guild.serverId, channelId: t.channelId! })),
     ...guilds.map((g) => ({
       kind: "join" as const,
       guildId: g.id,
@@ -145,6 +145,7 @@ export async function postsToKeep(guildId?: string): Promise<(SchedulePostToMake
       messageId: g.joinMessageId,
       message: g.joinMessage,
     })),
+    ...teams.map((t) => ({ kind: "schedule" as const, teamId: t.id, serverId: t.guild.serverId, channelId: t.channelId! })),
   ];
 }
 
@@ -163,6 +164,36 @@ export async function recordBotJoinPost(guildId: string, channelId: string, mess
 /** Forgets an Ask to join post deleted by hand, so the bot posts it again. Only if it's still that message. */
 export async function forgetJoinPost(guildId: string, messageId: string): Promise<void> {
   await prisma.guild.updateMany({ where: { id: guildId, joinMessageId: messageId }, data: { joinMessageId: null, joinPostedAt: null } });
+}
+
+/**
+ * The Ask to join post always sits above the schedule posts in a channel they
+ * share (owner, 2026-12-30). Discord can't reorder messages, so a schedule
+ * post older than the Join post there is retired (the bot deletes it, with no
+ * ping) and the sweep posts it again below. Only when the order is wrong, so
+ * ordinary redraws still edit in place. Nothing is lost: the post is drawn
+ * from the records each time. Returns how many it retired.
+ */
+export async function schedulePostsBelowJoin(guildId?: string): Promise<number> {
+  const guilds = await prisma.guild.findMany({
+    where: { joinChannelId: { not: null }, joinMessageId: { not: null }, ...(guildId ? { id: guildId } : {}) },
+    select: { serverId: true, joinChannelId: true, joinMessageId: true, teams: { where: { removedAt: null, messageId: { not: null } }, select: { id: true, channelId: true, messageId: true } } },
+  });
+  let moved = 0;
+  for (const g of guilds) {
+    for (const t of g.teams) {
+      // Snowflakes count up with time: a smaller id was posted first.
+      if (t.channelId !== g.joinChannelId || BigInt(t.messageId!) > BigInt(g.joinMessageId!)) continue;
+      await prisma.$transaction(async (tx) => {
+        const { count } = await tx.team.updateMany({ where: { id: t.id, channelId: t.channelId, messageId: t.messageId }, data: { messageId: null, postedAt: null } });
+        if (count === 1) {
+          await retire(tx, g.serverId, t.channelId, t.messageId);
+          moved++;
+        }
+      });
+    }
+  }
+  return moved;
 }
 
 /** Old posts to delete, oldest first. */

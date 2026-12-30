@@ -13,6 +13,7 @@ import {
   type Client,
 } from "discord.js";
 import { onChange } from "@ready-check/core/changes.js";
+import { featureOn } from "@ready-check/core/features.js";
 import { appEmoji } from "@ready-check/core/emojis.js";
 import { countedPlaces, type RosterPerson } from "@ready-check/core/nightRoster.js";
 import { instanceName, raidNames } from "@ready-check/core/raidInstances.js";
@@ -197,7 +198,7 @@ export function drawSchedulePost(s: SchedulePostState, people: RosterPerson[], n
       if (n.kind === "OFF_NIGHT") row.addComponents(button(POST_IDS.signUp(n.id), POST_TEXT.signUp, icons.signUp()));
       else row.addComponents(button(POST_IDS.out(n.id), POST_TEXT.callOut, icons.out()), button(POST_IDS.in(n.id), POST_TEXT.imIn, icons.in()));
     }
-    if (site) row.addComponents(link(`${site}night?id=${n.id}`, POST_TEXT.openNight));
+    if (site && featureOn("raidersOnSite")) row.addComponents(link(`${site}night?id=${n.id}`, POST_TEXT.openNight));
     if (row.components.length) box.addActionRowComponents(row);
   }
   const section = (night: PostNight, id: string, label: string, emoji: string) =>
@@ -222,7 +223,8 @@ export function drawSchedulePost(s: SchedulePostState, people: RosterPerson[], n
     .addSeparatorComponents(line())
     .addTextDisplayComponents(text(POST_TEXT.footer(s.teamName)));
   const foot = new ActionRowBuilder<ButtonBuilder>().addComponents(button(POST_IDS.help, POST_TEXT.howItWorks, icons.help()));
-  if (site) foot.addComponents(link(site, POST_TEXT.openSite));
+  // The site's links only while raiders can sign in there (the coordinator, 2026-12-30): until then they'd reach a closed page.
+  if (site && featureOn("raidersOnSite")) foot.addComponents(link(site, POST_TEXT.openSite));
   box.addActionRowComponents(foot);
   return { flags: MessageFlags.IsComponentsV2, components: [box], allowedMentions: { parse: [] } };
 }

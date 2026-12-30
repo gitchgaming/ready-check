@@ -13,6 +13,7 @@ import {
   repostJoinPost,
   repostSchedulePost,
   retiredPosts,
+  schedulePostsBelowJoin,
   setJoinPost,
   setSchedulePostChannel,
 } from "@ready-check/core/discordPosts.js";
@@ -147,5 +148,34 @@ describe("Repost", () => {
     expect([after.joinChannelId, after.joinMessageId, after.joinPostedAt]).toEqual([CHANNEL_B, null, null]);
     expect((await retiredPosts()).map((r) => r.messageId)).toContain("400000000000000009");
     expect(await prisma.auditLog.count({ where: { action: "guild.joinRepost" } })).toBe(1);
+  });
+});
+
+// The Ask to join post sits above the schedule posts in a shared channel (owner, 2026-12-30).
+describe("schedulePostsBelowJoin", () => {
+  it("retires a schedule post older than the Join post in its channel, once, so the bot posts it again below", async () => {
+    await setSchedulePostChannel(directory, as(officer), { teamId: team.id, channelId: CHANNEL_A });
+    expect(await recordBotSchedulePost(team.id, CHANNEL_A, "400000000000000001")).toBe(true);
+    await setJoinPost(directory, as(officer), { guildId: guild.id, channelId: CHANNEL_A, message: null });
+    // Join posts come first in the bot's list.
+    expect((await postsToKeep(guild.id)).map((p) => p.kind)[0]).toBe("join");
+    expect(await recordBotJoinPost(guild.id, CHANNEL_A, "400000000000000002")).toBe(true);
+    expect(await schedulePostsBelowJoin(guild.id)).toBe(1);
+    expect(await prisma.team.findUniqueOrThrow({ where: { id: team.id } })).toMatchObject({ messageId: null, postedAt: null });
+    expect((await retiredPosts()).map((r) => r.messageId)).toContain("400000000000000001");
+    // Posted again below: the order is right, so nothing moves.
+    expect(await recordBotSchedulePost(team.id, CHANNEL_A, "400000000000000003")).toBe(true);
+    expect(await schedulePostsBelowJoin(guild.id)).toBe(0);
+  });
+
+  it("leaves a schedule post alone in another channel, or already below", async () => {
+    await setJoinPost(directory, as(officer), { guildId: guild.id, channelId: CHANNEL_A, message: null });
+    expect(await recordBotJoinPost(guild.id, CHANNEL_A, "400000000000000005")).toBe(true);
+    await setSchedulePostChannel(directory, as(officer), { teamId: team.id, channelId: CHANNEL_B });
+    expect(await recordBotSchedulePost(team.id, CHANNEL_B, "400000000000000001")).toBe(true);
+    expect(await schedulePostsBelowJoin(guild.id)).toBe(0);
+    await setSchedulePostChannel(directory, as(officer), { teamId: team.id, channelId: CHANNEL_A });
+    expect(await recordBotSchedulePost(team.id, CHANNEL_A, "400000000000000009")).toBe(true);
+    expect(await schedulePostsBelowJoin(guild.id)).toBe(0);
   });
 });

@@ -169,6 +169,9 @@ export function decodeState(raw: string | undefined): DraftState | undefined {
 const id = (action: string, guildId: string, state?: DraftState, ...rest: string[]) =>
   [PREFIX + action, guildId, ...(state ? [encodeState(state)] : []), ...rest].join(":");
 
+/** The Join post's Ask to join button, for any private reply that offers it (it opens the same form). */
+export const askToJoinButton = (guildId: string) => new ButtonBuilder().setCustomId(id("start", guildId)).setLabel(TEXT.askToJoin).setStyle(ButtonStyle.Primary);
+
 // ---------------------------------------------------------------- the note for Try again
 
 const NOTE_TTL = 15 * 60 * 1000;

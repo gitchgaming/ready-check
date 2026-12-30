@@ -2,6 +2,7 @@
 // masked link in the bot's messages: every line that shows one escapes it
 // (escapeName). A `[Verify](https://x)` under the bot's name is a phishing link.
 import { describe, expect, it } from "vitest";
+import { setFeatures } from "@ready-check/core/features.js";
 import { POST_TEXT, drawSchedulePost } from "../../src/lib/schedulePosts.js";
 import { CHAR_TEXT } from "../../src/commands/character.js";
 import { CALLOUT_TEXT } from "../../src/commands/callout.js";
@@ -30,7 +31,7 @@ describe("names with brackets never make a link", () => {
       CHAR_TEXT.placeOn("Raider", TEAM),
       CHAR_TEXT.notJoined(GUILD, "the join post"),
       CHAR_TEXT.taken("Aldric Dawnward", GUILD),
-      CALLOUT_TEXT.notOnTeam(TEAM, "the join post"),
+      CALLOUT_TEXT.notOnTeam(TEAM),
       teamsPickedText(GUILD, [TEAM]),
       teamsPickedText(GUILD, null),
       setupReply({ guildName: GUILD, teamName: TEAM, madeGuild: true, madeTeam: true }),
@@ -78,5 +79,14 @@ describe("names with brackets never make a link", () => {
     expect(text).toContain("Free gold");
     noLink(text);
     noLink(payloadText(drawSchedulePost({ ...state, next: undefined, raidNights: [] }, [])));
+
+    // The site and the night are linked only while raiders can sign in there (the coordinator, 2026-12-30).
+    const links = () => JSON.stringify(drawSchedulePost(state, [], new Date(), "https://example.test/").components.map((c) => c.toJSON()));
+    setFeatures({ raidersOnSite: false });
+    expect(links()).not.toContain("https://example.test/");
+    setFeatures({ raidersOnSite: true });
+    expect(links()).toContain('"url":"https://example.test/"');
+    expect(links()).toContain("https://example.test/night?id=");
+    setFeatures();
   });
 });

@@ -103,10 +103,13 @@ describe("Call out and I'm in on the post", () => {
     expect(buttonLabels(reply(again)).map((b) => b.label)).toEqual([CALLOUT_TEXT.callOut]);
   });
 
-  it("refuses someone not on the team, pointing at the join channel", async () => {
+  it("refuses someone not on the team, with its own Ask to join button, naming neither button (owner, 2026-12-30)", async () => {
     const [tonight] = await nights();
-    const out = await press(`rc-att:out:${tonight!.id}`, STRANGER);
-    expect(said(reply(out))).toBe(CALLOUT_TEXT.notOnTeam("Main Raid", `<#${JOIN_CHANNEL}>`));
+    for (const pressed of ["out", "in"]) {
+      const out = await press(`rc-att:${pressed}:${tonight!.id}`, STRANGER);
+      expect(said(reply(out))).toBe(CALLOUT_TEXT.notOnTeam("Main Raid"));
+      expect(buttonId(reply(out), "Ask to join")).toMatch(/^rc-join:start:/);
+    }
     expect(await outCount()).toBe(0);
   });
 
@@ -172,7 +175,7 @@ describe("/callout and Future raids", () => {
 
   it("says there's nothing to call out of with no nights, and points a stranger at the join post", async () => {
     expect(said(reply(await cmd("callout")))).toBe(CALLOUT_TEXT.noNights);
-    expect(said(reply(await cmd("callout", STRANGER)))).toBe(CALLOUT_TEXT.notOnAnyTeam(`<#${JOIN_CHANNEL}>`));
+    expect(said(reply(await cmd("callout", STRANGER)))).toBe(CALLOUT_TEXT.notOnAnyTeam);
   });
 });
 

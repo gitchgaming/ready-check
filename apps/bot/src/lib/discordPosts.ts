@@ -4,6 +4,7 @@ import {
   dropRetiredPost,
   forgetJoinPost,
   postsToKeep,
+  schedulePostsBelowJoin,
   recordBotJoinPost,
   recordBotSchedulePost,
   retiredPosts,
@@ -82,13 +83,19 @@ async function deleteRetired(client: Client): Promise<void> {
 
 async function sweep(client: Client, guildId?: string): Promise<void> {
   await deleteRetired(client);
-  for (const post of await postsToKeep(guildId)) {
-    try {
-      if (post.kind === "schedule") await makeSchedulePost(client, post);
-      else await keepJoinPost(client, post);
-    } catch (err) {
-      console.error(`Discord post (${post.kind}) failed: ${err instanceof Error ? err.name : typeof err}`);
-    }
+  const posts = await postsToKeep(guildId);
+  // Join posts first, then any schedule post left above one moves below it, then schedule posts.
+  for (const post of posts.filter((p) => p.kind === "join")) await keep(client, post);
+  if (await schedulePostsBelowJoin(guildId)) await deleteRetired(client);
+  for (const post of await postsToKeep(guildId)) if (post.kind === "schedule") await keep(client, post);
+}
+
+async function keep(client: Client, post: SchedulePostToMake | JoinPostToKeep): Promise<void> {
+  try {
+    if (post.kind === "schedule") await makeSchedulePost(client, post);
+    else await keepJoinPost(client, post);
+  } catch (err) {
+    console.error(`Discord post (${post.kind}) failed: ${err instanceof Error ? err.name : typeof err}`);
   }
 }
 

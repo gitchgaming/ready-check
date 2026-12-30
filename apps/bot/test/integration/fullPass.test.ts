@@ -164,6 +164,6 @@ describe("the whole stack, every switch off", () => {
     expect((await site("POST", `/api/guilds/${guild.id}/members/${lyra.id}/remove`, officer, { version, fingerprint })).body).toEqual({ ok: true });
     await settle();
     expect(post()).toContain("Nobody on the team yet.");
-    expect(said(await cmd("callout", {}, LYRA))).toMatch(/^Only Ascend's Raiders and Trials can call out|^Only Raiders and Trials on a team can call out/);
+    expect(said(await cmd("callout", {}, LYRA))).toMatch(/^Only Main Raid's Raiders and Trials can mark attendance|^Only Raiders and Trials on a team can mark attendance/);
   });
 });
