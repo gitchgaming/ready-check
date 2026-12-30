@@ -80,7 +80,7 @@ export function StateSwitch({ person, data, onSettle }: { person: NightPerson; d
       {options.map((o) => (
         <label
           key={o.label}
-          className={`relative flex h-9 min-w-11 cursor-pointer items-center justify-center px-2.5 text-[13px] font-semibold text-muted not-first:border-l not-first:border-line-strong has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-indigo-300 ${o.on}`}
+          className={`relative flex h-9 min-w-11 cursor-pointer xl:max-[1439px]:min-w-[42px] xl:max-[1439px]:px-1.5 items-center justify-center px-2.5 text-[13px] font-semibold text-muted not-first:border-l not-first:border-line-strong has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-indigo-300 ${o.on}`}
         >
           <input
             type="radio"
@@ -110,12 +110,12 @@ export function PersonLine({ person, data, expects, onSettle, q, out }: { person
       </span>
       <div className="-ml-1.5 flex min-w-0 flex-1 flex-col">
         <span className="flex min-w-0 items-center">
-          <span className={`truncate text-sm font-semibold ${classText(person.wowClass)}`}>
+          <span title={nameOf(person)} className={`truncate text-sm font-semibold ${classText(person.wowClass)}`}>
             <Highlight words={nameOf(person)} q={q} />
           </span>
           <RankMark rank={rankOf(person.type, person.lead)} />
         </span>
-        <span className="truncate text-xs text-muted" title={title}>
+        <span className="truncate text-xs text-muted" title={title ?? specClass(person)}>
           {state && <span className={off ? "text-zinc-300" : "text-amber-300"}>{state}</span>}
           {state && specClass(person) ? " · " : ""}
           {specClass(person)}

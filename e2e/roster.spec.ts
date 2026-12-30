@@ -97,4 +97,13 @@ test("the tiles filter the list, search narrows it, and the header says what it 
   await page.getByLabel("Search by name").fill("");
   await expect(page.getByRole("button", { name: /^Manage / })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Add player" })).toBeVisible();
+  // Class chips: one class at a time, together with the tiles.
+  const classes = page.getByRole("group", { name: "Class" });
+  await expect(classes.getByRole("button", { name: "All classes, 39" })).toHaveAttribute("aria-pressed", "true");
+  await classes.getByRole("button", { name: /^Priest, \d+$/ }).click();
+  await expect(page.getByRole("heading", { name: /^Showing Priests · \d+$/ })).toBeVisible();
+  await tile(page, "Healers").click();
+  await expect(page.getByRole("heading", { name: /^Showing Healers, Priests · \d+$/ })).toBeVisible();
+  await classes.getByRole("button", { name: "All classes, 39" }).click();
+  await expect(page.getByRole("heading", { name: /^Showing Healers · \d+$/ })).toBeVisible();
 });

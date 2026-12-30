@@ -119,6 +119,8 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
         : {
             words: done,
             tone: "done",
+            // A state switched back easily: only a brief "Saved ✓" (UX, Night D).
+            ...(done === S.done.saved && !undo ? { brief: true } : {}),
             ...(undo
               ? {
                   undo: () => {
@@ -183,7 +185,7 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
   if (wide) body = (
         <>
           <RaidStrip data={data} settle={settle} />
-          <div className="grid items-start gap-4 xl:grid-cols-[330px_minmax(0,1fr)] min-[2200px]:grid-cols-[400px_minmax(0,1fr)]">
+          <div className="grid items-start gap-4 [--rail:300px] min-[1440px]:[--rail:330px] min-[2200px]:[--rail:400px] xl:grid-cols-[var(--rail)_minmax(0,1fr)]">
             <div className="flex flex-col gap-4 xl:sticky xl:top-20">
               {me && <MyRow person={me} data={data} onSettle={settle} />}
               <CalledOutCard people={notIn} data={data} expects={expects} onSettle={settle} q={q} />

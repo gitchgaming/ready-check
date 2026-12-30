@@ -438,6 +438,10 @@ export const text = {
     tile: (n: number, label: string) => `${n} ${label}`,
     search: "Search by name",
     showing: (label: string, n: number) => (label === "Everyone" ? `Everyone · ${n}` : `Showing ${label} · ${n}`),
+    // Class quick filters (owner, 2026-12-30): one class at a time, with the tiles and the search.
+    classes: { label: "Class", short: "CLASS", all: "All classes" },
+    classChip: (name: string, n: number) => `${name}, ${n}`,
+    withClass: (label: string, cls: string) => (label === "Everyone" ? `${cls}s` : `${label}, ${cls}s`),
     pickSomeone: "Pick someone to see or change their place",
     noMatch: "No one matches.",
     reviewOn: (date: string) => `Review ${date}`,

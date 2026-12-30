@@ -1,4 +1,4 @@
-import { classText } from "../components/classColors.js";
+import { classBg, classText } from "../components/classColors.js";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -192,6 +192,7 @@ function TeamRoster({ guildId, guildName, teamId, control, picker }: { guildId: 
   const [last, setLast] = useState<LastChange | null>(null);
   const [tile, setTile] = useState<Tile>("everyone");
   const [query, setQuery] = useState("");
+  const [cls, setCls] = useState<string | null>(null);
   const searchId = useId();
   const roster = useQuery({ queryKey: ["guild", guildId, "roster", teamId], queryFn: () => getRoster(teamId) });
   useGateOn(roster.data, control, true);
@@ -208,8 +209,12 @@ function TeamRoster({ guildId, guildName, teamId, control, picker }: { guildId: 
   const freelancers = places.filter((p) => p.freelancer || p.type === "FREE_LANCER");
   const needle = query.trim().toLocaleLowerCase();
   const matches = (p: RosterPlace) => !needle || nameOf(p).toLocaleLowerCase().includes(needle);
-  const shown = placed.filter(TILE_TEST[tile]).filter(matches);
-  const tileLabel = T.tiles[tile];
+  const classOf = (p: RosterPlace): string | null => mainOf(p)?.class ?? null;
+  // Classes on the team, A to Z; one with nobody isn't offered.
+  const classes = [...new Set(placed.map(classOf).filter((c): c is string => c !== null))].sort((a, b) => className(a).localeCompare(className(b), "en"));
+  const pickedClass = cls && classes.includes(cls) ? cls : null;
+  const shown = placed.filter(TILE_TEST[tile]).filter(matches).filter((p) => !pickedClass || classOf(p) === pickedClass);
+  const tileLabel = pickedClass ? T.withClass(T.tiles[tile], className(pickedClass)) : T.tiles[tile];
   return (
     <section className="flex flex-col gap-4" aria-labelledby={`team-${team.id}`}>
       <PageHeader
@@ -250,6 +255,32 @@ function TeamRoster({ guildId, guildName, teamId, control, picker }: { guildId: 
           );
         })}
       </div>
+      {classes.length > 1 && (
+        <div role="group" aria-label={T.classes.label} className="flex items-center gap-2 max-lg:-mx-4 max-lg:overflow-x-auto max-lg:px-4 max-lg:[mask-image:linear-gradient(to_right,black_85%,transparent)] lg:flex-wrap">
+          <span aria-hidden="true" className="mr-1 text-xs font-bold tracking-[0.05em] text-muted max-lg:hidden">
+            {T.classes.short}
+          </span>
+          {[null, ...classes].map((c) => {
+            const on = pickedClass === c;
+            const n = c === null ? placed.length : placed.filter((p) => classOf(p) === c).length;
+            const name = c === null ? T.classes.all : className(c);
+            return (
+              <button
+                key={c ?? "all"}
+                type="button"
+                aria-pressed={on}
+                aria-label={T.classChip(name, n)}
+                onClick={() => setCls(c)}
+                className={`inline-flex h-10 shrink-0 items-center gap-2 rounded-full border px-3.5 text-sm whitespace-nowrap lg:h-11 ${on ? "border-[#818cf8] bg-[#1e1b4b]" : "border-line-strong bg-surface hover:bg-zinc-900"}`}
+              >
+                {c !== null && <span aria-hidden="true" className={`size-2.5 rounded-full ${classBg(c)}`} />}
+                <span className={c === null ? "text-zinc-100" : classText(c)}>{name}</span>
+                <span className="text-muted">{n}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
       <div className="flex flex-col">
         <label htmlFor={searchId} className="sr-only">
           {T.search}
@@ -380,6 +411,8 @@ function RosterRow({ place, canManage, sharedFirstNames }: { place: RosterPlace;
   );
 }
 
+const CLASS_NAMES: Record<string, string> = T.className;
+const className = (c: string): string => CLASS_NAMES[c] ?? c;
 const mainOf = (place: RosterPlace) => place.characters.find((c) => c.isMain) ?? place.characters[0];
 const nameOf = (place: RosterPlace) => {
   const main = mainOf(place);
