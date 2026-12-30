@@ -6,7 +6,7 @@ import { text } from "../text.js";
 // group's heading and the words for screen readers; the toasts that stay
 // close by themselves.
 
-/** "Saved ✓" for about two seconds whenever `when` changes to a new value (aria-hidden: screen readers hear the change's words). */
+/** "Saved ✓" for about two seconds whenever `when` changes to a new value (aria-hidden: screen readers hear the change's words). It appears at once and only fades out, so it's never shown half-faded. */
 export function SavedFlash({ when }: { when: unknown }) {
   const [shown, setShown] = useState<unknown>();
   useEffect(() => {
@@ -16,7 +16,7 @@ export function SavedFlash({ when }: { when: unknown }) {
     return () => clearTimeout(timer);
   }, [when]);
   return (
-    <span aria-hidden="true" className={`text-sm font-normal text-muted transition-opacity duration-500 ${shown !== undefined && shown === when ? "opacity-100" : "opacity-0"}`}>
+    <span aria-hidden="true" className={`text-sm font-normal text-muted ${shown !== undefined && shown === when ? "opacity-100" : "opacity-0 transition-opacity duration-500"}`}>
       {text.setup.savedMark}
     </span>
   );

@@ -85,13 +85,15 @@ const states = (guild: string): State[] => [
     },
   },
   {
-    name: "leader setup, toast showing",
+    name: "leader setup, Saved showing",
     who: "leader",
     path: `/setup?guild=${guild}&step=roles`,
     ready: "Who runs the guild?",
     after: async (page) => {
       await page.getByRole("group", { name: /^Officer roles/ }).getByRole("button", { name: new RegExp(`^${ROLE_NAME.council}`) }).click();
-      await expect(page.getByText(`${ROLE_NAME.council} is an Officer role now.`)).toBeVisible();
+      // No toast and no Undo (UX, 2026-12-30): "Saved ✓" by the heading, the words for screen readers.
+      await expect(page.getByRole("status").filter({ hasText: `${ROLE_NAME.council} is an Officer role now.` })).toBeAttached();
+      await expect(page.getByRole("group", { name: /^Officer roles/ }).getByText("Saved ✓")).toBeVisible();
     },
   },
   { name: "closed, home", who: "raider", path: "/", ready: "Ready Check isn't open yet" },
