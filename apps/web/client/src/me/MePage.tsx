@@ -1,5 +1,6 @@
 import { classText } from "../components/classColors.js";
 import { PageHeader } from "../components/PageHeader.js";
+import { RankPill, rankOf, type Rank } from "../components/RankBadge.js";
 import { AttendanceCard } from "../components/AttendanceCard.js";
 import { useEffect, useId, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -81,7 +82,8 @@ function Me({ control }: { control: GateControl }) {
                 key={c.id}
                 character={c}
                 specs={data.specs[c.class] ?? []}
-                place={c.onRoster && c.isMain && data.teams[0] ? M.placeOn(text.manage.place[data.teams[0].type], data.teams[0].teamName) : null}
+                place={c.onRoster && c.isMain && data.teams[0] ? M.onTeam(data.teams.map((t) => t.teamName).join(" · ")) : c.id === shown[0]?.id && data.teams.length === 0 ? M.noTeam : null}
+                rank={c.onRoster && c.isMain && data.teams[0] ? rankOf(data.teams[0].type, data.teams[0].lead) : null}
                 onSaved={refetch}
                 setToast={setToast}
                 saved={toast?.quiet === c.id ? toast : undefined}
@@ -124,6 +126,7 @@ function CharacterCard({
   character: c,
   specs,
   place,
+  rank,
   onSaved,
   setToast,
   saved,
@@ -131,6 +134,8 @@ function CharacterCard({
   character: MyCharacter;
   specs: Spec[];
   place: string | null;
+  /** Their rank on that team: the full pill by the name (owner, 2026-12-30). */
+  rank: Rank | null;
   onSaved: Saving;
   setToast: (t: Toast | undefined) => void;
   saved: Toast | undefined;
@@ -152,10 +157,11 @@ function CharacterCard({
           {[...c.firstName][0]}
         </span>
         <div className="flex min-w-0 flex-col">
-          <span className="flex items-baseline gap-3">
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <h3 id={`char-${c.id}`} className={`text-[17px] font-semibold ${classText(c.class)}`}>
               {name}
             </h3>
+            {rank && <RankPill rank={rank} />}
             <SavedFlash when={saved?.tone === "done" ? saved : undefined} />
           </span>
           <p className="text-[13px] text-muted">{[cls, c.main?.spec, place].filter(Boolean).join(" · ")}</p>

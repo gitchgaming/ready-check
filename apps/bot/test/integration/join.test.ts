@@ -47,6 +47,27 @@ async function stepOneFor(userId = USER) {
 }
 
 describe("/join", () => {
+  // UX, 2026-12-30: a Guild Leader or Officer by role joins at once, so the form says so.
+  it("tells an officer by role they're in at once, and lets them in as a Raider", async () => {
+    directory.join(SERVER, USER, [OFFICER_ROLE]);
+    let view = await stepOneFor();
+    expect(payloadText(view)).toContain("ASCEND · JOIN · STEP 1 OF 2");
+    expect(payloadText(view)).toContain("You're a leader or officer here, so you're in at once as a Raider.");
+    const cls = fakeSelect(idStarting(view, "cls"), [String(join.CLASSES.indexOf("ROGUE"))], base());
+    await join.handleComponent(cls);
+    const main = fakeSelect(idStarting(lastPayload(cls), "main"), ["2"], base());
+    await join.handleComponent(main);
+    view = lastPayload(main);
+    expect(payloadText(view)).toContain("ASCEND · JOIN · STEP 1 OF 2");
+    const next = fakeButton(idStarting(view, "next"), base());
+    await join.handleComponent(next);
+    const form = next.modals[0];
+    expect(JSON.stringify(form)).toContain("Join Ascend");
+    const submit = fakeModalSubmit(form.custom_id, { first: "zul", last: "ky", note: "" }, base());
+    await join.handleComponent(submit);
+    expect(payloadText(lastPayload(submit))).toContain("You're in Ascend as a Raider.");
+  });
+
   it("walks both steps and sends the request", async () => {
     let view = await stepOneFor();
     expect(payloadText(view)).toContain("ASCEND · ASK TO JOIN · STEP 1 OF 2");

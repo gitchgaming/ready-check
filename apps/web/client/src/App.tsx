@@ -327,13 +327,15 @@ function OfficerHome({ person, busy, onSignedOut, onClosed }: { person: Person; 
         {text.unreachable}
       </p>
     );
+  } else if (home.status === "ok" && toSetup) {
+    body = null;
+  } else if (home.status === "ok" && next?.guildId === null && !home.data.today) {
+    body = <SetupStart next={next} servers={home.data.ownedServersWithoutGuild} />;
   } else if (home.status === "ok") {
     const { guilds, ownedServersWithoutGuild, today } = home.data;
     // The banner is the one way into setup while it's up (UX).
     body = today ? (
       <Today person={person} today={today} />
-    ) : next ? (
-      toSetup ? null : <SetupStart next={next} guilds={guilds} servers={ownedServersWithoutGuild} />
     ) : (
       <>
         {guilds.length > 0 ? (
@@ -363,18 +365,19 @@ function OfficerHome({ person, busy, onSignedOut, onClosed }: { person: Person; 
   return <>{body}</>;
 }
 
-/** Home with setup unfinished and nothing else to show: what setup is, and the way in (owner, 2026-12-30). */
-function SetupStart({ next, guilds, servers }: { next: SetupNext; guilds: HomeGuild[]; servers: HomeData["ownedServersWithoutGuild"] }) {
+/** Home before any guild exists: what setup is, and the way in (owner and UX, 2026-12-30). */
+function SetupStart({ next, servers }: { next: SetupNext; servers: HomeData["ownedServersWithoutGuild"] }) {
   const T = text.setupStart;
-  const guild = next.guildId ? guilds.find((g) => g.id === next.guildId) : undefined;
-  const server = guild ? guild.serverName : servers[0]?.name;
+  const server = servers[0]?.name;
   return (
     <section aria-labelledby="setup-start" className="flex flex-col gap-4 rounded-xl border border-line bg-surface p-5 sm:p-6">
-      <h2 id="setup-start" className="text-xl font-semibold text-zinc-100">
-        {guild ? T.continueTitle(guild.name) : T.startTitle}
-      </h2>
-      {server && <p className="text-sm text-muted">{text.serverLabel(server)}</p>}
-      <p className="text-zinc-300">{guild ? T.continueBody(text.wizard.steps[next.next].label) : T.startBody}</p>
+      <div className="flex flex-col gap-1">
+        {server && <p className="text-sm text-muted">{server}</p>}
+        <h2 id="setup-start" className="text-xl font-semibold text-zinc-100">
+          {T.startTitle}
+        </h2>
+      </div>
+      <p className="text-zinc-300">{T.startBody}</p>
       <ol className="flex flex-col gap-1 text-sm text-zinc-300">
         {T.steps.map((step, i) => (
           <li key={step}>{`${i + 1}. ${step}`}</li>
@@ -382,7 +385,7 @@ function SetupStart({ next, guilds, servers }: { next: SetupNext; guilds: HomeGu
       </ol>
       <div>
         <Link to={PAGES.setup} search={next.guildId ? { guild: next.guildId } : {}} className={buttonClass}>
-          {guild ? T.continueButton : T.startButton}
+          {T.startButton}
         </Link>
       </div>
     </section>
@@ -613,7 +616,8 @@ function Shell({
           </nav>
         )}
         <div className="flex min-w-0 grow flex-col">
-        {setup && !focus && <SetupBanner next={setup} />}
+        {/* Before any guild exists, Home's Start setup card is the one prompt there (UX, 2026-12-30). */}
+        {setup && !focus && !(path === PAGES.home && setup.guildId === null) && <SetupBanner next={setup} />}
         <SetupProvider value={focus ? null : setup}>
         <main className={`mx-auto flex w-full min-w-0 flex-col gap-6 px-4 pt-6 lg:px-10 lg:pt-10 ${menu ? "pb-[calc(7rem+env(safe-area-inset-bottom))] lg:pb-14" : "pb-14"} ${narrow ? "max-w-[880px]" : "max-w-[1040px]"}`}>
           {children}

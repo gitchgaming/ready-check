@@ -1,6 +1,6 @@
 import { prisma } from "./db.js";
 import { FeatureOff, featureOn, requireFeature } from "./features.js";
-import { AccessDenied, authorize, guildStanding, holdsMappedRole, mappedLevels, type Actor, type MemberDirectory, type Standing } from "./accessControl.js";
+import { AccessDenied, authorize, guildStanding, mappedLevels, type Actor, type MemberDirectory, type Standing } from "./accessControl.js";
 import { withAudit, type Tx } from "./audit.js";
 import { AlreadyOnTeam, cleanReason, InvalidPlaceType, InvalidReason, InvalidRoster, MainElsewhere, NotApprovedMember, placeInTx, TeamRemoved } from "./teams.js";
 import { applyLimitInTx, freelancerLimitOf, lockFreelancerChoiceInTx, readFreelancerChoice, startFreelancerInTx, type FreelancerLimit, type FreelancerTeamsChoice } from "./freelancers.js";
@@ -348,7 +348,8 @@ export async function requestToJoin(directory: MemberDirectory, actor: Actor, in
   const character: PreparedCharacter | undefined = input.character ? prepareCharacter(input.character) : undefined;
   // A Guild Leader or Officer by role, read from the member cache as they ask
   // (none while it's cold), is always approved at once, as a Raider (owner, 2026-12-30).
-  const leads = actor.kind === "person" && (await holdsMappedRole(directory, guild.id, actor.person.discordId));
+  const { standing: asking } = await guildStanding(directory, actor, guild.id);
+  const leads = actor.kind === "person" && (asking === "OFFICER" || asking === "GUILD_LEADER");
 
   return withAudit(
     actor,

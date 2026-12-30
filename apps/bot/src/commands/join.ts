@@ -107,7 +107,9 @@ export const TEXT = {
     [`✅ **You're in ${guild} as a ${type}.**`, "You're in for every raid night unless you call out. Got a detail wrong? Fix it with /character."].join("\n"),
   sent: (guild: string, what: string) =>
     [`✅ **Request sent to ${guild}'s officers.**`, "You'll get a DM from Ready Check when it's decided. Until then you can withdraw it here or from the join post.", `-# ${what}`].join("\n"),
-  stepLabel: (guild: string) => `-# **${guild.toUpperCase()} · ASK TO JOIN · STEP 1 OF 2**`,
+  stepLabel: (guild: string, leads = false) => `-# **${guild.toUpperCase()} · ${leads ? "JOIN" : "ASK TO JOIN"} · STEP 1 OF 2**`,
+  // UX, 2026-12-30: a Guild Leader or Officer by role is in at once.
+  leadsLine: "You're a leader or officer here, so you're in at once as a Raider.",
   yourCharacter: "**Your character**",
   stepHelp: "Pick your main character's class and specs. You'll type the name next.",
   osOptional: "**OS** (optional)",
@@ -131,6 +133,8 @@ export interface DraftState {
   main: string | null;
   off: string | null;
   commitment: CommitmentPick;
+  /** A Guild Leader or Officer by role when they started: words only (in at once), since core checks again as they ask. */
+  leads?: boolean;
 }
 
 const LETTERS = new Set(NAME_LETTERS);
@@ -144,13 +148,13 @@ const specsOf = (cls: WowClass) => SPECS[cls].map((s) => s.spec);
 export function encodeState(s: DraftState): string {
   const cls = s.cls ? String(CLASSES.indexOf(s.cls)) : "-";
   const spec = (v: string | null) => (s.cls && v ? String(specsOf(s.cls).indexOf(v)) : "-");
-  return [s.mode === "have" ? "h" : "n", cls, spec(s.main), spec(s.off), s.commitment === "raider" ? "r" : "f", s.fromRole ? "1" : "0"].join(".");
+  return [s.mode === "have" ? "h" : "n", cls, spec(s.main), spec(s.off), s.commitment === "raider" ? "r" : "f", s.fromRole ? "1" : "0", ...(s.leads ? ["l"] : [])].join(".");
 }
 
 /** Reads a draft back, or undefined when anything in it isn't valid (a forged or stale id). */
 export function decodeState(raw: string | undefined): DraftState | undefined {
   const parts = (raw ?? "").split(".");
-  if (parts.length !== 6) return undefined;
+  if (parts.length !== 6 && !(parts.length === 7 && parts[6] === "l")) return undefined;
   const [mode, c, m, o, commit, role] = parts;
   if ((mode !== "n" && mode !== "h") || (commit !== "r" && commit !== "f") || (role !== "0" && role !== "1")) return undefined;
   const cls = c === "-" ? null : CLASSES[Number(c)];
@@ -163,7 +167,7 @@ export function decodeState(raw: string | undefined): DraftState | undefined {
   const main = spec(m);
   const off = spec(o);
   if (main === undefined || off === undefined || (off !== null && off === main)) return undefined;
-  return { mode: mode === "h" ? "have" : "new", cls, main, off, commitment: commit === "r" ? "raider" : "freelancer", fromRole: role === "1" && cls !== null };
+  return { mode: mode === "h" ? "have" : "new", cls, main, off, commitment: commit === "r" ? "raider" : "freelancer", fromRole: role === "1" && cls !== null, ...(parts.length === 7 ? { leads: true } : {}) };
 }
 
 const id = (action: string, guildId: string, state?: DraftState, ...rest: string[]) =>
@@ -233,7 +237,8 @@ export interface OwnCharacter {
 /** Step 1, privately. `characters` is set when theirs come with the request. */
 export function stepOne(guild: { id: string; name: string }, s: DraftState, characters: OwnCharacter[] = []) {
   const box = new ContainerBuilder();
-  box.addTextDisplayComponents((t) => t.setContent(TEXT.stepLabel(escapeName(guild.name))));
+  box.addTextDisplayComponents((t) => t.setContent(TEXT.stepLabel(escapeName(guild.name), s.leads)));
+  if (s.leads) box.addTextDisplayComponents((t) => t.setContent(TEXT.leadsLine));
 
   if (s.mode === "have") {
     const lines = characters.map((c) => `${escapeName(`${c.firstName} ${c.lastName}`)} · ${CLASS_LABELS[c.class]}${c.main ? ` · ${c.main}` : ""}`);
@@ -327,7 +332,7 @@ export function nameForm(guild: { id: string; name: string }, s: DraftState, fil
         const value = filled[field];
         return value ? t.setValue(value) : t;
       });
-  const title = `Ask to join ${guild.name}`;
+  const title = `${s.leads ? "Join" : "Ask to join"} ${guild.name}`;
   const form = new ModalBuilder().setCustomId(id("form", guild.id, s)).setTitle(title.length > 45 ? `${title.slice(0, 44)}…` : title);
   if (s.mode === "have") form.addTextDisplayComponents((t) => t.setContent(`${summaryLine(s)}\nOfficers see what you enter here.`));
   if (s.mode === "new") form.addLabelComponents(name("first", "First name"), name("last", "Last name"));
@@ -482,6 +487,7 @@ async function firstView(interaction: BaseInteraction, guildId: string) {
       main: null,
       off: null,
       commitment: "raider",
+      ...(state.standing === "OFFICER" || state.standing === "GUILD_LEADER" ? { leads: true } : {}),
     };
     return stepOne(state.guild, draft, characters);
   } catch (err) {

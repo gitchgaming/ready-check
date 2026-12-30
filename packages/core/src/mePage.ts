@@ -1,5 +1,5 @@
 import { prisma } from "./db.js";
-import { actingPerson, authorize, checkAccess, type Actor, type MemberDirectory } from "./accessControl.js";
+import { actingPerson, authorize, checkAccess, mappedLevels, type Actor, type MemberDirectory } from "./accessControl.js";
 import { SPECS } from "./specs.js";
 import { comingNightsFor, type PageNight } from "./schedulePage.js";
 import { attendanceCard, type AttendanceCard } from "./nightMarks.js";
@@ -32,6 +32,8 @@ export interface MyTeamNights {
   guildName: string;
   timezone: string;
   type: "RAIDER" | "TRIAL";
+  /** Their mapped role in the team's guild (Guild Leader over Officer), shown as their rank in place of Raider. */
+  lead: "GUILD_LEADER" | "OFFICER" | null;
   nights: PageNight[];
   /** Officers only (attendance.manage on the team): their own attendance card. Never sent to a Raider, even about themselves. */
   attendance?: AttendanceCard;
@@ -74,6 +76,7 @@ export async function mePage(
       guildName: place.team.guild.name,
       timezone: place.team.guild.timezone,
       type: place.type as "RAIDER" | "TRIAL",
+      lead: (await mappedLevels(directory, place.team.guildId))(person.discordId),
       nights: await comingNightsFor(place, place.team.guildId, MY_NIGHTS, now),
       ...(card ? { attendance: card } : {}),
     });
