@@ -37,6 +37,16 @@ export const text = {
     label: (step: string) => `Continue setup: ${String(step)}`,
   },
   ownerNext: "Next: set up your guild here.",
+  // Home before setup is done (owner, 2026-12-30).
+  setupStart: {
+    startTitle: "Set up Ready Check",
+    startBody: "A few minutes to get your guild going. You can change everything later in Settings.",
+    continueTitle: (guild: string) => `Finish setting up ${guild}`,
+    continueBody: (step: string) => `You're nearly there. Next: ${step}.`,
+    steps: ["Name your guild", "Pick your Guild Leader and Officer roles", "Name your team", "Choose where join requests go"],
+    startButton: "Start setup",
+    continueButton: "Continue setup",
+  },
   noGuild: "No guild set up yet.",
   serverLabel: (name: string) => `Server: ${name}`,
   unknownServer: "Server: unknown. Check the bot is still in that server.",

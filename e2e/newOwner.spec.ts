@@ -12,9 +12,7 @@ test("a new owner goes from Home through the wizard, and comes back to where the
   await discord(request, baseURL!, { op: "empty" });
   await signInAs(page, "owner", "/");
 
-  // Home: the one next step.
-  // The setup banner is the way in (owner, 2026-12-30).
-  await page.getByRole("link", { name: "Continue setup: Guild" }).click();
+  // Signing in with setup unfinished goes straight on with it, not to an empty Home (owner, 2026-12-30).
   await expect(page).toHaveURL(/\/setup\?.*step=guild/);
   await expect(page.getByText(/^Step 1 of 8\b/).filter({ visible: true })).toBeVisible();
   await expect(stepHeading(page, "Name your guild")).toBeVisible();
@@ -40,6 +38,9 @@ test("a new owner goes from Home through the wizard, and comes back to where the
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByText(/^(Guild setup isn't finished\. Next: Roles\.|Setup isn't finished\.)$/).filter({ visible: true })).toBeVisible();
   await expect(page.getByText("Setup isn't finished. Carry on where you left off.")).toHaveCount(0);
+  // Home opened from the site itself stays put, with a clear way back in.
+  await expect(page.getByRole("heading", { name: "Finish setting up New Guild" })).toBeVisible();
+  await expect(page.getByText("You're nearly there. Next: Roles.")).toBeVisible();
   await page.getByRole("link", { name: "Continue setup: Roles" }).click();
   await expect(stepHeading(page, "Who runs the guild?")).toBeVisible();
   await expect(page).toHaveURL(/step=roles/);

@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { Link, useRouterState } from "@tanstack/react-router";
+import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Today } from "./home/Today.js";
 import { LiveUpdates, UpdatedJustNow } from "./LiveUpdates.js";
 import { PAGES } from "./pages.js";
-import { SetupBanner, SetupProvider, useSetupBanner } from "./SetupBanner.js";
+import { SetupBanner, SetupProvider, useSetupBanner, useSetupNext } from "./SetupBanner.js";
 import {
   currentPath,
   fetchHome,
@@ -51,6 +51,10 @@ export const dangerClass = `${buttonBase} bg-red-600 text-white hover:bg-red-500
 /** An outlined red button that opens a confirm (Remove from guild). */
 export const dangerOutlineClass = `${buttonBase} border border-red-900 text-red-300 hover:bg-red-950`;
 
+// Whether a signed-in page has opened since the site loaded: the first one
+// (after signing in, or a link from Discord) skips an empty Home for setup.
+let pageOpened = false;
+
 export function Home() {
   return <Gate open={(person, control) => <OfficerHome person={person} busy={control.busy} onSignedOut={control.signedOut} onClosed={control.reload} />} />;
 }
@@ -94,6 +98,9 @@ export function Gate({
     );
   }, []);
   useEffect(() => load(), [load]);
+  useEffect(() => {
+    if (session.status === "open") pageOpened = true;
+  }, [session.status]);
   // Live updates closed the page because access changed while it was open (D6).
   const [accessChanged, setAccessChanged] = useState(false);
   const busy: BusyControl = { canAutoRetry: !autoRetried, retry: load };
@@ -288,6 +295,15 @@ function OfficerHome({ person, busy, onSignedOut, onClosed }: { person: Person; 
   });
   const home: ApiResult<HomeData> | { status: "loading" } = query.data ?? { status: "loading" };
   const bannerUp = useSetupBanner();
+  const next = useSetupNext();
+  const navigate = useNavigate();
+  // Arriving on Home with setup unfinished (just signed in, or from a Discord link) goes on with setup (owner, 2026-12-30).
+  const [firstPage] = useState(() => !pageOpened);
+  const toSetup = firstPage && next !== null && home.status === "ok" && !home.data.today;
+  useEffect(() => {
+    if (toSetup) void navigate({ to: PAGES.setup, search: next.guildId ? { guild: next.guildId } : {}, replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [toSetup]);
   useEffect(() => {
     // Signed out or refused since the session was read: show that page instead.
     if (home.status === "signedOut") onSignedOut();
@@ -316,6 +332,8 @@ function OfficerHome({ person, busy, onSignedOut, onClosed }: { person: Person; 
     // The banner is the one way into setup while it's up (UX).
     body = today ? (
       <Today person={person} today={today} />
+    ) : next ? (
+      toSetup ? null : <SetupStart next={next} guilds={guilds} servers={ownedServersWithoutGuild} />
     ) : (
       <>
         {guilds.length > 0 ? (
@@ -343,6 +361,32 @@ function OfficerHome({ person, busy, onSignedOut, onClosed }: { person: Person; 
     );
   }
   return <>{body}</>;
+}
+
+/** Home with setup unfinished and nothing else to show: what setup is, and the way in (owner, 2026-12-30). */
+function SetupStart({ next, guilds, servers }: { next: SetupNext; guilds: HomeGuild[]; servers: HomeData["ownedServersWithoutGuild"] }) {
+  const T = text.setupStart;
+  const guild = next.guildId ? guilds.find((g) => g.id === next.guildId) : undefined;
+  const server = guild ? guild.serverName : servers[0]?.name;
+  return (
+    <section aria-labelledby="setup-start" className="flex flex-col gap-4 rounded-xl border border-line bg-surface p-5 sm:p-6">
+      <h2 id="setup-start" className="text-xl font-semibold text-zinc-100">
+        {guild ? T.continueTitle(guild.name) : T.startTitle}
+      </h2>
+      {server && <p className="text-sm text-muted">{text.serverLabel(server)}</p>}
+      <p className="text-zinc-300">{guild ? T.continueBody(text.wizard.steps[next.next].label) : T.startBody}</p>
+      <ol className="flex flex-col gap-1 text-sm text-zinc-300">
+        {T.steps.map((step, i) => (
+          <li key={step}>{`${i + 1}. ${step}`}</li>
+        ))}
+      </ol>
+      <div>
+        <Link to={PAGES.setup} search={next.guildId ? { guild: next.guildId } : {}} className={buttonClass}>
+          {guild ? T.continueButton : T.startButton}
+        </Link>
+      </div>
+    </section>
+  );
 }
 
 /** A guild still missing a Guild Leader role or a team: Home offers Continue setup, which resumes the wizard. */

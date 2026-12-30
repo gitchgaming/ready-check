@@ -16,6 +16,11 @@ const STEP_NUMBER: Record<SetupNext["next"], number> = { guild: 1, roles: 2, tea
 const SetupContext = createContext<SetupNext | null>(null);
 export const SetupProvider = SetupContext.Provider;
 
+/** The setup step the banner points at, or null. */
+export function useSetupNext(): SetupNext | null {
+  return useContext(SetupContext);
+}
+
 /** Whether the banner is up for this guild (or for any, with no guild), so a page drops what would repeat it. */
 export function useSetupBanner(guildId?: string): boolean {
   const next = useContext(SetupContext);
