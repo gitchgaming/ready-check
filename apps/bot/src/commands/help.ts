@@ -21,7 +21,7 @@ import { frontPage } from "./site.js";
 export const HELP_TEXT = {
   // The owner's cleanup (2026-12-30). Lineups come back when the bot posts them.
   title: "### How Ready Check works",
-  nights: (where: string) => `**Raid nights:** Attendance is required for Raiders and Trials. You're marked as in unless you press **Call out** on the post in ${where}.`,
+  nights: (where: string) => `**Raid nights:** Attendance is required for Raiders and Trials. Can't make it? Press **Call out** on the post in ${where}.`,
   ahead: "**Planning ahead:** Press **Future raids** or use `/callout` to pick later nights you'll miss.",
   offNights: "**Off-night raids:** These are optional and don't count toward attendance. Press **Sign up** to join one.",
   character: "**Your character:** Use `/character` to change your name or specs.",

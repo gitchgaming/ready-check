@@ -221,7 +221,7 @@ describe("/help", () => {
     const help = reply(await cmd("help"));
     const text = payloadText(help);
     expect(text).toContain(HELP_TEXT.title);
-    expect(text).toContain(`press **Call out** on the post in <#${SCHEDULE}>`);
+    expect(text).toContain(`Press **Call out** on the post in <#${SCHEDULE}>`);
     // No Lineups line until the bot posts lineups.
     expect(text).not.toMatch(/Lineups/);
     expect(text).toContain(HELP_TEXT.site);
