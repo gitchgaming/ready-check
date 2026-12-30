@@ -84,7 +84,7 @@ describe("the schedule post's length", () => {
   });
 
   it("groups who called out by class: one line a class, A to Z, the icon once, names A to Z with their marks", () => {
-    const person = (n: number, name: string, wowClass: string, role: "TANK" | "HEALER" | "DAMAGE"): RosterPerson => ({
+    const person = (n: number, name: string, wowClass: RosterPerson["wowClass"], role: "TANK" | "HEALER" | "DAMAGE"): RosterPerson => ({
       teamMemberId: id(200 + n), discordId: String(900000000000000200 + n), type: "RAIDER", name: `${name} Stone`, wowClass, role, spec: null, offRole: null, offSpec: null,
     });
     const people = [person(1, "Zed", "WARRIOR", "TANK"), person(2, "Bree", "PRIEST", "HEALER"), person(3, "Ada", "WARRIOR", "DAMAGE"), person(4, "Cal", "DRUID", "HEALER")];
