@@ -77,7 +77,7 @@ export async function openRequest(page: Page, index = 0) {
 }
 
 /** A roster tile, by its word ("Trials"), with its count in its name ("5 Trials"). */
-export const tile = (page: Page, word: string) => page.getByRole("group", { name: "Show" }).getByRole("button", { name: new RegExp(`^\\d+ ?${word}$`) });
+export const tile = (page: Page, word: string) => page.getByRole("group", { name: "Show" }).getByRole("button", { name: new RegExp(`^\\d+ ?${word.replace(/s$/, "")}s?$`) });
 
 /** Opens the first player on the roster as shown, and gives their name. */
 export async function openPlayer(page: Page, group: "Tanks" | "Healers" | "Damage" = "Damage") {

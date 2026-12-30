@@ -717,6 +717,15 @@ Vite 8 with Tailwind 4, in the bot's own process.
   `WizardSteps.tsx`), grouped by who can see each channel from Discord's
   permissions (`channelList.ts`: join requests start with officers' own,
   the posts with everyone's; can't-post last, disabled with the reason).
+- **The Roster page** (the canvas's Roster boards, option A, role
+  columns): eight tiles (Everyone, Guild Leader, Officers, Raiders, Trials,
+  Tanks, Healers, Damage), class chips and a name search filter one list,
+  grouped Tanks, Healers, Damage, each person a card (name with rank mark,
+  "Restoration Druid · OS Damage", a Trial's review chip; review due edged
+  amber). From 1280 px (`Gate wide`) a rail holds Trial reviews (soonest
+  first, officers only) and the waiting-to-join card beside the roles in two
+  columns; below that it's one column with a sticky Tanks, Healers, Damage
+  jump bar, and each role folds.
 - **Undo only where a change is hard to put back** (UX's rule,
   2026-12-30): cancelling a night or raid, Take off and Remove as
   Freelancer. Everything else that saves at once shows "Saved ✓" beside
@@ -741,7 +750,7 @@ Vite 8 with Tailwind 4, in the bot's own process.
   role; a list that is all one rank (Home's Trials due) needn't repeat it. Leader and officer come only
   from the guild's mapped roles (core's `mappedLevels`, Guild Leader over
   Officer; `RosterEntry.lead`, `PlayerPage.lead`, `WaitingRequest.lead`),
-  replace the Raider pill, count as Raiders and have no tiles or filters.
+  replace the Raider pill, count as Raiders, and have their own Roster tiles (Guild Leader, Officers).
   Someone holding a mapped role starts as a Raider on Approve (both doors)
   and is always approved at once when they ask (read from the cache as they
   ask, none while it's cold; `byRole: true` in the audit row); asking again keeps `confirmedAsOfficerAt`.

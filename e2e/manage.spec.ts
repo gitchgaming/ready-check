@@ -8,7 +8,7 @@ test("Add player to Alt Raid as a Trial, with no Undo (UX, 2026-12-30)", async (
   await reset(request, baseURL!);
   await signInAs(page, "officer", "/roster");
   await page.getByLabel("Team").selectOption({ label: "Alt Raid (9)" });
-  await expect(tile(page, "Trials")).toHaveAccessibleName("1 Trials");
+  await expect(tile(page, "Trials")).toHaveAccessibleName("1 Trial");
   await page.getByRole("button", { name: "Add player" }).click();
   const form = page.getByRole("form", { name: "Add a player to Alt Raid" });
   const who = form.getByRole("combobox", { name: "Who" });

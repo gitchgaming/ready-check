@@ -17,7 +17,7 @@ test("the menu opens Roster on Main Raid, a team can be picked, and a reload kee
   await page.getByLabel("Team").selectOption({ label: "Alt Raid (9)" });
   await expect(page).toHaveURL(/team=/);
   await expect(tile(page, "Raiders")).toHaveAccessibleName("8 Raiders");
-  await expect(tile(page, "Trials")).toHaveAccessibleName("1 Trials");
+  await expect(tile(page, "Trials")).toHaveAccessibleName("1 Trial");
   await page.reload();
   await expect(page.getByText("Alt Raid", { exact: true }).first()).toBeVisible();
 });
@@ -87,10 +87,10 @@ test("the tiles filter the list, search narrows it, and the header says what it 
   await expect(tile(page, "Everyone")).toHaveAttribute("aria-pressed", "true");
   await tile(page, "Trials").click();
   await expect(tile(page, "Trials")).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByRole("heading", { name: "Showing Trials · 5" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Trials on Main Raid 5" })).toBeVisible();
   await tile(page, "Trials").click();
   await expect(tile(page, "Everyone")).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByRole("heading", { name: "Everyone · 39" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Everyone on Main Raid 39" })).toBeVisible();
   await page.getByLabel("Search by name").fill("zzzz");
   await expect(page.getByText("No one matches.")).toBeVisible();
   // No Manage buttons: each row is one link to the player page.
@@ -101,9 +101,9 @@ test("the tiles filter the list, search narrows it, and the header says what it 
   const classes = page.getByRole("group", { name: "Class" });
   await expect(classes.getByRole("button", { name: "All classes 39" })).toHaveAttribute("aria-pressed", "true");
   await classes.getByRole("button", { name: /^Priest \d+$/ }).click();
-  await expect(page.getByRole("heading", { name: /^Showing Priests · \d+$/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^Priests on Main Raid \d+$/ })).toBeVisible();
   await tile(page, "Healers").click();
-  await expect(page.getByRole("heading", { name: /^Showing Healers, Priests · \d+$/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^Healers, Priests on Main Raid \d+$/ })).toBeVisible();
   await classes.getByRole("button", { name: "All classes 39" }).click();
-  await expect(page.getByRole("heading", { name: /^Showing Healers · \d+$/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^Healers on Main Raid \d+$/ })).toBeVisible();
 });
