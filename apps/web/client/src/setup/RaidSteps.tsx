@@ -176,18 +176,15 @@ export function NightsStep({ data, settle, onToast }: { data: WeeklyNights; sett
           </div>
         );
       })}
-      {data.nights.length === 0 && <p className="rounded-xl border border-dashed border-line-strong p-5 text-center text-muted">{W.noNights}</p>}
-      <button
-        type="button"
-        onClick={add}
-        disabled={busy}
-        className="inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-zinc-600 font-medium text-indigo-200 hover:bg-zinc-900"
-      >
-        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-          <path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-        </svg>
-        {W.addNight}
-      </button>
+      {data.nights.length === 0 ? (
+        // The spec's empty state: one dashed box with the line and its one action.
+        <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-zinc-600 p-6 text-center">
+          <p className="text-muted">{W.noNights}</p>
+          <AddNight onClick={add} busy={busy} boxed={false} />
+        </div>
+      ) : (
+        <AddNight onClick={add} busy={busy} boxed />
+      )}
       <p className="text-sm text-muted">{C.note}</p>
     </div>
   );
@@ -289,5 +286,21 @@ function RaidRow({ raid, onTitle, onRemove }: { raid: WeeklyRaid; onTitle: (titl
       </span>
       <RemoveButton label={W.removeRaid(`${raid.name} (${raid.size})`)} onClick={onRemove} />
     </div>
+  );
+}
+
+function AddNight({ onClick, busy, boxed }: { onClick: () => void; busy: boolean; boxed: boolean }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={busy}
+      className={`inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-xl font-medium text-indigo-200 hover:bg-zinc-900 ${boxed ? "border border-dashed border-zinc-600" : "px-4"}`}
+    >
+      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+      </svg>
+      {W.addNight}
+    </button>
   );
 }

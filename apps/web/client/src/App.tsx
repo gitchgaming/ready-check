@@ -308,7 +308,7 @@ function OfficerHome({ person, busy, onSignedOut, onClosed }: { person: Person; 
     ) : (
       <>
         {guilds.length > 0 ? (
-          <p className="text-zinc-300">{text.nextPages}</p>
+          !guilds.some(setupUnfinished) && <p className="text-zinc-300">{text.nextPages}</p>
         ) : ownedServersWithoutGuild.length > 0 ? (
           <>
             <Link to={PAGES.setup} className={buttonClass}>
@@ -332,7 +332,11 @@ function OfficerHome({ person, busy, onSignedOut, onClosed }: { person: Person; 
   return <>{body}</>;
 }
 
+/** A guild still missing a Guild Leader role or a team: Home offers Continue setup, which resumes the wizard. */
+const setupUnfinished = (guild: HomeGuild) => guild.leaderRoles.length === 0 || guild.hasTeams === false;
+
 function GuildCard({ guild }: { guild: HomeGuild }) {
+  const unfinished = setupUnfinished(guild);
   return (
     <section className="flex flex-col gap-3 rounded-xl border border-line bg-surface p-4" aria-labelledby={`guild-${guild.id}`}>
       <h2 id={`guild-${guild.id}`} className="text-lg font-semibold">
@@ -354,7 +358,13 @@ function GuildCard({ guild }: { guild: HomeGuild }) {
           )}
         </p>
       )}
+      {unfinished && <p className="text-sm text-zinc-300">{text.setupUnfinished}</p>}
       <div className="flex flex-wrap gap-2">
+        {unfinished && (
+          <Link to={PAGES.setup} search={{ guild: guild.id }} className={buttonClass}>
+            {text.continueSetup}
+          </Link>
+        )}
         {guild.canViewRoster && (
           <Link to={PAGES.roster} search={{ guild: guild.id }} className={secondaryClass}>
             {text.viewRoster}

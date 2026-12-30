@@ -214,14 +214,13 @@ export function RoleChips({
     return (
       <ChoiceGroup key={level} title={leaders ? R.leaderTitle : R.officerTitle} hint={leaders ? R.leaderHint : R.officerHint}>
         <div className="flex flex-wrap gap-2">
-          {setup.roles.map((role) => {
+          {/* A bot's own role is never offered (UX); @everyone shows, not pickable, as the spec asks. */}
+          {setup.roles.filter((role) => role.reason !== "managed").map((role) => {
             const on = role.mappedAs === level;
             const elsewhere = role.mappedAs !== undefined && !on;
             const blocked = !role.mappable;
             const note = blocked
-              ? role.reason === "everyone"
-                ? R.everyone
-                : R.managed
+              ? R.everyone
               : `${R.people(role.holders)}${role.youHold ? R.you : ""}${elsewhere ? (leaders ? R.nowOfficer : R.nowLeader) : ""}`;
             return (
               <button
@@ -230,13 +229,16 @@ export function RoleChips({
                 aria-pressed={on}
                 disabled={blocked || !canChange}
                 onClick={() => void toggle(level, role)}
-                className={`inline-flex min-h-11 items-center gap-2 rounded-full px-3.5 text-sm ${
+                className={`inline-flex min-h-11 max-w-full flex-wrap items-center gap-x-2 gap-y-0.5 rounded-[22px] px-3.5 py-2 text-left text-sm ${
                   on ? "border-[1.5px] border-indigo-400 bg-indigo-900 text-zinc-100" : blocked ? "border border-line-strong text-zinc-500" : "border border-line-strong bg-surface text-zinc-100"
                 } ${blocked ? "cursor-not-allowed" : canChange ? "cursor-pointer" : "cursor-default"}`}
               >
-                {on && <Check />}
-                <RoleDot color={role.color} />
-                <span className="font-medium">{role.name}</span>
+                {/* The name stays on one line; on a phone the note wraps under it. */}
+                <span className="inline-flex items-center gap-2 whitespace-nowrap">
+                  {on && <Check />}
+                  <RoleDot color={role.color} />
+                  <span className="font-medium">{role.name}</span>
+                </span>
                 <span className={on ? "text-indigo-200" : "text-muted"}>{note}</span>
               </button>
             );
@@ -351,7 +353,8 @@ const needs = (channel: SetupChannel) => channel.missing.map((p) => S.permission
 /** Step 4: the officer channel as option cards, and the Auto-approve switch. Both save at once. */
 export function JoinCards({ setup, settle, onToast, undoWith }: { setup: GuildSetup; settle: Settle; onToast: ToastFn; undoWith: UndoWith }) {
   const J = W.joinStep;
-  const channels = setup.channels ?? (setup.settings.channel ? [setup.settings.channel] : []);
+  const [firstPick] = useState(() => setup.settings.channel?.id);
+  const channels = savedFirst(setup.channels ?? (setup.settings.channel ? [setup.settings.channel] : []), firstPick);
   const can = setup.can.editSettings;
   const [busy, setBusy] = useState(false);
   const save = async (body: { alertsChannelId?: string | null; autoApprove?: boolean }, done: string, undoBody: typeof body) => {
@@ -425,7 +428,9 @@ export function PostCards({ setup, settle, onToast }: { setup: GuildSetup; settl
   const nameOf = (id: string | null) => (id ? (channels.find((c) => c.id === id)?.name ?? null) : null);
   const saveSchedule = async (teamId: string, team: string, channelId: string) => {
     onToast(undefined);
-    if (await settle(await schedulePostCall(teamId, channelId))) onToast({ message: W.posts.savedSchedule(team, nameOf(channelId)) });
+    const joinName = posts.teams.length === 1 ? posts.join.channel?.name : undefined;
+    const name = nameOf(channelId);
+    if (await settle(await schedulePostCall(teamId, channelId))) onToast({ message: joinName && name ? W.posts.savedBoth(name, joinName) : W.posts.savedSchedule(team, name) });
   };
   const saveJoin = async (channelId: string | null, words: string, done: string) => {
     onToast(undefined);
@@ -436,8 +441,11 @@ export function PostCards({ setup, settle, onToast }: { setup: GuildSetup; settl
   };
   const noteFor = (c: SetupChannel, join: boolean) =>
     c.name === null ? W.posts.gone : c.missing.length ? W.joinStep.cantPost(needs(c)) : c.everyoneCanView ? P.everyoneSees : join ? W.posts.visitorsCantSee : P.raidersCantSee;
-  const cards = (current: SetupChannel | null, join: boolean, onPick: (c: SetupChannel) => void) =>
-    channels.map((c) => (
+  // Each list is sorted once, when the step opens: the saved pick first, then the server's order.
+  // A tap never moves a channel, so the list doesn't jump under a finger (UX).
+  const [firstPicks] = useState(() => ({ join: posts.join.channel?.id, teams: new Map(posts.teams.map((t) => [t.id, t.channel?.id])) }));
+  const cards = (current: SetupChannel | null, join: boolean, onPick: (c: SetupChannel) => void, firstId?: string) =>
+    savedFirst(channels, firstId).map((c) => (
       <ChannelCard
         key={c.id}
         channel={c}
@@ -454,11 +462,16 @@ export function PostCards({ setup, settle, onToast }: { setup: GuildSetup; settl
       {!can && <p className="text-muted">{W.posts.onlyOfficers}</p>}
       {posts.teams.map((team) => (
         <ChoiceGroup key={team.id} title={one ? P.scheduleTitle : P.scheduleTitleFor(team.name)} hint={P.scheduleHint}>
-          {cards(team.channel, false, (c) => void saveSchedule(team.id, team.name, c.id))}
+          {cards(team.channel, false, (c) => void saveSchedule(team.id, team.name, c.id), firstPicks.teams.get(team.id))}
         </ChoiceGroup>
       ))}
       <ChoiceGroup title={P.joinTitle} hint={P.joinHint}>
-        {cards(posts.join.channel, true, (c) => void saveJoin(c.id, posts.join.message ?? "", W.posts.savedJoin(c.name)))}
+        {cards(
+          posts.join.channel,
+          true,
+          (c) => void saveJoin(c.id, posts.join.message ?? "", one && posts.teams[0]!.channel?.name ? W.posts.savedBoth(posts.teams[0]!.channel.name, c.name ?? "") : W.posts.savedJoin(c.name)),
+          firstPicks.join,
+        )}
       </ChoiceGroup>
       <label className={labelClass}>
         {P.message}
@@ -505,4 +518,10 @@ export function PostCards({ setup, settle, onToast }: { setup: GuildSetup; settl
       </div>
     </div>
   );
+}
+
+/** The saved pick first, then the rest in the server's order. */
+function savedFirst(channels: SetupChannel[], firstId: string | undefined): SetupChannel[] {
+  const first = channels.find((c) => c.id === firstId);
+  return first ? [first, ...channels.filter((c) => c !== first)] : channels;
 }

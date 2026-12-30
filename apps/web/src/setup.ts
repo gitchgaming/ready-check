@@ -1,3 +1,4 @@
+import { featureOn } from "@ready-check/core/features.js";
 import type { Context, Hono } from "hono";
 import { z } from "zod";
 import { AccessDenied, checkAccess, guildStanding, type Target } from "@ready-check/core/accessControl.js";
@@ -171,8 +172,10 @@ export function setupRoutes(app: Hono, endSessions: EndSessions = endSessionsIfR
           teams: (
             await prisma.team.findMany({
               where: { guildId: guild.id, removedAt: null },
-              orderBy: { nameKey: "asc" },
+              orderBy: featureOn("multipleTeams") ? { nameKey: "asc" } : [{ createdAt: "asc" }, { id: "asc" }],
               select: { id: true, name: true, channelId: true, messageId: true, postedAt: true },
+              // With several teams off, only the guild's first team shows.
+              ...(featureOn("multipleTeams") ? {} : { take: 1 }),
             })
           ).map((t) => ({ id: t.id, name: t.name, channel: chosenChannel(channels, t.channelId), posted: t.messageId !== null, postedAt: t.postedAt?.toISOString() ?? null })),
         },

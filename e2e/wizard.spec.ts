@@ -51,7 +51,7 @@ test("an officer goes through the wizard and adds a raid night with two raids", 
   // Done: everything, with Edit.
   await expect(page.getByRole("heading", { name: /is ready$/ })).toBeVisible();
   await expect(page.getByText("Wednesdays, 8:00 PM–12:00 AM CT", { exact: true })).toBeVisible();
-  await expect(page.getByText("2 a week", { exact: true })).toBeVisible();
+  await expect(page.getByRole("main").getByText("2 raids a week", { exact: true })).toBeVisible();
   if (process.env.WIZARD_SHOTS) await page.screenshot({ path: `/tmp/wizard-done-${test.info().project.name}.png`, fullPage: true });
   await page.getByRole("button", { name: "Edit: Raid nights" }).click();
   await expect(page.getByText("Step 6 of 8 · Optional")).toBeVisible();

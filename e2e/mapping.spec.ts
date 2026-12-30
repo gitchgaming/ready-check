@@ -72,13 +72,9 @@ test("removing the leader's own role, once confirmed, ends their access", async 
   await expect(page.getByRole("heading", { level: 1, name: "Who runs the guild?" })).toHaveCount(0);
 });
 
-test("@everyone and the bot's role show but can't be picked", async ({ page }) => {
-  for (const [name, reason] of [
-    [ROLE_NAME.bot, "a bot's own role"],
-    [ROLE_NAME.everyone, "everyone has it"],
-  ] as const) {
-    const c = chip(officers(page), name);
-    await expect(c).toBeDisabled();
-    await expect(c).toContainText(reason);
-  }
-});
+test("@everyone shows but can't be picked, and a bot's own role isn't offered", async ({ page }) => {
+  const c = chip(officers(page), ROLE_NAME.everyone);
+  await expect(c).toBeDisabled();
+  await expect(c).toContainText("everyone has it");
+  await expect(chip(officers(page), ROLE_NAME.bot)).toHaveCount(0);
+});;

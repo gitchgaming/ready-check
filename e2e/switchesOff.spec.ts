@@ -29,8 +29,9 @@ test("Approve offers Raider and Trial only, and approving as a Trial works", asy
   await expect(place.getByRole("radio")).toHaveCount(2);
   await expect(place.getByRole("radio", { name: "Freelancer" })).toHaveCount(0);
   await place.getByRole("radio", { name: "Trial" }).check();
-  await card.getByRole("radio", { name: "Pick now" }).check();
-  await card.getByRole("group", { name: "Teams" }).getByRole("radio", { name: "Main Raid" }).check();
+  // With several teams off, only the guild's first team shows, so there's no team to choose.
+  await expect(card.getByRole("radio", { name: "Pick now" })).toHaveCount(0);
+  await expect(card.getByRole("group", { name: "Teams" })).toHaveCount(0);
   await card.getByRole("group", { name: /^Approve / }).getByRole("button", { name: /^Approve / }).click();
   await expect(page.getByText(/approved/i).first()).toBeVisible();
 });

@@ -1,3 +1,4 @@
+import { featureOn } from "@ready-check/core/features.js";
 import type { Context, Hono } from "hono";
 import { z } from "zod";
 import { prisma } from "@ready-check/core/db.js";
@@ -99,7 +100,9 @@ export function rosterRoutes(app: Hono): void {
     async (c) => {
       const { directory } = siteContext(c);
       const guild = await prisma.guild.findUniqueOrThrow({ where: { id: idParam(c, "guildId") }, select: { id: true, name: true } });
-      const body: TeamsResponse = { guild, teams: await listTeams(directory, actorFor(signedIn(c)), guild.id) };
+      const all = await listTeams(directory, actorFor(signedIn(c)), guild.id);
+      // With several teams off, only the guild's first team shows (listTeams is oldest first).
+      const body: TeamsResponse = { guild, teams: featureOn("multipleTeams") ? all : all.slice(0, 1) };
       return c.json(body);
     },
     { target: (c) => ({ guildId: idParam(c, "guildId") }) },

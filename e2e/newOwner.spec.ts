@@ -31,9 +31,12 @@ test("a new owner goes from Home through the wizard, and comes back to where the
   // Save and exit, then back in from Home: setup carries on at Roles.
   await page.getByRole("link", { name: "Save and exit" }).click();
   await expect(page).toHaveURL(/\/$/);
-  await page.goto("/setup");
+  await expect(page.getByText("Setup isn't finished. Carry on where you left off.")).toBeVisible();
+  await page.getByRole("link", { name: "Continue setup" }).click();
   await expect(stepHeading(page, "Who runs the guild?")).toBeVisible();
   await expect(page).toHaveURL(/step=roles/);
+  await page.goto("/setup");
+  await expect(stepHeading(page, "Who runs the guild?")).toBeVisible();
 });
 
 test("Settings is the summary, and each Edit opens that one step and returns", async ({ page, request, baseURL }) => {

@@ -23,6 +23,8 @@ export const text = {
   switchAccount: "To use a different account, sign out of Discord in this browser first.",
   // The officer home page (D4).
   nextPages: "Raider and officer pages come next.",
+  setupUnfinished: "Setup isn't finished. Carry on where you left off.",
+  continueSetup: "Continue setup",
   ownerNext: "Next: set up your guild here.",
   noGuild: "No guild set up yet.",
   serverLabel: (name: string) => `Server: ${name}`,
@@ -430,7 +432,6 @@ export const text = {
       nowOfficer: " · an Officer role now",
       nowLeader: " · a Guild Leader role now",
       everyone: "everyone has it",
-      managed: "a bot's own role",
       big: (name: string, n: number, leaders: boolean) => `${name} has ${n} people. All of them will become ${leaders ? "guild leaders" : "officers"}. Is that what you meant?`,
       readsOnly: "Ready Check only reads these roles. It never gives or takes them in Discord.",
       onlyLeaderOfficers: "Only a guild leader can map officer roles. Map a Guild Leader role, and its holders can map them.",
@@ -476,7 +477,7 @@ export const text = {
       starts: (zone: string) => `Starts (${zone})`,
       length: "Length",
       note: "Length is how long the night lasts, shared by every raid on it, so raiders see when it ends too. Ready Check makes each night 4 weeks ahead and posts the schedule. Raiders see every time in their own timezone.",
-      dayKept: "A night with raids keeps its day. To move it, remove it and add it again.",
+      dayKept: "This night has raids, so its day can't change here. To move it, remove it and add it again.",
       saved: (night: string) => `Saved: ${night}.`,
     },
     raidCards: {
@@ -486,7 +487,7 @@ export const text = {
       posts: "Discord posts",
       postsValue: (schedule: string | null, join: string | null) =>
         schedule || join ? [schedule ? `Schedule in #${schedule}` : null, join ? `join post in #${join}` : null].filter(Boolean).join(", ").replace(/^j/, "J") : "Not chosen",
-      raidsValue: (n: number) => `${n} a week`,
+      raidsValue: (n: number) => (n === 1 ? "1 raid a week" : `${n} raids a week`),
       nextJoin: "Raiders ask to join with the button in your join post. Settings shows its channel and can post it again.",
       nextWeekly: "Add or change raid nights, their times and lengths, and raids any time on the Schedule page's Weekly tab.",
     },
@@ -591,6 +592,7 @@ export const text = {
       save: "Save message",
       saving: "Saving…",
       savedSchedule: (team: string, channel: string | null) => (channel ? `${team}'s schedule post goes to #${channel}.` : `${team}'s schedule post is no longer posted.`),
+      savedBoth: (schedule: string, join: string) => `The schedule post goes to #${schedule}, and the Ask to join post to #${join}.`,
       savedJoin: (channel: string | null) => (channel ? `The Ask to join post goes to #${channel}.` : "The Ask to join post is no longer posted."),
       savedMessage: "Message saved.",
       badMessage: "A message is up to 1,000 characters, with no hidden characters.",

@@ -41,8 +41,11 @@ export function Wizard({ person, control }: { person: Person; control: GateContr
   const { setup, server, guildChoice, setServerId, setGuildId } = useSetupChoice(search.guild);
   const guildId = guildChoice?.id;
   const guild = useQuery({ queryKey: ["guild", guildId], queryFn: () => getGuild(guildId!), enabled: guildId !== undefined });
-  const teams = useQuery({ queryKey: ["guild", guildId, "teams"], queryFn: () => getTeams(guildId!), enabled: guildId !== undefined });
   const data: GuildSetup | undefined = guild.data?.status === "ok" ? guild.data.data : undefined;
+  // An owner who holds no mapped role can create the guild and map Guild Leader roles, nothing more:
+  // the steps after Roles say so and wait, rather than showing nothing (QA, UX). Teams aren't asked for then (they'd be refused).
+  const officerTools = !!data?.can.manageTeams;
+  const teams = useQuery({ queryKey: ["guild", guildId, "teams"], queryFn: () => getTeams(guildId!), enabled: guildId !== undefined && officerTools });
   const teamList = teams.data?.status === "ok" ? teams.data.data.teams : [];
   const team = pickTeam(teamList, search.team);
   const nights = useQuery({ queryKey: ["guild", guildId, "nights", team?.id], queryFn: () => getNights(team!.id), enabled: team !== undefined });
@@ -62,12 +65,9 @@ export function Wizard({ person, control }: { person: Person; control: GateContr
     raids: raidCount > 0,
     done: false,
   };
-  // An owner who holds no mapped role can create the guild and map Guild Leader roles, nothing more:
-  // the steps after Roles say so and wait, rather than showing nothing (QA, UX).
-  const officerTools = !!data?.can.manageTeams;
   // Without a step in the link (Home, the menu, a new owner), carry on where setup stopped:
   // the first required step not done yet, or the summary once they all are.
-  const loaded = setup.data !== undefined && (guildId === undefined || (guild.data !== undefined && teams.data !== undefined));
+  const loaded = setup.data !== undefined && (guildId === undefined || (guild.data !== undefined && (!officerTools || teams.data !== undefined)));
   const resume: WizardStep | undefined = !loaded ? undefined : guildId === undefined || !data ? "guild" : (REQUIRED.find((s) => !done[s]) ?? "done");
   // Then the step goes in the link, so a save on that step never moves the page on by itself.
   useEffect(() => {
@@ -111,7 +111,7 @@ export function Wizard({ person, control }: { person: Person; control: GateContr
     joins: data?.settings.channel?.name ? `#${data.settings.channel.name}${data.settings.autoApprove ? " · auto-approve" : ""}` : "",
     posts: data ? [...data.posts.teams.map((t) => t.channel?.name), data.posts.join.channel?.name].filter(Boolean).map((n) => `#${n}`).join(", ") : "",
     nights: weekly?.nights.length ? W.sub.nights(weekly.nights.length) : "",
-    raids: raidCount ? W.raidCount(raidCount) : "",
+    raids: raidCount ? W.sub.raids(raidCount) : "",
     done: W.sub.done,
   };
   const S = W.steps;
