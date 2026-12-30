@@ -120,6 +120,24 @@ describe("Call out and I'm in on the post", () => {
     expect(buttonId(reply(out), "Ask to join")).toMatch(/^rc-join:start:/);
   });
 
+  it("the post's + Sign up signs them up once; a second press says they already are, with Cancel sign-up", async () => {
+    const { night } = await addRaid(directory, { kind: "person", person: await prisma.person.findFirstOrThrow({ where: { discordId: OFFICER } }) }, {
+      teamId: team.id,
+      kind: "OFF_NIGHT",
+      date: DateTime.fromJSDate(NOW, { zone: "America/Chicago" }).plus({ days: 2 }).toISODate(),
+      hour: 19,
+      minute: 0,
+      instance: "BARROW",
+    });
+    const first = await press(`rc-att:signup:${night.id}`);
+    expect(said(reply(first))).not.toMatch(/^You're already signed up/);
+    expect(await prisma.signUp.count({ where: { raidNightId: night.id, endedAt: null } })).toBe(1);
+    const again = await press(`rc-att:signup:${night.id}`);
+    expect(said(reply(again))).toMatch(/^You're already signed up for/);
+    expect(buttonLabels(reply(again)).map((b) => b.label)).toEqual([CALLOUT_TEXT.cancelSignUp]);
+    expect(await prisma.signUp.count({ where: { raidNightId: night.id, endedAt: null } })).toBe(1);
+  });
+
   it("refuses someone not on the team, with its own Ask to join button, naming neither button (owner, 2026-12-30)", async () => {
     const [tonight] = await nights();
     for (const pressed of ["out", "in"]) {

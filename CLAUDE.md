@@ -539,9 +539,10 @@ Vite 8 with Tailwind 4, in the bot's own process.
   `drawSchedulePost`, Components V2). Next Up's night has "N of M in", a
   bar, the roles and who called out (first names, `CALLED_OUT_SHOWN`), with
   Call out or I'm in for each raider's own answer; Coming Up lists up to
-  `POST_RAID_NIGHTS_MAX` raid nights and `POST_OFF_NIGHTS_MAX` off-night
-  raids as text only (owner, 2026-12-30: each person's buttons are in My
-  attendance), then the My attendance button, How it works and Open the site. An
+  `POST_RAID_NIGHTS_MAX` raid nights as text only (owner, 2026-12-30: each
+  person's buttons are in My attendance) and `POST_OFF_NIGHTS_MAX` off-night
+  raids, each with + Sign up (owner, 2026-12-30), Called out one line per
+  class, then the My attendance button, How it works and Open the site. An
   edit that fails deletes the message and forgets it, so the sweep posts
   it again. One per team
   (`Team.channelId`, `messageId`), posted where officers chose (Discord

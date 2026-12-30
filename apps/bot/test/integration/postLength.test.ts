@@ -19,6 +19,20 @@ async function loadLongEmojis(names: string[]) {
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const TWELVE = Array.from({ length: 12 }, (_, i) => ({ instance: i % 3 === 0 ? "ONY" : i % 3 === 1 ? "HYJAL" : "BARROW", size: [40, 20, 10][i % 3]!, title: `Group ${String(i + 1).padStart(2, "0")} ${"x".repeat(31)}`, cancelled: false }));
 
+/** Every component in a payload, nested ones included (Discord counts them all, up to 40). */
+function componentCount(payload: unknown): number {
+  let n = 0;
+  const walk = (v: unknown, inComponents: boolean) => {
+    if (Array.isArray(v)) return v.forEach((x) => walk(x, inComponents));
+    if (!v || typeof v !== "object") return;
+    const o = (typeof (v as { toJSON?: () => unknown }).toJSON === "function" ? (v as { toJSON: () => unknown }).toJSON() : v) as Record<string, unknown>;
+    if (inComponents && typeof o.type === "number") n++;
+    for (const [k, x] of Object.entries(o)) walk(x, inComponents || k === "components" || k === "accessory");
+  };
+  walk(payload, false);
+  return n;
+}
+
 describe("the schedule post's length", () => {
   beforeAll(() => loadLongEmojis(readdirSync(EMOJI_DIR).filter((f) => f.endsWith(".png")).map((f) => f.replace(/\.png$/, ""))));
   afterAll(() => loadLongEmojis([]));
@@ -71,6 +85,11 @@ describe("the schedule post's length", () => {
     const biggest = drawSchedulePost(state, people, new Date(), "https://example.test/");
     expect(postTextLength(biggest)).toBeLessThanOrEqual(POST_TEXT_MAX);
     expect(payloadText(biggest)).toContain("**0 of 40 in** · 40 called out");
+    // Each off-night raid keeps its + Sign up (owner, 2026-12-30), within Discord's 40 components.
+    const json = JSON.stringify(biggest);
+    expect(json.match(/rc-att:signup:/g)).toHaveLength(2);
+    expect(componentCount(biggest)).toBeGreaterThan(20);
+    expect(componentCount(biggest)).toBeLessThanOrEqual(40);
     // A busy night without titles keeps every icon and all 25 names, the swords included.
     const untitled = (n: (typeof state.raidNights)[number]) => ({ ...n, raids: n.raids.map((r) => ({ ...r, title: null })) });
     const usual = { ...state, next: untitled(state.next!), raidNights: state.raidNights.map(untitled), offNights: state.offNights.map(untitled) };

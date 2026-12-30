@@ -99,6 +99,7 @@ describe("the schedule post", () => {
     expect(ids.some((i) => i.endsWith(wed))).toBe(false);
     expect(ids).toEqual(expect.arrayContaining([`rc-att:my:${team.id}`]));
     expect(ids.filter((i) => i.startsWith("rc-att:out:") || i.startsWith("rc-att:in:"))).toHaveLength(2);
+    expect(ids.filter((i) => i.startsWith("rc-att:signup:"))).toHaveLength(0);
     expect(drawn).toContain("**Your nights, with your status**");
     expect(drawn).toContain("-# Everyone on Main Raid is in unless they call out. Times show in your own timezone.");
     const saved = await prisma.team.findUniqueOrThrow({ where: { id: team.id } });

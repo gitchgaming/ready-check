@@ -274,7 +274,11 @@ function drawFitted(s: SchedulePostState, people: RosterPerson[], now: Date, sit
   }
   if (s.offNights.length) {
     box.addSeparatorComponents(line()).addTextDisplayComponents(text(POST_TEXT.offNights));
-    for (const night of s.offNights.slice(0, fit.offNights)) box.addTextDisplayComponents(text(nightLines(night, s.timezone, fit.comingTitles)));
+    // Off-night raids keep + Sign up on the post (owner, 2026-12-30); Coming up's raid nights don't.
+    for (const night of s.offNights.slice(0, fit.offNights)) {
+      if (night.cancelled || !nightExpectsPeople(night)) box.addTextDisplayComponents(text(nightLines(night, s.timezone, fit.comingTitles)));
+      else box.addSectionComponents(new SectionBuilder().addTextDisplayComponents(text(nightLines(night, s.timezone, fit.comingTitles))).setButtonAccessory(button(POST_IDS.signUp(night.id), POST_TEXT.signUp, icons.signUp())));
+    }
   }
   box
     .addSeparatorComponents(line())
