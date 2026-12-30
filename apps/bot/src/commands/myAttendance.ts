@@ -10,7 +10,6 @@ import {
   StringSelectMenuBuilder,
   TextDisplayBuilder,
 } from "discord.js";
-import { featureOn } from "@ready-check/core/features.js";
 import type { MyNight, MyTeam } from "@ready-check/core/callOuts.js";
 import { raidTime } from "@ready-check/core/time.js";
 import { escapeName } from "../lib/escape.js";
@@ -90,7 +89,7 @@ const line = () => new SeparatorBuilder().setDivider(true).setSpacing(SeparatorS
 const btn = (id: string, label: string, style = ButtonStyle.Secondary) => new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style);
 
 /** The private message. `said` is the line on top after a press; `fp` names the dropdown's list. */
-export function drawMyAttendance(teams: MyTeam[], scope: string, said: string | undefined, fp: (ids: string[]) => string) {
+export function drawMyAttendance(teams: MyTeam[], scope: string, said: string | undefined, fp: (ids: string[]) => string, raiders = false) {
   const { raid, off, later } = myNights(teams);
   const several = teams.length > 1;
   const box = new ContainerBuilder().setAccentColor(0x5865f2);
@@ -138,7 +137,7 @@ export function drawMyAttendance(teams: MyTeam[], scope: string, said: string | 
   box.addSeparatorComponents(line()).addTextDisplayComponents(text(MY_TEXT.footer));
   const foot = new ActionRowBuilder<ButtonBuilder>().addComponents(btn(POST_IDS.help, MY_TEXT.howItWorks));
   const site = frontPage();
-  if (site && featureOn("raidersOnSite")) foot.addComponents(new ButtonBuilder().setURL(site).setLabel(MY_TEXT.openSite).setStyle(ButtonStyle.Link));
+  if (site && raiders) foot.addComponents(new ButtonBuilder().setURL(site).setLabel(MY_TEXT.openSite).setStyle(ButtonStyle.Link));
   box.addActionRowComponents(foot);
   return { components: [box], flags: MessageFlags.IsComponentsV2 as const };
 }

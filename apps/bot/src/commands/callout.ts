@@ -15,7 +15,7 @@ import {
   type StringSelectMenuInteraction,
 } from "discord.js";
 import { prisma } from "@ready-check/core/db.js";
-import { AccessDenied, type Actor } from "@ready-check/core/accessControl.js";
+import { AccessDenied, raidersOnSiteInServer, type Actor } from "@ready-check/core/accessControl.js";
 import { attendanceRefusal, myAttendance, setAttendance, setSignUp, type MyNight, type MyTeam } from "@ready-check/core/callOuts.js";
 import { raidNames } from "@ready-check/core/raidInstances.js";
 import { raidTime, zoneGenericName } from "@ready-check/core/time.js";
@@ -178,7 +178,7 @@ async function notOnTeamMine(serverId: string | null, scope: string): Promise<Sa
 async function myReply(interaction: Interaction, scope: string, said?: string) {
   const teams = await teamsFor(interaction, scope);
   if (teams.length === 0) return notOnTeamMine(interaction.guildId, scope);
-  return drawMyAttendance(teams, scope, said, fingerprint);
+  return drawMyAttendance(teams, scope, said, fingerprint, await raidersOnSiteInServer(interaction.guildId));
 }
 
 /** An update of the My attendance message must stay V2, even when it's now only words. */

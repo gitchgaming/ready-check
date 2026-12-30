@@ -3,6 +3,7 @@
 // calling someone out or back in, even once the night has started.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@ready-check/core/db.js";
+import { setFeatures } from "@ready-check/core/features.js";
 import { AccessDenied, type Actor } from "@ready-check/core/accessControl.js";
 import { addWeeklyNight, addWeeklyRaid, cancelNight } from "@ready-check/core/raidNights.js";
 import { attendanceRefusal, setAttendance, setAttendanceFor } from "@ready-check/core/callOuts.js";
@@ -41,11 +42,13 @@ async function placed(person: Person, type: "RAIDER" | "TRIAL", char: Parameters
 }
 
 beforeEach(async () => {
+  // Raiders see nights only where the site lets them in, and their guild does.
+  setFeatures({ raidersOnSite: true });
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
   await resetForever();
   officer = await makePerson({ discordId: "920000000000000010", displayName: "officer" });
-  guild = await makeGuild({ serverId: SERVER, name: "Ascend", timezone: "America/Chicago" });
+  guild = await makeGuild({ serverId: SERVER, name: "Ascend", timezone: "America/Chicago", raidersSignIn: true });
   await makeGuildRole(guild, officer, { roleId: "502", level: "OFFICER" });
   team = await makeForeverTeam(guild);
   directory = new FakeDirectory().join(SERVER, officer.discordId, ["502"]);
@@ -59,7 +62,10 @@ beforeEach(async () => {
   await addWeeklyRaid(directory, as(officer), { teamNightId: weekly.id, instance: "ONY", size: 40 });
   monday = await prisma.raidNight.findFirstOrThrow({ where: { teamId: team.id }, orderBy: { startsAt: "asc" } });
 });
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  setFeatures();
+});
 
 describe("a night's roster", () => {
   it("lists who's in with their main's name, class and role, and who called out", async () => {

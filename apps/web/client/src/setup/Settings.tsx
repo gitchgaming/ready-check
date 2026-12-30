@@ -1,12 +1,13 @@
 import { useId, useState } from "react";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { InlineProblem, SavedFlash } from "../components/Saved.js";
 import { Gate, secondaryClass, type GateControl } from "../App.js";
 import { UpdatedJustNow } from "../LiveUpdates.js";
 import { useSetupBanner } from "../SetupBanner.js";
 import { PAGES } from "../pages.js";
 import type { WizardStep } from "../router.js";
-import { sendApi, type GuildSetup, type SetupChannel } from "../session.js";
+import { sendApi, siteFeatures, type GuildSetup, type SetupChannel } from "../session.js";
 import { text } from "../text.js";
 import { getTeams } from "../roster/api.js";
 import { getGuild, getNights } from "./api.js";
@@ -89,6 +90,7 @@ function Settings({ control }: { control: GateControl }) {
       <div className="flex flex-col gap-5">
         <Summary data={data} teams={teamList} weekly={weekly} zone={zoneShort(zone)} onEdit={edit} settings />
         <PostsCard data={data} onEdit={(step) => edit(step)} />
+        {siteFeatures().raidersOnSite && <RaidersCard data={data} />}
       </div>
     </>
   );
@@ -154,6 +156,67 @@ function PostsCard({ data, onEdit }: { data: GuildSetup; onEdit: (step: "posts" 
           </li>
         ))}
       </ul>
+    </section>
+  );
+}
+
+/**
+ * Raiders on the website (UX's board "Settings: Raiders on the website"): one
+ * switch that saves at once, "Saved ✓" and no Undo. Shown only where the
+ * deployment lets raiders on the site at all; read-only for whoever can't
+ * change it (guild.raiderSignIn).
+ */
+function RaidersCard({ data }: { data: GuildSetup }) {
+  const R = S.raiders;
+  const id = useId();
+  const client = useQueryClient();
+  const [on, setOn] = useState(data.settings.raidersSignIn);
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState<{ words: string }>();
+  const [problem, setProblem] = useState<string>();
+  const shown = busy ? on : data.settings.raidersSignIn;
+  const can = data.can.raiderSignIn;
+  const flip = async () => {
+    const next = !shown;
+    setOn(next);
+    setBusy(true);
+    setProblem(undefined);
+    const sent = await sendApi("PUT", `/api/guilds/${encodeURIComponent(data.guild.id)}/raider-sign-in`, { on: next });
+    await client.invalidateQueries({ queryKey: ["guild", data.guild.id] });
+    setBusy(false);
+    if (sent.status === "ok") setSaved({ words: next ? R.savedOn : R.savedOff });
+    else setProblem(R.failed);
+  };
+  return (
+    <section className="flex items-start gap-4 rounded-[14px] border border-line bg-surface px-4 py-3.5" aria-labelledby={`${id}-h`}>
+      <div className="flex grow flex-col gap-0.5">
+        <h3 id={`${id}-h`} className="flex items-baseline justify-between gap-3 text-[15px] font-semibold">
+          {R.title}
+          <SavedFlash when={saved} />
+        </h3>
+        <p id={`${id}-d`} className="text-[13px] text-muted">
+          {shown ? R.on : R.off}
+        </p>
+        {!can && <p className="text-[13px] text-muted">{R.readOnly}</p>}
+        <p className="sr-only" role="status">
+          {saved?.words}
+        </p>
+        <InlineProblem words={problem} />
+      </div>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={shown}
+        aria-label={R.toggle}
+        aria-describedby={`${id}-d`}
+        disabled={!can || busy}
+        onClick={() => void flip()}
+        className="grid h-11 w-13 shrink-0 cursor-pointer items-center disabled:cursor-not-allowed disabled:opacity-60"
+      >
+        <span className={`flex h-7.5 w-13 items-center rounded-full p-[3px] ${shown ? "justify-end bg-indigo-600" : "justify-start bg-zinc-600"}`}>
+          <span className="h-6 w-6 rounded-full bg-zinc-50" />
+        </span>
+      </button>
     </section>
   );
 }

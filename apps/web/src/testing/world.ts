@@ -65,6 +65,12 @@ export const extraRaiderIds = Array.from({ length: MANY_HOLDERS - 4 }, (_, i) =>
 /** E5: the seeded pool's Discord ids, one per plan key (seed:01 is 920000000000000001). */
 export const seedDiscordId = (key: string) => `92${"0".repeat(14)}${key.slice(-2)}`;
 
+/** A seeded Raider on Main Raid who is still in the server: who signs in as a raider once the guild lets raiders on the site. */
+export const MEMBER = (() => {
+  const p = SEED_PLAN.find((s) => s.status === "APPROVED" && !s.leftDiscord && s.places.some((pl) => pl.team === "Main Raid" && pl.type === "RAIDER" && !pl.ended))!;
+  return { discordId: seedDiscordId(p.key), name: p.displayName, character: p.characters[p.places[0]!.main]! };
+})();
+
 function freshWorld(): FakeSiteDirectory {
   const d = new FakeSiteDirectory()
     .nameServer(SERVER.main, SERVER_NAME.main)

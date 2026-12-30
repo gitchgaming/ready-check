@@ -89,7 +89,7 @@ describe("GET /api/session", () => {
 
   it.each(["officer", "leader", "owner"] as const)("is open for the %s", async (who) => {
     const { body } = await get(site(), "/api/session", await cookieFor(people[who]));
-    expect(body).toEqual({ signedIn: true, person: { id: people[who].id, displayName: people[who].displayName }, access: "open", features: { freelancers: true, multipleGuilds: true, multipleTeams: true, alts: true, raidersOnSite: false }, pages: expect.any(Array), waiting: expect.any(Number), pill: expect.any(String), setup: SETUP[who] });
+    expect(body).toEqual({ signedIn: true, person: { id: people[who].id, displayName: people[who].displayName }, me: { id: people[who].id, displayName: people[who].displayName }, viewing: null, canViewAs: false, access: "open", features: { freelancers: true, multipleGuilds: true, multipleTeams: true, alts: true, raidersOnSite: false }, pages: expect.any(Array), waiting: expect.any(Number), pill: expect.any(String), setup: SETUP[who] });
   });
 
   // The setup banner: the first guild whose required setup isn't saved, at a step this person may do.

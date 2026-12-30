@@ -16,13 +16,17 @@ export const siteFeatures = (): Features => shown;
 export type SetupStep = "guild" | "roles" | "team" | "joins" | "posts" | "nights" | "raids";
 export type SetupNext = { guildId: string | null; next: SetupStep };
 
+/** View as (staging only): who a guild leader is seeing the site as, for the amber bar. */
+export type Viewing = { personId: string; name: string; wowClass: string | null; rank: "OFFICER" | "RAIDER" | "TRIAL" | "FREELANCER" | "PENDING" | "VISITOR"; team: string | null; guildName: string };
+export type ViewAsState = { viewing: Viewing | null; canViewAs: boolean; me: Person };
+
 export type SessionState =
   | { status: "loading" }
   | { status: "signedOut"; ended: boolean }
   | { status: "unreachable" }
   | { status: "busy"; retryAfter: number }
-  | { status: "open"; person: Person; pages: MenuPage[]; waiting: number; pill: string | null; setup: SetupNext | null }
-  | { status: "closed"; person: Person; reason: ClosedReason; inAllowedServer: boolean };
+  | { status: "open"; person: Person; pages: MenuPage[]; waiting: number; pill: string | null; setup: SetupNext | null; viewAs: ViewAsState }
+  | { status: "closed"; person: Person; reason: ClosedReason; inAllowedServer: boolean; viewAs: ViewAsState };
 
 /** Seconds from a 429's Retry-After, at least 1 and at most 5 minutes. */
 export function retryAfterSeconds(res: Response): number {
@@ -30,7 +34,7 @@ export function retryAfterSeconds(res: Response): number {
   return Number.isFinite(n) && n >= 1 ? Math.min(Math.ceil(n), 300) : 30;
 }
 
-async function getJson(path: string): Promise<Response | null> {
+export async function getJson(path: string): Promise<Response | null> {
   try {
     return await fetch(path, { credentials: "same-origin", headers: { Accept: "application/json" } });
   } catch {
@@ -56,12 +60,17 @@ export async function fetchSession(): Promise<SessionState> {
     pill?: string | null;
     setup?: SetupNext | null;
     features?: Partial<Features>;
+    me?: Person;
+    viewing?: Viewing | null;
+    canViewAs?: boolean;
   };
   if (!body.signedIn || !body.person) return { status: "signedOut", ended: body.ended === true };
   if (body.access === "open") shown = { freelancers: body.features?.freelancers === true, multipleGuilds: body.features?.multipleGuilds === true, multipleTeams: body.features?.multipleTeams === true, alts: body.features?.alts === true, raidersOnSite: body.features?.raidersOnSite === true };
-  if (body.access === "open") return { status: "open", person: body.person, pages: body.pages ?? ["home"], waiting: body.waiting ?? 0, pill: body.pill ?? null, setup: body.setup ?? null };
+  const viewAs: ViewAsState = { viewing: body.viewing ?? null, canViewAs: body.canViewAs === true, me: body.me ?? body.person };
+  if (body.access === "open") return { status: "open", person: body.person, pages: body.pages ?? ["home"], waiting: body.waiting ?? 0, pill: body.pill ?? null, setup: body.setup ?? null, viewAs };
   return {
     status: "closed",
+    viewAs,
     person: body.person,
     reason: body.reason ?? "not_open",
     inAllowedServer: body.inAllowedServer === true,
@@ -250,10 +259,10 @@ export type SetupChannel = {
 export type GuildSetup = {
   /** setupStep: the furthest wizard step opened while setup is unfinished; null once Done is reached. */
   guild: { id: string; name: string; timezone: string; serverId: string; serverName: string | null; setupStep: SetupStep | null };
-  can: { mapLeaderRoles: boolean; mapOfficerRoles: boolean; editSettings: boolean; manageTeams: boolean; editPosts: boolean };
+  can: { mapLeaderRoles: boolean; mapOfficerRoles: boolean; editSettings: boolean; manageTeams: boolean; editPosts: boolean; raiderSignIn: boolean };
   mappings: { leader: MappedRole[]; officer: MappedRole[] };
   roles: ServerRole[];
-  settings: { autoApprove: boolean; channel: SetupChannel | null };
+  settings: { autoApprove: boolean; raidersSignIn: boolean; channel: SetupChannel | null };
   /** Discord posts: where the bot keeps the Ask to join post and each team's schedule post. */
   posts: {
     join: { channel: SetupChannel | null; message: string | null; posted: boolean; postedAt: string | null };

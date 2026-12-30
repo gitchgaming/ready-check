@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { featureOn } from "./features.js";
-import { existsSync } from "node:fs";
 import { prisma } from "./db.js";
 import { authorize, checkAccess, type Actor, type MemberDirectory } from "./accessControl.js";
 import { withAudit, type Tx } from "./audit.js";
@@ -24,37 +23,10 @@ import { PENDING_PER_GUILD, TooManyRequests, requestToJoin } from "./joins.js";
 // (apps/bot/src/lib/ghostGuard.ts). The spec is the "C6: ghost test raiders
 // on staging" doc.
 
-export const GHOST_PREFIX = "ghost:";
+export { GHOST_PREFIX, GHOST_LOCK_PATH, ghostsAllowed, ghostsLocked, isGhostId, type Env } from "./ghostSwitch.js";
+import { GHOST_LOCK_PATH, GHOST_PREFIX, ghostsAllowed, ghostsLocked, isGhostId, type Env } from "./ghostSwitch.js";
 /** The most ghosts one request makes. */
 export const GHOST_BATCH_LIMIT = 50;
-
-export function isGhostId(discordId: string): boolean {
-  return discordId.startsWith(GHOST_PREFIX);
-}
-
-export type Env = Record<string, string | undefined>;
-
-/**
- * The lock baked into release images. The Dockerfile writes it when the
- * checkout has release.json, which only the Release workflow's commits on
- * `production` have, so production's image can never allow ghosts, whatever
- * its variables say.
- */
-export const GHOST_LOCK_PATH = "deploy/no-ghosts";
-
-/** Whether this image is a release build, locked against ghosts. */
-export function ghostsLocked(lockPath: string = GHOST_LOCK_PATH): boolean {
-  return existsSync(lockPath);
-}
-
-/**
- * Ghosts are allowed only in an image that isn't a release build, with both
- * an explicit switch and staging's environment name, so neither a copied
- * variable nor a renamed environment turns them on in production.
- */
-export function ghostsAllowed(env: Env = process.env, lockPath: string = GHOST_LOCK_PATH): boolean {
-  return env.GHOSTS_ENABLED === "1" && env.RAILWAY_ENVIRONMENT_NAME === "staging" && !ghostsLocked(lockPath);
-}
 
 /** /ghosts setup's leader role must be one the person holds, so mapping it lets them manage teams. */
 export class LeaderRoleNotHeld extends Error {

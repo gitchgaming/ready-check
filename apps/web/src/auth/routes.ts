@@ -15,7 +15,10 @@ import { checkAccess, type Action } from "@ready-check/core/accessControl.js";
 import { SETUP_STEPS, type SetupStep } from "@ready-check/core/guilds.js";
 import { prisma } from "@ready-check/core/db.js";
 import { features } from "@ready-check/core/features.js";
-import { actorFor, currentSession, guardedRoute, siteContext, siteRefusal, type SignedIn } from "../access.js";
+import { actingFor, actorFor, currentSession, guardedRoute, siteContext, siteRefusal, type SignedIn } from "../access.js";
+import { ghostsAllowed } from "@ready-check/core/ghostSwitch.js";
+import { stopViewAs, viewAsSummary } from "@ready-check/core/viewAs.js";
+import { runViewingAs } from "@ready-check/core/viewAsScope.js";
 import { addressKey, clientAddress, createRateLimiter, type Limit } from "../rateLimit.js";
 import { clearSessionCookie, COOKIE_BASE, SESSION_COOKIE, sessionToken } from "./cookies.js";
 import { authorizeUrl, createPkce, type DiscordOAuth, randomState, safeReturnPath } from "./oauth.js";
@@ -174,12 +177,29 @@ export function authRoutes(
     if (found === "ended") return c.json({ signedIn: false, ended: true });
     if (!found) return c.json({ signedIn: false });
     const { directory, allowedServerIds } = siteContext(c);
-    const refusal = await siteRefusal(c, found);
-    if (refusal === undefined) return c.json({ signedIn: true, person: found.person, access: "open", features: features(), ...(await menuPages(c, found)) });
+    const real = await siteRefusal(c, found);
+    // View as: once the real person is in, the page is drawn as the test person, with the bar (viewing).
+    if (real !== undefined && real !== "starting" && found.viewAs) await stopViewAs(found.sessionId, found.person.id);
+    const acting = real === undefined ? await actingFor(c, found) : found;
+    const viewing = acting.scope ? await viewAsSummary(acting.scope) : undefined;
+    const me = acting.real ? { id: acting.real.id, displayName: acting.real.displayName } : found.person;
+    const viewAs = { viewing: viewing ?? null, canViewAs: real === undefined && !acting.scope && (await canViewAs(c, found)) };
+    const refusal = await runViewingAs(acting.scope, async () => (acting.scope ? siteRefusal(c, acting) : real));
+    if (refusal === undefined)
+      return c.json({ signedIn: true, person: acting.person, me, ...viewAs, access: "open", features: features(), ...(await runViewingAs(acting.scope, () => menuPages(c, acting))) });
     // Whether mapping a role could help them: they're in a listed server.
     const inAllowedServer = allowedServerIds.some((id) => directory.ready(id) && directory.isMember(id, found.discordId));
-    return c.json({ signedIn: true, person: found.person, access: "closed", reason: refusal, inAllowedServer });
+    return c.json({ signedIn: true, person: acting.person, me, ...viewAs, access: "closed", reason: refusal, inAllowedServer });
   });
+}
+
+/** Whether the account menu offers View as: ghosts allowed, and they lead a guild in a listed server (site.viewAs). */
+async function canViewAs(c: Context, found: SignedIn): Promise<boolean> {
+  if (!ghostsAllowed()) return false;
+  const { directory, allowedServerIds } = siteContext(c);
+  const guilds = await prisma.guild.findMany({ where: { serverId: { in: [...allowedServerIds] } }, select: { id: true } });
+  for (const g of guilds) if (await checkAccess(directory, actorFor(found), "site.viewAs", { guildId: g.id }, { allowedServerIds })) return true;
+  return false;
 }
 
 /**

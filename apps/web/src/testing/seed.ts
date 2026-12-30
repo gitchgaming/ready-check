@@ -2,6 +2,8 @@
 // as the world's own people would, through core's audited functions and
 // every check they make: the owner creates each guild and maps its Guild
 // Leader role, the guild leader maps the Officer role and seeds E5's pool.
+import { randomUUID } from "node:crypto";
+import { characterNameKey } from "@ready-check/core/characters.js";
 import type { MemberDirectory } from "@ready-check/core/accessControl.js";
 import { prisma } from "@ready-check/core/db.js";
 import { createGuild, recordSetupStep } from "@ready-check/core/guilds.js";
@@ -104,4 +106,27 @@ export async function reaskOldest(directory: MemberDirectory): Promise<void> {
   // A later millisecond, so the new request can't share the old one's time.
   await new Promise((r) => setTimeout(r, 5));
   await requestToJoin(directory, actor, { guildId: oldest.guildId, fromServerId: SERVER.main, commitment: oldest.commitment });
+}
+
+/** View as: three test people in the main guild, as /ghosts makes them: an Officer-marked one, a Raider and a Trial on Main Raid. */
+export async function addTestPeople(): Promise<string[]> {
+  const guild = await prisma.guild.findFirstOrThrow({ where: { serverId: SERVER.main }, orderBy: { createdAt: "asc" } });
+  const team = await prisma.team.findFirstOrThrow({ where: { guildId: guild.id, name: "Main Raid", removedAt: null } });
+  const people = [
+    { first: "Morwen", last: "Ashveil", cls: "PRIEST", type: "RAIDER", officer: false },
+    { first: "Tavish", last: "Brightwater", cls: "WARRIOR", type: "TRIAL", officer: false },
+    { first: "Isolde", last: "Fennmark", cls: "MAGE", type: "RAIDER", officer: true },
+  ] as const;
+  const ids: string[] = [];
+  for (const p of people) {
+    const discordId = `ghost:${randomUUID()}`;
+    const person = await prisma.person.create({ data: { discordId, displayName: p.first, isTest: true } });
+    const character = await prisma.character.create({ data: { personId: person.id, firstName: p.first, lastName: p.last, nameKey: characterNameKey(p.first, p.last), class: p.cls } });
+    await prisma.characterSpec.create({ data: { characterId: character.id, slot: "MAIN", spec: p.cls === "PRIEST" ? "Holy" : p.cls === "WARRIOR" ? "Protection" : "Frost", role: p.cls === "PRIEST" ? "HEALER" : p.cls === "WARRIOR" ? "TANK" : "DAMAGE" } });
+    await prisma.guildMember.create({ data: { guildId: guild.id, personId: person.id, status: "APPROVED", commitment: "EVERY_RAID", testOfficer: p.officer } });
+    const place = await prisma.teamMember.create({ data: { teamId: team.id, personId: person.id, addedById: person.id, type: p.type } });
+    await prisma.rosterCharacter.create({ data: { teamMemberId: place.id, teamId: team.id, personId: person.id, guildId: guild.id, characterId: character.id, isMain: true } });
+    ids.push(discordId);
+  }
+  return ids;
 }

@@ -1,5 +1,6 @@
 import { DateTime } from "luxon";
 import { prisma } from "./db.js";
+import { featureOn } from "./features.js";
 import { authorize, type Actor, type MemberDirectory } from "./accessControl.js";
 import type { AuditEntry, Tx } from "./audit.js";
 import { audited, lockGuildShare, NothingToChange, TeamRemoved } from "./teams.js";
@@ -654,6 +655,8 @@ export interface SchedulePostState {
   raidNights: PostNight[];
   /** The Discord post's off-night raids after Next up (POST_OFF_NIGHTS_MAX). */
   offNights: PostNight[];
+  /** Whether this guild's raiders can sign in to the site (the deployment's switch and the guild's own setting), so the post links there. */
+  raidersSignIn: boolean;
 }
 
 /**
@@ -663,7 +666,7 @@ export interface SchedulePostState {
  * unforgotten people with an active place.
  */
 export async function schedulePostState(teamId: string, now = new Date()): Promise<SchedulePostState | undefined> {
-  const team = await prisma.team.findUnique({ where: { id: teamId }, include: { guild: { select: { name: true, serverId: true, timezone: true } } } });
+  const team = await prisma.team.findUnique({ where: { id: teamId }, include: { guild: { select: { name: true, serverId: true, timezone: true, raidersSignIn: true } } } });
   if (!team || team.removedAt) return undefined;
   const placed = await prisma.teamMember.findMany({
     where: { teamId, endedAt: null, type: { in: ["RAIDER", "TRIAL"] }, person: { forgottenAt: null, guildMembers: { some: { guildId: team.guildId, status: "APPROVED" } } } },
@@ -714,6 +717,7 @@ export async function schedulePostState(teamId: string, now = new Date()): Promi
     coming: later.slice(0, COMING_UP_MAX),
     raidNights: later.filter((n) => n.kind === "MANDATORY").slice(0, POST_RAID_NIGHTS_MAX),
     offNights: later.filter((n) => n.kind === "OFF_NIGHT").slice(0, POST_OFF_NIGHTS_MAX),
+    raidersSignIn: featureOn("raidersOnSite") && team.guild.raidersSignIn,
   };
 }
 

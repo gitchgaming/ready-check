@@ -72,6 +72,7 @@ describe("findSession", () => {
       sessionId,
       person: { id: person.id, displayName: "Velenwyn" },
       discordId: person.discordId,
+      viewAs: null,
     });
   });
 

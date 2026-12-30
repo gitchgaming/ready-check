@@ -1,7 +1,7 @@
 import { expect, type APIRequestContext, type Page } from "@playwright/test";
 import type { Seeded } from "../apps/web/src/testing/seed.js";
 import type { HookBody } from "../apps/web/src/testing/discordHook.js";
-import { PEOPLE, type Who } from "../apps/web/src/testing/world.js";
+import { MEMBER, PEOPLE, type Who } from "../apps/web/src/testing/world.js";
 
 export * from "../apps/web/src/testing/world.js";
 
@@ -21,6 +21,12 @@ export async function reset(request: APIRequestContext, baseURL: string): Promis
 export async function signInAs(page: Page, who: Who, next = "/"): Promise<void> {
   const p = PEOPLE[who];
   const params = new URLSearchParams({ discordId: p.discordId, name: p.name, next });
+  await page.goto(`/auth/test-signin?${params}`);
+}
+
+/** Signs in as the world's seeded Main Raid Raider (MEMBER), who gets in only where the guild lets raiders sign in. */
+export async function signInAsMember(page: Page, next = "/"): Promise<void> {
+  const params = new URLSearchParams({ discordId: MEMBER.discordId, name: MEMBER.name, next });
   await page.goto(`/auth/test-signin?${params}`);
 }
 

@@ -70,6 +70,11 @@ model Session {
   createdAt  DateTime @default(now())
   lastUsedAt DateTime @default(now())
   expiresAt  DateTime
+  // View as (staging only): the test person this session's guild leader is
+  // seeing the site as, and the one guild it's scoped to. Honoured only while
+  // ghosts are allowed and every check in viewAs.ts passes; otherwise cleared.
+  viewAsPersonId String? @db.Uuid
+  viewAsGuildId  String? @db.Uuid
 
   person Person @relation(fields: [personId], references: [id], onDelete: Cascade)
 
@@ -205,6 +210,10 @@ model GuildMember {
   // Goes up in the same update as every change to this row (core only,
   // never @updatedAt), so a stale press is refused (feature 4).
   version              Int              @default(1)
+  // View as (staging only): a test person a guild leader marked as holding
+  // the guild's Officer role. Honoured only for isTest people, only while
+  // ghosts are allowed and the guild maps an Officer role (rule guild_member_test_officer).
+  testOfficer          Boolean          @default(false)
 
   guild     Guild   @relation(fields: [guildId], references: [id], onDelete: Cascade)
   person    Person  @relation("member", fields: [personId], references: [id])
@@ -564,6 +573,8 @@ model AuditLog {
   reasonCode    String?
   // The change fields raiders must not see.
   hiddenFields  String[]
+  // View as: the real person who did this while seeing the site as a test person (actorPersonId).
+  actedForPersonId String? @db.Uuid
 
   texts AuditText[]
 

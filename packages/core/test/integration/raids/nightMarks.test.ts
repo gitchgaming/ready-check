@@ -5,6 +5,7 @@
 // were placed, one state per night held.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@ready-check/core/db.js";
+import { setFeatures } from "@ready-check/core/features.js";
 import { AccessDenied, type Actor } from "@ready-check/core/accessControl.js";
 import { addWeeklyNight, addWeeklyRaid, cancelNight } from "@ready-check/core/raidNights.js";
 import { setAttendance, setAttendanceFor } from "@ready-check/core/callOuts.js";
@@ -36,13 +37,15 @@ const refused = async (p: Promise<unknown>) => {
 };
 
 beforeEach(async () => {
+  // Raiders see nights only where the site lets them in, and their guild does.
+  setFeatures({ raidersOnSite: true });
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
   await resetForever();
   officer = await makePerson({ discordId: "920000000000000010", displayName: "officer" });
   rae = await makePerson({ discordId: "920000000000000011", displayName: "rae" });
   tia = await makePerson({ discordId: "920000000000000012", displayName: "tia" });
-  guild = await makeGuild({ serverId: SERVER, name: "Ascend", timezone: "America/Chicago" });
+  guild = await makeGuild({ serverId: SERVER, name: "Ascend", timezone: "America/Chicago", raidersSignIn: true });
   await makeGuildRole(guild, officer, { roleId: "502", level: "OFFICER" });
   team = await makeForeverTeam(guild);
   for (const p of [rae, tia]) await makeGuildMember(guild, p);
@@ -54,7 +57,10 @@ beforeEach(async () => {
   await addWeeklyRaid(directory, as(officer), { teamNightId: weekly.id, instance: "ONY", size: 40 });
   nights = await prisma.raidNight.findMany({ where: { teamId: team.id }, orderBy: { startsAt: "asc" } });
 });
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  setFeatures();
+});
 
 describe("After the night", () => {
   it("waits for the night to start, then marks one tap at a time, audited, and Was there deletes the row", async () => {

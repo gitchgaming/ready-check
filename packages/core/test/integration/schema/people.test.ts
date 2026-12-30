@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { UNIQUE, expectRefused, makePerson, prisma, resetC1 } from "./rules.js";
+import { UNIQUE, expectRefused, makeGuild, makePerson, prisma, resetC1 } from "./rules.js";
 
 beforeEach(resetC1);
 
@@ -29,5 +29,17 @@ describe("Session", () => {
     await prisma.person.delete({ where: { id: person.id } });
 
     expect(await prisma.session.findMany({ select: { tokenHash: true } })).toEqual([{ tokenHash: "hash-c" }]);
+  });
+});
+
+describe("GuildMember.testOfficer (rule guild_member_test_officer)", () => {
+  it("only marks a test person", async () => {
+    const guild = await makeGuild();
+    const real = await makePerson();
+    const ghost = await prisma.person.create({ data: { discordId: "ghost:7d1e2f3a-0000-4000-8000-000000000001", displayName: "Ghost", isTest: true } });
+    await prisma.guildMember.create({ data: { guildId: guild.id, personId: ghost.id, testOfficer: true } });
+    await expectRefused(prisma.guildMember.create({ data: { guildId: guild.id, personId: real.id, testOfficer: true } }), "P0001");
+    const row = await prisma.guildMember.create({ data: { guildId: guild.id, personId: real.id } });
+    await expectRefused(prisma.guildMember.update({ where: { id: row.id }, data: { testOfficer: true } }), "P0001");
   });
 });

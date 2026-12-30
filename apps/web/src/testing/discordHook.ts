@@ -11,7 +11,7 @@ import { announce } from "@ready-check/core/changes.js";
 import { endSessionsIfRefused } from "@ready-check/core/siteAccess.js";
 import { prisma } from "@ready-check/core/db.js";
 import { ROUTE_ACTIONS, guardedRoute } from "../access.js";
-import { declineOldest, emptyAll, reaskOldest, placeOnAltRaid, removeAltRaid, resetAndSeed } from "./seed.js";
+import { addTestPeople, declineOldest, emptyAll, reaskOldest, placeOnAltRaid, removeAltRaid, resetAndSeed } from "./seed.js";
 import { ALLOWED_SERVER_IDS, PEOPLE, ROLE, SERVER, extraRaiderIds, type World } from "./world.js";
 
 const serverId = z.enum(Object.values(SERVER) as [string, ...string[]]);
@@ -34,6 +34,8 @@ export const HookBody = z.discriminatedUnion("op", [
   z.object({ op: z.literal("removeAltRaid") }).strict(),
   // The plan's switches: all four off over the seeded world (which has Freelancers, alts and two teams); reset turns them back on.
   z.object({ op: z.literal("switchesOff") }).strict(),
+  // View as: ghosts on, as on staging, with three of the main guild's test people (reset turns ghosts off).
+  z.object({ op: z.literal("ghosts") }).strict(),
 ]);
 export type HookBody = z.infer<typeof HookBody>;
 
@@ -55,7 +57,14 @@ export function discordHookRoutes(app: Hono, world: World): void {
         setFeatures({ freelancers: false, multipleGuilds: false, multipleTeams: false, alts: false });
         return c.json({ ok: true });
       }
+      if (body.op === "ghosts") {
+        Object.assign(process.env, { GHOSTS_ENABLED: "1", RAILWAY_ENVIRONMENT_NAME: "staging" });
+        for (const discordId of await addTestPeople()) world.current.join(SERVER.main, discordId);
+        return c.json({ ok: true });
+      }
       if (body.op === "reset") {
+        delete process.env.GHOSTS_ENABLED;
+        delete process.env.RAILWAY_ENVIRONMENT_NAME;
         // The world is seeded with every switch as the environment sets them (all on here).
         setFeatures();
         world.reset();

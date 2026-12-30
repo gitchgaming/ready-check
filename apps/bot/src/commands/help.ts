@@ -10,7 +10,7 @@ import {
   type ChatInputCommandInteraction,
 } from "discord.js";
 import { prisma } from "@ready-check/core/db.js";
-import { featureOn } from "@ready-check/core/features.js";
+import { raidersOnSiteInServer } from "@ready-check/core/accessControl.js";
 import { frontPage } from "./site.js";
 
 // /help (the Discord bot page's cmd-help board): how Ready Check works in
@@ -44,7 +44,7 @@ async function scheduleChannel(serverId: string | null): Promise<string> {
   return team?.channelId ? `<#${team.channelId}>` : HELP_TEXT.theSchedule;
 }
 
-export function helpReply(where: string, site = frontPage()) {
+export function helpReply(where: string, raiders: boolean, site = frontPage()) {
   const box = new ContainerBuilder()
     .setAccentColor(0x5865f2)
     .addTextDisplayComponents(
@@ -54,7 +54,7 @@ export function helpReply(where: string, site = frontPage()) {
     box.addActionRowComponents(
       new ActionRowBuilder<ButtonBuilder>().addComponents(
         // Open the site only once raiders can sign in there (the coordinator, 2026-12-30); Privacy always.
-        ...(featureOn("raidersOnSite") ? [new ButtonBuilder().setURL(site).setLabel(HELP_TEXT.openSite).setStyle(ButtonStyle.Link)] : []),
+        ...(raiders ? [new ButtonBuilder().setURL(site).setLabel(HELP_TEXT.openSite).setStyle(ButtonStyle.Link)] : []),
         new ButtonBuilder().setURL(`${site}privacy`).setLabel(HELP_TEXT.privacy).setStyle(ButtonStyle.Link),
       ),
     );
@@ -62,10 +62,10 @@ export function helpReply(where: string, site = frontPage()) {
 }
 
 export async function execute(interaction: ChatInputCommandInteraction): Promise<void> {
-  await interaction.reply(helpReply(await scheduleChannel(interaction.guildId)));
+  await interaction.reply(helpReply(await scheduleChannel(interaction.guildId), await raidersOnSiteInServer(interaction.guildId)));
 }
 
 /** The schedule post's How it works. */
 export async function handleComponent(interaction: ButtonInteraction): Promise<void> {
-  await interaction.reply(helpReply(await scheduleChannel(interaction.guildId)));
+  await interaction.reply(helpReply(await scheduleChannel(interaction.guildId), await raidersOnSiteInServer(interaction.guildId)));
 }

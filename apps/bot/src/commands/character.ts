@@ -98,7 +98,7 @@ type Loaded = NonNullable<Awaited<ReturnType<typeof loadMine>>>;
  */
 async function loadMine(personId: string, serverId: string | null, characterId?: string) {
   if (!serverId) return undefined;
-  const guild = await prisma.guild.findFirst({ where: { serverId }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { id: true, name: true, joinChannelId: true } });
+  const guild = await prisma.guild.findFirst({ where: { serverId }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { id: true, name: true, joinChannelId: true, raidersSignIn: true } });
   if (!guild) return undefined;
   const member = await prisma.guildMember.findUnique({ where: { guildId_personId: { guildId: guild.id, personId } }, select: { status: true } });
   const places = await prisma.teamMember.findMany({
@@ -141,7 +141,7 @@ function cardLines(m: Loaded, label: string): string {
 }
 
 /** The card: name, class and place, MS and OS, and its three buttons. */
-export function card(m: Loaded, site = featureOn("raidersOnSite") ? frontPage() : undefined) {
+export function card(m: Loaded, site = featureOn("raidersOnSite") && m.guild.raidersSignIn ? frontPage() : undefined) {
   const c = m.character!;
   const buttons = new ActionRowBuilder<ButtonBuilder>().addComponents(btn(`${CHAR_PREFIX}specs:${c.id}`, CHAR_TEXT.changeSpecs, ButtonStyle.Primary), btn(`${CHAR_PREFIX}rename:${c.id}`, CHAR_TEXT.rename));
   if (site) buttons.addComponents(new ButtonBuilder().setURL(`${site}me`).setLabel(CHAR_TEXT.openSite).setStyle(ButtonStyle.Link));

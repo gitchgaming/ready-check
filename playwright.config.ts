@@ -30,7 +30,7 @@ export default defineConfig({
     command: "npx tsx --conditions=source e2e/serve.ts",
     url: `http://127.0.0.1:${PORT}/health`,
     // The plan's switches are on here, as the world has Freelancers and several teams.
-    env: { PORT: String(PORT), NODE_ENV: "test", FEATURE_FREELANCERS: "1", FEATURE_MULTIPLE_GUILDS: "1", FEATURE_MULTIPLE_TEAMS: "1", FEATURE_ALTS: "1" },
+    env: { PORT: String(PORT), NODE_ENV: "test", FEATURE_FREELANCERS: "1", FEATURE_MULTIPLE_GUILDS: "1", FEATURE_MULTIPLE_TEAMS: "1", FEATURE_ALTS: "1", FEATURE_RAIDERS_ON_SITE: "1" },
     // Always a fresh server: one left running would serve an old build.
     reuseExistingServer: false,
     // SIGTERM, so serve.ts stops the embedded Postgres it started.

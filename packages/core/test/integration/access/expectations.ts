@@ -55,6 +55,8 @@ export const ALLOWED: Record<(typeof ACTIONS)[number], readonly Persona[]> = {
   "guild.settings": leaders,
   // Whether the guild's raiders may sign in (owner, 2026-12-30).
   "guild.raiderSignIn": officers,
+  "site.viewAs": leaders,
+  "ghosts.officer": leaders,
   "guild.mapOfficerRole": leaders,
   "officer.confirm": leaders,
   "guild.mapLeaderRole": ["leader", "owner"],

@@ -4,6 +4,7 @@
 // happens twice uses the first).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@ready-check/core/db.js";
+import { setFeatures } from "@ready-check/core/features.js";
 import type { Actor } from "@ready-check/core/accessControl.js";
 import { addOneOffNight, addWeeklyNight, addWeeklyRaid, cancelRaid, nightStart, recordSchedulePost, schedulePostState, syncTeam } from "@ready-check/core/raidNights.js";
 import type { Guild, Person, Team } from "@ready-check/core/generated/prisma/client.js";
@@ -67,6 +68,20 @@ describe("schedulePostState", () => {
     await add(6, {}, {}, { forgottenAt: new Date() });
     const s = (await schedulePostState(team.id))!;
     expect([s.raiders, s.trials]).toEqual([2, 1]);
+  });
+
+  it("links to the site only where the deployment and the guild both let raiders sign in", async () => {
+    const linked = async () => (await schedulePostState(team.id))!.raidersSignIn;
+    setFeatures({ raidersOnSite: true });
+    try {
+      expect(await linked()).toBe(false);
+      await prisma.guild.update({ where: { id: guild.id }, data: { raidersSignIn: true } });
+      expect(await linked()).toBe(true);
+      setFeatures({ raidersOnSite: false });
+      expect(await linked()).toBe(false);
+    } finally {
+      setFeatures();
+    }
   });
 
   it("keeps tonight as Next Up while it runs, then moves on", async () => {

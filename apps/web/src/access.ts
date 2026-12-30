@@ -2,6 +2,8 @@ import type { Context, Handler, Hono } from "hono";
 import { AccessDenied, authorize, siteGuildRefusal, type Action, type Actor, type Target } from "@ready-check/core/accessControl.js";
 import { prisma } from "@ready-check/core/db.js";
 import { findSession, type SignedInPerson } from "@ready-check/core/sessions.js";
+import { resolveViewAs, stopViewAs } from "@ready-check/core/viewAs.js";
+import { runViewingAs, type ViewAsScope } from "@ready-check/core/viewAsScope.js";
 import { clearSessionCookie, sessionToken } from "./auth/cookies.js";
 import type { SiteDirectory } from "./directory.js";
 
@@ -41,6 +43,13 @@ export const ROUTE_ACTIONS: Readonly<Record<string, RouteAction>> = Object.freez
   // D6: live updates. "session" here, and site.enter in the handler, so a
   // cold cache still opens the stream (it answers 403 for anything else).
   "GET /api/events": "session",
+  // View as (staging only): "session" here, and the real person's site.enter
+  // and site.viewAs in core, so a leader seen as someone else can still pick
+  // another or come back (Security's condition 5).
+  "GET /api/view-as": "session",
+  "POST /api/view-as": "session",
+  "DELETE /api/view-as": "session",
+  "PUT /api/view-as/officer": "session",
   // E6.1: the roster page (officers until E10).
   "GET /api/guilds/:guildId/teams": "roster.view",
   "GET /api/teams/:teamId/roster": "roster.view",
@@ -117,7 +126,16 @@ export type SiteContext = {
   now: () => Date;
 };
 
-export type SignedIn = { sessionId: string; person: SignedInPerson; discordId: string };
+export type SignedIn = {
+  sessionId: string;
+  person: SignedInPerson;
+  discordId: string;
+  /** The session's stored View as choice (only resolveViewAs makes it count). */
+  viewAs?: { personId: string; guildId: string } | null;
+  /** Set while seen as a test person: who is really signed in, and the scope every check runs in. */
+  real?: { id: string; displayName: string; discordId: string };
+  scope?: ViewAsScope;
+};
 
 const SITE_KEY = "readyCheckSite";
 const SIGNED_IN_KEY = "readyCheckSignedIn";
@@ -154,6 +172,32 @@ export async function currentSession(c: Context): Promise<SignedIn | "ended" | n
   if (found) return found;
   clearSessionCookie(c);
   return "ended";
+}
+
+/**
+ * The person a request acts as: the signed-in person, or the test person
+ * they chose to view the site as, once every View as check passes (core's
+ * resolveViewAs, which clears the choice when one fails). Call it only after
+ * site.enter passed for the real person.
+ */
+export async function actingFor(c: Context, real: SignedIn): Promise<SignedIn> {
+  if (!real.viewAs) return real;
+  const { directory, allowedServerIds } = siteContext(c);
+  const resolved = await resolveViewAs(
+    directory,
+    { id: real.person.id, discordId: real.discordId },
+    { sessionId: real.sessionId, viewAsPersonId: real.viewAs.personId, viewAsGuildId: real.viewAs.guildId },
+    allowedServerIds,
+  );
+  if (!resolved) return { ...real, viewAs: null };
+  return {
+    sessionId: real.sessionId,
+    person: { id: resolved.ghost.id, displayName: resolved.ghost.displayName },
+    discordId: resolved.ghost.discordId,
+    viewAs: real.viewAs,
+    real: { id: real.person.id, displayName: real.person.displayName, discordId: real.discordId },
+    scope: resolved.scope,
+  };
 }
 
 export const actorFor = (found: SignedIn): Actor => ({
@@ -239,12 +283,20 @@ export function guardedRoute(
     return;
   }
   app.on(method, path, async (c, next) => {
-    const found = await currentSession(c);
-    if (!found || found === "ended") return c.json({ error: "signed_out" }, 401);
+    const real = await currentSession(c);
+    if (!real || real === "ended") return c.json({ error: "signed_out" }, 401);
     // Set first, so a target may name the signed-in person (GET /api/me's own data).
+    c.set(SIGNED_IN_KEY as never, real as never);
+    if (action === "session") return handler(c, next);
+    // site.enter for the real person first; only then may View as count (Security's condition 1).
+    let reason = await refusal(c, real, "site.enter", {});
+    // Kept out themselves: a stored View as choice goes too.
+    if (reason && reason !== "starting" && real.viewAs) await stopViewAs(real.sessionId, real.person.id);
+    const found = reason ? real : await actingFor(c, real);
     c.set(SIGNED_IN_KEY as never, found as never);
-    if (action !== "session") {
-      let reason = await refusal(c, found, "site.enter", {});
+    return runViewingAs(found.scope, async () => {
+      // Seen as someone else, the site answers exactly as it would them.
+      if (!reason && found.scope) reason = await refusal(c, found, "site.enter", {});
       if (!reason && action !== "site.enter") {
         const target = (await options.target?.(c)) ?? {};
         reason = (await outsideAllowlist(c, target)) ? "not_allowed" : await refusal(c, found, action, target);
@@ -255,7 +307,7 @@ export function guardedRoute(
         }
       }
       if (reason) return c.json({ error: "not_allowed", reason }, 403);
-    }
-    return handler(c, next);
+      return handler(c, next);
+    });
   });
 }

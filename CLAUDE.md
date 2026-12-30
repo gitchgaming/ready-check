@@ -681,7 +681,18 @@ Vite 8 with Tailwind 4, in the bot's own process.
   officer notes, join notes, decline reasons, waiting requests, Trials'
   review dates (`getRoster` shows them only where `roster.manage` passes)
   and the player page; `raidersOnSite.test.ts` reads every raider-visible
-  route's raw answer for them. Lineups show only once published.
+  route's raw answer for them. Lineups show only once published. **Each
+  guild chooses** too (Security's a–e): `Guild.raidersSignIn`, off by
+  default, set on Settings' Raiders on the website card (`PUT
+  /api/guilds/:guildId/raider-sign-in`, `guild.raiderSignIn`, officers,
+  agent refused, audited). Below officer, `site.enter`, `roster.view` and
+  `night.view` need both (`raidersOnSiteIn`), and `guardedRoute` refuses any
+  guild's target where it's off (`siteGuildRefusal`). Turning it off rechecks
+  sessions and announces a server change. The bot's links to the site follow
+  it: the schedule post by its guild (`SchedulePostState.raidersSignIn`),
+  `/site`, `/help` and My attendance by the server (`raidersOnSiteInServer`),
+  `/character` by its guild. The browser tests run with the switch on; the
+  world's `MEMBER` (`signInAsMember`) is a seeded Main Raid Raider.
 - **Setup progress** (owner feedback, 2026-12-30). `Guild.setupStep`
   (rule `guild_setup_step`) is the furthest wizard step opened while setup
   is unfinished, null once Done is reached; `recordSetupStep` only moves it
@@ -764,6 +775,29 @@ Vite 8 with Tailwind 4, in the bot's own process.
   people outside a local test database), and only its 6 pending people ask
   through `requestToJoin`, so only they post; the browser tests' world
   seeds the same pool as ordinary members. `docs/releasing.md` → Ghost test raiders.
+  **View as** (staging only; the MVP canvas's "View as (staging)" page and
+  Security's conditions): a guild leader sees the site as one of the guild's
+  test people. The choice is only `Session.viewAsPersonId`/`viewAsGuildId`
+  (never a header, cookie, query or body), set by `POST /api/view-as`
+  (`site.viewAs`, leaders, agent refused, audited) and cleared by `DELETE`
+  (Back to me, this session's row only); the four `/api/view-as` routes are
+  `session` routes checked on the real person. On every request, after the
+  real person passes `site.enter`, `actingFor` (core's `resolveViewAs`)
+  checks ghosts allowed, the test person live and in the chosen guild, the
+  guild listed and the real person still its guild leader; any failing
+  clears the row. The request then runs as the test person inside
+  `runViewingAs` (`viewAsScope.ts`, an AsyncLocalStorage): access checks for
+  them refuse any other guild, `site.enter` counts only that guild, live
+  streams send only it (and reopen when the choice changes, checked each
+  beat), and every audit row they write carries `actedForPersonId`. A
+  leader may mark a test person as holding the guild's Officer role
+  (`GuildMember.testOfficer`, `PUT /api/view-as/officer`, `ghosts.officer`,
+  audited; rule `guild_member_test_officer`), honoured only while ghosts are
+  allowed and the guild maps an Officer role, never Guild Leader. The site's
+  `components/ViewAs.tsx` draws the account menu's entry, the picker and the
+  amber bar; the setup banner hides while viewing, and a pick or Back to me
+  reloads the page. Discord's `/ghosts be` doesn't set `actedForPersonId`
+  yet. The browser tests turn ghosts on with the hook's `ghosts` op.
 - **The site shares the bot's process** (phase 0c), so nothing on it may
   stop the bot: a site that can't start, a request that throws, or a
   promise rejected with nobody waiting only logs (`startSite`, `createSite`'s

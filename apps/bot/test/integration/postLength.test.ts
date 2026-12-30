@@ -80,6 +80,8 @@ describe("the schedule post's length", () => {
       coming: [1, 2, 3, 4].map((n) => night(n)),
       raidNights: [1, 2, 3, 4].map((n) => night(n)),
       offNights: [9, 10].map((n) => night(n, "OFF_NIGHT")),
+      // The site links on too, the biggest the post gets.
+      raidersSignIn: true,
     } as unknown as SchedulePostState;
     // At its biggest it leaves out what's least missed, and still fits.
     const biggest = drawSchedulePost(state, people, new Date(), "https://example.test/");

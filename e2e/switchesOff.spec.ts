@@ -14,8 +14,9 @@ test("the roster shows no Freelancers, and setup offers no second team", async (
   await expect(page.getByText("Main Raid", { exact: true }).first()).toBeVisible();
   await expect(tile(page, "Trials")).toHaveAccessibleName("5 Trials");
   await expect(page.getByText(/Freelancer/)).toHaveCount(0);
+  // The four switches only; raiders on the site stays as the browser tests run it (on).
   const session = await apiGet(page, "/api/session");
-  expect((session.body as { features: unknown }).features).toEqual({ freelancers: false, multipleGuilds: false, multipleTeams: false, alts: false, raidersOnSite: false });
+  expect((session.body as { features: unknown }).features).toEqual({ freelancers: false, multipleGuilds: false, multipleTeams: false, alts: false, raidersOnSite: true });
 
   await page.goto("/setup?step=team");
   await expect(page.getByRole("textbox", { name: /^Team name/ })).toHaveValue(/Raid$/);

@@ -2,7 +2,7 @@
 // Raider signs in and sees what officers see, read only, and the server holds
 // back everything officers-only: officer notes, join notes, decline reasons,
 // waiting requests, Trials' review dates and the player page.
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@ready-check/core/db.js";
 import { setFeatures } from "@ready-check/core/features.js";
 import { createSession } from "@ready-check/core/sessions.js";
@@ -180,7 +180,9 @@ describe("the guild's own setting", () => {
     const off = await send("PUT", `/api/guilds/${seeded.guildIds.main}/raider-sign-in`, { on: false }, officer);
     expect(off.status).toBe(200);
     expect(await off.json()).toEqual({ raidersSignIn: false });
-    expect((await get("/api/me")).status).toBe(403);
+    expect([401, 403]).toContain((await get("/api/me")).status);
+    // Turning it off signs raiders out; that runs after the answer, so wait for it before turning it back on.
+    await vi.waitFor(async () => expect(await prisma.session.count({ where: { personId: raider.personId } })).toBe(0));
     const rows = await prisma.auditLog.findMany({ where: { action: "guild.raiderSignIn", guildId: seeded.guildIds.main } });
     expect(rows).toHaveLength(1);
     expect(rows[0]!.change).toEqual({ before: { raidersSignIn: true }, after: { raidersSignIn: false } });

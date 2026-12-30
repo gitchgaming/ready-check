@@ -8,6 +8,7 @@ import { CALLOUT_TEXT } from "../../src/commands/callout.js";
 import { MY_SHOWN, MY_TEXT } from "../../src/commands/myAttendance.js";
 import { CHAR_TEXT } from "../../src/commands/character.js";
 import { HELP_TEXT, helpReply } from "../../src/commands/help.js";
+import { SITE_TEXT } from "../../src/commands/site.js";
 import { routeInteraction } from "../../src/interactions/router.js";
 import { weeklyNight } from "../raidSetup.js";
 import { addRaid } from "@ready-check/core/raidNights.js";
@@ -331,13 +332,28 @@ describe("/help", () => {
     expect((help as { allowedMentions?: unknown }).allowedMentions).toEqual({ parse: [] });
   });
 
+  it("/site and /help say the site is for officers until this server's guild lets raiders sign in", async () => {
+    vi.stubEnv("SITE_URL", "https://example.test");
+    setFeatures({ raidersOnSite: true });
+    try {
+      expect(payloadText(reply(await cmd("site")))).toContain(SITE_TEXT.officersOnly);
+      expect(JSON.stringify(reply(await cmd("help")))).not.toContain('"url":"https://example.test/"');
+      await prisma.guild.update({ where: { id: guild.id }, data: { raidersSignIn: true } });
+      expect(payloadText(reply(await cmd("site")))).toContain(SITE_TEXT.what);
+      expect(JSON.stringify(reply(await cmd("help")))).toContain('"url":"https://example.test/"');
+      setFeatures({ raidersOnSite: false });
+      expect(payloadText(reply(await cmd("site")))).toContain(SITE_TEXT.officersOnly);
+    } finally {
+      setFeatures();
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("links the privacy page, and the site only while raiders can sign in there", () => {
-    setFeatures({ raidersOnSite: false });
-    const without = JSON.stringify(helpReply("#x", "https://example.test/"));
+    const without = JSON.stringify(helpReply("#x", false, "https://example.test/"));
     expect(without).not.toContain('"url":"https://example.test/"');
     expect(without).toContain('"url":"https://example.test/privacy"');
-    setFeatures({ raidersOnSite: true });
-    const links = JSON.stringify(helpReply("#x", "https://example.test/"));
+    const links = JSON.stringify(helpReply("#x", true, "https://example.test/"));
     expect(links).toContain('"url":"https://example.test/"');
     expect(links).toContain('"url":"https://example.test/privacy"');
     setFeatures();

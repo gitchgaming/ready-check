@@ -1,5 +1,7 @@
 import { featureOn } from "./features.js";
 import { prisma } from "./db.js";
+import { ghostsAllowed, isGhostId } from "./ghostSwitch.js";
+import { viewingAs } from "./viewAsScope.js";
 
 // Who may do what in the Forever model (C2): one set of rules for the bot,
 // the site and the agent. Anything not explicitly allowed here is refused.
@@ -137,6 +139,11 @@ export const ACTION_RULES = {
   "site.enter": "siteAllowlist",
   // Whether the guild's raiders may sign in to the site (owner, 2026-12-30).
   "guild.raiderSignIn": { atLeast: "OFFICER" },
+  // View as (staging only; viewAs.ts checks ghostsAllowed first): a guild
+  // leader sees the site as one of the guild's test people, and marks a test
+  // person as holding the guild's Officer role.
+  "site.viewAs": { atLeast: "GUILD_LEADER" },
+  "ghosts.officer": { atLeast: "GUILD_LEADER" },
 } as const satisfies Record<string, Rule>;
 
 export type Action = keyof typeof ACTION_RULES;
@@ -198,6 +205,9 @@ export const AGENT_REFUSED: readonly Action[] = [
   "site.enter",
   // Who may sign in to the site.
   "guild.raiderSignIn",
+  // Seeing the site as someone else, and who counts as an officer.
+  "site.viewAs",
+  "ghosts.officer",
 ];
 
 /**
@@ -283,7 +293,7 @@ export async function guildStanding(
   if (levels.has("GUILD_LEADER")) standing = "GUILD_LEADER";
   else if (levels.has("OFFICER") && (!guild.leaderConfirmsOfficers || membership?.confirmedAsOfficerAt)) {
     standing = "OFFICER";
-  }
+  } else if (testOfficer(person.discordId, membership?.testOfficer, guild.roles)) standing = "OFFICER";
   return { standing, serverOwner, cacheReady, membership: fromRow };
 }
 
@@ -298,11 +308,25 @@ export async function mappedLevels(directory: MemberDirectory, guildId: string):
   const guild = await prisma.guild.findUnique({ where: { id: guildId }, select: { serverId: true, roles: { select: { roleId: true, level: true } } } });
   if (!guild || !directory.ready(guild.serverId)) return () => null;
   const levelOf = new Map(guild.roles.map((r) => [r.roleId, r.level]));
+  // View as's Officer mark on test people, read once.
+  const marked = testOfficer("ghost:", true, guild.roles)
+    ? new Set((await prisma.guildMember.findMany({ where: { guildId, testOfficer: true, person: { isTest: true } }, select: { person: { select: { discordId: true } } } })).map((m) => m.person.discordId))
+    : new Set<string>();
   return (discordId) => {
     if (!discordId) return null;
+    if (marked.has(discordId)) return "OFFICER";
     const held = directory.roles(guild.serverId, discordId).map((id) => levelOf.get(id));
     return held.includes("GUILD_LEADER") ? "GUILD_LEADER" : held.includes("OFFICER") ? "OFFICER" : null;
   };
+}
+
+/**
+ * View as's Officer mark (Security's condition 4): only on a test person,
+ * only while ghosts are allowed, and only where the guild maps an Officer
+ * role, which the mark stands for. Never Guild Leader.
+ */
+function testOfficer(discordId: string, marked: boolean | undefined, roles: { level: string }[]): boolean {
+  return marked === true && isGhostId(discordId) && roles.some((r) => r.level === "OFFICER") && ghostsAllowed();
 }
 
 /** Whether this Discord user holds a role the guild maps (Guild Leader or Officer). */
@@ -360,6 +384,16 @@ async function refuse(
   const scope = await resolveGuild(target);
   if (typeof scope === "object") return scope.refusal;
   const guildId = scope;
+
+  // View as (Security): a test person seen through a leader's session reaches only the chosen guild.
+  const viewing = viewingAs();
+  if (viewing && viewing.ghostPersonId === person.id) {
+    if (guildId !== undefined && guildId !== viewing.guildId) return "view-as-other-guild";
+    if (target.serverId !== undefined) {
+      const chosen = await prisma.guild.findUnique({ where: { id: viewing.guildId }, select: { serverId: true } });
+      if (chosen?.serverId !== target.serverId) return "view-as-other-guild";
+    }
+  }
 
   if (rule === "self") {
     // A forgotten person has no own data left to manage, whatever their session says.
@@ -445,6 +479,17 @@ export async function raidersOnSiteIn(guildId: string): Promise<boolean> {
 }
 
 /**
+ * Whether raiders of a guild in this Discord server may use the site: the
+ * deployment's switch and at least one of the server's guilds letting them
+ * sign in. The bot's links to the site follow it, so nobody is sent to a page
+ * that turns them away.
+ */
+export async function raidersOnSiteInServer(serverId: string | null): Promise<boolean> {
+  if (!serverId || !featureOn("raidersOnSite")) return false;
+  return (await prisma.guild.count({ where: { serverId, raidersSignIn: true } })) > 0;
+}
+
+/**
  * The site's own check after a route's action passes (Security, raider
  * sign-in): below officer, a route about a guild answers only where that
  * guild lets raiders sign in, so a raider let in by guild A can't reach
@@ -482,7 +527,10 @@ async function refuseSite(
     }
     if (!directory.isMember(serverId, person.discordId)) continue;
     if (directory.ownerId(serverId) === person.discordId) return undefined;
-    const guilds = await prisma.guild.findMany({ where: { serverId }, select: { id: true } });
+    // View as: a test person counts only in the one guild they're seen in.
+    const viewing = viewingAs();
+    const only = viewing && viewing.ghostPersonId === person.id ? { id: viewing.guildId } : {};
+    const guilds = await prisma.guild.findMany({ where: { serverId, ...only }, select: { id: true } });
     for (const guild of guilds) {
       const { standing } = await guildStanding(directory, actor, guild.id, options);
       if (rank(standing) >= rank("OFFICER")) return undefined;

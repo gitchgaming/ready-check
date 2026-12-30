@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Today } from "./home/Today.js";
@@ -6,6 +6,7 @@ import { Landing } from "./landing/Landing.js";
 import { LiveUpdates, UpdatedJustNow } from "./LiveUpdates.js";
 import { PAGES } from "./pages.js";
 import { SetupBanner, SetupProvider, useSetupBanner, useSetupNext } from "./SetupBanner.js";
+import { ViewAsBar, ViewAsMenuItem, ViewAsPicker } from "./components/ViewAs.js";
 import {
   currentPath,
   fetchHome,
@@ -20,6 +21,7 @@ import {
   type Person,
   type SessionState,
   type SetupNext,
+  type ViewAsState,
 } from "./session.js";
 import { text, type SignInFailureReason } from "./text.js";
 
@@ -118,6 +120,7 @@ export function Gate({
   }, [session.status]);
   // Live updates closed the page because access changed while it was open (D6).
   const [accessChanged, setAccessChanged] = useState(false);
+  const [picking, setPicking] = useState(false);
   const busy: BusyControl = { canAutoRetry: !autoRetried, retry: load };
   const signedOut = () => setSession({ status: "signedOut", ended: true });
   const view = (
@@ -150,15 +153,27 @@ export function Gate({
         view
       );
   if (session.status === "signedOut" && signedOutPage) return <>{signedOutPage(session.ended)}</>;
-  if (session.status === "open" && bare) return <>{content}</>;
+  // View as (staging only): the amber bar on every page, and the picker, opened from the account menu or the bar.
+  const viewAs = session.status === "open" || session.status === "closed" ? session.viewAs : undefined;
+  const chrome = (inner: ReactNode) => (
+    <ViewAsContext.Provider value={{ state: viewAs, pick: () => setPicking(true) }}>
+      {viewAs?.viewing && <ViewAsBar viewing={viewAs.viewing} onSomeoneElse={() => setPicking(true)} />}
+      {inner}
+      {picking && <ViewAsPicker onClose={() => setPicking(false)} />}
+    </ViewAsContext.Provider>
+  );
+  if (session.status === "open" && bare) return chrome(content);
   if (session.status === "open")
-    return (
+    return chrome(
       <Shell person={session.person} pages={session.pages} waiting={session.waiting} pill={session.pill} setup={session.setup} narrow={narrow} wide={wide} focus={focus}>
         {content}
-      </Shell>
+      </Shell>,
     );
-  return <Layout>{content}</Layout>;
+  return chrome(<Layout>{content}</Layout>);
 }
+
+/** View as's state for the account menu and the setup banner, from the session. */
+export const ViewAsContext = createContext<{ state: ViewAsState | undefined; pick: () => void }>({ state: undefined, pick: () => undefined });
 
 export type BusyControl = { canAutoRetry: boolean; retry: (auto?: boolean) => void };
 
@@ -297,7 +312,7 @@ function Closed({
           {session.inAllowedServer && <p className="text-zinc-300">{text.officerHint}</p>}
         </>
       )}
-      <SignedInBar name={session.person.displayName} />
+      <SignedInBar name={session.viewAs.me.displayName} />
     </>
   );
 }
@@ -592,9 +607,11 @@ function Shell({
   const path = useRouterState({ select: (s) => s.location.pathname });
   const { waiting, setup } = useMenu({ waiting: first, setup: firstSetup });
   const menu = !focus && pages.length > 0;
+  const viewAs = useContext(ViewAsContext).state;
+  const viewing = !!viewAs?.viewing;
   return (
     <div className="flex min-h-dvh flex-col">
-      <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-line bg-ground px-5 lg:h-16 lg:px-8">
+      <header className={`sticky ${viewing ? "top-12" : "top-0"} z-20 flex h-14 items-center gap-3 border-b border-line bg-ground px-5 lg:h-16 lg:px-8`}>
         <Link to={PAGES.home} className="flex min-h-11 items-center gap-2.5">
           <BrandCheck />
           <h1 className="text-lg font-bold whitespace-nowrap">{text.appName}</h1>
@@ -607,7 +624,8 @@ function Shell({
           </span>
         )}
         <span className="grow" />
-        <Account name={person.displayName} />
+        {/* The top bar keeps their own name and avatar while viewing as someone (UX). */}
+        <Account name={viewAs?.me.displayName ?? person.displayName} />
       </header>
       <div className="flex grow">
         {menu && (
@@ -641,7 +659,7 @@ function Shell({
         )}
         <div className="flex min-w-0 grow flex-col">
         {/* Before any guild exists, Home's Start setup card is the one prompt there (UX, 2026-12-30). */}
-        {setup && !focus && !(path === PAGES.home && setup.guildId === null) && <SetupBanner next={setup} />}
+        {setup && !focus && !viewing && !(path === PAGES.home && setup.guildId === null) && <SetupBanner next={setup} />}
         <SetupProvider value={focus ? null : setup}>
         <main className={`mx-auto flex w-full min-w-0 flex-col gap-6 px-4 pt-6 lg:px-10 lg:pt-10 ${menu ? "pb-[calc(7rem+env(safe-area-inset-bottom))] lg:pb-14" : "pb-14"} ${narrow ? "max-w-[880px]" : wide ? "max-w-[1040px] xl:max-w-none" : "max-w-[1040px]"}`}>
           {children}
@@ -752,6 +770,7 @@ function TabBar({ pages, path, waiting }: { pages: MenuPage[]; path: string; wai
 /** The person's name in the top bar, opening Sign out (it replaces the old "Signed in as" block). */
 function Account({ name }: { name: string }) {
   const [open, setOpen] = useState(false);
+  const viewAs = useContext(ViewAsContext);
   return (
     <div className="relative">
       <button
@@ -776,6 +795,14 @@ function Account({ name }: { name: string }) {
       </button>
       {open && (
         <div className="absolute right-0 z-30 mt-2 flex w-72 flex-col gap-3 rounded-xl border border-line bg-surface p-4 shadow-xl">
+          {viewAs.state?.canViewAs && (
+            <ViewAsMenuItem
+              onOpen={() => {
+                setOpen(false);
+                viewAs.pick();
+              }}
+            />
+          )}
           <Link to={PAGES.me} className="flex min-h-11 items-center rounded-[10px] px-2 font-medium text-zinc-100 hover:bg-zinc-900" onClick={() => setOpen(false)}>
             {text.menu.me}
           </Link>

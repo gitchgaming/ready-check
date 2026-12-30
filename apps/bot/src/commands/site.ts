@@ -10,7 +10,7 @@ import {
   type Client,
 } from "discord.js";
 import { siteUrl } from "@ready-check/web/config.js";
-import { featureOn } from "@ready-check/core/features.js";
+import { raidersOnSiteInServer } from "@ready-check/core/accessControl.js";
 
 // /site (D5, the cmd-help board): a private link to the website's front
 // page, which checks access itself, so the command doesn't. Registered
@@ -42,7 +42,7 @@ export async function execute(interaction: ChatInputCommandInteraction, _client?
   if (!link) return void (await interaction.reply({ content: SITE_UNAVAILABLE, flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } }));
   const box = new ContainerBuilder()
     .setAccentColor(0x5865f2)
-    .addTextDisplayComponents(new TextDisplayBuilder().setContent(featureOn("raidersOnSite") ? SITE_TEXT.what : SITE_TEXT.officersOnly))
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent((await raidersOnSiteInServer(interaction.guildId)) ? SITE_TEXT.what : SITE_TEXT.officersOnly))
     .addActionRowComponents(new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setURL(link).setLabel(SITE_TEXT.open).setStyle(ButtonStyle.Link)))
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(SITE_TEXT.signIn));
   await interaction.reply({ components: [box], flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral, allowedMentions: { parse: [] } });

@@ -2,7 +2,6 @@
 // masked link in the bot's messages: every line that shows one escapes it
 // (escapeName). A `[Verify](https://x)` under the bot's name is a phishing link.
 import { describe, expect, it } from "vitest";
-import { setFeatures } from "@ready-check/core/features.js";
 import { POST_TEXT, drawSchedulePost } from "../../src/lib/schedulePosts.js";
 import { MY_TEXT } from "../../src/commands/myAttendance.js";
 import { CHAR_TEXT } from "../../src/commands/character.js";
@@ -77,19 +76,17 @@ describe("names with brackets never make a link", () => {
       coming: [{ ...night, id: "00000000-0000-4000-8000-000000000004", startsAt: new Date(startsAt.getTime() + 7 * 86_400_000), endsAt: new Date(startsAt.getTime() + 7 * 86_400_000 + 3 * 3_600_000) }],
       raidNights: [{ ...night, id: "00000000-0000-4000-8000-000000000004", startsAt: new Date(startsAt.getTime() + 7 * 86_400_000), endsAt: new Date(startsAt.getTime() + 7 * 86_400_000 + 3 * 3_600_000) }],
       offNights: [],
+      raidersSignIn: false,
     };
     const text = payloadText(drawSchedulePost(state, []));
     expect(text).toContain("Free gold");
     noLink(text);
     noLink(payloadText(drawSchedulePost({ ...state, next: undefined, raidNights: [] }, [])));
 
-    // The site and the night are linked only while raiders can sign in there (the coordinator, 2026-12-30).
-    const links = () => JSON.stringify(drawSchedulePost(state, [], new Date(), "https://example.test/").components.map((c) => c.toJSON()));
-    setFeatures({ raidersOnSite: false });
-    expect(links()).not.toContain("https://example.test/");
-    setFeatures({ raidersOnSite: true });
-    expect(links()).toContain('"url":"https://example.test/"');
-    expect(links()).toContain("https://example.test/night?id=");
-    setFeatures();
+    // The site and the night are linked only while this guild's raiders can sign in there (the deployment's switch and the guild's setting).
+    const links = (raidersSignIn: boolean) => JSON.stringify(drawSchedulePost({ ...state, raidersSignIn }, [], new Date(), "https://example.test/").components.map((c) => c.toJSON()));
+    expect(links(false)).not.toContain("https://example.test/");
+    expect(links(true)).toContain('"url":"https://example.test/"');
+    expect(links(true)).toContain("https://example.test/night?id=");
   });
 });
