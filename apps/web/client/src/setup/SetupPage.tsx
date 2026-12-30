@@ -148,7 +148,7 @@ export function ToastBar({ toast, onClose, aboveFooter = false }: { toast: Toast
   return (
     <>
       <div
-        className={`fixed inset-x-3 z-30 mx-auto flex max-w-[616px] items-center gap-2 rounded-xl border border-line-strong bg-surface px-4 py-2 shadow-xl ${aboveFooter ? "bottom-24" : "bottom-20 lg:bottom-6"}`}
+        className={`fixed inset-x-3 z-30 mx-auto flex max-w-[616px] items-center gap-2 rounded-xl border border-line-strong bg-surface px-4 py-2 shadow-xl ${aboveFooter ? "bottom-24 sm:bottom-6" : "bottom-20 lg:bottom-6"}`}
         role="status"
       >
         <p className="grow break-words">{toast.message}</p>
@@ -196,7 +196,8 @@ export function ServerPicker({
   if (result.status !== "ok") return <ApiProblem result={result} />;
   const { servers } = result.data;
   if (servers.length === 0) return <p className="text-zinc-300">{T.noServers}</p>;
-  if (servers.length === 1) return <p className="font-medium">{server?.name ?? text.unknownServer}</p>;
+  // One server: the guild form's server card names it, so nothing here (owner feedback, 2026-12-30: it read twice).
+  if (servers.length === 1) return null;
   return (
     <Select
       label={T.serverPicker}

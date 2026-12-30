@@ -7,7 +7,7 @@ test("an officer goes through the wizard and adds a raid night with two raids", 
   const { guildIds } = await reset(request, baseURL!);
   await signInAs(page, "officer", `/setup?guild=${guildIds.main}&step=guild`);
   await expect(page.getByRole("heading", { name: "Name your guild" })).toBeVisible();
-  await expect(page.getByText("Step 1 of 8")).toBeVisible();
+  await expect(page.getByText(/^Step 1 of 8\b/).filter({ visible: true })).toBeVisible();
   if (process.env.WIZARD_SHOTS) await page.screenshot({ path: `/tmp/wizard-guild-${test.info().project.name}.png`, fullPage: true });
 
   await expect(page.getByRole("link", { name: "Save and exit" })).toBeVisible();
@@ -24,7 +24,7 @@ test("an officer goes through the wizard and adds a raid night with two raids", 
   await expect(page.getByRole("button", { name: "Continue", exact: true })).toBeVisible();
 
   // Raid nights, optional: the zone is named on the time.
-  await expect(page.getByText("Step 6 of 8 · Optional")).toBeVisible();
+  await expect(page.getByText(/^Step 6 of 8( · Raid nights)? · Optional$/).filter({ visible: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: /^When does .+ raid\?$/ })).toBeVisible();
   // Add a night adds a card at once (Wednesday, 8:00 PM, 3 hours), edited in place.
   await page.getByRole("button", { name: "Add a night" }).click();
@@ -54,7 +54,7 @@ test("an officer goes through the wizard and adds a raid night with two raids", 
   await expect(page.getByRole("main").getByText("2 raids a week", { exact: true })).toBeVisible();
   if (process.env.WIZARD_SHOTS) await page.screenshot({ path: `/tmp/wizard-done-${test.info().project.name}.png`, fullPage: true });
   await page.getByRole("button", { name: "Edit: Raid nights" }).click();
-  await expect(page.getByText("Step 6 of 8 · Optional")).toBeVisible();
+  await expect(page.getByText(/^Step 6 of 8( · Raid nights)? · Optional$/).filter({ visible: true })).toBeVisible();
 });
 
 test("the raid steps can be skipped", async ({ page, request, baseURL }) => {

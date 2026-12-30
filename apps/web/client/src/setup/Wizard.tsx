@@ -17,9 +17,11 @@ import { GuildFields, JoinCards, PostCards, RoleChips, TeamName, WIZARD_GUILD_FO
 
 // The setup wizard, drawn as the canvas draws it: its own top bar (the brand,
 // "Guild setup", the server as a chip, Save and exit), a full-height stepper
-// on the left from 1024 px (a bar of eight segments on phones), the step in a
-// 640 px column, and a footer bar pinned to the bottom with Back, Skip for
-// now on optional steps and the primary button. Each step saves through the
+// on the left from 1024 px (below that, a bar of eight segments with the
+// step's name), the step in a 640 px column, and Back, Skip for now on
+// optional steps and the primary button: right under the step from 640 px,
+// and on phones in a footer bar pinned to the bottom (owner feedback,
+// 2026-12-30: on a wide screen the pinned button sat far from the form). Each step saves through the
 // site's API; the step is in the link (?step=), so a reload opens the same one.
 
 const W = text.wizard;
@@ -258,6 +260,29 @@ export function Wizard({ person, control }: { person: Person; control: GateContr
       </button>
     );
 
+  const actions = (
+    <>
+      {editing ? (
+        <button type="button" className={`${secondaryClass} min-h-12`} onClick={backToSettings}>
+          {W.cancel}
+        </button>
+      ) : (
+        index > 0 && (
+          <button type="button" className={`${secondaryClass} min-h-12 px-4.5`} onClick={() => go(WIZARD_STEPS[index - 1]!)}>
+            {W.back}
+          </button>
+        )
+      )}
+      <span className="grow" />
+      {!editing && step && OPTIONAL.has(step) && (
+        <button type="button" className="inline-flex min-h-12 cursor-pointer items-center rounded-[10px] px-3.5 font-medium text-indigo-200 hover:bg-zinc-900" onClick={() => go(nextStep)}>
+          {W.skip}
+        </button>
+      )}
+      {primary}
+    </>
+  );
+
   return (
     <div className="flex h-dvh flex-col">
       <header className="flex shrink-0 items-center gap-3 border-b border-line py-1.5 pr-2 pl-4 lg:px-6 lg:py-2.5">
@@ -281,10 +306,13 @@ export function Wizard({ person, control }: { person: Person; control: GateContr
         </Link>
       </header>
       {!editing && (
-        <div className="grid grid-cols-8 gap-1 px-5 pt-3 lg:hidden" aria-hidden="true">
-          {WIZARD_STEPS.map((s, i) => (
-            <span key={s} className={`h-1 rounded ${i < index ? "bg-green-500" : i === index ? "bg-indigo-500" : "bg-zinc-700"}`} />
-          ))}
+        <div className="flex flex-col gap-1.5 px-5 pt-3 lg:hidden">
+          <div className="grid grid-cols-8 gap-1" aria-hidden="true">
+            {WIZARD_STEPS.map((s, i) => (
+              <span key={s} className={`h-1 rounded ${i < index ? "bg-green-500" : i === index ? "bg-indigo-500" : "bg-zinc-700"}`} />
+            ))}
+          </div>
+          {step && <p className="text-xs text-muted">{W.barLabel(index + 1, WIZARD_STEPS.length, W.steps[step].label, OPTIONAL.has(step))}</p>}
         </div>
       )}
       <div className="flex min-h-0 grow">
@@ -293,7 +321,7 @@ export function Wizard({ person, control }: { person: Person; control: GateContr
           <div className="mx-auto flex max-w-[640px] flex-col gap-6 px-5 pt-6 pb-8 lg:px-10 lg:pt-12 lg:pb-14">
             {step && (
               <div className="flex flex-col gap-2">
-                <p className="text-[13px] font-semibold tracking-[0.04em] text-indigo-300 uppercase">
+                <p className={`text-[13px] font-semibold tracking-[0.04em] text-indigo-300 uppercase ${editing ? "" : "hidden lg:block"}`}>
                   {editing ? W.crumb : W.progress(index + 1, WIZARD_STEPS.length, OPTIONAL.has(step))}
                 </p>
                 <h1 className="text-[26px] leading-tight font-bold lg:text-[32px]">{heading[step].title}</h1>
@@ -307,30 +335,12 @@ export function Wizard({ person, control }: { person: Person; control: GateContr
                 {blocked}
               </p>
             )}
+            <div className="hidden items-center gap-2.5 border-t border-line pt-5 sm:flex">{actions}</div>
           </div>
         </main>
       </div>
-      <footer className="shrink-0 border-t border-line bg-[#0c0c0e]">
-        <div className="mx-auto flex items-center gap-2.5 px-4 py-3 lg:max-w-[1280px] lg:px-6 lg:py-3.5">
-          {editing ? (
-            <button type="button" className={`${secondaryClass} min-h-12`} onClick={backToSettings}>
-              {W.cancel}
-            </button>
-          ) : (
-            index > 0 && (
-              <button type="button" className={`${secondaryClass} min-h-12 px-4.5`} onClick={() => go(WIZARD_STEPS[index - 1]!)}>
-                {W.back}
-              </button>
-            )
-          )}
-          <span className="grow" />
-          {!editing && step && OPTIONAL.has(step) && (
-            <button type="button" className="inline-flex min-h-12 cursor-pointer items-center rounded-[10px] px-3.5 font-medium text-indigo-200 hover:bg-zinc-900" onClick={() => go(nextStep)}>
-              {W.skip}
-            </button>
-          )}
-          {primary}
-        </div>
+      <footer className="shrink-0 border-t border-line bg-[#0c0c0e] sm:hidden">
+        <div className="flex items-center gap-2.5 px-4 py-3">{actions}</div>
       </footer>
       <ToastBar toast={toast} onClose={() => setToast(undefined)} aboveFooter />
     </div>

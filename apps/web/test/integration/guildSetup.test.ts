@@ -162,7 +162,7 @@ describe("the route table", () => {
 });
 
 describe("GET /api/setup", () => {
-  type SetupServer = { id: string; name: string; youOwn: boolean; guilds: { id: string; name: string; yourStanding: string }[] };
+  type SetupServer = { id: string; name: string; icon: string | null; youOwn: boolean; guilds: { id: string; name: string; yourStanding: string }[] };
   const servers = async (who: Who, app = site()) => {
     const { status, json } = await call(app, "GET", "/api/setup", { who });
     expect(status).toBe(200);
@@ -171,23 +171,23 @@ describe("GET /api/setup", () => {
 
   it("shows the owner their listed servers, with guilds or none yet, but never an unlisted one", async () => {
     expect(await servers("owner")).toEqual([
-      { id: S1, name: "Main Server", youOwn: true, guilds: [{ id: one.id, name: "Guild One", yourStanding: "OWNER" }] },
-      { id: S3, name: "New Server", youOwn: true, guilds: [] },
+      { id: S1, name: "Main Server", icon: null, youOwn: true, guilds: [{ id: one.id, name: "Guild One", yourStanding: "OWNER" }] },
+      { id: S3, name: "New Server", icon: null, youOwn: true, guilds: [] },
     ]);
   });
 
   it("shows a guild leader and an officer their guild and standing", async () => {
     expect(await servers("leader")).toEqual([
-      { id: S1, name: "Main Server", youOwn: false, guilds: [{ id: one.id, name: "Guild One", yourStanding: "GUILD_LEADER" }] },
+      { id: S1, name: "Main Server", icon: null, youOwn: false, guilds: [{ id: one.id, name: "Guild One", yourStanding: "GUILD_LEADER" }] },
     ]);
     expect(await servers("officer")).toEqual([
-      { id: S1, name: "Main Server", youOwn: false, guilds: [{ id: one.id, name: "Guild One", yourStanding: "OFFICER" }] },
+      { id: S1, name: "Main Server", icon: null, youOwn: false, guilds: [{ id: one.id, name: "Guild One", yourStanding: "OFFICER" }] },
     ]);
   });
 
   it("shows an officer of another server only that server, not one they're merely a member of", async () => {
     expect(await servers("twoOfficer")).toEqual([
-      { id: S2, name: "Second Server", youOwn: false, guilds: [{ id: two.id, name: "Guild Two", yourStanding: "OFFICER" }] },
+      { id: S2, name: "Second Server", icon: null, youOwn: false, guilds: [{ id: two.id, name: "Guild Two", yourStanding: "OFFICER" }] },
     ]);
   });
 

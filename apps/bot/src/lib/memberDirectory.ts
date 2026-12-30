@@ -85,6 +85,7 @@ export function siteDirectory(client: Client): SiteDirectory {
     ...base,
     ready: (serverId) => absent(serverId) || base.ready(serverId),
     serverName: (serverId) => client.guilds.cache.get(serverId)?.name,
+    serverIcon: (serverId) => client.guilds.cache.get(serverId)?.iconURL({ extension: "png", size: 128 }) ?? undefined,
     roleName: (serverId, roleId) => client.guilds.cache.get(serverId)?.roles.cache.get(roleId)?.name,
     listRoles: (serverId) => {
       const g = client.guilds.cache.get(serverId);

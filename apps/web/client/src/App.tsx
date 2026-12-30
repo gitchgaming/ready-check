@@ -459,14 +459,9 @@ function sectionOf(path: string): MenuPage | undefined {
   return (Object.keys(MENU) as MenuPage[]).find((p) => MENU[p].to === path);
 }
 
-/** The brand check (the design spec's top bar): a green ring with a check, beside "Ready Check". */
-export function BrandCheck({ size = 28 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 28 28" aria-hidden="true">
-      <circle cx="14" cy="14" r="12" fill="none" stroke="#22c55e" strokeWidth="3" />
-      <path d="M8.5 14.5l3.5 3.5 7.5-8" fill="none" stroke="#f4f4f5" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
+/** The Ready Check logo (branding/, served as /icon.svg), beside "Ready Check" (owner, 2026-12-30: the official logo, not the canvas's placeholder check). */
+export function BrandCheck({ size = 32 }: { size?: number }) {
+  return <img src="/icon.svg" alt="" width={size} height={size} className={size >= 40 ? "rounded-lg" : "rounded-md"} />;
 }
 
 /** A 24 px line icon; it never stands alone, its label is beside it. */

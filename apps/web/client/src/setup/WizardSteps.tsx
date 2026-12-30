@@ -5,6 +5,7 @@ import { browserZone, zones } from "../timezones.js";
 import { createTeamCall, getUnmapPreview, joinPostCall, renameTeamCall, rolePath, schedulePostCall, type CreatedGuild, type Settle, type Toast, type UndoWith } from "./api.js";
 import type { TeamSummary } from "../roster/api.js";
 import { ConfirmBox, type Server } from "./parts.js";
+import { shownRoles } from "./roleList.js";
 
 // The setup wizard's steps, drawn as the canvas draws them: open fields,
 // role chips, channel option cards, a switch. Every change saves through
@@ -36,12 +37,18 @@ export function ChoiceGroup({ title, hint, children }: { title: string; hint?: s
 }
 
 /** The server this guild lives in, as a card with its first letter. */
-function ServerCard({ name, youOwn }: { name: string; youOwn: boolean }) {
+function ServerCard({ name, icon, youOwn }: { name: string; icon: string | null; youOwn: boolean }) {
+  // The server's own icon from Discord; the first letter when it has none, or the image fails to load.
+  const [broken, setBroken] = useState(false);
   return (
     <div className="flex items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3.5">
-      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-indigo-900 font-bold text-indigo-100" aria-hidden="true">
-        {name.slice(0, 1).toUpperCase()}
-      </span>
+      {icon && !broken ? (
+        <img src={icon} alt="" width={36} height={36} className="h-9 w-9 shrink-0 rounded-[10px]" onError={() => setBroken(true)} />
+      ) : (
+        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-indigo-900 font-bold text-indigo-100" aria-hidden="true">
+          {name.slice(0, 1).toUpperCase()}
+        </span>
+      )}
       <span className="flex min-w-0 grow flex-col">
         <span className="font-semibold break-words">{name}</span>
         <span className="text-[13px] text-muted">{youOwn ? W.serverOwned : W.serverOther}</span>
@@ -93,7 +100,7 @@ export function GuildFields({
   };
   return (
     <form id={WIZARD_GUILD_FORM} className="flex flex-col gap-5" onSubmit={(e) => void submit(e)}>
-      <ServerCard name={server.name ?? text.unknownServer} youOwn={server.youOwn} />
+      <ServerCard name={server.name ?? text.unknownServer} icon={server.icon} youOwn={server.youOwn} />
       <label className={labelClass}>
         {W.guildName}
         <input type="text" required minLength={2} maxLength={50} value={name} disabled={!canEdit} onChange={(e) => setName(e.target.value)} className={fieldClass} />
@@ -165,6 +172,8 @@ export function RoleChips({
 }) {
   const R = W.roles;
   const [busy, setBusy] = useState(false);
+  // Each group's search, on a server with many roles (roleList.ts).
+  const [query, setQuery] = useState<Record<Level, string>>({ GUILD_LEADER: "", OFFICER: "" });
   // A change that takes people's access, or leaves no Guild Leader role, asks first (Cancel focused).
   const [asking, setAsking] = useState<{ level: Level; role: ServerRole; lines: string[]; includesYou: boolean }>();
   const path = (level: Level, roleId: string) => rolePath(setup.guild.id, level, roleId);
@@ -211,11 +220,25 @@ export function RoleChips({
     const leaders = level === "GUILD_LEADER";
     const canChange = leaders ? setup.can.mapLeaderRoles : setup.can.mapOfficerRoles;
     const big = setup.roles.find((r) => r.mappedAs === level && r.holders >= BIG_ROLE);
+    const shown = shownRoles(setup.roles, level, query[level]);
+    const searching = query[level].trim() !== "";
     return (
       <ChoiceGroup key={level} title={leaders ? R.leaderTitle : R.officerTitle} hint={leaders ? R.leaderHint : R.officerHint}>
+        {shown.searchable && canChange && (
+          <label className="flex flex-col gap-1.5 text-sm font-medium">
+            {leaders ? R.findLeader : R.findOfficer}
+            <input
+              type="search"
+              value={query[level]}
+              onChange={(e) => setQuery((q) => ({ ...q, [level]: e.target.value }))}
+              placeholder={R.findPlaceholder}
+              className={fieldClass}
+            />
+          </label>
+        )}
         <div className="flex flex-wrap gap-2">
-          {/* A bot's own role is never offered (UX); @everyone shows, not pickable, as the spec asks. */}
-          {setup.roles.filter((role) => role.reason !== "managed").map((role) => {
+          {/* A bot's own role is never offered (UX); @everyone shows, not pickable, as the spec asks (small servers only). */}
+          {shown.roles.map((role) => {
             const on = role.mappedAs === level;
             const elsewhere = role.mappedAs !== undefined && !on;
             const blocked = !role.mappable;
@@ -244,6 +267,11 @@ export function RoleChips({
             );
           })}
         </div>
+        {shown.searchable && (
+          <p className="text-sm text-muted" aria-live="polite">
+            {searching ? (shown.roles.some((r) => r.mappedAs !== level) ? R.foundMore(shown.hidden) : R.noneFound) : R.manyRoles(shown.total, shown.hidden)}
+          </p>
+        )}
         {big && (
           <p role="alert" className="flex gap-2.5 rounded-[10px] border border-amber-700 bg-[#1c1407] px-3.5 py-3 text-sm text-amber-300">
             {R.big(big.name, big.holders, leaders)}

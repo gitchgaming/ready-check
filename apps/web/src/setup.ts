@@ -18,6 +18,17 @@ import type { Guild, GuildRoleLevel } from "@ready-check/core/generated/prisma/c
 import { actorFor, guardedRoute, signedIn, siteContext, siteReason } from "./access.js";
 import type { SiteChannel, SiteDirectory } from "./directory.js";
 
+/** Only an https image on Discord's CDN, which the Content Security Policy allows; anything else is null (the card shows the letter). */
+export function discordImage(url: string | undefined): string | null {
+  if (!url) return null;
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" && u.hostname === "cdn.discordapp.com" ? u.href : null;
+  } catch {
+    return null;
+  }
+}
+
 // D5: the guild setup page's API. Every route is guarded (guardedRoute:
 // 401, then 403, then the route's own 400s), a hostile id never reaches the
 // database as anything but the nil UUID or a checked snowflake, a bad value
@@ -109,7 +120,7 @@ export function setupRoutes(app: Hono, endSessions: EndSessions = endSessionsIfR
         if (yourStanding) guilds.push({ id: guild.id, name: guild.name, yourStanding });
       }
       if (youOwn || guilds.length > 0) {
-        servers.push({ id: serverId, name: directory.serverName(serverId) ?? null, youOwn, guilds });
+        servers.push({ id: serverId, name: directory.serverName(serverId) ?? null, icon: discordImage(directory.serverIcon?.(serverId)), youOwn, guilds });
       }
     }
     servers.sort((a, b) => Number(b.youOwn) - Number(a.youOwn));

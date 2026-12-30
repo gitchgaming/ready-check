@@ -206,6 +206,8 @@ export type SetupData = {
   servers: {
     id: string;
     name: string | null;
+    /** The server's icon on Discord's CDN, or null (the card shows the first letter). */
+    icon: string | null;
     youOwn: boolean;
     guilds: { id: string; name: string; yourStanding: "OWNER" | Level }[];
   }[];

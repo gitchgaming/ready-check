@@ -8,6 +8,8 @@ import type { MemberDirectory } from "@ready-check/core/accessControl.js";
  */
 export interface SiteDirectory extends MemberDirectory {
   serverName(serverId: string): string | undefined;
+  /** The server's own icon on Discord's CDN, when it has one (the wizard's server card); a directory without it shows the letter. */
+  serverIcon?(serverId: string): string | undefined;
   roleName(serverId: string, roleId: string): string | undefined;
   /** D5: every role the server has, highest position first. */
   listRoles(serverId: string): SiteRole[];

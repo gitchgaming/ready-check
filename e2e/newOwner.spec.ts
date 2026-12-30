@@ -15,7 +15,7 @@ test("a new owner goes from Home through the wizard, and comes back to where the
   // Home: the one next step.
   await page.getByRole("link", { name: "Next: set up your guild here." }).click();
   await expect(page).toHaveURL(/\/setup\?.*step=guild/);
-  await expect(page.getByText("Step 1 of 8")).toBeVisible();
+  await expect(page.getByText(/^Step 1 of 8\b/).filter({ visible: true })).toBeVisible();
   await expect(stepHeading(page, "Name your guild")).toBeVisible();
   await expect(page.getByText(/See every setting on one page/)).toHaveCount(0);
 
@@ -25,7 +25,7 @@ test("a new owner goes from Home through the wizard, and comes back to where the
 
   // Straight on to Roles, in the wizard.
   await expect(stepHeading(page, "Who runs the guild?")).toBeVisible();
-  await expect(page.getByText("Step 2 of 8")).toBeVisible();
+  await expect(page.getByText(/^Step 2 of 8\b/).filter({ visible: true })).toBeVisible();
   await expect(page).toHaveURL(/step=roles/);
 
   // Save and exit, then back in from Home: setup carries on at Roles.
@@ -54,5 +54,5 @@ test("Settings is the summary, and each Edit opens that one step and returns", a
   // A set-up guild's /setup opens the wizard too, at its summary or first unfinished step.
   await page.goto(`/setup?guild=${guildIds.main}`);
   await expect(page).toHaveURL(/step=/);
-  await expect(page.getByText(/Step \d of 8/)).toBeVisible();
+  await expect(page.getByText(/Step \d of 8/).filter({ visible: true })).toBeVisible();
 });

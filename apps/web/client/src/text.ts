@@ -433,7 +433,7 @@ export const text = {
     guildSaved: "Saved.",
     roles: {
       leaderTitle: "Guild Leader roles",
-      leaderHint: "Guild leaders change these settings and map officer roles.",
+      leaderHint: "Guild leaders change these settings and map officer roles. You can have more than one.",
       officerTitle: "Officer roles",
       officerHint: "Officers manage the roster, join requests and raids.",
       people: (n: number) => (n === 1 ? "1 person" : `${n} people`),
@@ -444,10 +444,18 @@ export const text = {
       big: (name: string, n: number, leaders: boolean) => `${name} has ${n} people. All of them will become ${leaders ? "guild leaders" : "officers"}. Is that what you meant?`,
       readsOnly: "Ready Check only reads these roles. It never gives or takes them in Discord.",
       onlyLeaderOfficers: "Only a guild leader can map officer roles. Map a Guild Leader role, and its holders can map them.",
-      ownerCarryOn: "To carry on, map a Guild Leader role you hold. Otherwise its holders finish setup: the server owner can only create the guild and map Guild Leader roles.",
+      ownerCarryOn: "Server owners can always change Guild Leader roles, but only guild leaders finish setup. Pick a role you hold to carry on.",
       readOnly: "Only the server owner or a guild leader can change these.",
       mapped: (name: string, leaders: boolean) => `${name} is ${leaders ? "a Guild Leader" : "an Officer"} role now.`,
       unmapped: (name: string) => `${name} is no longer mapped.`,
+      /** On a server with many roles: a search for each group. */
+      findLeader: "Find a Guild Leader role",
+      findOfficer: "Find an Officer role",
+      findPlaceholder: "Type part of a role's name",
+      manyRoles: (total: number, hidden: number) =>
+        `This server has ${String(total)} roles. Showing the ones you picked and a few likely ones${Number(hidden) > 0 ? `; search to find the other ${String(hidden)}` : ""}.`,
+      foundMore: (hidden: number) => (Number(hidden) > 0 ? `${String(hidden)} more match. Keep typing to narrow it down.` : "That's every match."),
+      noneFound: "No role matches that.",
     },
     needsRole: "Only officers and guild leaders can set this up. Map a Guild Leader role you hold in step 2, or ask a guild leader to finish setup.",
     teamStep: {
@@ -505,6 +513,8 @@ export const text = {
     cancel: "Cancel",
     save: "Save",
     stepsLabel: "Setup steps",
+    /** Under the bars below 1024 px, where the stepper isn't: "Step 1 of 8 · Guild", "Step 5 of 8 · Discord posts · Optional". */
+    barLabel: (n: number, of: number, label: string, optional: boolean) => `Step ${String(n)} of ${String(of)} · ${String(label)}${optional ? " · Optional" : ""}`,
     progress: (n: number, of: number, optional: boolean) => `Step ${n} of ${of}${optional ? " · Optional" : ""}`,
     progressBar: (n: number, of: number) => `Step ${n} of ${of}`,
     optional: "Optional",
