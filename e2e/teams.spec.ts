@@ -11,7 +11,7 @@ test.beforeEach(async ({ page, request, baseURL }) => {
 
 const teamList = (page: Page) => page.getByRole("heading", { name: "Teams", exact: true }).locator("xpath=following::ul[1]");
 
-test("an officer adds a team, renames it, and Undo puts the old name back", async ({ page }) => {
+test("an officer adds a team and renames it, with no Undo (UX, 2026-12-30)", async ({ page }) => {
   await page.getByLabel("Team name").fill("Weekend Raid");
   await page.getByRole("button", { name: "Add team" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Weekend Raid added." })).toBeVisible();
@@ -25,11 +25,10 @@ test("an officer adds a team, renames it, and Undo puts the old name back", asyn
   await expect(page.getByRole("status").filter({ hasText: "Weekend Raid renamed to Sunday Raid." })).toBeVisible();
   await expect(teamList(page)).toContainText("Sunday Raid");
 
-  await page.getByRole("button", { name: "Undo" }).click();
-  await expect(page.getByText("Renamed back to Weekend Raid.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Undo" })).toHaveCount(0);
   await page.reload();
-  await expect(teamList(page)).toContainText("Weekend Raid");
-  await expect(teamList(page)).not.toContainText("Sunday Raid");
+  await expect(teamList(page)).toContainText("Sunday Raid");
+  await expect(teamList(page)).not.toContainText("Weekend Raid");
 });
 
 test("a name another team has is refused by the box, and nothing is added", async ({ page }) => {

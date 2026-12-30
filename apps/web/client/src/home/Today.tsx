@@ -11,6 +11,7 @@ import { text } from "../text.js";
 import { dayOf, fromNow, type PageNight } from "../schedule/api.js";
 import { MyNightRow, toggleMine } from "../schedule/MyNights.js";
 import { RaidTile, Range, Tag, ToastLine, raidTitle, useToast } from "../schedule/parts.js";
+import { SavedFlash } from "../components/Saved.js";
 import type { WizardStep } from "../router.js";
 
 // Home (the spec's Home): the greeting with the guild and team, the Next
@@ -46,14 +47,8 @@ export function Today({ person, today }: { person: Person; today: HomeToday }) {
     const done = await toggleMine(night, zone);
     await refetch();
     if (!done) return setToast({ words: text.me.refusal.failed, tone: "problem" });
-    setToast({
-      words: done.words,
-      tone: "done",
-      undo: () => {
-        setToast(undefined);
-        void done.undo().then(refetch);
-      },
-    });
+    // The button is the confirmation: no Undo, "Saved ✓" on the card (UX, 2026-12-30).
+    setToast({ words: done.words, tone: "done", quiet: "next" });
   };
   const needs = today.needs && <NeedsYou guildId={today.guild.id} needs={today.needs} />;
   return (
@@ -63,7 +58,7 @@ export function Today({ person, today }: { person: Person; today: HomeToday }) {
       {/* With nothing in Needs you (a raider), one column at the full width. */}
       <div className={`flex flex-col gap-5 ${needs ? "lg:grid lg:grid-cols-12 lg:items-start" : ""}`}>
         <div className="min-w-0 lg:col-span-7">
-          <NextNight today={today} onToggle={(n) => void onToggle(n)} />
+          <NextNight today={today} onToggle={(n) => void onToggle(n)} saved={toast?.quiet === "next" ? toast : undefined} />
         </div>
         {needs && <div className="min-w-0 lg:col-span-5 lg:col-start-8 lg:row-span-2 lg:row-start-1">{needs}</div>}
         <div className="min-w-0 lg:col-span-7">
@@ -86,7 +81,7 @@ export function Today({ person, today }: { person: Person; today: HomeToday }) {
   );
 }
 
-function NextNight({ today, onToggle }: { today: HomeToday; onToggle: (night: PageNight) => void }) {
+function NextNight({ today, onToggle, saved }: { today: HomeToday; onToggle: (night: PageNight) => void; saved?: unknown }) {
   const id = useId();
   const night = today.next;
   const zone = today.timezone;
@@ -118,6 +113,9 @@ function NextNight({ today, onToggle }: { today: HomeToday; onToggle: (night: Pa
           <span>{T.nextNightWhen(fromNow(night.startsAt))}</span>
           {off && <Tag tone="off">{text.schedule.offNightTag}</Tag>}
           {night.cancelled && <Tag tone="warn">{text.schedule.cancelledTag}</Tag>}
+          <span className="ml-auto">
+            <SavedFlash when={saved} />
+          </span>
         </p>
         <h3 id={`${id}-h`} className="text-xl font-bold">
           {dayOf(night.startsAt, zone)} · <Range startsAt={night.startsAt} endsAt={night.endsAt} zone={zone} />

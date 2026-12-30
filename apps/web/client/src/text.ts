@@ -716,6 +716,8 @@ export const text = {
   },
   setup: {
     title: "Guild setup",
+    /** Beside a group's heading for a moment after a change saved (UX's Undo rule). */
+    savedMark: "Saved ✓",
     stepServer: "1. Server",
     stepGuild: "2. Guild",
     stepLeader: "3. Guild Leader roles",

@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
+import { SavedFlash, useAutoClose } from "../components/Saved.js";
 import { Link, useSearch } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Gate, ghostClass, secondaryClass, type GateControl } from "../App.js";
@@ -149,11 +150,28 @@ export function Notice({ notice }: { notice: string | undefined }) {
  * (the owner's 2026-12-30 test: floating, it sat on its own centre and
  * could cover the buttons).
  */
+/** The latest change's answer, for the headings' "Saved ✓". */
+export const SavedContext = createContext<Toast | undefined>(undefined);
+
+/** "Saved ✓" beside a group's heading for about two seconds after its change (screen readers hear the toast's words instead). */
+export function Saved({ name }: { name: string }) {
+  const toast = useContext(SavedContext);
+  return <SavedFlash when={toast?.quiet === name ? toast : undefined} />;
+}
+
 export function ToastBar({ toast, onClose, inWizard = false }: { toast: Toast | undefined; onClose: () => void; inWizard?: boolean }) {
+  const hold = useAutoClose(toast && !toast.quiet ? toast : undefined, onClose);
   if (!toast) return null;
+  if (toast.quiet)
+    return (
+      <p role="status" className="sr-only">
+        {toast.message}
+      </p>
+    );
   return (
     <>
       <div
+        {...hold}
         className={`fixed inset-x-3 z-30 mx-auto flex items-center gap-2 rounded-xl border border-line-strong bg-surface px-4 py-2 shadow-xl ${
           inWizard ? "bottom-24 max-w-[600px] sm:static sm:mx-0 sm:max-w-none sm:shadow-none" : "bottom-20 max-w-[616px] lg:bottom-6"
         }`}

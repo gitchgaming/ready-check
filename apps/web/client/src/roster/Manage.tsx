@@ -63,7 +63,9 @@ export function UndoLine({ guildId, change, onDone }: { guildId: string; change:
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [answer, setAnswer] = useState<string | null>(null);
-  const noUndo = change.kind === "makeFreelancer" || change.kind === "removeMember";
+  // Undo only where a change is hard to put back (UX, 2026-12-30): Take off and Remove as Freelancer.
+  // Add and Change type are put back from the same row; making a Freelancer has its own Remove; removing from the guild can't be undone.
+  const noUndo = change.kind === "makeFreelancer" || change.kind === "removeMember" || change.kind === "add" || change.kind === "type";
   const key = change.kind === "makeFreelancer" || change.kind === "removeMember" ? null : change.kind === "removeFreelancer" ? change.guildFreelancerId : change.teamMemberId;
   const check = useQuery({
     queryKey: ["guild", guildId, "undo", change.kind, key, "version" in change ? change.version : 0],

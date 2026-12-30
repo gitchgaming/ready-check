@@ -28,7 +28,12 @@ export const rolePath = (guildId: string, level: Level, roleId: string) =>
 export type CreatedGuild = { guild: { id: string; name: string } };
 
 export type Run = () => Promise<void>;
-export type Toast = { message: string; undo?: Run };
+/**
+ * A change's answer. `quiet` names the group whose heading shows a brief
+ * "Saved ✓" in place of a toast, the words only for screen readers (UX's
+ * Undo rule, 2026-12-30: Undo only where a change is hard to put back).
+ */
+export type Toast = { message: string; undo?: Run; quiet?: string };
 export type Submit = (name: string, timezone: string) => Promise<boolean>;
 export type Settle = (result: ChangeResult<unknown>) => Promise<boolean>;
 export type Call = () => Promise<ChangeResult<unknown>>;

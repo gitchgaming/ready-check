@@ -1,26 +1,9 @@
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
-import {
-  sendApi,
-  siteFeatures,
-  type GuildSetup,
-  type Level,
-  type ServerRole,
-  type SetupChannel,
-} from "../session.js";
+import { sendApi, siteFeatures, type GuildSetup, type Level, type ServerRole, type SetupChannel } from "../session.js";
 import { text } from "../text.js";
 import { browserZone, zones } from "../timezones.js";
-import {
-  createTeamCall,
-  getUnmapPreview,
-  joinPostCall,
-  renameTeamCall,
-  rolePath,
-  schedulePostCall,
-  type CreatedGuild,
-  type Settle,
-  type Toast,
-  type UndoWith,
-} from "./api.js";
+import { createTeamCall, getUnmapPreview, joinPostCall, renameTeamCall, rolePath, schedulePostCall, type CreatedGuild, type Settle, type Toast } from "./api.js";
+import { Saved } from "./SetupPage.js";
 import type { TeamSummary } from "../roster/api.js";
 import { ConfirmBox, type Server } from "./parts.js";
 import { ROLES_ALL, shownRoles } from "./roleList.js";
@@ -38,26 +21,20 @@ const S = text.setup;
 export const WIZARD_GUILD_FORM = "wizard-guild-form";
 export const WIZARD_TEAM_FORM = "wizard-team-form";
 
-export const fieldClass =
-  "min-h-12 rounded-[10px] border border-line-strong bg-surface px-3.5 text-base text-zinc-100 disabled:text-muted";
+export const fieldClass = "min-h-12 rounded-[10px] border border-line-strong bg-surface px-3.5 text-base text-zinc-100 disabled:text-muted";
 const labelClass = "flex flex-col gap-1.5 font-medium";
 const hintClass = "text-[13px] font-normal text-muted";
 type ToastFn = (toast: Toast | undefined) => void;
 
 /** A group of choices with its title and hint (the canvas's fieldset and legend). */
-export function ChoiceGroup({
-  title,
-  hint,
-  children,
-}: {
-  title: string;
-  hint?: string;
-  children: ReactNode;
-}) {
+export function ChoiceGroup({ title, hint, saved, children }: { title: string; hint?: string; saved?: string; children: ReactNode }) {
   return (
     <fieldset className="m-0 flex min-w-0 flex-col gap-2.5 border-0 p-0">
-      <legend className="mb-1.5 flex flex-col gap-0.5 p-0">
-        <span className="text-[17px] font-semibold">{title}</span>
+      <legend className="mb-1.5 flex w-full flex-col gap-0.5 p-0">
+        <span className="flex items-baseline justify-between gap-3">
+          <span className="text-[17px] font-semibold">{title}</span>
+          {saved && <Saved name={saved} />}
+        </span>
         {hint && <span className="text-sm text-muted">{hint}</span>}
       </legend>
       {children}
@@ -66,41 +43,21 @@ export function ChoiceGroup({
 }
 
 /** The server this guild lives in, as a card with its first letter. */
-function ServerCard({
-  name,
-  icon,
-  youOwn,
-}: {
-  name: string;
-  icon: string | null;
-  youOwn: boolean;
-}) {
+function ServerCard({ name, icon, youOwn }: { name: string; icon: string | null; youOwn: boolean }) {
   // The server's own icon from Discord; the first letter when it has none, or the image fails to load.
   const [broken, setBroken] = useState(false);
   return (
     <div className="flex items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3.5">
       {icon && !broken ? (
-        <img
-          src={icon}
-          alt=""
-          width={36}
-          height={36}
-          className="h-9 w-9 shrink-0 rounded-[10px]"
-          onError={() => setBroken(true)}
-        />
+        <img src={icon} alt="" width={36} height={36} className="h-9 w-9 shrink-0 rounded-[10px]" onError={() => setBroken(true)} />
       ) : (
-        <span
-          className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-indigo-900 font-bold text-indigo-100"
-          aria-hidden="true"
-        >
+        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-indigo-900 font-bold text-indigo-100" aria-hidden="true">
           {name.slice(0, 1).toUpperCase()}
         </span>
       )}
       <span className="flex min-w-0 grow flex-col">
         <span className="font-semibold break-words">{name}</span>
-        <span className="text-[13px] text-muted">
-          {youOwn ? W.serverOwned : W.serverOther}
-        </span>
+        <span className="text-[13px] text-muted">{youOwn ? W.serverOwned : W.serverOther}</span>
       </span>
     </div>
   );
@@ -149,49 +106,22 @@ export function GuildFields({
       ...(zone !== setup.guild.timezone ? { timezone: zone } : {}),
     };
     if (canEdit && Object.keys(changes).length > 0) {
-      if (
-        !(await settle(
-          await sendApi("PATCH", `/api/guilds/${setup.guild.id}`, changes),
-        ))
-      )
-        return;
+      if (!(await settle(await sendApi("PATCH", `/api/guilds/${setup.guild.id}`, changes)))) return;
       onToast({ message: W.guildSaved });
     }
     onDone(setup.guild.id, false);
   };
   return (
-    <form
-      id={WIZARD_GUILD_FORM}
-      className="flex flex-col gap-5"
-      onSubmit={(e) => void submit(e)}
-    >
-      <ServerCard
-        name={server.name ?? text.unknownServer}
-        icon={server.icon}
-        youOwn={server.youOwn}
-      />
+    <form id={WIZARD_GUILD_FORM} className="flex flex-col gap-5" onSubmit={(e) => void submit(e)}>
+      <ServerCard name={server.name ?? text.unknownServer} icon={server.icon} youOwn={server.youOwn} />
       <label className={labelClass}>
         {W.guildName}
-        <input
-          type="text"
-          required
-          minLength={2}
-          maxLength={50}
-          value={name}
-          disabled={!canEdit}
-          onChange={(e) => setName(e.target.value)}
-          className={fieldClass}
-        />
+        <input type="text" required minLength={2} maxLength={50} value={name} disabled={!canEdit} onChange={(e) => setName(e.target.value)} className={fieldClass} />
         <span className={hintClass}>{W.guildNameHint}</span>
       </label>
       <label className={labelClass}>
         {W.timezone}
-        <select
-          value={zone}
-          disabled={!canEdit}
-          onChange={(e) => setZone(e.target.value)}
-          className={fieldClass}
-        >
+        <select value={zone} disabled={!canEdit} onChange={(e) => setZone(e.target.value)} className={fieldClass}>
           {options.map((z) => (
             <option key={z.id} value={z.id}>
               {z.label}
@@ -200,9 +130,7 @@ export function GuildFields({
         </select>
         <span className={hintClass}>{W.timezoneHint(now)}</span>
       </label>
-      {!canEdit && !creating && (
-        <p className="text-sm text-muted">{W.guildReadOnly}</p>
-      )}
+      {!canEdit && !creating && <p className="text-sm text-muted">{W.guildReadOnly}</p>}
     </form>
   );
 }
@@ -224,14 +152,7 @@ function clockNow(zone: string): string {
 function Check() {
   return (
     <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
-      <path
-        d="M3 7.5l2.5 2.5L11 4.5"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
+      <path d="M3 7.5l2.5 2.5L11 4.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
@@ -239,13 +160,7 @@ function Check() {
 /** A role's colour dot (a role with none is grey), drawn as SVG so no inline style is needed. */
 function RoleDot({ color }: { color: string | null }) {
   return (
-    <svg
-      width="10"
-      height="10"
-      viewBox="0 0 10 10"
-      aria-hidden="true"
-      className="shrink-0"
-    >
+    <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" className="shrink-0">
       <circle cx="5" cy="5" r="5" fill={color ?? "#71717a"} />
     </svg>
   );
@@ -259,19 +174,7 @@ const BIG_ROLE = 10;
  * once, with Undo; picking a role at one level takes it off the other (the
  * API moves it). @everyone and bots' roles show but can't be picked.
  */
-export function RoleChips({
-  setup,
-  settle,
-  onToast,
-  undoWith,
-  onLockedOut,
-}: {
-  setup: GuildSetup;
-  settle: Settle;
-  onToast: ToastFn;
-  undoWith: UndoWith;
-  onLockedOut: () => void;
-}) {
+export function RoleChips({ setup, settle, onToast, onLockedOut }: { setup: GuildSetup; settle: Settle; onToast: ToastFn; onLockedOut: () => void }) {
   const R = W.roles;
   const [busy, setBusy] = useState(false);
   // Each group's search, on a server with many roles (roleList.ts).
@@ -286,8 +189,7 @@ export function RoleChips({
     lines: string[];
     includesYou: boolean;
   }>();
-  const path = (level: Level, roleId: string) =>
-    rolePath(setup.guild.id, level, roleId);
+  const path = (level: Level, roleId: string) => rolePath(setup.guild.id, level, roleId);
   const toggle = async (level: Level, role: ServerRole, confirmed = false) => {
     if (busy) return;
     if (!confirmed && role.mappedAs) {
@@ -296,9 +198,7 @@ export function RoleChips({
       const leaving = role.mappedAs === level;
       if (p && ((leaving && p.losesAccess > 0) || p.leavesNoLeaderRole)) {
         const lines = [
-          ...(leaving && p.losesAccess > 0
-            ? [S.loseAccess(p.losesAccess, p.includesYou)]
-            : []),
+          ...(leaving && p.losesAccess > 0 ? [S.loseAccess(p.losesAccess, p.includesYou)] : []),
           ...(leaving && p.includesYou ? [S.lockOut] : []),
           ...(p.leavesNoLeaderRole ? [S.lastLeaderRole] : []),
         ];
@@ -323,54 +223,29 @@ export function RoleChips({
           return;
         }
         if (!(await settle(result))) return;
-        onToast({
-          message: R.unmapped(role.name),
-          undo: undoWith(
-            () => sendApi("PUT", path(level, role.id)),
-            S.undoneUnmap,
-          ),
-        });
+        // The chip is the confirmation: no Undo, a brief "Saved ✓" by the heading (UX, 2026-12-30).
+        onToast({ message: R.unmapped(role.name), quiet: level });
         return;
       }
-      const before = role.mappedAs;
       if (!(await settle(await sendApi("PUT", path(level, role.id))))) return;
-      const undo = before
-        ? undoWith(() => sendApi("PUT", path(before, role.id)), S.undone)
-        : undoWith(() => sendApi("DELETE", path(level, role.id)), S.undone);
-      onToast({ message: R.mapped(role.name, leaders), undo });
+      onToast({ message: R.mapped(role.name, leaders), quiet: level });
     } finally {
       setBusy(false);
     }
   };
   const group = (level: Level) => {
     const leaders = level === "GUILD_LEADER";
-    const canChange = leaders
-      ? setup.can.mapLeaderRoles
-      : setup.can.mapOfficerRoles;
-    const big = setup.roles.find(
-      (r) => r.mappedAs === level && r.holders >= BIG_ROLE,
-    );
+    const canChange = leaders ? setup.can.mapLeaderRoles : setup.can.mapOfficerRoles;
+    const big = setup.roles.find((r) => r.mappedAs === level && r.holders >= BIG_ROLE);
     const shown = shownRoles(setup.roles, level, query[level], canChange);
     const searching = query[level].trim() !== "";
     const manyRoles = shown.total > ROLES_ALL;
     return (
-      <ChoiceGroup
-        key={level}
-        title={leaders ? R.leaderTitle : R.officerTitle}
-        hint={leaders ? R.leaderHint : R.officerHint}
-      >
+      <ChoiceGroup key={level} title={leaders ? R.leaderTitle : R.officerTitle} hint={leaders ? R.leaderHint : R.officerHint} saved={level}>
         {shown.searchable && (
           <label className="flex flex-col gap-1.5 text-sm font-medium">
             {leaders ? R.findLeader : R.findOfficer}
-            <input
-              type="search"
-              value={query[level]}
-              onChange={(e) =>
-                setQuery((q) => ({ ...q, [level]: e.target.value }))
-              }
-              placeholder={R.findPlaceholder}
-              className={fieldClass}
-            />
+            <input type="search" value={query[level]} onChange={(e) => setQuery((q) => ({ ...q, [level]: e.target.value }))} placeholder={R.findPlaceholder} className={fieldClass} />
           </label>
         )}
         <div className="flex flex-wrap gap-2">
@@ -379,9 +254,7 @@ export function RoleChips({
             const on = role.mappedAs === level;
             const elsewhere = role.mappedAs !== undefined && !on;
             const blocked = !role.mappable;
-            const note = blocked
-              ? R.everyone
-              : `${R.people(role.holders)}${role.youHold ? R.you : ""}${elsewhere ? (leaders ? R.nowOfficer : R.nowLeader) : ""}`;
+            const note = blocked ? R.everyone : `${R.people(role.holders)}${role.youHold ? R.you : ""}${elsewhere ? (leaders ? R.nowOfficer : R.nowLeader) : ""}`;
             return (
               <button
                 key={role.id}
@@ -390,11 +263,7 @@ export function RoleChips({
                 disabled={blocked || !canChange}
                 onClick={() => void toggle(level, role)}
                 className={`inline-flex min-h-11 max-w-full flex-wrap items-center gap-x-2 gap-y-0.5 rounded-[22px] px-3.5 py-2 text-left text-sm ${
-                  on
-                    ? "border-[1.5px] border-indigo-400 bg-indigo-900 text-zinc-100"
-                    : blocked
-                      ? "border border-line-strong text-zinc-500"
-                      : "border border-line-strong bg-surface text-zinc-100"
+                  on ? "border-[1.5px] border-indigo-400 bg-indigo-900 text-zinc-100" : blocked ? "border border-line-strong text-zinc-500" : "border border-line-strong bg-surface text-zinc-100"
                 } ${blocked ? "cursor-not-allowed" : canChange ? "cursor-pointer" : "cursor-default"}`}
               >
                 {/* The name stays on one line; on a phone the note wraps under it. */}
@@ -403,36 +272,23 @@ export function RoleChips({
                   <RoleDot color={role.color} />
                   <span className="font-medium">{role.name}</span>
                 </span>
-                <span className={on ? "text-indigo-200" : "text-muted"}>
-                  {note}
-                </span>
+                <span className={on ? "text-indigo-200" : "text-muted"}>{note}</span>
               </button>
             );
           })}
         </div>
-        {!canChange && manyRoles && (
-          <p className="text-sm text-muted">{R.pickedSoFar}</p>
-        )}
+        {!canChange && manyRoles && <p className="text-sm text-muted">{R.pickedSoFar}</p>}
         {shown.searchable && (
           <p className="text-sm text-muted" aria-live="polite">
-            {searching
-              ? shown.roles.some((r) => r.mappedAs !== level)
-                ? R.foundMore(shown.hidden)
-                : R.noneFound
-              : R.manyRoles(shown.total, shown.hidden)}
+            {searching ? (shown.roles.some((r) => r.mappedAs !== level) ? R.foundMore(shown.hidden) : R.noneFound) : R.manyRoles(shown.total, shown.hidden)}
           </p>
         )}
         {big && (
-          <p
-            role="alert"
-            className="flex gap-2.5 rounded-[10px] border border-amber-700 bg-[#1c1407] px-3.5 py-3 text-sm text-amber-300"
-          >
+          <p role="alert" className="flex gap-2.5 rounded-[10px] border border-amber-700 bg-[#1c1407] px-3.5 py-3 text-sm text-amber-300">
             {R.big(big.name, big.holders, leaders)}
           </p>
         )}
-        {!leaders && !setup.can.mapOfficerRoles && setup.can.mapLeaderRoles && (
-          <p className="text-sm text-muted">{R.onlyLeaderOfficers}</p>
-        )}
+        {!leaders && !setup.can.mapOfficerRoles && setup.can.mapLeaderRoles && <p className="text-sm text-muted">{R.onlyLeaderOfficers}</p>}
       </ChoiceGroup>
     );
   };
@@ -441,9 +297,7 @@ export function RoleChips({
       {asking && (
         <ConfirmBox
           lines={asking.lines}
-          action={
-            asking.role.mappedAs === asking.level ? S.remove : S.moveAnyway
-          }
+          action={asking.role.mappedAs === asking.level ? S.remove : S.moveAnyway}
           onCancel={() => setAsking(undefined)}
           onConfirm={async () => {
             const { level, role } = asking;
@@ -454,9 +308,7 @@ export function RoleChips({
       )}
       {group("GUILD_LEADER")}
       {group("OFFICER")}
-      {!setup.can.mapLeaderRoles && (
-        <p className="text-sm text-muted">{R.readOnly}</p>
-      )}
+      {!setup.can.mapLeaderRoles && <p className="text-sm text-muted">{R.readOnly}</p>}
       <p className="text-sm text-muted">{R.readsOnly}</p>
     </div>
   );
@@ -466,19 +318,7 @@ export function RoleChips({
  * Step 3: the team's name (the guild's first team A to Z, or a new one). The
  * footer's Save and continue submits it: a new name creates or renames.
  */
-export function TeamName({
-  guildId,
-  team,
-  settle,
-  onToast,
-  onDone,
-}: {
-  guildId: string;
-  team: TeamSummary | undefined;
-  settle: Settle;
-  onToast: ToastFn;
-  onDone: () => void;
-}) {
+export function TeamName({ guildId, team, settle, onToast, onDone }: { guildId: string; team: TeamSummary | undefined; settle: Settle; onToast: ToastFn; onDone: () => void }) {
   // A new team's name shows Main Raid in grey; left empty, Save and continue uses it (owner, 2026-12-30).
   const [name, setName] = useState(team?.name ?? "");
   const [problem, setProblem] = useState<string>();
@@ -488,9 +328,7 @@ export function TeamName({
     onToast(undefined);
     const chosen = name.trim() || (team ? team.name : W.teamStep.suggested);
     if (team && chosen === team.name) return onDone();
-    const result = team
-      ? await renameTeamCall(team.id, chosen)
-      : await createTeamCall(guildId, chosen);
+    const result = team ? await renameTeamCall(team.id, chosen) : await createTeamCall(guildId, chosen);
     if (result.status === "nameTaken") return setProblem(S.teams.nameTaken);
     if (result.status === "invalid") return setProblem(S.teams.invalidName);
     if (!(await settle(result)) || result.status !== "ok") return;
@@ -498,11 +336,7 @@ export function TeamName({
     onDone();
   };
   return (
-    <form
-      id={WIZARD_TEAM_FORM}
-      className="flex flex-col gap-5"
-      onSubmit={(e) => void submit(e)}
-    >
+    <form id={WIZARD_TEAM_FORM} className="flex flex-col gap-5" onSubmit={(e) => void submit(e)}>
       <label className={labelClass}>
         {W.teamStep.name}
         <input
@@ -522,27 +356,9 @@ export function TeamName({
         </p>
       )}
       <div className="flex gap-3 rounded-xl border border-line bg-surface p-4">
-        <svg
-          width="20"
-          height="20"
-          viewBox="0 0 20 20"
-          aria-hidden="true"
-          className="shrink-0 text-indigo-300"
-        >
-          <circle
-            cx="10"
-            cy="10"
-            r="8"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.6"
-          />
-          <path
-            d="M10 9v5M10 6v.2"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-          />
+        <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" className="shrink-0 text-indigo-300">
+          <circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" strokeWidth="1.6" />
+          <path d="M10 9v5M10 6v.2" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
         </svg>
         <span className="text-sm text-zinc-300">{W.teamStep.about}</span>
       </div>
@@ -581,26 +397,15 @@ function ChannelPicker({
 }) {
   const C = W.channels;
   const byId = new Map(all.map((c) => [c.id, c]));
-  const options: ComboOption[] = groupedChannels(all, kind).map(
-    ({ group, channel: c }) => ({
-      id: c.id,
-      label: `#${c.name ?? ""}`,
-      keywords: c.category ?? "",
-      group: C.groups[group],
-      disabled: group === "cantPost",
-      note:
-        group === "cantPost"
-          ? C.needs(needs(c))
-          : c.category
-            ? C.inCategory(c.category)
-            : C.noCategory,
-    }),
-  );
-  const value = current
-    ? current.name === null
-      ? C.goneValue
-      : C.value(current.name, current.category ?? null)
-    : undefined;
+  const options: ComboOption[] = groupedChannels(all, kind).map(({ group, channel: c }) => ({
+    id: c.id,
+    label: `#${c.name ?? ""}`,
+    keywords: c.category ?? "",
+    group: C.groups[group],
+    disabled: group === "cantPost",
+    note: group === "cantPost" ? C.needs(needs(c)) : c.category ? C.inCategory(c.category) : C.noCategory,
+  }));
+  const value = current ? (current.name === null ? C.goneValue : C.value(current.name, current.category ?? null)) : undefined;
   return (
     <div className="flex flex-col gap-2.5">
       <Combobox
@@ -617,63 +422,26 @@ function ChannelPicker({
         }}
         {...(onClear && current ? { onClear, clearLabel: C.clear } : {})}
       />
-      {note && (
-        <p
-          className={`rounded-xl border px-4 py-3 text-sm ${warn ? "border-amber-800 bg-amber-950 text-amber-200" : "border-line bg-surface text-muted"}`}
-        >
-          {note}
-        </p>
-      )}
+      {note && <p className={`rounded-xl border px-4 py-3 text-sm ${warn ? "border-amber-800 bg-amber-950 text-amber-200" : "border-line bg-surface text-muted"}`}>{note}</p>}
     </div>
   );
 }
 
-const needs = (channel: SetupChannel) =>
-  channel.missing.map((p) => S.permission[p]).join(", ");
+const needs = (channel: SetupChannel) => channel.missing.map((p) => S.permission[p]).join(", ");
 
 /** Step 4: the officer channel as option cards, and the Auto-approve switch. Both save at once. */
-export function JoinCards({
-  setup,
-  settle,
-  onToast,
-  undoWith,
-}: {
-  setup: GuildSetup;
-  settle: Settle;
-  onToast: ToastFn;
-  undoWith: UndoWith;
-}) {
+export function JoinCards({ setup, settle, onToast }: { setup: GuildSetup; settle: Settle; onToast: ToastFn }) {
   const J = W.joinStep;
-  const channels =
-    setup.channels ?? (setup.settings.channel ? [setup.settings.channel] : []);
+  const channels = setup.channels ?? (setup.settings.channel ? [setup.settings.channel] : []);
   const can = setup.can.editSettings;
   const [busy, setBusy] = useState(false);
-  const save = async (
-    body: { alertsChannelId?: string | null; autoApprove?: boolean },
-    done: string,
-    undoBody: typeof body,
-  ) => {
+  // Each pick saves at once: no Undo, a brief "Saved ✓" by its heading (UX, 2026-12-30).
+  const save = async (body: { alertsChannelId?: string | null; autoApprove?: boolean }, done: string, group: string) => {
     if (busy) return;
     setBusy(true);
     onToast(undefined);
     try {
-      if (
-        await settle(
-          await sendApi("PUT", `/api/guilds/${setup.guild.id}/settings`, body),
-        )
-      )
-        onToast({
-          message: done,
-          undo: undoWith(
-            () =>
-              sendApi(
-                "PUT",
-                `/api/guilds/${setup.guild.id}/settings`,
-                undoBody,
-              ),
-            S.undone,
-          ),
-        });
+      if (await settle(await sendApi("PUT", `/api/guilds/${setup.guild.id}/settings`, body))) onToast({ message: done, quiet: group });
     } finally {
       setBusy(false);
     }
@@ -681,57 +449,31 @@ export function JoinCards({
   const auto = setup.settings.autoApprove;
   const current = setup.settings.channel?.id ?? null;
   // The saved channel as the list knows it (its category), else as saved.
-  const picked = setup.settings.channel
-    ? (channels.find((c) => c.id === current) ?? setup.settings.channel)
-    : null;
+  const picked = setup.settings.channel ? (channels.find((c) => c.id === current) ?? setup.settings.channel) : null;
   return (
     <div className="flex flex-col gap-6">
-      <ChoiceGroup title={J.officerChannel}>
-        {channels.length === 0 && (
-          <p className="text-sm text-muted">{J.noChannels}</p>
-        )}
+      <ChoiceGroup title={J.officerChannel} saved="joins">
+        {channels.length === 0 && <p className="text-sm text-muted">{J.noChannels}</p>}
         {channels.length > 0 && (
           <ChannelPicker
             label={J.officerChannel}
             all={channels}
             kind="officer"
             current={setup.settings.channel ?? null}
-            note={
-              picked
-                ? picked.name === null
-                  ? S.channelGone
-                  : picked.missing.length
-                    ? J.cantPost(needs(picked))
-                    : picked.everyoneCanView
-                      ? J.everyoneNote
-                      : J.privateNote
-                : null
-            }
-            warn={
-              picked !== null &&
-              (picked.name === null ||
-                picked.missing.length > 0 ||
-                picked.everyoneCanView)
-            }
+            note={picked ? (picked.name === null ? S.channelGone : picked.missing.length ? J.cantPost(needs(picked)) : picked.everyoneCanView ? J.everyoneNote : J.privateNote) : null}
+            warn={picked !== null && (picked.name === null || picked.missing.length > 0 || picked.everyoneCanView)}
             disabled={!can || busy}
-            onPick={(c) =>
-              void save(
-                { alertsChannelId: c.id },
-                S.channelSaved(c.name ?? c.id),
-                { alertsChannelId: current },
-              )
-            }
+            onPick={(c) => void save({ alertsChannelId: c.id }, S.channelSaved(c.name ?? c.id), "joins")}
           />
         )}
       </ChoiceGroup>
       <div className="flex items-start gap-4 rounded-xl border border-line bg-surface p-4">
         <span className="flex grow flex-col gap-0.5">
-          <span className="font-semibold">{J.autoApprove}</span>
-          <span className="text-sm text-muted">
-            {auto
-              ? S.autoApproveOn(S.autoApproveWhere(siteFeatures()))
-              : J.autoOff}
+          <span className="flex items-baseline justify-between gap-3">
+            <span className="font-semibold">{J.autoApprove}</span>
+            <Saved name="auto" />
           </span>
+          <span className="text-sm text-muted">{auto ? S.autoApproveOn(S.autoApproveWhere(siteFeatures())) : J.autoOff}</span>
         </span>
         <button
           type="button"
@@ -740,15 +482,11 @@ export function JoinCards({
           aria-label={J.autoApprove}
           disabled={!can}
           onClick={() =>
-            void save({ autoApprove: !auto }, S.autoApproveSaved(!auto), {
-              autoApprove: auto,
-            })
+void save({ autoApprove: !auto }, S.autoApproveSaved(!auto), "auto")
           }
           className="grid h-11 w-13 shrink-0 cursor-pointer items-center"
         >
-          <span
-            className={`flex h-7.5 w-13 items-center rounded-full p-[3px] ${auto ? "justify-end bg-indigo-600" : "justify-start bg-zinc-600"}`}
-          >
+          <span className={`flex h-7.5 w-13 items-center rounded-full p-[3px] ${auto ? "justify-end bg-indigo-600" : "justify-start bg-zinc-600"}`}>
             <span className="h-6 w-6 rounded-full bg-zinc-50" />
           </span>
         </button>
@@ -763,72 +501,35 @@ export function JoinCards({
  * as option cards, then the join message (saved when the box is left) and a
  * preview of the post as the bot draws it.
  */
-export function PostCards({
-  setup,
-  settle,
-  onToast,
-}: {
-  setup: GuildSetup;
-  settle: Settle;
-  onToast: ToastFn;
-}) {
+export function PostCards({ setup, settle, onToast }: { setup: GuildSetup; settle: Settle; onToast: ToastFn }) {
   const P = W.postCards;
   const { posts } = setup;
   const channels = setup.channels ?? [];
   const [message, setMessage] = useState(posts.join.message ?? "");
   const [problem, setProblem] = useState<string>();
   const can = setup.can.editPosts;
-  const nameOf = (id: string | null) =>
-    id ? (channels.find((c) => c.id === id)?.name ?? null) : null;
-  const saveSchedule = async (
-    teamId: string,
-    team: string,
-    channelId: string | null,
-  ) => {
+  const nameOf = (id: string | null) => (id ? (channels.find((c) => c.id === id)?.name ?? null) : null);
+  const saveSchedule = async (teamId: string, team: string, channelId: string | null) => {
     onToast(undefined);
-    const joinName =
-      posts.teams.length === 1 ? posts.join.channel?.name : undefined;
+    const joinName = posts.teams.length === 1 ? posts.join.channel?.name : undefined;
     const name = nameOf(channelId);
     if (await settle(await schedulePostCall(teamId, channelId)))
       onToast({
-        message:
-          joinName && name
-            ? W.posts.savedBoth(name, joinName)
-            : W.posts.savedSchedule(team, name),
+        message: joinName && name ? W.posts.savedBoth(name, joinName) : W.posts.savedSchedule(team, name),
+        quiet: teamId,
       });
   };
-  const saveJoin = async (
-    channelId: string | null,
-    words: string,
-    done: string,
-  ) => {
+  const saveJoin = async (channelId: string | null, words: string, done: string, group = "joinPost") => {
     onToast(undefined);
     setProblem(undefined);
     const result = await joinPostCall(setup.guild.id, channelId, words);
-    if (result.status === "invalid" && result.field === "message")
-      return setProblem(W.posts.badMessage);
-    if (await settle(result)) onToast({ message: done });
+    if (result.status === "invalid" && result.field === "message") return setProblem(W.posts.badMessage);
+    if (await settle(result)) onToast({ message: done, quiet: group });
   };
   const noteFor = (c: SetupChannel, join: boolean) =>
-    c.name === null
-      ? W.posts.gone
-      : c.missing.length
-        ? W.joinStep.cantPost(needs(c))
-        : c.everyoneCanView
-          ? P.everyoneSees
-          : join
-            ? W.posts.visitorsCantSee
-            : P.raidersCantSee;
-  const picker = (
-    label: string,
-    saved: SetupChannel | null,
-    join: boolean,
-    onPick: (c: SetupChannel) => void,
-    onClear: () => void,
-  ) => {
-    const current = saved
-      ? (channels.find((c) => c.id === saved.id) ?? saved)
-      : null;
+    c.name === null ? W.posts.gone : c.missing.length ? W.joinStep.cantPost(needs(c)) : c.everyoneCanView ? P.everyoneSees : join ? W.posts.visitorsCantSee : P.raidersCantSee;
+  const picker = (label: string, saved: SetupChannel | null, join: boolean, onPick: (c: SetupChannel) => void, onClear: () => void) => {
+    const current = saved ? (channels.find((c) => c.id === saved.id) ?? saved) : null;
     return (
       <ChannelPicker
         label={label}
@@ -836,12 +537,7 @@ export function PostCards({
         kind={join ? "join" : "schedule"}
         current={current}
         note={current ? noteFor(current, join) : null}
-        warn={
-          current !== null &&
-          (current.name === null ||
-            current.missing.length > 0 ||
-            !current.everyoneCanView)
-        }
+        warn={current !== null && (current.name === null || current.missing.length > 0 || !current.everyoneCanView)}
         disabled={!can}
         onPick={onPick}
         onClear={onClear}
@@ -853,11 +549,7 @@ export function PostCards({
     <div className="flex flex-col gap-7">
       {!can && <p className="text-muted">{W.posts.onlyOfficers}</p>}
       {posts.teams.map((team) => (
-        <ChoiceGroup
-          key={team.id}
-          title={one ? P.scheduleTitle : P.scheduleTitleFor(team.name)}
-          hint={P.scheduleHint}
-        >
+        <ChoiceGroup key={team.id} title={one ? P.scheduleTitle : P.scheduleTitleFor(team.name)} hint={P.scheduleHint} saved={team.id}>
           {picker(
             one ? P.scheduleTitle : P.scheduleTitleFor(team.name),
             team.channel,
@@ -867,29 +559,20 @@ export function PostCards({
           )}
         </ChoiceGroup>
       ))}
-      <ChoiceGroup title={P.joinTitle} hint={P.joinHint}>
+      <ChoiceGroup title={P.joinTitle} hint={P.joinHint} saved="joinPost">
         {picker(
           P.joinTitle,
           posts.join.channel,
           true,
-          (c) =>
-            void saveJoin(
-              c.id,
-              posts.join.message ?? "",
-              one && posts.teams[0]!.channel?.name
-                ? W.posts.savedBoth(posts.teams[0]!.channel.name, c.name ?? "")
-                : W.posts.savedJoin(c.name),
-            ),
-          () =>
-            void saveJoin(
-              null,
-              posts.join.message ?? "",
-              W.posts.savedJoin(null),
-            ),
+          (c) => void saveJoin(c.id, posts.join.message ?? "", one && posts.teams[0]!.channel?.name ? W.posts.savedBoth(posts.teams[0]!.channel.name, c.name ?? "") : W.posts.savedJoin(c.name)),
+          () => void saveJoin(null, posts.join.message ?? "", W.posts.savedJoin(null)),
         )}
       </ChoiceGroup>
       <label className={labelClass}>
-        {P.message}
+        <span className="flex items-baseline justify-between gap-3">
+          {P.message}
+          <Saved name="message" />
+        </span>
         <textarea
           rows={3}
           className="resize-y rounded-[10px] border border-line-strong bg-surface px-3.5 py-3 text-base text-zinc-100"
@@ -898,12 +581,7 @@ export function PostCards({
           disabled={!can}
           onChange={(e) => setMessage(e.target.value)}
           onBlur={() => {
-            if (message !== (posts.join.message ?? ""))
-              void saveJoin(
-                posts.join.channel?.id ?? null,
-                message,
-                W.posts.savedMessage,
-              );
+            if (message !== (posts.join.message ?? "")) void saveJoin(posts.join.channel?.id ?? null, message, W.posts.savedMessage, "message");
           }}
         />
         <span className={hintClass}>{P.messageHint}</span>
@@ -914,40 +592,19 @@ export function PostCards({
         </p>
       )}
       <div className="flex flex-col gap-2">
-        <span className="text-[13px] text-muted">
-          {P.previewIn(posts.join.channel?.name ?? null)}
-        </span>
+        <span className="text-[13px] text-muted">{P.previewIn(posts.join.channel?.name ?? null)}</span>
         <div className="flex gap-3 rounded-xl bg-[#313338] px-4 py-3.5 text-[#dbdee1]">
-          <img
-            src="/icon.svg"
-            alt=""
-            width={36}
-            height={36}
-            className="h-9 w-9 shrink-0 rounded-full"
-          />
+          <img src="/icon.svg" alt="" width={36} height={36} className="h-9 w-9 shrink-0 rounded-full" />
           <span className="flex min-w-0 flex-col gap-1.5">
             <span className="font-semibold text-[#f2f3f5]">
-              {text.appName}{" "}
-              <span className="rounded bg-[#5865f2] px-1 py-px text-[11px] font-semibold text-white">
-                {P.app}
-              </span>
+              {text.appName} <span className="rounded bg-[#5865f2] px-1 py-px text-[11px] font-semibold text-white">{P.app}</span>
             </span>
-            <span className="font-semibold text-[#f2f3f5]">
-              {W.posts.previewTitle(setup.guild.name)}
-            </span>
-            {message.trim() && (
-              <span className="whitespace-pre-line">{message.trim()}</span>
-            )}
-            <span className="text-xs text-[#949ba4]">
-              {W.posts.previewSmall(setup.guild.name)}
-            </span>
+            <span className="font-semibold text-[#f2f3f5]">{W.posts.previewTitle(setup.guild.name)}</span>
+            {message.trim() && <span className="whitespace-pre-line">{message.trim()}</span>}
+            <span className="text-xs text-[#949ba4]">{W.posts.previewSmall(setup.guild.name)}</span>
             <span className="flex flex-wrap gap-2">
-              <span className="rounded-md bg-[#5865f2] px-3.5 py-1.5 text-sm font-medium text-white">
-                {W.posts.previewButton}
-              </span>
-              <span className="rounded-md bg-[#4e5058] px-3.5 py-1.5 text-sm font-medium text-white">
-                {P.privacy}
-              </span>
+              <span className="rounded-md bg-[#5865f2] px-3.5 py-1.5 text-sm font-medium text-white">{W.posts.previewButton}</span>
+              <span className="rounded-md bg-[#4e5058] px-3.5 py-1.5 text-sm font-medium text-white">{P.privacy}</span>
             </span>
           </span>
         </div>

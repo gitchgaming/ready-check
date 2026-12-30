@@ -58,13 +58,9 @@ export function Combobox({
   const shown = useMemo(() => {
     const q = query.trim().toLocaleLowerCase();
     if (!q) return options;
-    return options.filter((o) =>
-      `${o.label} ${o.keywords ?? ""}`.toLocaleLowerCase().includes(q),
-    );
+    return options.filter((o) => `${o.label} ${o.keywords ?? ""}`.toLocaleLowerCase().includes(q));
   }, [options, query]);
-  const activeOption = open
-    ? shown[Math.min(active, shown.length - 1)]
-    : undefined;
+  const activeOption = open ? shown[Math.min(active, shown.length - 1)] : undefined;
   // Options under their group headings, in the order the groups first come.
   const groups = useMemo(() => {
     const out: { name: string | undefined; options: ComboOption[] }[] = [];
@@ -77,12 +73,7 @@ export function Combobox({
   }, [shown]);
   // On a phone the keyboard takes half the screen: bring the box to the top so the list shows under it (UX).
   const opened = () => {
-    if (
-      !open &&
-      typeof matchMedia === "function" &&
-      matchMedia("(max-width: 639px)").matches
-    )
-      input.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+    if (!open && typeof matchMedia === "function" && matchMedia("(max-width: 639px)").matches) input.current?.scrollIntoView({ block: "start", behavior: "smooth" });
     setOpen(true);
   };
 
@@ -116,10 +107,7 @@ export function Combobox({
 
   return (
     <div className="flex flex-col gap-1">
-      <label
-        htmlFor={`${id}-input`}
-        className={hideLabel ? "sr-only" : "text-sm font-medium text-zinc-300"}
-      >
+      <label htmlFor={`${id}-input`} className={hideLabel ? "sr-only" : "text-sm font-medium text-zinc-300"}>
         {label}
       </label>
       <span className="flex gap-2">
@@ -133,9 +121,7 @@ export function Combobox({
             aria-autocomplete="list"
             aria-expanded={open}
             aria-controls={`${id}-list`}
-            aria-activedescendant={
-              activeOption ? `${id}-${activeOption.id}` : undefined
-            }
+            aria-activedescendant={activeOption ? `${id}-${activeOption.id}` : undefined}
             placeholder={placeholder}
             disabled={disabled}
             value={query}
@@ -150,21 +136,8 @@ export function Combobox({
             onKeyDown={onKeyDown}
             className={`min-h-11 rounded-md border border-line-strong bg-zinc-900 px-3 text-zinc-100 ${strongPlaceholder ? "placeholder:text-zinc-100" : "placeholder:text-zinc-500"} min-w-0 grow scroll-mt-4 pr-10 disabled:opacity-50`}
           />
-          <svg
-            width="16"
-            height="16"
-            viewBox="0 0 16 16"
-            aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-zinc-400"
-          >
-            <path
-              d="M4 6l4 4 4-4"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              fill="none"
-            />
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-zinc-400">
+            <path d="M4 6l4 4 4-4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" fill="none" />
           </svg>
         </span>
         {onClear && !disabled && (
@@ -175,39 +148,21 @@ export function Combobox({
             className="grid h-11 w-11 shrink-0 cursor-pointer place-items-center rounded-md border border-line-strong text-zinc-300 hover:bg-zinc-800"
           >
             <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-              <path
-                d="M4 4l8 8M12 4l-8 8"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-              />
+              <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
             </svg>
           </button>
         )}
       </span>
       {open && (
-        <ul
-          id={`${id}-list`}
-          role="listbox"
-          aria-label={label}
-          className="max-h-72 overflow-y-auto rounded-md border border-zinc-700 bg-zinc-900 max-sm:max-h-[50vh]"
-        >
-          {shown.length === 0 && (
-            <li className="px-3 py-3 text-sm text-muted">
-              {noMatch ? noMatch(query.trim()) : text.setup.noMatches}
-            </li>
-          )}
+        <ul id={`${id}-list`} role="listbox" aria-label={label} className="max-h-72 overflow-y-auto rounded-md border border-zinc-700 bg-zinc-900 max-sm:max-h-[50vh]">
+          {shown.length === 0 && <li className="px-3 py-3 text-sm text-muted">{noMatch ? noMatch(query.trim()) : text.setup.noMatches}</li>}
           {groups.map((g, i) =>
             g.name === undefined ? (
               g.options.map(row)
             ) : (
               <li key={g.name} role="presentation">
                 <ul role="group" aria-labelledby={`${id}-g${String(i)}`}>
-                  <li
-                    role="presentation"
-                    id={`${id}-g${String(i)}`}
-                    className="sticky top-0 bg-zinc-900 px-3 pt-3 pb-1 text-xs font-semibold tracking-wide text-muted uppercase"
-                  >
+                  <li role="presentation" id={`${id}-g${String(i)}`} className="sticky top-0 bg-zinc-900 px-3 pt-3 pb-1 text-xs font-semibold tracking-wide text-muted uppercase">
                     {g.name}
                   </li>
                   {g.options.map(row)}
@@ -232,15 +187,11 @@ export function Combobox({
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => pick(option)}
         className={`flex min-h-11 flex-col justify-center px-3 py-2 ${
-          option.disabled
-            ? "cursor-not-allowed text-zinc-500"
-            : "cursor-pointer text-zinc-100"
+          option.disabled ? "cursor-not-allowed text-zinc-500" : "cursor-pointer text-zinc-100"
         } ${option === activeOption ? "bg-zinc-800 outline-2 -outline-offset-2 outline-indigo-400" : ""}`}
       >
         <span className="break-words">{option.label}</span>
-        {option.note && (
-          <span className="text-sm text-muted">{option.note}</span>
-        )}
+        {option.note && <span className="text-sm text-muted">{option.note}</span>}
       </li>
     );
   }

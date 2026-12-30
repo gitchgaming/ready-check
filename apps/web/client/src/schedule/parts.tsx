@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { useAutoClose } from "../components/Saved.js";
 import { text } from "../text.js";
 import { rangeOf, zoneName, type PageRaid } from "./api.js";
 
@@ -48,7 +49,8 @@ export function raidsSummary(raids: Pick<PageRaid, "kind" | "cancelled">[]): str
 // A titled raid's name is its title, and its kind the raid ("Barrow Deeps").
 export const raidLabel = (r: Pick<PageRaid, "name" | "kind" | "title" | "size">) => `${raidTitle(r)} (${r.size})`;
 
-export type Toast = { words: string; tone: "done" | "problem"; undo?: () => void };
+/** quiet: no toast, only the words for screen readers; the page shows "Saved ✓" by the heading this names (UX's Undo rule). */
+export type Toast = { words: string; tone: "done" | "problem"; undo?: () => void; quiet?: string };
 
 export function useToast(): [Toast | undefined, (t: Toast | undefined) => void] {
   const [toast, setToast] = useState<Toast>();
@@ -56,9 +58,17 @@ export function useToast(): [Toast | undefined, (t: Toast | undefined) => void] 
 }
 
 export function ToastLine({ toast, onClose }: { toast: Toast | undefined; onClose: () => void }) {
+  const hold = useAutoClose(toast && !toast.quiet ? toast : undefined, onClose);
   if (!toast) return null;
+  if (toast.quiet)
+    return (
+      <p role="status" className="sr-only">
+        {toast.words}
+      </p>
+    );
   return (
     <div
+      {...hold}
       role={toast.tone === "problem" ? "alert" : "status"}
       className={`fixed inset-x-4 bottom-20 z-30 mx-auto flex max-w-md items-center justify-between gap-3 rounded-xl border p-3 shadow-xl lg:bottom-6 ${toast.tone === "problem" ? "border-red-500 bg-zinc-900" : "border-line-strong bg-zinc-900"}`}
     >

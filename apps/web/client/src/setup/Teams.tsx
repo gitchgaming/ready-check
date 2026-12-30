@@ -4,7 +4,7 @@ import { buttonClass, secondaryClass } from "../App.js";
 import { siteFeatures, type ChangeResult, type GuildSetup } from "../session.js";
 import { getTeams, type TeamSummary } from "../roster/api.js";
 import { text } from "../text.js";
-import { createTeamCall, getGuild, renameTeamCall, type NameAnswer, type NameSubmit, type Settle, type TeamCall, type TeamDone, type Toast, type UndoWith } from "./api.js";
+import { createTeamCall, getGuild, renameTeamCall, type NameAnswer, type NameSubmit, type Settle, type TeamCall, type TeamDone, type Toast } from "./api.js";
 import { Step } from "./parts.js";
 
 // The plan's piece 2: the guild's teams, A to Z with their headcount, and
@@ -26,12 +26,10 @@ export function Teams({
   guildId,
   settle,
   onToast,
-  undoWith,
 }: {
   guildId: string;
   settle: Settle;
   onToast: (toast: Toast | undefined) => void;
-  undoWith: UndoWith;
 }) {
   const guild = useQuery({ queryKey: ["guild", guildId], queryFn: () => getGuild(guildId) });
   const teams = useQuery({ queryKey: ["guild", guildId, "teams"], queryFn: () => getTeams(guildId) });
@@ -61,10 +59,8 @@ export function Teams({
   const rename = (team: TeamSummary, name: string) =>
     send(
       () => renameTeamCall(team.id, name),
-      (saved) => ({
-        message: T.renamed(team.name, saved.team.name),
-        undo: undoWith(() => renameTeamCall(team.id, team.name), T.renamedBack(team.name)),
-      }),
+      // The row shows the new name: no Undo (UX, 2026-12-30); rename again to change it back.
+      (saved) => ({ message: T.renamed(team.name, saved.team.name) }),
     );
 
   return (

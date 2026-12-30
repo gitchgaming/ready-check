@@ -11,7 +11,7 @@ import { getTeams, type TeamSummary } from "../roster/api.js";
 import { getGuild, getNights, setSetupStepCall, type WeeklyNights } from "./api.js";
 import { NightsStep, RaidsStep, nightsTogether, zoneShort } from "./RaidSteps.js";
 import { InWizard, Select } from "./parts.js";
-import { LockedOut, Notice, ServerPicker, ToastBar, useApiRefusal, useSetupChoice, useSetupState } from "./SetupPage.js";
+import { LockedOut, Notice, SavedContext, ServerPicker, ToastBar, useApiRefusal, useSetupChoice, useSetupState } from "./SetupPage.js";
 import { Teams } from "./Teams.js";
 import { GuildFields, JoinCards, PostCards, RoleChips, TeamName, WIZARD_GUILD_FORM, WIZARD_TEAM_FORM } from "./WizardSteps.js";
 
@@ -39,7 +39,7 @@ export function Wizard({ person, control }: { person: Person; control: GateContr
   const search = useSearch({ from: "/setup" });
   const navigate = useNavigate();
   const state = useSetupState(control);
-  const { settle, undoWith, toast, setToast, notice, setNotice, lockedOut, setLockedOut } = state;
+  const { settle, toast, setToast, notice, setNotice, lockedOut, setLockedOut } = state;
   const { setup, server, guildChoice, setServerId, setGuildId } = useSetupChoice(search.guild);
   const guildId = guildChoice?.id;
   const guild = useQuery({ queryKey: ["guild", guildId], queryFn: () => getGuild(guildId!), enabled: guildId !== undefined });
@@ -75,8 +75,7 @@ export function Wizard({ person, control }: { person: Person; control: GateContr
   const loaded = setup.data !== undefined && (guildId === undefined || (guild.isFetchedAfterMount && !guild.isFetching && (!officerTools || teams.data !== undefined)));
   const stored: WizardStep = data?.guild.setupStep ?? "done";
   const unsaved = REQUIRED.find((s) => !done[s]);
-  const resume: WizardStep | undefined =
-    !loaded ? undefined : guildId === undefined || !data ? "guild" : unsaved && WIZARD_STEPS.indexOf(unsaved) < WIZARD_STEPS.indexOf(stored) ? unsaved : stored;
+  const resume: WizardStep | undefined = !loaded ? undefined : guildId === undefined || !data ? "guild" : unsaved && WIZARD_STEPS.indexOf(unsaved) < WIZARD_STEPS.indexOf(stored) ? unsaved : stored;
   // Then the step goes in the link, so a save on that step never moves the page on by itself.
   useEffect(() => {
     if (!search.step && resume) void navigate({ to: PAGES.setup, search: { ...search, ...(guildId ? { guild: guildId } : {}), step: resume }, replace: true });
@@ -141,7 +140,12 @@ export function Wizard({ person, control }: { person: Person; control: GateContr
     roles: data ? W.sub.roles(data.mappings.leader.length, data.mappings.officer.length) : "",
     team: teamList.length ? teamList.map((t) => t.name).join(", ") : "",
     joins: data?.settings.channel?.name ? `#${data.settings.channel.name}${data.settings.autoApprove ? " · auto-approve" : ""}` : "",
-    posts: data ? [...data.posts.teams.map((t) => t.channel?.name), data.posts.join.channel?.name].filter(Boolean).map((n) => `#${n}`).join(", ") : "",
+    posts: data
+      ? [...data.posts.teams.map((t) => t.channel?.name), data.posts.join.channel?.name]
+          .filter(Boolean)
+          .map((n) => `#${n}`)
+          .join(", ")
+      : "",
     nights: weekly?.nights.length ? W.sub.nights(weekly.nights.length) : "",
     raids: raidCount ? W.sub.raids(raidCount) : "",
     done: W.sub.done,
@@ -173,7 +177,12 @@ export function Wizard({ person, control }: { person: Person; control: GateContr
   const nextStep = WIZARD_STEPS[index + 1] ?? "done";
 
   let body: ReactNode = null;
-  if (!step) body = <p className="text-sm text-muted" role="status">{text.loading}</p>;
+  if (!step)
+    body = (
+      <p className="text-sm text-muted" role="status">
+        {text.loading}
+      </p>
+    );
   else if (waitNote) body = waitNote;
   else if (step === "guild")
     body = (
@@ -207,19 +216,20 @@ export function Wizard({ person, control }: { person: Person; control: GateContr
   else if (step === "roles" && data)
     body = (
       <>
-        <RoleChips setup={data} settle={settle} onToast={setToast} undoWith={undoWith} onLockedOut={() => setLockedOut(true)} />
+        <RoleChips setup={data} settle={settle} onToast={setToast} onLockedOut={() => setLockedOut(true)} />
         {!officerTools && <p className="rounded-[10px] border border-amber-700 bg-[#1c1407] px-3.5 py-3 text-sm text-amber-300">{W.roles.ownerCarryOn}</p>}
       </>
     );
   else if (step === "team" && guildId)
-    body = siteFeatures().multipleTeams && teamList.length > 1 ? (
-      <InWizard.Provider value={true}>
-        <Teams key={guildId} guildId={guildId} settle={settle} onToast={setToast} undoWith={undoWith} />
-      </InWizard.Provider>
-    ) : (
-      teams.data && <TeamName key={team?.id ?? "new"} guildId={guildId} team={team} settle={settle} onToast={setToast} onDone={() => (editing ? backToSettings() : go(nextStep, guildId, true))} />
-    );
-  else if (step === "joins" && data) body = <JoinCards setup={data} settle={settle} onToast={setToast} undoWith={undoWith} />;
+    body =
+      siteFeatures().multipleTeams && teamList.length > 1 ? (
+        <InWizard.Provider value={true}>
+          <Teams key={guildId} guildId={guildId} settle={settle} onToast={setToast} />
+        </InWizard.Provider>
+      ) : (
+        teams.data && <TeamName key={team?.id ?? "new"} guildId={guildId} team={team} settle={settle} onToast={setToast} onDone={() => (editing ? backToSettings() : go(nextStep, guildId, true))} />
+      );
+  else if (step === "joins" && data) body = <JoinCards setup={data} settle={settle} onToast={setToast} />;
   else if (step === "posts" && data) body = <PostCards key={guildId} setup={data} settle={settle} onToast={setToast} />;
   else if (step === "nights" && weekly)
     body = (
@@ -262,7 +272,8 @@ export function Wizard({ person, control }: { person: Person; control: GateContr
           : step && step !== "guild" && step !== "roles"
             ? needs(step)
             : undefined;
-  const formFor = step === "guild" && server && (!guildId || data) ? WIZARD_GUILD_FORM : step === "team" && !(siteFeatures().multipleTeams && teamList.length > 1) && !waitsFor ? WIZARD_TEAM_FORM : undefined;
+  const formFor =
+    step === "guild" && server && (!guildId || data) ? WIZARD_GUILD_FORM : step === "team" && !(siteFeatures().multipleTeams && teamList.length > 1) && !waitsFor ? WIZARD_TEAM_FORM : undefined;
   const primaryClass = `inline-flex min-h-12 cursor-pointer items-center justify-center rounded-[10px] px-5.5 font-semibold ${waitsFor ? "bg-zinc-800 text-muted" : "bg-accent text-white hover:bg-indigo-500"}`;
 
   let primary: ReactNode;
@@ -281,13 +292,7 @@ export function Wizard({ person, control }: { person: Person; control: GateContr
     );
   else
     primary = (
-      <button
-        key={`next-${String(step)}`}
-        type="button"
-        className={primaryClass}
-        aria-disabled={waitsFor ? "true" : undefined}
-        onClick={() => (waitsFor ? setBlocked(waitsFor) : after(nextStep))}
-      >
+      <button key={`next-${String(step)}`} type="button" className={primaryClass} aria-disabled={waitsFor ? "true" : undefined} onClick={() => (waitsFor ? setBlocked(waitsFor) : after(nextStep))}>
         {nextLabel}
       </button>
     );
@@ -316,66 +321,68 @@ export function Wizard({ person, control }: { person: Person; control: GateContr
   );
 
   return (
-    <div className="flex h-dvh flex-col">
-      <header className="flex shrink-0 items-center gap-3 border-b border-line py-1.5 pr-2 pl-4 lg:px-6 lg:py-2.5">
-        <Link to={PAGES.home} className="flex min-h-11 items-center gap-3">
-          <BrandCheck />
-          <span className="text-base font-semibold">{text.appName}</span>
-        </Link>
-        <span className="hidden text-zinc-600 lg:inline" aria-hidden="true">
-          /
-        </span>
-        <span className="hidden text-muted lg:inline">{W.crumb}</span>
-        <span className="grow" />
-        {serverName && (
-          <span className="hidden items-center gap-2 rounded-full border border-line-strong px-3 py-1.5 text-[13px] text-zinc-300 lg:inline-flex">
-            <span className="h-2 w-2 rounded-full bg-green-500" aria-hidden="true" />
-            {serverName}
+    <SavedContext.Provider value={toast}>
+      <div className="flex h-dvh flex-col">
+        <header className="flex shrink-0 items-center gap-3 border-b border-line py-1.5 pr-2 pl-4 lg:px-6 lg:py-2.5">
+          <Link to={PAGES.home} className="flex min-h-11 items-center gap-3">
+            <BrandCheck />
+            <span className="text-base font-semibold">{text.appName}</span>
+          </Link>
+          <span className="hidden text-zinc-600 lg:inline" aria-hidden="true">
+            /
           </span>
+          <span className="hidden text-muted lg:inline">{W.crumb}</span>
+          <span className="grow" />
+          {serverName && (
+            <span className="hidden items-center gap-2 rounded-full border border-line-strong px-3 py-1.5 text-[13px] text-zinc-300 lg:inline-flex">
+              <span className="h-2 w-2 rounded-full bg-green-500" aria-hidden="true" />
+              {serverName}
+            </span>
+          )}
+          <Link to={editing ? PAGES.settings : PAGES.home} search={editing && guildId ? { guild: guildId } : {}} className="inline-flex min-h-11 items-center px-3.5 text-sm text-indigo-300 underline">
+            {editing ? W.cancel : W.saveExit}
+          </Link>
+        </header>
+        {!editing && (
+          <div className="flex flex-col gap-1.5 px-5 pt-3 lg:hidden">
+            <div className="grid grid-cols-8 gap-1" aria-hidden="true">
+              {WIZARD_STEPS.map((s, i) => (
+                <span key={s} className={`h-1 rounded ${i === index ? "bg-indigo-500" : passed(s) ? "bg-green-500" : "bg-zinc-700"}`} />
+              ))}
+            </div>
+            {step && <p className="text-xs text-muted">{W.barLabel(index + 1, WIZARD_STEPS.length, W.steps[step].label, OPTIONAL.has(step))}</p>}
+          </div>
         )}
-        <Link to={editing ? PAGES.settings : PAGES.home} search={editing && guildId ? { guild: guildId } : {}} className="inline-flex min-h-11 items-center px-3.5 text-sm text-indigo-300 underline">
-          {editing ? W.cancel : W.saveExit}
-        </Link>
-      </header>
-      {!editing && (
-        <div className="flex flex-col gap-1.5 px-5 pt-3 lg:hidden">
-          <div className="grid grid-cols-8 gap-1" aria-hidden="true">
-            {WIZARD_STEPS.map((s, i) => (
-              <span key={s} className={`h-1 rounded ${i === index ? "bg-indigo-500" : passed(s) ? "bg-green-500" : "bg-zinc-700"}`} />
-            ))}
-          </div>
-          {step && <p className="text-xs text-muted">{W.barLabel(index + 1, WIZARD_STEPS.length, W.steps[step].label, OPTIONAL.has(step))}</p>}
-        </div>
-      )}
-      <div className="flex min-h-0 grow">
-        {!editing && <Stepper step={step} done={done} passed={passed} skipped={skipped} sub={sub} locked={(s) => !!needs(s)} onGo={(s) => go(s)} />}
-        <main id="wizard-main" className="min-w-0 grow overflow-y-auto">
-          <div className="mx-auto flex max-w-[640px] flex-col gap-6 px-5 pt-6 pb-8 lg:px-10 lg:pt-12 lg:pb-14">
-            {step && (
-              <div className="flex flex-col gap-2">
-                <p className={`text-[13px] font-semibold tracking-[0.04em] text-indigo-300 uppercase ${editing ? "" : "hidden lg:block"}`}>
-                  {editing ? W.crumb : W.progress(index + 1, WIZARD_STEPS.length, OPTIONAL.has(step))}
+        <div className="flex min-h-0 grow">
+          {!editing && <Stepper step={step} done={done} passed={passed} skipped={skipped} sub={sub} locked={(s) => !!needs(s)} onGo={(s) => go(s)} />}
+          <main id="wizard-main" className="min-w-0 grow overflow-y-auto">
+            <div className="mx-auto flex max-w-[640px] flex-col gap-6 px-5 pt-6 pb-8 lg:px-10 lg:pt-12 lg:pb-14">
+              {step && (
+                <div className="flex flex-col gap-2">
+                  <p className={`text-[13px] font-semibold tracking-[0.04em] text-indigo-300 uppercase ${editing ? "" : "hidden lg:block"}`}>
+                    {editing ? W.crumb : W.progress(index + 1, WIZARD_STEPS.length, OPTIONAL.has(step))}
+                  </p>
+                  <h1 className="text-[26px] leading-tight font-bold lg:text-[32px]">{heading[step].title}</h1>
+                  <p className="text-muted">{heading[step].intro}</p>
+                </div>
+              )}
+              <Notice notice={notice} />
+              {body}
+              {blocked && (
+                <p className="rounded-[10px] border border-amber-700 bg-[#1c1407] px-3.5 py-3 text-sm text-amber-300" role="alert">
+                  {blocked}
                 </p>
-                <h1 className="text-[26px] leading-tight font-bold lg:text-[32px]">{heading[step].title}</h1>
-                <p className="text-muted">{heading[step].intro}</p>
-              </div>
-            )}
-            <Notice notice={notice} />
-            {body}
-            {blocked && (
-              <p className="rounded-[10px] border border-amber-700 bg-[#1c1407] px-3.5 py-3 text-sm text-amber-300" role="alert">
-                {blocked}
-              </p>
-            )}
-            <ToastBar toast={toast} onClose={() => setToast(undefined)} inWizard />
-            <div className="hidden items-center gap-2.5 border-t border-line pt-5 sm:flex">{actions}</div>
-          </div>
-        </main>
+              )}
+              <ToastBar toast={toast} onClose={() => setToast(undefined)} inWizard />
+              <div className="hidden items-center gap-2.5 border-t border-line pt-5 sm:flex">{actions}</div>
+            </div>
+          </main>
+        </div>
+        <footer className="shrink-0 border-t border-line bg-[#0c0c0e] sm:hidden">
+          <div className="flex items-center gap-2.5 px-4 py-3">{actions}</div>
+        </footer>
       </div>
-      <footer className="shrink-0 border-t border-line bg-[#0c0c0e] sm:hidden">
-        <div className="flex items-center gap-2.5 px-4 py-3">{actions}</div>
-      </footer>
-    </div>
+    </SavedContext.Provider>
   );
 }
 

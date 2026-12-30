@@ -24,19 +24,19 @@ async function tabTo(page: Page, control: Locator) {
   throw new Error("Tab never reached the control");
 }
 
-test("the leader maps a role with the keyboard alone, then Undo takes it away", async ({ page }) => {
+test("the leader maps a role with the keyboard alone, and unmaps it from the same chip; no Undo (UX, 2026-12-30)", async ({ page }) => {
   const council = chip(officers(page), ROLE_NAME.council);
   await expect(council).toHaveAttribute("aria-pressed", "false");
   await tabTo(page, council);
   await page.keyboard.press("Space");
-  await expect(page.getByRole("status").filter({ hasText: `${ROLE_NAME.council} is an Officer role now.` })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: `${ROLE_NAME.council} is an Officer role now.` })).toBeAttached();
+  await expect(officers(page).getByText("Saved ✓")).toBeVisible();
   await expect(council).toHaveAttribute("aria-pressed", "true");
   // Mapping didn't steal focus: it stays on the chip.
   await expect(council).toBeFocused();
 
-  await tabTo(page, page.getByRole("button", { name: "Undo" }));
-  await page.keyboard.press("Enter");
-  await expect(page.getByText("Undone.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Undo" })).toHaveCount(0);
+  await page.keyboard.press("Space");
   await expect(council).toHaveAttribute("aria-pressed", "false");
   await page.reload();
   await expect(chip(officers(page), ROLE_NAME.council)).toHaveAttribute("aria-pressed", "false");
@@ -44,9 +44,11 @@ test("the leader maps a role with the keyboard alone, then Undo takes it away", 
 
 test("a role many people hold is mapped, and the step says all of them become officers", async ({ page }) => {
   await chip(officers(page), ROLE_NAME.raider).click();
-  await expect(page.getByText(`${ROLE_NAME.raider} is an Officer role now.`)).toBeVisible();
+  await expect(page.getByText(`${ROLE_NAME.raider} is an Officer role now.`)).toBeAttached();
   await expect(officers(page).getByRole("alert")).toContainText(`${ROLE_NAME.raider} has ${MANY_HOLDERS} people. All of them will become officers. Is that what you meant?`);
-  await page.getByRole("button", { name: "Undo" }).click();
+  // Taking it off again from the same chip asks first, since they'd lose access.
+  await chip(officers(page), ROLE_NAME.raider).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Remove" }).click();
   await expect(officers(page).getByRole("alert")).toHaveCount(0);
   await expect(chip(officers(page), ROLE_NAME.raider)).toHaveAttribute("aria-pressed", "false");
 });

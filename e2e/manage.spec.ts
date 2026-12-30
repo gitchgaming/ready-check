@@ -4,7 +4,7 @@
 import { expect, test } from "@playwright/test";
 import { openPlayer, reset, signInAs, tile } from "./helpers.js";
 
-test("Add player to Alt Raid as a Trial, then Undo", async ({ page, request, baseURL }) => {
+test("Add player to Alt Raid as a Trial, with no Undo (UX, 2026-12-30)", async ({ page, request, baseURL }) => {
   await reset(request, baseURL!);
   await signInAs(page, "officer", "/roster");
   await page.getByLabel("Team").selectOption({ label: "Alt Raid (9)" });
@@ -20,9 +20,7 @@ test("Add player to Alt Raid as a Trial, then Undo", async ({ page, request, bas
   const line = page.getByRole("status").filter({ hasText: /added to Alt Raid as a Trial just now/ });
   await expect(line).toBeVisible();
   await expect(tile(page, "Trials")).toHaveAccessibleName("2 Trials");
-  await line.getByRole("button", { name: "Undo" }).click();
-  await expect(line.getByText("Undone.")).toBeVisible();
-  await expect(tile(page, "Trials")).toHaveAccessibleName("1 Trials");
+  await expect(line.getByRole("button", { name: "Undo" })).toHaveCount(0);
 });
 
 test("a row opens the player page, with Roster still current in the menu and a way back", async ({ page, request, baseURL }) => {
@@ -38,7 +36,7 @@ test("a row opens the player page, with Roster still current in the menu and a w
   expect(name.length).toBeGreaterThan(0);
 });
 
-test("Place: make a Raider a Trial, then Undo", async ({ page, request, baseURL }) => {
+test("Place: make a Raider a Trial, and back from the same choice, with no Undo (UX, 2026-12-30)", async ({ page, request, baseURL }) => {
   await reset(request, baseURL!);
   await signInAs(page, "officer", "/roster");
   await page.getByLabel("Team").selectOption({ label: "Alt Raid (9)" });
@@ -48,8 +46,9 @@ test("Place: make a Raider a Trial, then Undo", async ({ page, request, baseURL 
   const line = page.getByRole("status").filter({ hasText: `${name} is now a Trial.` });
   await expect(line).toBeVisible();
   await expect(page.getByText(/^Up for review on /)).toBeVisible();
-  await line.getByRole("button", { name: "Undo" }).click();
-  await expect(line.getByText("Undone.")).toBeVisible();
+  await expect(line.getByRole("button", { name: "Undo" })).toHaveCount(0);
+  await page.getByRole("radio", { name: "Raider" }).click();
+  await expect(page.getByRole("status").filter({ hasText: `${name} is now a Raider.` })).toBeVisible();
   await expect(page.getByRole("radio", { name: "Raider" })).toBeChecked();
 });
 
