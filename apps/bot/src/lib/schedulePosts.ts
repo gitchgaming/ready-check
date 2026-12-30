@@ -149,9 +149,11 @@ const icons = {
 };
 
 /** One night of Coming up or off-night raids: the start in bold, then Ends and its raids in small grey. */
-function nightLines(n: PostNight, tz: string, titles = true): string {
+function nightLines(n: PostNight, tz: string, titles = true, team = 0): string {
   if (n.cancelled) return `~~**${raidTime(n.startsAt)}**~~\n-# ${POST_TEXT.cancelled}`;
-  const second = [POST_TEXT.ends(discordTime(n.endsAt, "t")), escapeName(raidsShort(n.raids, titles))];
+  // A raid night's attendance first, counted as Next up's (owner, 2026-12-30): "48 of 50 in".
+  const count = n.kind === "MANDATORY" && team > 0 && nightExpectsPeople(n) ? [POST_TEXT.inOf(team - n.outIds.length, team)] : [];
+  const second = [...count, POST_TEXT.ends(discordTime(n.endsAt, "t")), escapeName(raidsShort(n.raids, titles))];
   if (n.movedFrom) second.push(POST_TEXT.movedFrom(weekday(n.movedFrom, tz)));
   if (n.kind === "OFF_NIGHT") second.push(POST_TEXT.signedUp(n.signedUp));
   return `**${raidTime(n.startsAt)}**\n-# ${second.join(" · ")}`;
@@ -251,11 +253,11 @@ function drawFitted(s: SchedulePostState, people: RosterPerson[], now: Date, sit
     if (row.components.length) box.addActionRowComponents(row);
   }
   const section = (night: PostNight, id: string, label: string, emoji: string) =>
-    new SectionBuilder().addTextDisplayComponents(text(nightLines(night, s.timezone, fit.comingTitles))).setButtonAccessory(button(id, label, emoji));
+    new SectionBuilder().addTextDisplayComponents(text(nightLines(night, s.timezone, fit.comingTitles, people.length))).setButtonAccessory(button(id, label, emoji));
   if (s.raidNights.length) {
     box.addSeparatorComponents(line()).addTextDisplayComponents(text(POST_TEXT.comingUp));
     for (const night of s.raidNights.slice(0, fit.raidNights)) {
-      if (night.cancelled || !nightExpectsPeople(night)) box.addTextDisplayComponents(text(nightLines(night, s.timezone, fit.comingTitles)));
+      if (night.cancelled || !nightExpectsPeople(night)) box.addTextDisplayComponents(text(nightLines(night, s.timezone, fit.comingTitles, people.length)));
       else box.addSectionComponents(section(night, POST_IDS.out(night.id), POST_TEXT.callOut, icons.out()));
     }
   }

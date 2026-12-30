@@ -90,11 +90,25 @@ describe("the schedule post", () => {
     expect(drawn).toContain(`## <t:${tonight}:F> – <t:${tonight + 3 * 3600}:t>\n<t:${tonight}:R> · Onyxia's Lair (40)`);
     expect(drawn).toContain("**4 of 4 in** · 0 called out");
     expect(drawn).toContain("-# **COMING UP**\n**<t:");
-    expect(drawn).toMatch(/-# Ends <t:\d+:t> · Hyjal Summit/);
+    // Each coming raid night's attendance comes first, counted as Next up's (owner, 2026-12-30).
+    expect(drawn).toMatch(/-# \*\*4 of 4 in\*\* · Ends <t:\d+:t> · Hyjal Summit/);
     expect(here.sent.at(-1)!.payloads[0]).toMatchObject({ allowedMentions: { parse: [] } });
     const saved = await prisma.team.findUniqueOrThrow({ where: { id: team.id } });
     expect([saved.channelId, saved.messageId]).toEqual([here.id, here.sent.at(-1)!.id]);
     expect(await prisma.auditLog.count({ where: { action: "team.post" } })).toBe(1);
+  });
+
+  it("counts a later night's call-outs on its Coming up line", async () => {
+    await fullTeam(3, 1);
+    const { monday, wednesday } = await mondayAndWednesday();
+    await raid(monday, "ONY");
+    await raid(wednesday, "HYJAL");
+    const later = await prisma.raidNight.findFirstOrThrow({ where: { teamId: team.id, teamNightId: wednesday }, orderBy: { startsAt: "asc" } });
+    const place = await prisma.teamMember.findFirstOrThrow({ where: { teamId: team.id } });
+    await prisma.callOut.create({ data: { guildId: guild.id, teamId: team.id, raidNightId: later.id, teamMemberId: place.id, personId: place.personId } });
+    await post();
+    expect(text(here)).toContain("**4 of 4 in** · 0 called out");
+    expect(text(here)).toMatch(/-# \*\*3 of 4 in\*\* · Ends <t:\d+:t> · Hyjal Summit/);
   });
 
   it("says when a night has no raids, so nobody is expected, and when one is cancelled", async () => {
@@ -160,7 +174,7 @@ describe("the schedule post", () => {
     expect(drawn).toContain("Onyxia's Lair 1 (40) · Onyxia's Lair 2 (40) · Hyjal Summit (20)");
     expect(drawn).toContain("**40 of 40 in**");
     expect(drawn).toContain("Onyxia's Lair ×2 · Hyjal Summit");
-    expect(drawn.match(/^-# Ends /gm)).toHaveLength(4);
+    expect(drawn.match(/^-# \*\*40 of 40 in\*\* · Ends /gm)).toHaveLength(4);
   });
 
   it("forgets a post deleted by hand, so redraws stop (the sweep posts it again)", async () => {
