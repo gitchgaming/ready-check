@@ -26,6 +26,7 @@ describe("the schedule post's length", () => {
   it("fits 4,000 characters with 12 titled raids a night and a full Called out list, every role marked when it can", () => {
     const people: RosterPerson[] = Array.from({ length: 40 }, (_, i) => ({
       teamMemberId: id(100 + i),
+      discordId: String(900000000000000100 + i),
       type: "RAIDER",
       name: `${"Abcdefghijkl".slice(0, 12)}${i} Mnopqrstuvwx`,
       wowClass: "WARLOCK",
