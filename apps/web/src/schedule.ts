@@ -19,6 +19,7 @@ import { AttendanceRefused, setAttendance, setAttendanceFor, setSignUp, setSignU
 import { NightNotFound } from "@ready-check/core/nightRoster.js";
 import { MarkRefused, setNightMark } from "@ready-check/core/nightMarks.js";
 import { nightPage, schedulePage } from "@ready-check/core/schedulePage.js";
+import { LineupRefused, lineupByPath, lineupSheet, publishedLineup, saveLineup } from "@ready-check/core/lineups.js";
 import { actorFor, guardedRoute, signedIn, siteContext, siteReason } from "./access.js";
 
 // The Schedule and Night pages: a team's coming weeks and weekly nights,
@@ -35,6 +36,7 @@ const idParam = (c: Context, name: string) => {
 
 export type SchedulePageResponse = Awaited<ReturnType<typeof schedulePage>>;
 export type NightPageResponse = Awaited<ReturnType<typeof nightPage>>;
+export type LineupSheetResponse = Awaited<ReturnType<typeof lineupSheet>>;
 
 const targets = {
   team: async (c: Context): Promise<Target> => {
@@ -70,6 +72,7 @@ function refusal(c: Context, err: unknown) {
   if (err instanceof NightNotFound) return c.json({ error: "not_found" }, 404);
   if (err instanceof RaidRefused) return c.json({ error: err.code }, err.code === "bad_input" ? 400 : err.code === "not_found" || err.code === "team_removed" ? 404 : 409);
   if (err instanceof MarkRefused) return c.json({ error: err.code }, err.code === "bad_mark" ? 400 : err.code === "not_found" ? 404 : 409);
+  if (err instanceof LineupRefused) return c.json({ error: err.code }, err.code === "not_found" ? 404 : err.code === "bad_spot" ? 400 : 409);
   if (err instanceof AttendanceRefused) return c.json({ error: err.code }, err.code === "not_found" || err.code === "team_removed" ? 404 : 409);
   throw err;
 }
@@ -170,6 +173,33 @@ export function scheduleRoutes(app: Hono): void {
     const r = await setNightMark(directory, actor, { raidNightId: idParam(c, "raidNightId"), teamMemberId: idParam(c, "teamMemberId"), mark: b.mark });
     return c.json({ ok: true, mark: r.mark, before: r.before });
   }), { target: targets.person });
+
+  // Piece 10, the lineup builder: the officers' sheet (draft, pool, attendance), Save draft and Publish night.
+  guardedRoute(app, "GET", "/api/raid-nights/:raidNightId/lineup", run(async (c) => {
+    const { directory, actor } = ctx(c);
+    const answer: LineupSheetResponse = await lineupSheet(directory, actor, { raidNightId: idParam(c, "raidNightId") });
+    return c.json(answer);
+  }), { target: targets.night });
+
+  guardedRoute(app, "PUT", "/api/raid-nights/:raidNightId/lineup", withBody(async (c, b) => {
+    const { directory, actor } = ctx(c);
+    const r = await saveLineup(directory, actor, { raidNightId: idParam(c, "raidNightId"), version: b.version, order: b.order, spots: b.spots, publish: b.publish === true });
+    return c.json({ ok: true, ...r });
+  }), { target: targets.night });
+
+  // The read-only lineup: only what was published, for the team's own people and officers.
+  guardedRoute(app, "GET", "/api/raid-nights/:raidNightId/lineup/published", run(async (c) => {
+    const { directory, actor } = ctx(c);
+    return c.json({ lineup: await publishedLineup(directory, actor, { raidNightId: idParam(c, "raidNightId") }) });
+  }), { target: targets.night });
+
+  // The read-only page's stable address: /nights/<date>/<raid> on a team.
+  guardedRoute(app, "GET", "/api/teams/:teamId/lineups/:date/:raid", run(async (c) => {
+    const { directory, actor } = ctx(c);
+    const found = await lineupByPath(directory, actor, { teamId: idParam(c, "teamId"), date: c.req.param("date"), raid: c.req.param("raid") });
+    if (!found) return c.json({ error: "not_found" }, 404);
+    return c.json(found);
+  }), { target: targets.team });
 
   for (const [path, change] of [["cancel", cancelRaid], ["restore", restoreRaid]] as const) {
     guardedRoute(app, "POST", `/api/dated-raids/:raidId/${path}`, run(async (c) => {

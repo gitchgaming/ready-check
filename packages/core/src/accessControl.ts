@@ -119,6 +119,8 @@ export const ACTION_RULES = {
   "night.view": "teamMemberOrOfficer",
   // Piece 6: an officer calling someone out of a night, or back in.
   "attendance.manage": { atLeast: "OFFICER" },
+  // Piece 10: building, saving and publishing a night's lineups (drafts are officers only).
+  "lineup.manage": { atLeast: "OFFICER" },
   "note.view": { atLeast: "OFFICER" },
   "note.write": { atLeast: "OFFICER" },
   // Staging only (ghosts.ts checks ghostsAllowed first): ghost test raiders.

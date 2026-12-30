@@ -467,6 +467,7 @@ async function forgetGhosts(actor: Actor, input: { guildId: string; teamId?: str
       await tx.characterNameClaim.deleteMany({ where: { character: { personId: { in: ids }, person: { isTest: true } } } });
       // Forgetting deletes their After the night marks.
       await tx.nightMark.deleteMany({ where: { personId: { in: ids }, place: { person: { isTest: true } } } });
+      await tx.lineupSpot.deleteMany({ where: { personId: { in: ids }, place: { person: { isTest: true } } } });
       for (const id of ids) {
         await tx.person.update({
           where: { id, isTest: true },
