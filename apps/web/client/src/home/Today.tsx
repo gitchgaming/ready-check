@@ -104,7 +104,7 @@ function NextNight({ today, onToggle, saved }: { today: HomeToday; onToggle: (ni
     );
   const off = night.kind === "OFF_NIGHT";
   const mine = night.mine;
-  const canChange = mine !== null && !night.cancelled && !night.started && night.raids.length > 0;
+  const canChange = mine !== null && !night.cancelled && !night.started && night.raids.some((r) => !r.cancelled);
   const action = off ? (mine?.signedUp ? N.mine.cancelSignUp : N.mine.signUp) : mine?.out ? N.mine.imIn : T.callMeOut;
   const stats = off ? [[T.statUp, night.counts.signedUp]] : [[T.statIn, night.counts.in], [T.statOut, night.counts.out]];
   return (

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
-export type MenuItem = { label: string; onPick: () => void; danger?: boolean };
+/** `sub` is a second line; a disabled item stays reachable, so its reason is read too. */
+export type MenuItem = { label: string; onPick: () => void; danger?: boolean; sub?: string; disabled?: boolean };
 
 /**
  * A ⋯ menu (the menu button pattern): a button that opens a menu of items,
@@ -64,22 +65,25 @@ export function Menu({ label, items, trigger, triggerClass }: { label: string; i
             else if (e.key === "End") go(all.length - 1);
             else if (e.key === "Tab") setOpen(false);
           }}
-          className="fixed inset-x-0 bottom-0 z-40 flex flex-col gap-1 rounded-t-2xl border border-line bg-surface p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-xl sm:absolute sm:inset-x-auto sm:bottom-auto sm:right-0 sm:top-12 sm:w-64 sm:rounded-xl"
+          className="fixed inset-x-0 bottom-0 z-40 flex flex-col gap-1 rounded-t-2xl border border-line bg-surface p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-xl max-h-[70dvh] overflow-y-auto sm:absolute sm:inset-x-auto sm:bottom-auto sm:right-0 sm:top-12 sm:w-64 sm:rounded-xl"
         >
-          {items.map((item) => (
+          {items.map((item, i) => (
             <button
-              key={item.label}
+              key={i}
               type="button"
               role="menuitem"
               tabIndex={-1}
+              aria-disabled={item.disabled}
               onClick={() => {
+                if (item.disabled) return;
                 setOpen(false);
                 button.current?.focus();
                 item.onPick();
               }}
-              className={`min-h-11 rounded-md px-3 text-left hover:bg-zinc-800 ${item.danger ? "text-red-300" : "text-zinc-100"}`}
+              className={`flex min-h-11 flex-col justify-center rounded-md px-3 py-1 text-left ${item.disabled ? "cursor-default text-muted" : `hover:bg-zinc-800 ${item.danger ? "text-red-300" : "text-zinc-100"}`}`}
             >
               {item.label}
+              {item.sub && <span className="text-xs text-muted">{item.sub}</span>}
             </button>
           ))}
         </div>

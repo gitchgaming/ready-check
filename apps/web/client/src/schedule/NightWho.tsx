@@ -4,7 +4,8 @@ import { Menu, type MenuItem } from "../components/Menu.js";
 import { ROLE_STYLE, RoleBadge } from "../components/RoleBadge.js";
 import { classText } from "../components/classColors.js";
 import { text } from "../text.js";
-import { addRaidCall, clockOf, localDate, localTime, mineCall, personCall, raidStateCall, shortDate, zoneName, type NightData, type NightPerson, type Settle, type SpecRole } from "./api.js";
+import { addRaidCall, clockOf, localDate, localTime, mineCall, personCall, resultCall, shortDate, zoneName, type NightData, type NightPerson, type Settle, type SpecRole } from "./api.js";
+import { RaidButtons, RaidName, raidSub, ResultTag, type RaidControls } from "./Lockout.js";
 import { RaidTile, raidLabel, raidTitle, sizeTile } from "./parts.js";
 
 // The Night page's option D (owner and UX, 2026-12-30; the MVP canvas's
@@ -433,16 +434,7 @@ export function RoleSections({
   );
 }
 
-/** A raid's ⋯ items: Cancel this week, or Restore. */
-function raidItems(raid: NightData["night"]["raids"][number], data: NightData, settle: Settle): MenuItem[] {
-  const n = data.night;
-  if (!data.can.manage || n.started || n.cancelled) return [];
-  return raid.cancelled
-    ? [{ label: N.restoreRaid, onPick: () => void raidStateCall(raid.id, "restore").then((r) => settle(r, N.done.restored)) }]
-    : [{ label: N.cancelRaid, onPick: () => void raidStateCall(raid.id, "cancel").then((r) => settle(r, N.done.cancelled, () => raidStateCall(raid.id, "restore"))) }];
-}
-
-/** "+ Add a raid": a menu of the raids, added to this night (core joins its night of the same kind). */
+/** "+ Add a raid": a menu of the raids, added to this night (core joins the night at its time). */
 function AddRaid({ data, settle, chip }: { data: NightData; settle: Settle; chip: boolean }) {
   const n = data.night;
   if (!data.can.manage || n.started || n.cancelled) return null;
@@ -467,7 +459,7 @@ function AddRaid({ data, settle, chip }: { data: NightData; settle: Settle; chip
 }
 
 /** Wide screens: "5 RAIDS", then slim chips that wrap, then "+ Add a raid". */
-export function RaidStrip({ data, settle }: { data: NightData; settle: Settle }) {
+export function RaidStrip({ data, settle, controls }: { data: NightData; settle: Settle; controls: RaidControls }) {
   const raids = data.night.raids;
   return (
     <section aria-label={N.raidsLabel} className="flex flex-col gap-2">
@@ -475,16 +467,17 @@ export function RaidStrip({ data, settle }: { data: NightData; settle: Settle })
       {raids.length === 0 && <p className="text-muted">{N.noRaids}</p>}
       <ul className="flex flex-wrap gap-2">
         {raids.map((raid) => (
-          <li key={raid.id} aria-label={raidLabel(raid)} className={`flex h-11 items-center gap-2 rounded-[10px] border border-line bg-surface px-1.5 ${raid.cancelled ? "opacity-60" : ""}`}>
-            <span className={`inline-flex size-[30px] shrink-0 items-center justify-center rounded-[7px] text-xs font-bold ${sizeTile(raid.size)}`} aria-hidden="true">
+          <li key={raid.id} aria-label={raidLabel(raid)} className="flex h-11 items-center gap-2 rounded-[10px] border border-line bg-surface px-1.5">
+            <span className={`inline-flex size-[30px] shrink-0 items-center justify-center rounded-[7px] text-xs font-bold ${sizeTile(raid.size, raid.cancelled)}`} aria-hidden="true">
               {raid.size}
             </span>
-            <span className={`text-sm font-semibold whitespace-nowrap ${raid.cancelled ? "line-through" : ""}`}>
+            <span className={`text-sm font-semibold whitespace-nowrap ${raid.cancelled ? "text-muted line-through" : ""}`}>
               {raidTitle(raid)}
               <span className="sr-only"> ({raid.size})</span>
             </span>
+            {raid.before !== null && raid.bosses !== null && <span className="text-[13px] whitespace-nowrap text-muted">{S.result.bosses(raid.before, raid.bosses)}</span>}
             <span className="[&_button]:size-8 pointer-coarse:[&_button]:size-11">
-              <Menu label={N.raidMenu(raidLabel(raid))} items={raidItems(raid, data, settle)} />
+              <Menu label={N.raidMenu(raidLabel(raid))} items={controls.more(raid, true)} />
             </span>
           </li>
         ))}
@@ -497,7 +490,7 @@ export function RaidStrip({ data, settle }: { data: NightData; settle: Settle })
 }
 
 /** Phones and the slim layout: a Raids card of 44 px rows, folded after 3 when there are 5 or more. */
-export function RaidList({ data, settle }: { data: NightData; settle: Settle }) {
+export function RaidList({ data, settle, controls }: { data: NightData; settle: Settle; controls: RaidControls }) {
   const raids = data.night.raids;
   const [all, setAll] = useState(false);
   const folds = raids.length >= 5;
@@ -509,14 +502,13 @@ export function RaidList({ data, settle }: { data: NightData; settle: Settle }) 
       <ul className="flex flex-col">
         {shown.map((raid) => (
           <li key={raid.id} aria-label={raidLabel(raid)} className="flex min-h-11 items-center gap-3 border-t border-line px-4 py-1 first:border-t-0">
-            <span className={raid.cancelled ? "opacity-60" : ""}>
-              <RaidTile raid={raid} />
-            </span>
-            <span className={`min-w-0 flex-1 truncate text-sm font-semibold ${raid.cancelled ? "line-through opacity-60" : ""}`}>
+            <RaidTile raid={raid} quiet={raid.cancelled} />
+            <span className={`min-w-0 flex-1 truncate text-sm font-semibold ${raid.cancelled ? "text-muted line-through" : ""}`}>
               {raidTitle(raid)}
               <span className="sr-only"> ({raid.size})</span>
+              {raid.before !== null && raid.bosses !== null && <span className="ml-2 font-normal text-muted">{S.result.bosses(raid.before, raid.bosses)}</span>}
             </span>
-            <Menu label={N.raidMenu(raidLabel(raid))} items={raidItems(raid, data, settle)} />
+            <Menu label={N.raidMenu(raidLabel(raid))} items={controls.more(raid, true)} />
           </li>
         ))}
       </ul>
@@ -530,6 +522,69 @@ export function RaidList({ data, settle }: { data: NightData; settle: Settle }) 
           <AddRaid data={data} settle={settle} chip={false} />
         </div>
       )}
+    </section>
+  );
+}
+
+/**
+ * Once the night has started: how each raid went. Officers pick the bosses
+ * down, and each pick saves; everyone on the team sees the result.
+ */
+export function Results({ data, settle, controls }: { data: NightData; settle: Settle; controls: RaidControls }) {
+  const n = data.night;
+  const zone = data.timezone;
+  const R = S.result;
+  const manage = data.can.manage;
+  return (
+    <section aria-labelledby="results-title" className="flex flex-col gap-3 rounded-[14px] border border-accent-line bg-[#131230] p-3.5 sm:p-4">
+      <h3 id="results-title" className="text-lg font-bold">
+        {R.heading}
+      </h3>
+      <ul className="flex flex-col gap-2">
+        {n.raids.map((raid) => {
+          const pick = manage && raid.result !== null && raid.bosses !== null;
+          const floor = raid.before ?? 0;
+          return (
+            <li
+              key={raid.id}
+              aria-label={raidLabel(raid)}
+              className={`grid grid-cols-[1fr_auto] items-center gap-x-3.5 gap-y-2.5 rounded-xl border bg-surface px-3 py-2.5 sm:grid-cols-[230px_1fr_auto] ${pick && raid.result === "NOT_FILLED_IN" ? "border-amber-700" : "border-line"}`}
+            >
+              <div className="flex min-w-0 items-center gap-3">
+                <RaidTile raid={raid} quiet={raid.cancelled} />
+                <span className="flex min-w-0 flex-col">
+                  <RaidName raid={raid} className={raid.cancelled ? "text-muted line-through" : ""} />
+                  <span className="text-[13px] text-muted">{raid.here || raid.cancelled ? raidSub(raid, zone) : R.size(raid.size, raid.bosses)}</span>
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 max-sm:order-1 max-sm:col-span-2">
+                {pick && (
+                  <span className="flex items-center gap-2 text-sm whitespace-nowrap text-zinc-300">
+                    <select
+                      aria-label={R.pick(raidLabel(raid))}
+                      className="min-h-11 rounded-[9px] border border-line-strong bg-ground px-2.5 text-sm text-zinc-100"
+                      value={raid.down ?? ""}
+                      onChange={(e) => void resultCall(raid.id, n.id, e.target.value === "" ? null : Number(e.target.value)).then((r) => settle(r, S.done.saved))}
+                    >
+                      <option value="">{R.blank}</option>
+                      {Array.from({ length: raid.bosses! - floor + 1 }, (_, i) => floor + i).map((down) => (
+                        <option key={down} value={down}>
+                          {down}
+                        </option>
+                      ))}
+                    </select>
+                    {R.ofBosses(raid.bosses!)}
+                  </span>
+                )}
+                {!pick && raid.result === "NOT_FINISHED" && <span className="text-sm text-zinc-300">{R.bosses(raid.down ?? 0, raid.bosses ?? 0)}</span>}
+                <ResultTag raid={raid} zone={zone} where />
+                {raid.closed && !raid.cancelled && raid.result !== "CLEARED" && <span className="text-[13px] text-muted">{R.closed}</span>}
+              </div>
+              <RaidButtons raid={raid} controls={controls} />
+            </li>
+          );
+        })}
+      </ul>
     </section>
   );
 }

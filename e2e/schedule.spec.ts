@@ -1,17 +1,18 @@
 // The Schedule and Night pages: a weekly raid night from the Weekly tab, an
-// off-night raid from Add raid's two steps, then a night's page with who's
-// coming, an officer's In/Out switch and Change day or time.
+// Optional night from Add raid's two steps, then a night's page with who's
+// coming, an officer's In/Out switch and Edit night. Then a lockout under way:
+// results, moving a raid, a cancelled night and closing.
 import { expect, test } from "@playwright/test";
-import { reset, signInAs } from "./helpers.js";
+import { discord, reset, signInAs, signInAsMember } from "./helpers.js";
 
 const shots = (page: import("@playwright/test").Page, name: string) =>
   process.env.SCHEDULE_SHOTS ? page.screenshot({ path: `/tmp/schedule-${name}-${test.info().project.name}.png`, fullPage: true }) : Promise.resolve();
 
-test("an officer adds a raid night and an off-night raid, then opens the night", async ({ page, request, baseURL }) => {
+test("an officer adds a raid night and an Optional one, then opens the night", async ({ page, request, baseURL }) => {
   const { guildIds } = await reset(request, baseURL!);
   await signInAs(page, "officer", `/schedule?guild=${guildIds.main}&tab=weekly`);
   await expect(page.getByRole("heading", { name: "Schedule" })).toBeVisible();
-  await expect(page.getByText(/^Raid nights count for attendance\. Off-night raids are opt-in and never do\. Times are .+ \(.+\)\.$/)).toBeVisible();
+  await expect(page.getByText(/^Mandatory nights count for attendance\. Optional ones never do\. Times are .+ \(.+\)\.$/)).toBeVisible();
 
   // Weekly: a raid night with its length, then a raid on it.
   await page.getByRole("button", { name: "+ Add a raid night" }).click();
@@ -36,7 +37,7 @@ test("an officer adds a raid night and an off-night raid, then opens the night",
   await page.getByRole("tab", { name: "Coming weeks" }).click();
   const night = page.getByRole("article", { name: /^Wednesday/ }).first();
   await expect(night.getByText(/8:00–11:00 PM/)).toBeVisible();
-  await expect(night.getByText("40 players")).toBeVisible();
+  await expect(night.getByText("40 players · 1 boss")).toBeVisible();
 
   // Add raid: step 1 starts on Mandatory, so Continue works straight away.
   await page.getByRole("button", { name: "Add raid", exact: true }).click();
@@ -44,10 +45,10 @@ test("an officer adds a raid night and an off-night raid, then opens the night",
   await expect(dialog.getByRole("heading", { name: "What kind of raid?" })).toBeVisible();
   await expect(dialog.getByText("Add raid · Step 1 of 2")).toBeVisible();
   await expect(dialog.getByRole("radio", { name: /^Mandatory/ })).toBeChecked();
-  await dialog.getByRole("radio", { name: /^Off-night/ }).check();
+  await dialog.getByRole("radio", { name: /^Optional/ }).check();
   await shots(page, "add-kind");
   await dialog.getByRole("button", { name: "Continue" }).click();
-  await expect(dialog.getByRole("heading", { name: "Off-night raid details" })).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: "Raid details" })).toBeVisible();
   await dialog.getByRole("radio", { name: "Barrow Deeps (10)" }).check();
   // A Thursday, away from the Wednesday raid night.
   const thursday = await dialog.getByLabel("Date").locator("option").filter({ hasText: /^Thursday/ }).first().getAttribute("value");
@@ -56,25 +57,29 @@ test("an officer adds a raid night and an off-night raid, then opens the night",
   await dialog.getByLabel("Length").selectOption({ label: "2 hours" });
   await expect(dialog.getByText(/^Ends at 9:00 PM/)).toBeVisible();
   await shots(page, "add-details");
-  await dialog.getByRole("button", { name: "Add off-night raid" }).click();
+  await expect(dialog.getByText(/^Adds an Optional night on Thursday/)).toBeVisible();
+  await dialog.getByRole("button", { name: "Add raid" }).click();
   await expect(page.getByRole("status").filter({ hasText: /^Barrow Deeps \(10\) added on/ })).toBeVisible();
-  const offNight = page.getByRole("article", { name: /Off-night raid · opt-in$/ });
+  const offNight = page.getByRole("article", { name: /Optional$/ });
   await expect(offNight.getByText(/7:00–9:00 PM/)).toBeVisible();
   await shots(page, "coming");
 
-  // Calendar: a legend, the week's days, and the off-night raid among them.
+  // Calendar: a legend, the week's days, and the Optional night among them.
   await page.getByRole("button", { name: "Calendar" }).click();
   await expect(page.getByRole("button", { name: "Calendar" })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByText("Off-night raid: opt-in, never counts")).toBeVisible();
+  await expect(page.getByText("Optional: sign up, never counts")).toBeVisible();
   if (test.info().project.name === "phone") {
-    await page.getByRole("radio", { name: /^Thursday, .+Barrow Deeps \(10\), Off-night raid · opt-in$/ }).first().check();
-    await expect(page.getByText("0 signed up").locator("visible=true").first()).toBeVisible();
+    await page.getByRole("radio", { name: /^Thursday, .+Barrow Deeps \(10\), Optional$/ }).first().check();
+    await expect(page.getByText("0/10").locator("visible=true").first()).toBeVisible();
   } else {
-    await expect(page.getByText("0 signed up").first()).toBeVisible();
+    await expect(page.getByText("0/10").first()).toBeVisible();
     await expect(page.getByRole("button", { name: /^Add raid on / }).first()).toBeVisible();
   }
   await shots(page, "calendar");
   await page.getByRole("button", { name: "List" }).click();
+  // On a phone the lockouts after the next night are folded.
+  const show = page.getByRole("button", { name: /^Show Next lockout/ });
+  if ((await night.count()) === 0) await show.click();
 
   // The raid night's page: one list, by role, with a switch on each row.
   await night.getByRole("link", { name: /^Wednesday/ }).click();
@@ -117,18 +122,16 @@ test("an officer adds a raid night and an off-night raid, then opens the night",
   await expect(find).toHaveValue("");
   await shots(page, "night");
 
-  // Change day or time: this week only, nobody messaged.
-  await page.getByRole("button", { name: "Change day or time" }).click();
-  const change = page.getByRole("dialog", { name: "Change day or time" });
-  await expect(change.getByText("Nothing has changed yet. Pick a new day, time or length.")).toBeVisible();
-  await expect(change.getByRole("button", { name: "Save change" })).toHaveAttribute("aria-disabled", "true");
-  await change.getByLabel(/^Starts/).selectOption({ label: "9:00 PM" });
-  await expect(change.getByText("Call-outs carry over. Raiders who can make the new day can switch to I'm in.")).toBeVisible();
-  await expect(change.getByText(/^Becomes .+ · 9:00 PM–12:00 AM/)).toBeVisible();
-  await shots(page, "change");
-  await change.getByRole("button", { name: "Save change" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Night moved" })).toBeVisible();
+  // Edit night: one form for its day, time, length and kind.
+  await page.getByRole("button", { name: "Edit night" }).click();
+  const edit = page.getByRole("dialog", { name: "Edit night" });
+  await expect(edit.getByRole("button", { name: "Save" })).toHaveAttribute("aria-disabled", "true");
+  await edit.getByLabel(/^Starts/).selectOption({ label: "9:00 PM" });
+  await edit.getByRole("radio", { name: "Optional" }).check();
+  await shots(page, "edit");
+  await edit.getByRole("button", { name: "Save" }).click();
   await expect(page.getByRole("heading", { name: /9:00 PM–12:00 AM/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Who signed up" })).toBeVisible();
 });
 
 test("a week too busy for the grid shows every week as day tiles", async ({ page, request, baseURL }) => {
@@ -164,4 +167,74 @@ test("a week too busy for the grid shows every week as day tiles", async ({ page
   expect(await tiles.count()).toBeGreaterThan(1);
   await expect(tiles.first()).toBeVisible();
   await expect(page.getByRole("button", { name: /^Add raid on / })).toHaveCount(0);
+});
+
+test("a lockout under way: results move raids on, and a cancelled night's raids wait for another", async ({ page, request, baseURL }) => {
+  const { guildIds } = await reset(request, baseURL!);
+  await discord(request, baseURL!, { op: "lockoutUnderWay" });
+  const phone = test.info().project.name === "phone";
+  await signInAs(page, "officer", `/schedule?guild=${guildIds.main}`);
+  const lockout = page.getByRole("region", { name: /^This lockout · / });
+  const ended = lockout.getByRole("article").filter({ hasText: "Onyxia's Lair" });
+  await expect(ended.getByText("Ended")).toBeVisible();
+  await expect(ended.getByText("Not filled in")).toHaveCount(3);
+
+  // Results: each pick saves, and what's left goes to the next night.
+  await ended.getByRole("link", { name: /^Results for / }).click();
+  const results = page.getByRole("region", { name: "Results" });
+  const pick = (raid: string, bosses: string) => results.getByRole("combobox", { name: `Bosses down in ${raid}` }).selectOption(bosses);
+  await pick("Onyxia's Lair (40)", "1");
+  await pick("Hyjal Summit 1 (20)", "13");
+  await expect(results.getByText("Cleared")).toHaveCount(2);
+  await pick("Hyjal Summit 2 (20)", "12");
+  await expect(results.getByText(/^Not finished · to /)).toBeVisible();
+  await shots(page, "results");
+  await page.getByRole("link", { name: "← Back to schedule" }).click();
+
+  // The lockout says where it all is.
+  const coming = lockout.getByRole("article").filter({ hasText: "Barrow Deeps 1" });
+  const moved = coming.getByRole("listitem").filter({ hasText: "Hyjal Summit 2" });
+  await expect(moved.getByText(/^Moved from .+ · 12\/13 bosses$/)).toBeVisible();
+  await expect(ended.getByText(/^Moved to /)).toBeVisible();
+  if (phone) await lockout.getByText("This lockout's raids").click();
+  await expect(lockout.getByText("2/5 cleared")).toBeVisible();
+  await shots(page, "lockout");
+
+  // Closing one takes it off the plan until it's reopened.
+  await coming.getByRole("button", { name: "Options for Barrow Deeps 2 (10)" }).click();
+  await page.getByRole("menuitem", { name: "Close for this lockout" }).click();
+  await expect(coming.getByRole("listitem").filter({ hasText: "Barrow Deeps 2" }).getByText("Closed")).toBeVisible();
+  await coming.getByRole("button", { name: "Options for Barrow Deeps 2 (10)" }).click();
+  await page.getByRole("menuitem", { name: "Reopen" }).click();
+  await expect(coming.getByText("Closed")).toHaveCount(0);
+
+  // Cancelling the night leaves its raids waiting; one moves to a new Optional night.
+  await coming.getByRole("button", { name: /^Night options for / }).click();
+  await page.getByRole("menuitem", { name: "Cancel night" }).click();
+  const waiting = lockout.getByRole("article", { name: "No night yet" });
+  await expect(waiting.getByRole("listitem")).toHaveCount(3);
+  await waiting.getByRole("button", { name: "Move ▾" }).first().click();
+  await expect(page.getByRole("menuitem", { name: /Cancelled$/ })).toHaveAttribute("aria-disabled", "true");
+  await shots(page, "no-night");
+  await page.getByRole("menuitem", { name: /^\+ New night this lockout/ }).click();
+  const form = page.getByRole("dialog", { name: "New night" });
+  await expect(form.getByRole("radio", { name: "Optional" })).toBeChecked();
+  await shots(page, "new-night");
+  await form.getByRole("button", { name: "Add night" }).click();
+  const optional = lockout.getByRole("article", { name: /Optional$/ });
+  await expect(optional.getByText("Hyjal Summit 2")).toBeVisible();
+  await expect(optional.getByText("0/20", { exact: true })).toBeVisible();
+  await expect(waiting.getByRole("listitem")).toHaveCount(2);
+  await shots(page, "optional");
+  await lockout.getByRole("button", { name: "Restore" }).click();
+  await expect(waiting).toHaveCount(0);
+
+  // A raider on the team sees the results and no controls.
+  await page.evaluate((id) => fetch(`/api/guilds/${id}/raider-sign-in`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ on: true }) }), guildIds.main);
+  await page.context().clearCookies();
+  await signInAsMember(page, "/schedule");
+  await expect(lockout.getByText("12/13 bosses").locator("visible=true").first()).toBeVisible();
+  await expect(lockout.getByRole("button", { name: /^(Options for|Move|Night options)/ })).toHaveCount(0);
+  await lockout.getByRole("link", { name: /(PM|AM)/ }).first().click();
+  await expect(page.getByRole("region", { name: "Results" }).getByRole("combobox")).toHaveCount(0);
 });

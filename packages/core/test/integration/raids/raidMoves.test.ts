@@ -20,7 +20,6 @@ import {
   removeWeeklyRaid,
   restoreNight,
   schedulePostState,
-  setNightKind,
   syncTeam,
   updateWeeklyNight,
 } from "@ready-check/core/raidNights.js";
@@ -63,7 +62,7 @@ const refused = async (p: Promise<unknown>) => {
 const nightOf = async (raid: Raid) => (await prisma.raid.findUniqueOrThrow({ where: { id: raid.id } })).raidNightId;
 const move = (raid: Raid, night: RaidNight) => moveRaid(directory, as(officer), { raidId: raid.id, toNightId: night.id });
 const result = (raid: Raid, night: RaidNight, bossesDown: number | null) => setRaidResult(directory, as(officer), { raidId: raid.id, raidNightId: night.id, bossesDown });
-const kind = (night: RaidNight, to: unknown) => setNightKind(directory, as(officer), { raidNightId: night.id, kind: to });
+const kind = (night: RaidNight, to: unknown) => moveNight(directory, as(officer), { raidNightId: night.id, kind: to });
 const held = async () => (await attendanceCard(place.id))!.nights.length;
 
 beforeEach(async () => {
@@ -294,7 +293,7 @@ describe("Mandatory or Optional", () => {
     await syncTeam(team.id);
     expect((await prisma.raidNight.findUniqueOrThrow({ where: { id: mon.id } })).kind).toBe("OFF_NIGHT");
     expect(await refused(kind(mon, "SOMETIMES"))).toBe("bad_input");
-    expect(await refused(setNightKind(directory, as(rae), { raidNightId: mon.id, kind: "MANDATORY" }))).toBe("access");
+    expect(await refused(moveNight(directory, as(rae), { raidNightId: mon.id, kind: "MANDATORY" }))).toBe("access");
     vi.setSystemTime(TUESDAY);
     expect(await refused(kind(mon, "MANDATORY"))).toBe("started");
   });

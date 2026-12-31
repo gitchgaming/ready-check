@@ -50,7 +50,7 @@ const states = (guild: string): State[] => [
   // E6.3: the requests page, its queue and both panels.
   { name: "officer schedule", who: "officer", path: "/schedule", ready: "Add raid" },
   { name: "officer night, gone", who: "officer", path: "/night", ready: "That night isn't there any more." },
-  { name: "officer schedule, calendar", who: "officer", path: "/schedule?view=calendar", ready: "Off-night raid: opt-in, never counts" },
+  { name: "officer schedule, calendar", who: "officer", path: "/schedule?view=calendar", ready: "Optional: sign up, never counts" },
   { name: "officer schedule, weekly", who: "officer", path: "/schedule?tab=weekly", ready: "+ Add a raid night" },
   { name: "requests, signed out", path: "/requests", ready: "Sign in with Discord" },
   { name: "officer requests", who: "officer", path: "/requests", ready: "6 people are waiting, oldest first." },
@@ -128,6 +128,27 @@ const states = (guild: string): State[] => [
         await page.locator("section[data-role]").getByRole("group", { name: /'s attendance$/ }).filter({ has: page.getByRole("radio", { name: "In", checked: true }) }).first().getByRole("radio", { name: "Out" }).click();
         await expect(page.getByRole("region", { name: /^Called out/ }).getByRole("button")).toHaveCount(i + 1);
       }
+    },
+  },
+  {
+    name: "officer schedule, lockout under way",
+    who: "officer",
+    path: `/schedule?guild=${guild}`,
+    ready: "This lockout's raids",
+    smallTargetsFine: true,
+    before: async ({ request, baseURL }) => void (await discord(request, baseURL, { op: "lockoutUnderWay" })),
+  },
+  {
+    name: "officer night, results",
+    who: "officer",
+    path: `/schedule?guild=${guild}`,
+    ready: "This lockout's raids",
+    smallTargetsFine: true,
+    before: async ({ request, baseURL }) => void (await discord(request, baseURL, { op: "lockoutUnderWay" })),
+    after: async (page) => {
+      await page.getByRole("link", { name: /^Results for / }).click();
+      await page.getByRole("combobox", { name: "Bosses down in Hyjal Summit 2 (20)" }).selectOption("12");
+      await expect(page.getByText(/^Not finished · to /)).toBeVisible();
     },
   },
   { name: "closed, home", who: "raider", path: "/", ready: "Join your guild first" },

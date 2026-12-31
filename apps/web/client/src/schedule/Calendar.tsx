@@ -3,16 +3,17 @@ import { Link } from "@tanstack/react-router";
 import { buttonClass, ghostClass } from "../App.js";
 import { PAGES } from "../pages.js";
 import { text } from "../text.js";
-import { clockOf, dateLabel, localDate, shortDate, weekdayOf, zoneName, type PageNight, type ScheduleData } from "./api.js";
+import { dateLabel, localDate, type PageNight, type ScheduleData, type ScheduleWeek, type Settle } from "./api.js";
 import { weekDaysOf } from "./Changes.js";
-import { Range, raidTitle, sizeTile, Tag } from "./parts.js";
+import { lockoutReset, lockoutTitle, moveNights, NoNightYet, useRaidControls } from "./Lockout.js";
+import { PeopleCount, Range, raidTitle, sizeTile, Tag, wantedOn } from "./parts.js";
 
 // The Schedule's calendar: each lockout week as a row of its 7 days,
 // Tuesday to Monday. From 1024 px a day with raids is a wide column (never
 // under 150 px) holding a card per night and a card per raid, and an empty
 // day a narrow dashed + (never under 56 px) that opens Add raid on that
 // date. Below that, each week is a row of day tiles, and the picked day's
-// card shows under it. Today has an indigo border; off-night raids are
+// card shows under it. Today has an indigo border; Optional nights are
 // indigo. No dragging: a night changes on its own page. If any week shown
 // can't give each raid day 150 px and each empty day 56 px, every week shows
 // as day tiles at every width, so the two formats never mix.
@@ -66,12 +67,11 @@ export function Legend() {
   );
 }
 
-export function CalendarWeeks({ data, onAdd }: { data: ScheduleData; onAdd: (date: string) => void }) {
+export function CalendarWeeks({ data, onAdd, onSettle }: { data: ScheduleData; onSettle: Settle; onAdd: (date: string) => void }) {
   const zone = data.timezone;
   const today = localDate(new Date().toISOString(), zone);
-  const reset = (weekStart: string) => `${weekdayOf(weekStart, zone)} ${clockOf(weekStart, zone)} ${zoneName(zone)}`;
-  const heading = (weekStart: string) => S.weekHeading(shortDate(weekStart, zone), reset(weekStart));
   const weeks = data.weeks.map((week) => ({
+    week,
     weekStart: week.weekStart,
     days: weekDaysOf(week.weekStart, zone).map((date) => ({ date, nights: week.nights.filter((n) => localDate(n.startsAt, zone) === date) })),
   }));
@@ -79,10 +79,10 @@ export function CalendarWeeks({ data, onAdd }: { data: ScheduleData; onAdd: (dat
   const { ref, busy } = useTooBusy(need);
   return (
     <div ref={ref} className="flex flex-col gap-6" data-calendar={busy ? "tiles" : "columns"}>
-      {weeks.map(({ weekStart, days }) => (
-        <section key={weekStart} aria-label={heading(weekStart)} className="flex flex-col gap-2">
+      {weeks.map(({ week, weekStart, days }, i) => (
+        <section key={weekStart} aria-label={lockoutTitle(i, weekStart, zone)} className="flex flex-col gap-2">
           <h3 className="text-[15px] font-semibold">
-            {S.weekTitle(shortDate(weekStart, zone))} <span className="font-normal text-muted">{S.weekResets(reset(weekStart))}</span>
+            {lockoutTitle(i, weekStart, zone)} {i === 0 && <span className="font-normal text-muted">{`· ${lockoutReset(weekStart, zone)}`}</span>}
           </h3>
           {!busy && (
             <ol className="hidden gap-1.5 lg:flex">
@@ -92,9 +92,22 @@ export function CalendarWeeks({ data, onAdd }: { data: ScheduleData; onAdd: (dat
             </ol>
           )}
           <PhoneWeek data={data} days={days} today={today} onAdd={onAdd} always={busy} />
+          <Waiting data={data} week={week} onSettle={onSettle} />
         </section>
       ))}
     </div>
+  );
+}
+
+/** The lockout's raids with no night, which no day can show. */
+function Waiting({ data, week, onSettle }: { data: ScheduleData; week: ScheduleWeek; onSettle: Settle }) {
+  const zone = data.timezone;
+  const controls = useRaidControls({ nights: moveNights(week.nights), weekDays: weekDaysOf(week.weekStart, zone), zone, manage: data.can.manage, canRemove: data.can.removeOffNight, settle: onSettle });
+  return (
+    <>
+      <NoNightYet raids={week.raids} controls={controls} />
+      {controls.dialog}
+    </>
   );
 }
 
@@ -147,12 +160,12 @@ function NightBlock({ data, night }: { data: ScheduleData; night: PageNight }) {
       {night.raids.map((r) => (
         <div
           key={r.id}
-          className={`flex min-w-0 items-center gap-1.5 rounded-[7px] border py-1 pr-1.5 pl-0.5 ${off ? "border-accent-line bg-[#262262]" : "border-line-strong bg-zinc-800"} ${r.cancelled ? "opacity-60" : ""}`}
+          className={`flex min-w-0 items-center gap-1.5 rounded-[7px] border py-1 pr-1.5 pl-0.5 ${off ? "border-accent-line bg-[#262262]" : "border-line-strong bg-zinc-800"}`}
         >
-          <span aria-hidden="true" className={`inline-flex size-[22px] shrink-0 items-center justify-center rounded-md text-[10px] font-bold text-white ${sizeTile(r.size)}`}>
+          <span aria-hidden="true" className={`inline-flex size-[22px] shrink-0 items-center justify-center rounded-md text-[10px] font-bold ${sizeTile(r.size, r.cancelled)}`}>
             {r.size}
           </span>
-          <span className={`truncate text-xs ${r.cancelled ? "line-through" : ""}`}>
+          <span className={`truncate text-xs ${r.cancelled ? "text-zinc-400 line-through" : ""}`}>
             {raidTitle(r)}
             <span className="sr-only"> ({r.size})</span>
           </span>
@@ -161,21 +174,23 @@ function NightBlock({ data, night }: { data: ScheduleData; night: PageNight }) {
       {expects && (
         <>
           <CountBar night={night} />
-          <span className={`text-xs ${off ? "text-indigo-200" : "text-zinc-300"}`}>{off ? S.signedUp(night.counts.signedUp) : C.inOut(night.counts.in, night.counts.out)}</span>
+          <span className={`text-xs ${off ? "text-indigo-200" : "text-zinc-300"}`}>
+            <PeopleCount night={night} />
+          </span>
         </>
       )}
-      {off && <span className="text-xs text-indigo-300">{C.offOptIn}</span>}
+      {off && <span className="text-xs text-indigo-300">{S.offNightTag}</span>}
     </div>
   );
 }
 
 function CountBar({ night }: { night: PageNight }) {
   const off = night.kind === "OFF_NIGHT";
-  const whole = night.counts.in + night.counts.out;
+  const whole = wantedOn(night);
   return (
     <progress
-      value={off ? Math.min(night.counts.signedUp, whole || night.counts.signedUp) : night.counts.in}
-      max={Math.max(whole, off ? night.counts.signedUp : 1, 1)}
+      value={Math.min(off ? night.counts.signedUp : night.counts.in, whole)}
+      max={Math.max(whole, 1)}
       aria-hidden="true"
       className={`h-1.5 w-full overflow-hidden rounded-full bg-zinc-800 [&::-webkit-progress-bar]:bg-zinc-800 ${off ? "[&::-moz-progress-bar]:bg-indigo-500 [&::-webkit-progress-value]:bg-indigo-500" : "[&::-moz-progress-bar]:bg-green-500 [&::-webkit-progress-value]:bg-green-500"}`}
     />

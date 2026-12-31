@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { useAutoClose } from "../components/Saved.js";
 import { text } from "../text.js";
-import { rangeOf, zoneName, type PageRaid } from "./api.js";
+import { rangeOf, zoneName, type PageNight, type PageRaid } from "./api.js";
 
 // Pieces the Schedule and Night pages share: raid tiles, a night's time
 // range (never split across lines), tags and the toast.
@@ -12,12 +12,14 @@ const S = text.schedule;
 // Raid sizes' colours, all with white text: 40 gold, 20 cyan, 10 slate
 // (owner decision), kept apart from the role, selection and called-out colours.
 const TILE: Record<number, string> = { 40: "bg-[#a16207]", 20: "bg-[#0e7490]", 10: "bg-[#475569]" };
+/** The same colours, darker, for a raid that's over or off: never opacity, which fades the number too. */
+const QUIET: Record<number, string> = { 40: "bg-[#5e3d13]", 20: "bg-[#10424f]", 10: "bg-[#2f3946]" };
 /** A tile's background and its white text, together, so no tile inherits an off-white (QA: 4.47:1). */
-export const sizeTile = (size: number) => `${TILE[size] ?? "bg-zinc-700"} text-white`;
+export const sizeTile = (size: number, quiet = false) => (quiet ? `${QUIET[size] ?? "bg-zinc-800"} text-zinc-300` : `${TILE[size] ?? "bg-zinc-700"} text-white`);
 
-export function RaidTile({ raid, small = false }: { raid: Pick<PageRaid, "instance" | "size">; small?: boolean }) {
+export function RaidTile({ raid, small = false, quiet = false }: { raid: Pick<PageRaid, "instance" | "size">; small?: boolean; quiet?: boolean }) {
   return (
-    <span aria-hidden="true" className={`inline-flex shrink-0 items-center justify-center rounded-md font-semibold text-white ${sizeTile(raid.size)} ${small ? "size-7 text-xs" : "size-10 text-sm"}`}>
+    <span aria-hidden="true" className={`inline-flex shrink-0 items-center justify-center rounded-md font-semibold ${sizeTile(raid.size, quiet)} ${small ? "size-7 text-xs" : "size-10 text-sm"}`}>
       {raid.size}
     </span>
   );
@@ -28,13 +30,33 @@ export function Range({ startsAt, endsAt, zone, withZone = true }: { startsAt: s
   return <span className="whitespace-nowrap">{`${rangeOf(startsAt, endsAt, zone)}${withZone ? ` ${zoneName(zone)}` : ""}`}</span>;
 }
 
-export function Tag({ tone, children }: { tone: "off" | "muted" | "warn"; children: ReactNode }) {
-  const cls = tone === "off" ? "border-accent-line bg-accent-soft text-indigo-200" : tone === "warn" ? "border-amber-700 bg-warning-ground text-amber-200" : "border-line-strong text-muted";
-  return <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${cls}`}>{children}</span>;
+export function Tag({ tone, children }: { tone: "off" | "muted" | "warn" | "done"; children: ReactNode }) {
+  const cls = tone === "off" ? "border-accent-line bg-accent-soft text-indigo-200" : tone === "warn" ? "border-amber-700 bg-warning-ground text-amber-200" : tone === "done" ? "border-green-800 bg-[#0f2e1a] text-green-300" : "border-line-strong text-muted";
+  return <span className={`inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-xs font-medium ${cls}`}>{children}</span>;
 }
 
 /** A raid's name beside its size tile, which already says the size: "Main group: Barrow Deeps". */
 export const raidTitle = (r: Pick<PageRaid, "name" | "kind" | "title">) => (r.title ? `${r.title}: ${r.kind}` : r.name);
+
+/** Who's in, out of how many: 40 on a Mandatory night (it needs the whole roster), an Optional one's raids' sizes added up. */
+export const FULL_RAID = 40;
+export const wantedOn = (night: Pick<PageNight, "kind" | "raids">) =>
+  night.kind === "MANDATORY" ? FULL_RAID : night.raids.reduce((sum, r) => sum + (r.cancelled ? 0 : r.size), 0);
+
+/** A night's people as a fraction, "38/40" beside a people icon. */
+export function PeopleCount({ night }: { night: PageNight }) {
+  const n = night.kind === "MANDATORY" ? night.counts.in : night.counts.signedUp;
+  const of = wantedOn(night);
+  return (
+    <span className="inline-flex items-center gap-1 whitespace-nowrap">
+      <svg width="14" height="14" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+        <path d="M7 9a3 3 0 100-6 3 3 0 000 6z M2 17c0-3 2-5 5-5s5 2 5 5 M14 9a2.5 2.5 0 100-5 M15 12c2 .5 3 2 3 5" />
+      </svg>
+      <span aria-hidden="true">{`${n}/${of}`}</span>
+      <span className="sr-only">{S.people(n, of)}</span>
+    </span>
+  );
+}
 
 /** A night's raids in a few words: "2 × Barrow Deeps · Onyxia's Lair". */
 export function raidsSummary(raids: Pick<PageRaid, "kind" | "cancelled">[]): string {

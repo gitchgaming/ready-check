@@ -19,20 +19,22 @@ import {
   START_TIMES,
   zoneName,
   type NightKind,
+  type PageNight,
   type ScheduleData,
 } from "./api.js";
 
 // Add raid: step 1 picks the kind (two large cards as radios), step 2 the
-// details. A night's "Add a raid to this night" opens step 2 with its kind
-// and date. A mandatory raid on a day with a raid night joins it, at its
-// time and length; anywhere else it's a night of its own.
+// details. A night's "Add a raid to this night" opens step 2 on that night. A
+// Mandatory raid on a day with a Mandatory night joins it, at its time and
+// length, and any raid joins the night at exactly its time, whichever kind
+// that is; anywhere else it's a night of its own. The form says which.
 
 const A = text.schedule.add;
 const fieldClass = "min-h-11 w-full rounded-md border border-line-strong bg-zinc-900 px-3 text-base text-zinc-100";
 const cardClass =
   "relative flex min-h-44 flex-col gap-2 rounded-xl border-2 border-line-strong bg-zinc-900 p-4 text-left has-checked:border-indigo-400 has-checked:bg-accent-soft has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-indigo-300";
 
-/** The kind cards' icon tiles: a calendar for a raid night, a moon for an off-night raid. */
+/** The kind cards' icon tiles: a calendar for Mandatory, a moon for Optional. */
 function KindIcon({ kind }: { kind: NightKind }) {
   const mandatory = kind === "MANDATORY";
   return (
@@ -44,16 +46,17 @@ function KindIcon({ kind }: { kind: NightKind }) {
   );
 }
 
-export type AddStart = { kind?: NightKind; date?: string };
+export type AddStart = { night?: PageNight; date?: string };
 
 export function AddRaidDialog({ data, start, onClose, onDone }: { data: ScheduleData; start: AddStart; onClose: () => void; onDone: (words: string) => void }) {
   const zone = data.timezone;
   const zoneShortName = zoneName(zone);
   const dates = comingDates(zone);
-  const [step, setStep] = useState<1 | 2>(start.kind ? 2 : 1);
+  const [step, setStep] = useState<1 | 2>(start.night ? 2 : 1);
   // Mandatory starts picked, as the spec shows, so Continue is never greyed out.
-  const [kind, setKind] = useState<NightKind>(start.kind ?? "MANDATORY");
-  const [date, setDate] = useState(start.date && dates.includes(start.date) ? start.date : dates[1] ?? dates[0]!);
+  const [kind, setKind] = useState<NightKind>(start.night?.kind ?? "MANDATORY");
+  const startDate = start.night ? localDate(start.night.startsAt, zone) : start.date;
+  const [date, setDate] = useState(startDate && dates.includes(startDate) ? startDate : dates[1] ?? dates[0]!);
   const [time, setTime] = useState(40); // 8:00 PM
   const [length, setLength] = useState(LENGTH_DEFAULT);
   const [instance, setInstance] = useState<string>();
@@ -62,20 +65,25 @@ export function AddRaidDialog({ data, start, onClose, onDone }: { data: Schedule
   const [busy, setBusy] = useState(false);
   const ids = { kind: useId(), raid: useId(), date: useId(), starts: useId(), length: useId(), title: useId(), titleHint: useId(), ends: useId() };
 
-  // The raid night already on that date, which a mandatory raid joins.
-  const joins =
-    kind === "MANDATORY"
-      ? data.weeks.flatMap((w) => w.nights).find((n) => n.kind === "MANDATORY" && !n.cancelled && !n.started && localDate(n.startsAt, zone) === date)
-      : undefined;
+  // The night it joins by its day: the one it was opened on, or a Mandatory raid's Mandatory night.
+  const thatDay = data.weeks.flatMap((w) => w.nights).filter((n) => !n.cancelled && !n.started && localDate(n.startsAt, zone) === date);
+  const joins = thatDay.find((n) => n.id === start.night?.id) ?? (kind === "MANDATORY" ? thatDay.find((n) => n.kind === "MANDATORY") : undefined);
   const at = joins ? localTime(joins.startsAt, zone) : START_TIMES[time]!;
   const joinsIndex = joins ? START_TIMES.findIndex((t) => t.hour === at.hour && t.minute === at.minute) : -1;
+  // Any other night at exactly its time takes it too, as core does.
+  const joined =
+    joins ??
+    thatDay.find((n) => {
+      const t = localTime(n.startsAt, zone);
+      return t.hour === at.hour && t.minute === at.minute;
+    });
   // The name it gets with no title: the next number among that lockout's untitled raids of its kind.
   const picked = data.instances.find((i) => i.code === instance);
   const weekLater = (iso: string) => new Date(Date.parse(iso) + 7 * 86_400_000).toISOString();
   const lockout = data.weeks.find((w) => date >= localDate(w.weekStart, zone) && localDate(weekLater(w.weekStart), zone) > date);
-  const sameKind = lockout?.nights.flatMap((n) => n.raids).filter((r) => r.kind === picked?.name && !r.title).length ?? 0;
+  const sameKind = lockout?.raids.filter((r) => r.kind === picked?.name && !r.title).length ?? 0;
   const placeholder = picked ? (sameKind ? A.numbered(picked.name, sameKind + 1) : picked.name) : A.titleExample;
-  const lengthNow = joins ? joins.lengthMinutes : length;
+  const lengthNow = joined ? joined.lengthMinutes : length;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -84,7 +92,7 @@ export function AddRaidDialog({ data, start, onClose, onDone }: { data: Schedule
     setBusy(true);
     setProblem(undefined);
     const result = await addRaidCall(data.teamId, {
-      kind,
+      kind: joined?.kind ?? kind,
       date,
       hour: at.hour,
       minute: at.minute,
@@ -100,7 +108,7 @@ export function AddRaidDialog({ data, start, onClose, onDone }: { data: Schedule
   };
 
   return (
-    <Dialog title={step === 1 ? A.kindQuestion : kind === "MANDATORY" ? A.detailsMandatory : A.detailsOffNight} eyebrow={A.stepOf(step)} progress={{ step, of: 2 }} onClose={onClose}>
+    <Dialog title={step === 1 ? A.kindQuestion : A.details} eyebrow={A.stepOf(step)} progress={{ step, of: 2 }} onClose={onClose}>
       {step === 1 ? (
         <form
           className="flex flex-col gap-4"
@@ -213,7 +221,7 @@ export function AddRaidDialog({ data, start, onClose, onDone }: { data: Schedule
                 </div>
               </div>
               <p id={ids.ends} className="text-sm text-muted">
-                {`${A.endsAt(endClock(at.hour, at.minute, lengthNow), zoneShortName)}${kind === "MANDATORY" ? `. ${A.takesNight}` : ""}`}
+                {A.endsAt(endClock(at.hour, at.minute, lengthNow), zoneShortName)}
               </p>
             </div>
           <div className="flex flex-col gap-1">
@@ -226,7 +234,7 @@ export function AddRaidDialog({ data, start, onClose, onDone }: { data: Schedule
             </p>
           </div>
           <p className="rounded-[10px] border border-line bg-ground p-3 text-sm text-zinc-200">
-            {kind === "OFF_NIGHT" ? A.noteOffNight : joins ? A.noteJoins(dateLabel(date)) : A.noteMandatory}
+            {joined ? A.joins(dateLabel(date), joined.kind === "OFF_NIGHT") : A.newNight(dateLabel(date), kind === "OFF_NIGHT")}
           </p>
           {problem && (
             <p role="alert" className="text-red-300">
@@ -234,11 +242,11 @@ export function AddRaidDialog({ data, start, onClose, onDone }: { data: Schedule
             </p>
           )}
           <div className={dialogFooter}>
-            <button type="button" className={secondaryClass} onClick={() => (start.kind ? onClose() : setStep(1))}>
-              {start.kind ? A.cancel : A.back}
+            <button type="button" className={secondaryClass} onClick={() => (start.night ? onClose() : setStep(1))}>
+              {start.night ? A.cancel : A.back}
             </button>
             <button type="submit" className={buttonClass} aria-disabled={busy}>
-              {kind === "MANDATORY" ? A.submitMandatory : A.submitOffNight}
+              {A.submit}
             </button>
           </div>
         </form>

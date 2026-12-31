@@ -6,7 +6,25 @@ import { fetchApiOrMissing, sendApi, type ApiResult, type ChangeResult } from ".
 export type NightKind = "MANDATORY" | "OFF_NIGHT";
 export type SpecRole = "TANK" | "HEALER" | "DAMAGE";
 
-export type PageRaid = { id: string; instance: string; name: string; kind: string; size: number; title: string | null; weekly: boolean; cancelled: boolean };
+export type NamedRaid = { id: string; instance: string; name: string; kind: string; size: number; title: string | null };
+/** What's true of a raid wherever it's seen from (core's lockoutRaids.ts says what each means). */
+export type LiveRaid = NamedRaid & {
+  weekly: boolean;
+  bosses: number | null;
+  /** Where it is now; null is No night yet. */
+  now: { nightId: string; startsAt: string } | null;
+  movedFrom: string | null;
+  controls: "OPEN" | "CLOSED" | "CANCELLED" | null;
+  backTo: string | null;
+  removable: boolean;
+};
+export type RaidResult = "CLEARED" | "NOT_FINISHED" | "NO_KILLS" | "NOT_FILLED_IN";
+/** A raid on one of its nights. */
+export type PageRaid = LiveRaid & { cancelled: boolean; closed: boolean; here: boolean; before: number | null; down: number | null; result: RaidResult | null };
+/** A raid across its lockout. */
+export type LockoutRaid = LiveRaid & { usual: number | null; down: number | null; state: RaidResult | "NOT_STARTED" | "CLOSED" | "CANCELLED" };
+/** A lockout's night, as Move lists it. */
+export type MoveNight = { id: string; kind: NightKind; startsAt: string; cancelled: boolean; started: boolean; ended: boolean; raids: number };
 
 export type PageNight = {
   id: string;
@@ -18,6 +36,7 @@ export type PageNight = {
   weekly: boolean;
   cancelled: boolean;
   started: boolean;
+  ended: boolean;
   raids: PageRaid[];
   counts: { in: number; out: number; signedUp: number };
   mine: { out: boolean; signedUp: boolean } | null;
@@ -31,9 +50,10 @@ export type ScheduleData = {
   can: { manage: boolean; removeOffNight: boolean };
   onTeam: boolean;
   instances: { code: string; name: string; size: number }[];
-  weekly: { id: string; weekday: number; hour: number; minute: number; lengthMinutes: number; raids: PageRaid[] }[];
-  weeks: { weekStart: string; nights: PageNight[] }[];
+  weekly: { id: string; weekday: number; hour: number; minute: number; lengthMinutes: number; raids: NamedRaid[] }[];
+  weeks: ScheduleWeek[];
 };
+export type ScheduleWeek = { weekStart: string; nights: PageNight[]; raids: LockoutRaid[] };
 
 export type NightPerson = {
   teamMemberId: string;
@@ -61,7 +81,7 @@ export type NightData = {
   timezone: string;
   weekStart: string;
   weekDays: string[];
-  otherNights: { id: string; kind: NightKind; startsAt: string; endsAt: string }[];
+  nights: MoveNight[];
   people: NightPerson[];
   can: { manage: boolean; attendance: boolean; removeOffNight: boolean };
   /** Officers only, once a raid night has started: After the night's marks by place. */
@@ -85,11 +105,14 @@ export type UndoCall = () => Promise<unknown>;
 export type Settle = (sent: Sent, done: string, undo?: UndoCall) => Promise<void>;
 
 export const addRaidCall = (teamId: string, raid: NewRaid): Promise<Sent> => sendApi("POST", `/api/teams/${teamId}/raids`, raid);
-export const moveNightCall = (nightId: string, to: { date: string; hour: number; minute: number; lengthMinutes: number }): Promise<Sent> =>
+export type NightWhen = { date: string; hour: number; minute: number; lengthMinutes: number; kind: NightKind };
+export const moveNightCall = (nightId: string, to: NightWhen): Promise<Sent> =>
   sendApi("PATCH", `/api/raid-nights/${nightId}`, to);
 export const nightStateCall = (nightId: string, action: "cancel" | "restore"): Promise<Sent> => sendApi("POST", `/api/raid-nights/${nightId}/${action}`);
 export const removeNightCall = (nightId: string): Promise<Sent> => sendApi("DELETE", `/api/raid-nights/${nightId}`);
-export const raidStateCall = (raidId: string, action: "cancel" | "restore"): Promise<Sent> => sendApi("POST", `/api/dated-raids/${raidId}/${action}`);
+export const raidStateCall = (raidId: string, action: "close" | "reopen" | "restore"): Promise<Sent> => sendApi("POST", `/api/dated-raids/${raidId}/${action}`);
+export const resultCall = (raidId: string, raidNightId: string, bossesDown: number | null): Promise<Sent> => sendApi("PUT", `/api/dated-raids/${raidId}/result`, { raidNightId, bossesDown });
+export const moveRaidCall = (raidId: string, to: { toNightId: string } | { newNight: NightWhen }): Promise<Sent> => sendApi("POST", `/api/dated-raids/${raidId}/move`, to);
 export const removeRaidCall = (raidId: string): Promise<Sent> => sendApi("DELETE", `/api/dated-raids/${raidId}`);
 export const mineCall = (nightId: string, state: { out: boolean } | { signedUp: boolean }): Promise<Sent> => sendApi("PUT", `/api/raid-nights/${nightId}/me`, state);
 export const personCall = (nightId: string, teamMemberId: string, state: { out: boolean } | { signedUp: boolean }): Promise<Sent> =>

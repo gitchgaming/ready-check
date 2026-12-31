@@ -36,7 +36,7 @@ export function MyNightRow({ night, zone, onToggle }: { night: PageNight; zone: 
   const state = off ? (mine.signedUp ? M.states.up : M.states.notUp) : mine.out ? M.states.out : M.states.in;
   const tone = off ? (mine.signedUp ? "text-indigo-300" : "text-muted") : mine.out ? "text-amber-300" : "text-green-300";
   const action = off ? (mine.signedUp ? N.mine.cancelSignUp : N.mine.signUp) : mine.out ? N.mine.imIn : N.mine.callOut;
-  const canChange = !night.cancelled && !night.started && night.raids.length > 0;
+  const canChange = !night.cancelled && !night.started && night.raids.some((r) => !r.cancelled);
   return (
     <li className="flex items-center gap-3 border-t border-line py-2.5 first:border-t-0">
       <div className="flex min-w-0 grow flex-col">

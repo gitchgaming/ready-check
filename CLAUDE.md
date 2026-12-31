@@ -120,8 +120,10 @@ Vite 8 with Tailwind 4, in the bot's own process.
   `schedule.ts` is the Schedule and Night pages' API (`client/src/schedule/`,
   words in `text.schedule` and `text.night`): `GET /api/teams/:teamId/schedule`
   and `GET /api/raid-nights/:raidNightId` (core's `schedulePage.ts`, behind
-  `night.view`), Add raid (`POST /api/teams/:teamId/raids`), Change day or
-  time (`PATCH /api/raid-nights/:id`), cancel, restore and remove, a weekly
+  `night.view`), Add raid (`POST /api/teams/:teamId/raids`), Edit night (day,
+  time, length and kind, `PATCH /api/raid-nights/:id`), cancel, restore and
+  remove a night, a raid's `move`, `close`, `reopen` and `result` under
+  `/api/dated-raids/:raidId`, a weekly
   night's time and length (`PATCH /api/nights/:id`), and call-outs and
   sign-ups (`PUT …/me`, `PUT …/people/:teamMemberId`).
   `players.ts` is the player page's API (`client/src/roster/PlayerPage.tsx`,
@@ -551,12 +553,24 @@ Vite 8 with Tailwind 4, in the bot's own process.
   Mandatory night (never an Optional, cancelled or full one); a blank one stays
   (owner, 2026-12-31), all down takes it back off a night that hasn't started,
   and blanking takes back only a raid its result moved (`autoMoved`). A live
-  raid on a cancelled or removed night has No night yet. `setNightKind`
+  raid on a cancelled or removed night has No night yet. `moveNight`'s `kind`
   switches a date until it starts; call-outs and sign-ups stay stored under
   their own kind, so every reader counts only the night's own kind's. A
   cancelled night takes no time (`raid_night_live_key`, the overlap check), and
   Restore checks for a clash. Everything that changes a team's nights or raids
   takes `lockTeamForRaids`.
+  **On the site** (`lockoutRaids.ts`'s `readLockouts`, `schedule/Lockout.tsx`):
+  raids are read by lockout, and a raid shows on the night it's on now and on
+  each it ran. `now` is null while it waits (No night yet): its night was
+  cancelled or removed, it sat its night out, or it wasn't finished and a later
+  Mandatory night is still to come. `controls` says what an officer can do with
+  it (none once cleared or after the reset). Coming weeks is one box per
+  lockout, its raids listed first in this one; later lockouts fold on phones.
+  Every raid has the same ··· (move, close, title), with Move ▾ beside it only
+  in No night yet and Results. A night has Ended an hour past its end. Results
+  replaces the raids on a started night's page, each pick saving at once. An
+  Optional night is measured against its raids' sizes added up. The site says
+  Mandatory and Optional, never "off-night raid".
 - **Raid sizes' colours** (owner decision): 40 gold `#a16207`, 20 cyan
   `#0e7490`, 10 slate `#475569`, white text, the size always written on
   the tile (`sizeTile` in `client/src/schedule/parts.tsx`, used by every
@@ -640,8 +654,8 @@ Vite 8 with Tailwind 4, in the bot's own process.
   they saved, so they get no toast, only a refusal. Off-nights keep the Not
   signed up card. Who's coming measures every raid night against 40, whatever its raids
   (owner, 2026-12-31: a raid night needs the whole roster) (`FULL_RAID`;
-  green at it, yellow from 75%, `NEAR_SHARE`, red below; an off-night against
-  its biggest raid), with "N short of 40." under the bar.
+  green at it, yellow from 75%, `NEAR_SHARE`, red below; an Optional night against
+  its raids' sizes added up), with "N short of 40." under the bar.
 - **Change type and Remove from the guild** (feature 4 slices 2 and 3, the
   site first; Discord's Manage doesn't have them yet). Change type takes the
   place's version, tells the person, and its Undo puts the old type and

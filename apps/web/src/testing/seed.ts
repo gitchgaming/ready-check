@@ -12,6 +12,8 @@ import { personForDiscordUser } from "@ready-check/core/sessions.js";
 import { seedGuild } from "@ready-check/core/seed.js";
 import { SEED_PLAN } from "@ready-check/core/seedPool.js";
 import { addToTeam, removeTeam } from "@ready-check/core/teams.js";
+import { addWeeklyNight, addWeeklyRaid, syncTeam } from "@ready-check/core/raidNights.js";
+import { DateTime } from "luxon";
 import { declineRequest, requestToJoin, withdrawRequest } from "@ready-check/core/joins.js";
 import { ALLOWED_SERVER_IDS, GUILD, PEOPLE, ROLE, SERVER, seedDiscordId, type Who } from "./world.js";
 
@@ -129,4 +131,23 @@ export async function addTestPeople(): Promise<string[]> {
     ids.push(discordId);
   }
   return ids;
+}
+
+/**
+ * Main Raid halfway through its lockout, whatever today is: last night's
+ * Onyxia's Lair and two Hyjal Summits are over with nothing filled in, and two
+ * Barrow Deeps are the night after tomorrow. The guild's reset moves to three
+ * days ago so both stay in one lockout.
+ */
+export async function lockoutUnderWay(directory: MemberDirectory): Promise<void> {
+  const leader = await prisma.person.findUniqueOrThrow({ where: { discordId: PEOPLE.leader.discordId } });
+  const actor = { kind: "person" as const, person: { id: leader.id, discordId: leader.discordId } };
+  const team = await prisma.team.findFirstOrThrow({ where: { name: "Main Raid", removedAt: null, guild: { serverId: SERVER.main } }, include: { guild: true } });
+  const now = DateTime.now().setZone(team.guild.timezone);
+  await prisma.guild.update({ where: { id: team.guildId }, data: { resetWeekday: now.minus({ days: 3 }).weekday, resetHour: 0, resetMinute: 0, resetTimezone: team.guild.timezone } });
+  for (const [day, raids] of [[now.minus({ days: 1 }), ["ONY", "HYJAL", "HYJAL"]], [now.plus({ days: 2 }), ["BARROW", "BARROW"]]] as const) {
+    const night = await addWeeklyNight(directory, actor, { teamId: team.id, weekday: day.weekday, hour: 20, minute: 0 });
+    for (const instance of raids) await addWeeklyRaid(directory, actor, { teamNightId: night.id, instance });
+  }
+  await syncTeam(team.id, now.minus({ days: 2 }).toJSDate());
 }

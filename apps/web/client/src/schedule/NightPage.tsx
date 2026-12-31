@@ -26,16 +26,18 @@ import {
 } from "./api.js";
 import { ChangeNightDialog } from "./Changes.js";
 import { AfterNightDialog } from "./AfterNight.js";
-import { Range, Tag, ToastLine, useToast } from "./parts.js";
+import { useRaidControls } from "./Lockout.js";
+import { Range, Tag, ToastLine, useToast, wantedOn } from "./parts.js";
 import { RoleBadge } from "../components/RoleBadge.js";
 import { classText } from "../components/classColors.js";
-import { CalledOutCard, RaidList, RaidStrip, RoleSections, SearchBox, StateSwitch, matches, nameOf, useMedia } from "./NightWho.js";
+import { CalledOutCard, RaidList, RaidStrip, Results, RoleSections, SearchBox, StateSwitch, matches, nameOf, useMedia } from "./NightWho.js";
 
 // The Night page: one night's raids, and one list of who's coming, by role
 // (Tanks, Healers, Damage, A to Z), each row with a role badge and its role
 // in words. Officers change anyone's state, the night's day or time, and
 // move or cancel a raid; a raider sees their own row on top with one big
-// button. Off-night raids list who signed up instead of who called out.
+// button. An Optional night lists who signed up instead of who called out.
+// Once it has started, its raids' results take the raids' place.
 
 const N = text.night;
 const S = text.schedule;
@@ -97,18 +99,6 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
   const big = useMedia("(min-width: 1760px)");
   const cells = huge ? 4 : big ? 3 : 2;
   const result = night.data;
-  useEffect(() => {
-    if (result?.status === "signedOut") control.signedOut();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [result]);
-  if (!result) return <Loading />;
-  if (result.status === "notFound") return <Gone />;
-  if (result.status !== "ok") return <p className="text-zinc-300">{result.status === "closed" ? N.noAccess : text.unreachable}</p>;
-  const data: NightData = result.data;
-  const n = data.night;
-  const zone = data.timezone;
-  const off = n.kind === "OFF_NIGHT";
-  const live = !n.started;
   const refresh = () => queries.invalidateQueries({ queryKey: key });
   // A change's toast; a cancel's comes with Undo, which restores it.
   const settle = async (sent: Sent, done: string, undo?: UndoCall) => {
@@ -138,6 +128,27 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
     );
     await refresh();
   };
+  const loaded = result?.status === "ok" ? result.data : undefined;
+  const controls = useRaidControls({
+    nights: loaded?.nights ?? [],
+    weekDays: loaded?.weekDays ?? [],
+    zone: loaded?.timezone ?? "UTC",
+    manage: loaded?.can.manage ?? false,
+    canRemove: loaded?.can.removeOffNight ?? false,
+    settle: (sent, done, undo) => settle(sent, done, undo),
+  });
+  useEffect(() => {
+    if (result?.status === "signedOut") control.signedOut();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [result]);
+  if (!result) return <Loading />;
+  if (result.status === "notFound") return <Gone />;
+  if (result.status !== "ok") return <p className="text-zinc-300">{result.status === "closed" ? N.noAccess : text.unreachable}</p>;
+  const data: NightData = result.data;
+  const n = data.night;
+  const zone = data.timezone;
+  const off = n.kind === "OFF_NIGHT";
+  const live = !n.started;
   const finish = async (words: string) => {
     setOpen(undefined);
     setToast({ words, tone: "done" });
@@ -156,9 +167,9 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
   const expects = !n.cancelled && n.raids.some((r) => !r.cancelled);
   // Owner, 2026-12-30 and 12-31: a raid night is measured against 40, the biggest raid size, whatever
   // its raids, since a raid night needs the whole roster;
-  // an off-night against its own biggest raid (UX). Green at the target, yellow from 75%, red below.
+  // an Optional one against its raids' sizes added up. Green at the target, yellow from 75%, red below.
   const liveRaids = n.cancelled ? [] : n.raids.filter((r) => !r.cancelled);
-  const target = liveRaids.length === 0 ? null : off ? Math.max(...liveRaids.map((r) => r.size)) : FULL_RAID;
+  const target = liveRaids.length === 0 ? null : wantedOn(n);
   const level = target === null ? null : barLevel(counts.yes, target);
   const manage = data.can.manage && live;
   const nightItems: MenuItem[] = !manage
@@ -167,9 +178,12 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
       ? [{ label: N.restoreNight, onPick: () => void nightStateCall(n.id, "restore").then((r) => settle(r, N.done.restored)) }]
       : [
           { label: N.cancelNight, onPick: () => void nightStateCall(n.id, "cancel").then((r) => settle(r, N.done.cancelled, () => nightStateCall(n.id, "restore"))) },
-          ...(off && data.can.removeOffNight ? [{ label: N.removeOffNight, danger: true, onPick: () => void removeNightCall(n.id).then((r) => settle(r, N.done.removed)) }] : []),
+          ...(!n.weekly && data.can.removeOffNight ? [{ label: N.removeNight, danger: true, onPick: () => void removeNightCall(n.id).then((r) => settle(r, N.done.removed)) }] : []),
         ];
   const title = `${dayOf(n.startsAt, zone)}`;
+  const ran = n.started && !n.cancelled && n.raids.length !== 0;
+  const Raids = ran ? Results : wide ? RaidStrip : RaidList;
+  const raids = <Raids data={data} settle={settle} controls={controls} />;
   const whoCard = (
     <section aria-labelledby="who-title" className="flex flex-col gap-2 rounded-[14px] border border-line bg-surface px-4 pt-3.5 pb-3.5">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -202,7 +216,7 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
   let body: ReactNode;
   if (wide) body = (
         <>
-          <RaidStrip data={data} settle={settle} />
+          {raids}
           <div className="grid items-start gap-4 [--rail:300px] min-[1440px]:[--rail:330px] min-[2200px]:[--rail:400px] xl:grid-cols-[var(--rail)_minmax(0,1fr)]">
             <div className="flex flex-col gap-4 xl:sticky xl:top-20">
               {me && <MyRow person={me} data={data} onSettle={settle} />}
@@ -217,7 +231,7 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
   );
   else if (phone) body = (
         <>
-          <RaidList data={data} settle={settle} />
+          {raids}
           {me && <MyRow person={me} data={data} onSettle={settle} />}
           {whoCard}
           <CalledOutCard people={notIn} data={data} expects={expects} onSettle={settle} q={q} />
@@ -226,10 +240,9 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
   );
   else body = (
         <div className="grid grid-cols-12 items-start gap-5">
-          <div className="col-span-5 flex flex-col gap-4 lg:sticky lg:top-20">
-            <RaidList data={data} settle={settle} />
-          </div>
-          <div className="col-span-7 flex flex-col gap-4">
+          {/* Results need the width; the raids before the night don't. */}
+          <div className={ran ? "col-span-12" : "col-span-5 flex flex-col gap-4 lg:sticky lg:top-20"}>{raids}</div>
+          <div className={`${ran ? "col-span-12" : "col-span-7"} flex flex-col gap-4`}>
             {me && <MyRow person={me} data={data} onSettle={settle} />}
             {whoCard}
             <CalledOutCard people={notIn} data={data} expects={expects} onSettle={settle} q={q} />
@@ -242,6 +255,11 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
     <section className="flex flex-col gap-5" aria-labelledby="night-title">
       <PageHeader
         id="night-title"
+        above={
+          <Link to={PAGES.schedule} search={{ guild: data.guildId, team: data.teamId }} className="inline-flex min-h-8 items-center self-start pointer-coarse:min-h-11 text-sm text-indigo-300 hover:underline">
+            {N.backLink}
+          </Link>
+        }
         eyebrow={N.eyebrow(data.teamName)}
         title={
           <span className={n.cancelled ? "text-muted line-through" : ""}>
@@ -251,12 +269,12 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
         intro={
           <div className="flex flex-col gap-2">
             {!n.started && <p>{N.soon(fromNow(n.startsAt))}</p>}
-            {(off || n.cancelled || (n.movedFrom && !off) || n.started) && (
+            {(off || n.cancelled || n.movedFrom || n.started) && (
               <div className="flex flex-wrap gap-2">
                 {off && <Tag tone="off">{S.offNightTag}</Tag>}
                 {n.cancelled && <Tag tone="muted">{S.cancelledTag}</Tag>}
-                {n.movedFrom && !off && <Tag tone="warn">{S.movedFrom(weekdayOf(n.movedFrom, zone))}</Tag>}
-                {n.started && <Tag tone="muted">{S.started}</Tag>}
+                {n.movedFrom && <Tag tone="warn">{S.movedFrom(weekdayOf(n.movedFrom, zone))}</Tag>}
+                {n.started && <Tag tone="muted">{n.ended ? S.ended : S.started}</Tag>}
               </div>
             )}
             <UpdatedJustNow guildId={data.guildId} />
@@ -271,7 +289,7 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
             )}
             {manage && !n.cancelled && (
               <button type="button" className={secondaryClass} onClick={() => setOpen({ kind: "change" })}>
-                {off ? N.editOffNight : N.changeDay}
+                {N.editNight}
               </button>
             )}
             {nightItems.length > 0 && (
@@ -288,7 +306,7 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
 
       {open?.kind === "change" && (
         <ChangeNightDialog
-          night={{ id: n.id, kind: n.kind, startsAt: n.startsAt, lengthMinutes: n.lengthMinutes }}
+          night={{ ...n, signedUp: n.counts.signedUp }}
           zone={zone}
           weekDays={data.weekDays}
           onClose={() => setOpen(undefined)}
@@ -296,6 +314,7 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
         />
       )}
       {open?.kind === "after" && <AfterNightDialog data={data} onClose={() => setOpen(undefined)} onChanged={refresh} />}
+      {controls.dialog}
       <ToastLine toast={toast} onClose={() => setToast(undefined)} />
     </section>
   );
@@ -340,8 +359,6 @@ function MyRow({ person, data, onSettle }: { person: NightPerson; data: NightDat
 
 // The Who's coming bar's rule (owner, 2026-12-30). Fixed for now, named so they can become
 // officers' settings later (docs/future-features.md).
-/** Every raid night's bar is measured against this, the biggest raid size. */
-const FULL_RAID = 40;
 /** Yellow from this share of the target (30 of 40); red below it. */
 const NEAR_SHARE = 0.75;
 type BarLevel = "full" | "near" | "low";

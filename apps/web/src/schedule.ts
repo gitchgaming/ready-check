@@ -6,7 +6,6 @@ import { NothingToChange, TeamRemoved } from "@ready-check/core/teams.js";
 import {
   addRaid,
   cancelNight,
-  cancelRaid,
   moveNight,
   RaidRefused,
   removeOneOffNight,
@@ -15,6 +14,8 @@ import {
   restoreRaid,
   updateWeeklyNight,
 } from "@ready-check/core/raidNights.js";
+import { moveRaid, moveRaidToNewNight } from "@ready-check/core/raidMoves.js";
+import { closeRaid, reopenRaid, setRaidResult } from "@ready-check/core/raidResults.js";
 import { AttendanceRefused, setAttendance, setAttendanceFor, setSignUp, setSignUpFor } from "@ready-check/core/callOuts.js";
 import { NightNotFound } from "@ready-check/core/nightRoster.js";
 import { MarkRefused, setNightMark } from "@ready-check/core/nightMarks.js";
@@ -127,7 +128,7 @@ export function scheduleRoutes(app: Hono): void {
 
   guardedRoute(app, "PATCH", "/api/raid-nights/:raidNightId", withBody(async (c, b) => {
     const { directory, actor } = ctx(c);
-    await moveNight(directory, actor, { raidNightId: idParam(c, "raidNightId"), date: b.date, hour: b.hour, minute: b.minute, lengthMinutes: b.lengthMinutes });
+    await moveNight(directory, actor, { raidNightId: idParam(c, "raidNightId"), date: b.date, hour: b.hour, minute: b.minute, lengthMinutes: b.lengthMinutes, kind: b.kind });
     return ok(c);
   }), { target: targets.night });
 
@@ -171,13 +172,32 @@ export function scheduleRoutes(app: Hono): void {
     return c.json({ ok: true, mark: r.mark, before: r.before });
   }), { target: targets.person });
 
-  for (const [path, change] of [["cancel", cancelRaid], ["restore", restoreRaid]] as const) {
+  // Restore is for raids cancelled before Close replaced Cancel.
+  for (const [path, change] of [["close", closeRaid], ["reopen", reopenRaid], ["restore", restoreRaid]] as const) {
     guardedRoute(app, "POST", `/api/dated-raids/:raidId/${path}`, run(async (c) => {
       const { directory, actor } = ctx(c);
       await change(directory, actor, idParam(c, "raidId"));
       return ok(c);
     }), { target: targets.raid });
   }
+
+  // How a raid went on one of its nights: bosses down so far, or null for blank.
+  guardedRoute(app, "PUT", "/api/dated-raids/:raidId/result", withBody(async (c, b) => {
+    const { directory, actor } = ctx(c);
+    await setRaidResult(directory, actor, { raidId: idParam(c, "raidId"), raidNightId: b.raidNightId, bossesDown: b.bossesDown });
+    return ok(c);
+  }), { target: targets.raid });
+
+  // To another night of its lockout, or to a new one made for it (newNight).
+  guardedRoute(app, "POST", "/api/dated-raids/:raidId/move", withBody(async (c, b) => {
+    const { directory, actor } = ctx(c);
+    const raidId = idParam(c, "raidId");
+    if (b.newNight && typeof b.newNight === "object" && !Array.isArray(b.newNight)) {
+      const n = b.newNight as Record<string, unknown>;
+      await moveRaidToNewNight(directory, actor, { raidId, kind: n.kind, date: n.date, hour: n.hour, minute: n.minute, lengthMinutes: n.lengthMinutes });
+    } else await moveRaid(directory, actor, { raidId, toNightId: b.toNightId });
+    return ok(c);
+  }), { target: targets.raid });
 
   guardedRoute(app, "DELETE", "/api/dated-raids/:raidId", run(async (c) => {
     const { directory, actor } = ctx(c);

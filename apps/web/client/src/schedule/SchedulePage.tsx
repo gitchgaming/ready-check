@@ -18,19 +18,18 @@ import {
   LENGTHS,
   localDate,
   nightStateCall,
-  raidStateCall,
   rangeAt,
   refusedCode,
   removeNightCall,
-  removeRaidCall,
-  shortDate,
   START_TIMES,
   updateWeeklyCall,
   weekdayOf,
   zoneName,
   type PageNight,
+  type NamedRaid,
   type PageRaid,
   type ScheduleData,
+  type ScheduleWeek,
   type Sent,
   type Settle,
   type UndoCall,
@@ -38,12 +37,14 @@ import {
 import { AddRaidDialog, type AddStart } from "./AddRaid.js";
 import { CalendarWeeks, Legend } from "./Calendar.js";
 import { ChangeNightDialog, weekDaysOf } from "./Changes.js";
-import { RaidTile, Range, Tag, ToastLine, raidLabel, raidTitle, useToast, type Toast } from "./parts.js";
+import { LockoutBox, LockoutRaids, moveNights, NoNightYet, RaidName, raidSub, ResultTag, useRaidControls, type RaidControls } from "./Lockout.js";
+import { useMedia } from "./NightWho.js";
+import { PeopleCount, RaidTile, Range, Tag, ToastLine, raidLabel, raidTitle, useToast, type Toast } from "./parts.js";
 
-// The Schedule page: a team's coming lockout weeks (one card per dated
-// night, with menus for officers) and its weekly raid nights, with Add
-// raid as the one primary action. Raid nights count for attendance;
-// off-night raids are opt-in sign-ups and never do. The guild, team, tab
+// The Schedule page: a team's coming lockouts (each a box with its raids'
+// list, its nights, and the raids with no night yet) and its weekly raid
+// nights, with Add raid as the one primary action. Mandatory nights count for
+// attendance; Optional ones are sign-ups and never do. The guild, team, tab
 // and view live in the address bar; live updates refetch under the guild's
 // key, so what's open stays put.
 
@@ -261,7 +262,7 @@ function TeamSchedule({ guildId, teamId, control }: { guildId: string; teamId: s
           view === "calendar" ? (
             <>
               <Legend />
-              <CalendarWeeks data={data} onAdd={(date) => setOpen({ kind: "add", start: { date } })} />
+              <CalendarWeeks data={data} onSettle={settle} onAdd={(date) => setOpen({ kind: "add", start: { date } })} />
             </>
           ) : (
             <ComingWeeks data={data} onOpen={setOpen} onSettle={settle} />
@@ -274,7 +275,7 @@ function TeamSchedule({ guildId, teamId, control }: { guildId: string; teamId: s
       {open?.kind === "add" && <AddRaidDialog data={data} start={open.start} onClose={() => setOpen(undefined)} onDone={(w) => void finish(w)} />}
       {open?.kind === "change" && (
         <ChangeNightDialog
-          night={open.night}
+          night={{ ...open.night, signedUp: open.night.counts.signedUp }}
           zone={data.timezone}
           weekDays={weekDaysOf(open.weekStart, data.timezone)}
           onClose={() => setOpen(undefined)}
@@ -288,126 +289,149 @@ function TeamSchedule({ guildId, teamId, control }: { guildId: string; teamId: s
 
 
 function ComingWeeks({ data, onOpen, onSettle }: { data: ScheduleData; onOpen: (o: Open) => void; onSettle: Settle }) {
-  const zone = data.timezone;
+  const phone = !useMedia("(min-width: 640px)");
+  const [turned, setTurned] = useState<string[]>([]);
+  // On a phone, only up to the next night is open to start; the lockouts after it fold.
+  const next = data.weeks.findIndex((w) => w.nights.some((n) => !n.ended && !n.cancelled));
   return (
     <>
-      {data.weeks.map((week) => {
-        const reset = `${weekdayOf(week.weekStart, zone)} ${clockOf(week.weekStart, zone)} ${zoneName(zone)}`;
+      {data.weeks.map((week, i) => {
+        const folds = phone && i > 0;
+        const turn = () => setTurned((t) => (t.includes(week.weekStart) ? t.filter((w) => w !== week.weekStart) : [...t, week.weekStart]));
+        const folded = folds && i > next !== turned.includes(week.weekStart);
         return (
-          <section key={week.weekStart} className="flex flex-col gap-3" aria-label={S.weekHeading(shortDate(week.weekStart, zone), reset)}>
-            <h3 className="text-[15px] font-semibold">
-              {S.weekTitle(shortDate(week.weekStart, zone))} <span className="font-normal text-muted">{S.weekResets(reset)}</span>
-            </h3>
-            {week.nights.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-line-strong p-4 text-muted">{S.noNights}</p>
-            ) : (
-              <ul className="flex flex-col gap-3">
-                {week.nights.map((night) => (
-                  <li key={night.id}>
-                    <NightCard data={data} night={night} weekStart={week.weekStart} onOpen={onOpen} onSettle={onSettle} />
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
+          <LockoutBox key={week.weekStart} week={week} which={i} zone={data.timezone} {...(folds ? { folded, onFold: turn } : {})}>
+            <Lockout data={data} week={week} current={i === 0} phone={phone} onOpen={onOpen} onSettle={onSettle} />
+          </LockoutBox>
         );
       })}
     </>
   );
 }
 
-function NightCard({ data, night, weekStart, onOpen, onSettle }: { data: ScheduleData; night: PageNight; weekStart: string; onOpen: (o: Open) => void; onSettle: Settle }) {
+/** A lockout's raids, its nights that started, what has no night yet, then the nights to come. */
+function Lockout({ data, week, current, phone, onOpen, onSettle }: { data: ScheduleData; week: ScheduleWeek; current: boolean; phone: boolean; onOpen: (o: Open) => void; onSettle: Settle }) {
+  const zone = data.timezone;
+  const controls = useRaidControls({ nights: moveNights(week.nights), weekDays: weekDaysOf(week.weekStart, zone), zone, manage: data.can.manage, canRemove: data.can.removeOffNight, settle: onSettle });
+  const live = week.nights.filter((n) => !n.cancelled);
+  const last = current && live.length > 1 ? live.at(-1) : undefined;
+  // A night cancelled for another at the same time comes after it.
+  const card = (nights: PageNight[]) =>
+    [...nights]
+      .sort((a, b) => a.startsAt.localeCompare(b.startsAt) || Number(a.cancelled) - Number(b.cancelled))
+      .map((night) => <NightCard key={night.id} data={data} night={night} weekStart={week.weekStart} last={last === night && !night.ended} controls={controls} onOpen={onOpen} onSettle={onSettle} />);
+  return (
+    <>
+      {current && <LockoutRaids week={week} zone={zone} phone={phone} />}
+      {card(week.nights.filter((n) => n.started))}
+      <NoNightYet raids={week.raids} controls={controls} />
+      {card(week.nights.filter((n) => !n.started))}
+      {week.nights.length === 0 && <p className="text-muted">{S.noNights}</p>}
+      {controls.dialog}
+    </>
+  );
+}
+
+const cardButton = "inline-flex min-h-11 shrink-0 items-center rounded-lg px-3 text-sm whitespace-nowrap hover:bg-zinc-800";
+
+function NightCard({
+  data,
+  night,
+  weekStart,
+  last,
+  controls,
+  onOpen,
+  onSettle,
+}: {
+  data: ScheduleData;
+  night: PageNight;
+  weekStart: string;
+  last: boolean;
+  controls: RaidControls;
+  onOpen: (o: Open) => void;
+  onSettle: Settle;
+}) {
   const zone = data.timezone;
   const off = night.kind === "OFF_NIGHT";
   const when = dayOf(night.startsAt, zone);
-  const live = !night.started;
-  const manage = data.can.manage && live;
-  const items: MenuItem[] = !manage
-    ? []
-    : night.cancelled
-      ? [{ label: S.menu.restoreNight, onPick: () => void nightStateCall(night.id, "restore").then((r) => onSettle(r, S.done.restored)) }]
+  const manage = data.can.manage && !night.started;
+  const restore = () => void nightStateCall(night.id, "restore").then((r) => onSettle(r, S.done.restored));
+  const items: MenuItem[] =
+    !manage || night.cancelled
+      ? []
       : [
-          ...(off
-            ? [{ label: S.menu.editOffNight, onPick: () => onOpen({ kind: "change", night, weekStart }) }]
-            : [{ label: S.menu.addToNight, onPick: () => onOpen({ kind: "add", start: { kind: "MANDATORY", date: localDate(night.startsAt, zone) } }) }]),
+          { label: S.menu.editNight, onPick: () => onOpen({ kind: "change", night, weekStart }) },
+          { label: S.menu.addToNight, onPick: () => onOpen({ kind: "add", start: { night } }) },
           { label: S.menu.cancelNight, onPick: () => void nightStateCall(night.id, "cancel").then((r) => onSettle(r, S.done.cancelled, () => nightStateCall(night.id, "restore"))) },
-          ...(off && data.can.removeOffNight ? [{ label: S.menu.removeOffNight, danger: true, onPick: () => void removeNightCall(night.id).then((r) => onSettle(r, S.done.removed)) }] : []),
+          ...(!night.weekly && data.can.removeOffNight ? [{ label: S.menu.removeNight, danger: true, onPick: () => void removeNightCall(night.id).then((r) => onSettle(r, S.done.removed)) }] : []),
         ];
-  // The spec's night card: the night's day and time is the link to it, its tags and menu beside it, then its raids.
+  const on = !night.cancelled && night.raids.some((r) => !r.cancelled);
+  const moved = night.movedFrom ? S.movedFrom(weekdayOf(night.movedFrom, zone)) : "";
+  // Over: quieter, by colours that still read (never by dimming the whole card).
+  const look = night.ended ? "border-line bg-[#111113]" : off ? "border-accent-line bg-accent-soft/40" : isComing(night) ? "border-line-strong bg-surface" : "border-line bg-surface";
   return (
-    <article aria-label={`${when} ${off ? S.offNightTag : ""}`.trim()} className={`rounded-[14px] border ${off ? "border-accent-line bg-accent-soft/40" : "border-line bg-surface"} ${night.cancelled ? "opacity-75" : ""}`}>
-      {/* The menu stays on the right at any width: the day and time take the room and wrap first. */}
-      <div className="flex items-center gap-2.5 border-b border-line py-2.5 pr-2 pl-4">
-        <Link to={PAGES.night} search={{ id: night.id }} className={`flex min-h-10 min-w-0 flex-1 items-center font-semibold hover:text-indigo-200 ${night.cancelled ? "text-muted line-through" : ""}`}>
-          <span>
-            {when} · <Range startsAt={night.startsAt} endsAt={night.endsAt} zone={zone} />
-          </span>
-        </Link>
-        {off && <Tag tone="off">{S.offNightTag}</Tag>}
-        {night.cancelled && <Tag tone="muted">{S.cancelledTag}</Tag>}
-        {night.movedFrom && !off && <Tag tone="warn">{S.movedFrom(weekdayOf(night.movedFrom, zone))}</Tag>}
-        {night.started && <Tag tone="muted">{S.started}</Tag>}
+    <article aria-label={`${when} ${off ? S.offNightTag : ""}`.trim()} className={`rounded-[14px] border ${look}`}>
+      <div className={`flex items-center gap-x-2.5 gap-y-0 py-2 pr-2 pl-4 ${night.cancelled ? "" : "border-b border-line"}`}>
+        <div className="flex min-w-0 flex-1 flex-col">
+          <Link to={PAGES.night} search={{ id: night.id }} className={`flex min-h-7 items-center font-semibold pointer-coarse:min-h-11 hover:text-indigo-200 ${night.cancelled ? "text-muted line-through" : night.ended ? "text-muted" : ""}`}>
+            <span>
+              {when} · <Range startsAt={night.startsAt} endsAt={night.endsAt} zone={zone} />
+            </span>
+          </Link>
+          {(on || moved) && (
+            <p className="flex flex-wrap items-center gap-x-1.5 text-[13px] text-muted">
+              {on && <PeopleCount night={night} />}
+              {on && night.counts.out > 0 && <span>{`· ${S.calledOut(night.counts.out)}`}</span>}
+              {moved && <span>{on ? `· ${moved}` : moved}</span>}
+            </p>
+          )}
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5 max-sm:flex-col max-sm:items-end">
+          {off && <Tag tone="off">{S.offNightTag}</Tag>}
+          {night.cancelled && <Tag tone="muted">{S.cancelledTag}</Tag>}
+          {last && <Tag tone="muted">{S.lockout.lastNight}</Tag>}
+          {night.started && <Tag tone="muted">{night.ended ? S.ended : S.started}</Tag>}
+        </div>
+        {night.started && !night.cancelled && data.can.manage && on && (
+          <Link to={PAGES.night} search={{ id: night.id }} className={`${cardButton} text-indigo-300`} aria-label={S.resultsFor(when)}>
+            {S.results}
+          </Link>
+        )}
+        {night.cancelled && manage && (
+          <button type="button" className={`${cardButton} border border-line-strong`} onClick={restore}>
+            {S.restore}
+          </button>
+        )}
         <Menu label={S.nightMenu(when)} items={items} />
       </div>
-      {night.raids.length === 0 ? (
-        <p className="py-3 pr-2 pl-4 text-sm text-muted">{S.noRaids}</p>
-      ) : (
-        <ul className="flex flex-col gap-1.5 pt-2 pr-2 pb-2.5 pl-4">
-          {night.raids.map((raid) => (
-            <RaidRow key={raid.id} data={data} raid={raid} night={night} weekStart={weekStart} manage={manage} onOpen={onOpen} onSettle={onSettle} />
-          ))}
-        </ul>
-      )}
+      {/* A cancelled night's raids are under No night yet. */}
+      {!night.cancelled &&
+        (night.raids.length === 0 ? (
+          <p className="py-3 pr-2 pl-4 text-sm text-muted">{S.noRaids}</p>
+        ) : (
+          <ul className="flex flex-col gap-1.5 pt-2 pr-2 pb-2.5 pl-4">
+            {night.raids.map((raid) => (
+              <RaidRow key={raid.id} raid={raid} night={night} zone={zone} items={night.started ? [] : controls.more(raid, true)} />
+            ))}
+          </ul>
+        ))}
     </article>
   );
 }
 
-function RaidRow({
-  data,
-  raid,
-  night,
-  manage,
-  onSettle,
-}: {
-  data: ScheduleData;
-  raid: PageRaid;
-  night: PageNight;
-  weekStart: string;
-  manage: boolean;
-  onOpen: (o: Open) => void;
-  onSettle: Settle;
-}) {
-  const off = night.kind === "OFF_NIGHT";
-  const restore = () => void raidStateCall(raid.id, "restore").then((r) => onSettle(r, S.done.restored));
-  const items: MenuItem[] =
-    !manage || night.cancelled
-      ? []
-      : raid.cancelled
-        ? [{ label: S.menu.restoreRaid, onPick: restore }]
-        : [
-            { label: S.menu.cancelRaid, onPick: () => void raidStateCall(raid.id, "cancel").then((r) => onSettle(r, S.done.cancelled, () => raidStateCall(raid.id, "restore"))) },
-            ...(!raid.weekly && data.can.removeOffNight
-              ? [{ label: off ? S.menu.removeRaid : S.menu.removeOneOff, danger: true, onPick: () => void removeRaidCall(raid.id).then((r) => onSettle(r, S.done.removed)) }]
-              : []),
-          ];
+/** A night that's on or still to come. */
+const isComing = (night: PageNight) => !night.ended && !night.cancelled;
+
+function RaidRow({ raid, night, zone, items }: { raid: PageRaid; night: PageNight; zone: string; items: MenuItem[] }) {
+  const quiet = raid.cancelled || night.ended;
   return (
     <li className="flex items-center gap-3">
-      {/* A cancelled raid is dimmed, but its Restore isn't. */}
-      <span className={raid.cancelled ? "opacity-60" : ""}>
-        <RaidTile raid={raid} />
-      </span>
-      <div className={`flex min-w-0 flex-1 flex-col ${raid.cancelled ? "opacity-60" : ""}`}>
-        <span className={`font-medium ${raid.cancelled ? "line-through" : ""}`}>
-          {raidTitle(raid)}
-          <span className="sr-only"> ({raid.size})</span>
-        </span>
-        <span className="text-[13px] text-muted">{S.raidSub(raid.size, raid.cancelled)}</span>
+      <RaidTile raid={raid} quiet={quiet} />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <RaidName raid={raid} className={`${quiet ? "text-muted" : ""} ${raid.cancelled ? "line-through" : ""}`} />
+        <span className="text-[13px] text-muted">{raidSub(raid, zone)}</span>
       </div>
-      {raid.cancelled && manage && !night.cancelled && (
-        <button type="button" className="inline-flex min-h-11 shrink-0 items-center rounded-lg border border-line-strong px-3 text-sm whitespace-nowrap hover:bg-zinc-800" onClick={restore}>
-          {S.restore}
-        </button>
-      )}
+      <ResultTag raid={raid} zone={zone} />
       <Menu label={S.raidMenu(raidLabel(raid))} items={items} />
     </li>
   );
@@ -593,7 +617,7 @@ function WeeklyCard({ data, night, day, onSettle }: { data: ScheduleData; night:
                       {raidTitle(raid)}
                       <span className="sr-only"> ({raid.size})</span>
                     </span>
-                    <span className="text-[13px] text-muted">{S.raidSub(raid.size, false)}</span>
+                    <span className="text-[13px] text-muted">{S.result.size(raid.size, null)}</span>
                   </span>
                   {data.can.manage && (
                     <>
@@ -646,7 +670,7 @@ function WeeklyCard({ data, night, day, onSettle }: { data: ScheduleData; night:
   );
 }
 
-function TitleForm({ raid, onSave, onCancel }: { raid: PageRaid | ScheduleData["weekly"][number]["raids"][number]; onSave: (title: string | null) => void; onCancel: () => void }) {
+function TitleForm({ raid, onSave, onCancel }: { raid: NamedRaid; onSave: (title: string | null) => void; onCancel: () => void }) {
   const [title, setTitle] = useState(raid.title ?? "");
   const id = useId();
   return (
