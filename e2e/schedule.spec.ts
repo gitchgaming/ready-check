@@ -192,12 +192,27 @@ test("a lockout under way: results move raids on, and a cancelled night's raids 
   await expect(results.getByRole("combobox", { name: "Bosses down in Hyjal Summit 2 (20)" })).toHaveValue("12");
   await expect(results.getByText(/^Not finished · to /)).toBeVisible();
   await shots(page, "results");
+  // Attendance: only the exceptions, each saved as it's tapped.
+  await page.getByRole("button", { name: "Take attendance" }).click();
+  const attendance = page.getByRole("dialog", { name: "Attendance" });
+  await expect(attendance.getByText("0 no-shows")).toBeVisible();
+  const person = attendance.getByRole("group", { name: /^Attendance for / }).last();
+  await person.getByRole("radio", { name: "Excused" }).click();
+  await expect(attendance.getByText(/ is Excused\. They told an officer late, so it counts like a call-out\.$/)).toBeInViewport();
+  await expect(attendance.getByText("1 excused")).toHaveCount(1);
+  if (process.env.SCHEDULE_SHOTS) await page.screenshot({ path: `/tmp/schedule-attendance-saved-${test.info().project.name}.png` });
+  await attendance.getByRole("button", { name: "Undo" }).click();
+  await expect(attendance.getByText("0 excused")).toHaveCount(1);
+  await attendance.getByRole("button", { name: "Done" }).click();
+  await page.getByRole("button", { name: "Take attendance" }).click();
+  if (process.env.SCHEDULE_SHOTS) await page.screenshot({ path: `/tmp/schedule-attendance-${test.info().project.name}.png` });
+  await attendance.getByRole("button", { name: "Done" }).click();
   await page.getByRole("link", { name: "← Back to schedule" }).click();
 
   // The lockout says where it all is.
   const coming = lockout.getByRole("article").filter({ hasText: "Barrow Deeps 1" });
   const moved = coming.getByRole("listitem").filter({ hasText: "Hyjal Summit 2" });
-  await expect(moved.getByText(phone ? /^From \w{3} · 12\/13 bosses$/ : /^Moved from .+ · 12\/13 bosses$/)).toBeVisible();
+  await expect(moved.getByText(/^Cont'd from \w{3}Continued from \w+ · 12\/13 bosses$/)).toBeVisible();
   await expect(ended.getByText(/^Moved to /)).toBeVisible();
   if (phone) await lockout.getByText("This lockout's raids").click();
   await expect(lockout.getByText("2/5 cleared")).toBeVisible();

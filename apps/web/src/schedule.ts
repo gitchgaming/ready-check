@@ -171,7 +171,7 @@ export function scheduleRoutes(app: Hono): void {
     return ok(c);
   }), { target: targets.person });
 
-  // After the night (officers): one mark per tap; the answer names the mark before, for Undo.
+  // Take attendance (officers): one mark per tap; the answer names the mark before, for Undo.
   guardedRoute(app, "PUT", "/api/raid-nights/:raidNightId/marks/:teamMemberId", withBody(async (c, b) => {
     const { directory, actor } = ctx(c);
     const r = await setNightMark(directory, actor, { raidNightId: idParam(c, "raidNightId"), teamMemberId: idParam(c, "teamMemberId"), mark: b.mark });

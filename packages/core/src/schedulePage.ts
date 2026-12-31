@@ -3,7 +3,7 @@ import { prisma } from "./db.js";
 import { authorize, checkAccess, actingPerson, mappedLevels, type Actor, type MemberDirectory } from "./accessControl.js";
 import { TeamRemoved } from "./teams.js";
 import { countedAt, countedPlaces, NightNotFound } from "./nightRoster.js";
-import { endsAt, inLockoutOrder, weekStartOf, WEEKS_AHEAD } from "./raidNights.js";
+import { endsAt, nightOver, inLockoutOrder, weekStartOf, WEEKS_AHEAD } from "./raidNights.js";
 import { marksOf } from "./nightMarks.js";
 import { weeklyNumbers } from "./raidNumbers.js";
 import { nameRaid, readLockouts, type LockoutRaid, type PageRaid, type WeeklyPageRaid } from "./lockoutRaids.js";
@@ -63,9 +63,6 @@ export interface SchedulePage {
 
 const INSTANCES = INSTANCE_CODES.map((code) => ({ code, name: RAID_INSTANCES[code].name, size: RAID_INSTANCES[code].size })).sort((a, b) => a.size - b.size);
 
-/** A night still counts as on for an hour past its end (owner). */
-const ENDED_AFTER_MS = 3600_000;
-
 /** A dated night as the pages draw it, with someone's own state when placeId is theirs. */
 export type NightRow = {
   id: string;
@@ -100,7 +97,7 @@ function pageNight(n: NightRow, raids: PageRaid[], counted: Set<string>, placeId
     weekly: n.teamNightId !== null,
     cancelled: n.cancelledAt !== null,
     started: n.startsAt <= now,
-    ended: endsAt(n).getTime() + ENDED_AFTER_MS <= now.getTime(),
+    ended: nightOver(n, now),
     raids,
     counts: { in: n.kind === "MANDATORY" ? counted.size - out : 0, out, signedUp: ups.filter((u) => counted.has(u.teamMemberId)).length },
     mine: placeId ? { out: outs.some((c) => c.teamMemberId === placeId), signedUp: ups.some((u) => u.teamMemberId === placeId) } : null,
@@ -280,7 +277,7 @@ export interface NightPage {
   instances: { code: string; name: string; size: number }[];
   people: NightPerson[];
   can: { manage: boolean; attendance: boolean; removeOffNight: boolean };
-  /** Officers only (attendance.manage), once a raid night has started: After the night's marks by place. Never sent to a Raider. */
+  /** Officers only (attendance.manage), once a raid night has started: attendance marks by place. Never sent to a Raider. */
   marks?: Record<string, "NO_SHOW" | "EXCUSED">;
 }
 
@@ -370,7 +367,7 @@ export async function nightPage(directory: MemberDirectory, actor: Actor, input:
       startsAt: n.startsAt,
       cancelled: n.cancelledAt !== null,
       started: n.startsAt <= now,
-      ended: endsAt(n).getTime() + ENDED_AFTER_MS <= now.getTime(),
+      ended: nightOver(n, now),
       raids: n._count.raids,
     })),
     people: shaped,

@@ -1,4 +1,4 @@
-// Piece 8, After the night: officers mark the exceptions among those who
+// Piece 8, Take attendance: officers mark the exceptions among those who
 // were in (No-show, Excused; Was there stores nothing), once the night has
 // started, one audited row per tap. A call-out takes a mark's place. The
 // attendance card sums the last four lockout weeks and the time since they
@@ -62,7 +62,7 @@ afterEach(() => {
   setFeatures();
 });
 
-describe("After the night", () => {
+describe("Take attendance", () => {
   it("waits for the night to start, then marks one tap at a time, audited, and Was there deletes the row", async () => {
     expect(await refused(setNightMark(directory, as(officer), { raidNightId: nights[0]!.id, teamMemberId: raePlace.id, mark: "NO_SHOW" }))).toBe("not_started");
     vi.setSystemTime(LATER);

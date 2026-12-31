@@ -1025,8 +1025,9 @@ export const text = {
     offNightTag: "Optional",
     cancelledTag: "Cancelled",
     movedFrom: (day: string) => `Moved from ${day}`,
-    /** On a phone's raid row, with the short day: "From Wed". */
-    fromShort: (day: string) => `From ${day}`,
+    /** A raid with bosses down (owner, 2026-12-31): "Cont'd from Wed", read out as "Continued from Wednesday". */
+    contdFrom: (day: string) => `Cont'd from ${day}`,
+    continuedFrom: (day: string) => `Continued from ${day}`,
     started: "Started",
     ended: "Ended",
     results: "Results",
@@ -1280,21 +1281,21 @@ export const text = {
       save: "Save",
     },
     done: { saved: "Saved", cancelled: "Cancelled", restored: "Restored", removed: "Removed" },
-    // After the night (officers): marking the exceptions among those who were in.
+    // Attendance (officers, once the night starts): marking the exceptions among those who were in.
     after: {
-      button: "After the night",
-      title: "After the night",
-      officersOnly: "Officers only. Raiders never see these marks.",
-      intro: "Everyone who was in starts as Was there, so tap only the exceptions. Excused means they told an officer late, and counts like a call-out.",
+      button: "Take attendance",
+      title: "Attendance",
+      intro: "Officers only · tap the exceptions",
       states: { THERE: "Was there", NO_SHOW: "No-show", EXCUSED: "Excused" },
-      markLabel: (name: string) => `${name} after the night`,
-      summary: (wereIn: number, there: number, noShows: number, excused: number) => [
-        `${wereIn} ${wereIn === 1 ? "was" : "were"} in`,
-        `${there} was there`,
+      markLabel: (name: string) => `Attendance for ${name}`,
+      summary: (there: number, noShows: number, excused: number) => [
+        `${there} there`,
         `${noShows} no-show${noShows === 1 ? "" : "s"}`,
         `${excused} excused`,
       ],
       saved: (name: string, mark: string) => `Saved: ${name} is ${mark}.`,
+      /** After the first line, once someone is Excused. */
+      excused: "They told an officer late, so it counts like a call-out.",
       undo: "Undo",
       undone: (name: string, mark: string) => `Undone: ${name} is ${mark} again.`,
       done: "Done",

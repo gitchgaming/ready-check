@@ -48,6 +48,8 @@ export const POST_TEXT = {
   /** A raid moved here from an earlier night this lockout. */
   moved: (label: string) => `↪ ${label}`,
   raidMovedFrom: (weekday: string) => `moved from ${weekday}`,
+  /** One with bosses down (owner, 2026-12-31). */
+  raidContdFrom: (weekday: string) => `cont'd from ${weekday}`,
   bosses: (down: number, of: number) => `${down}/${of} bosses`,
   thisLockout: (names: string[]) => `**This lockout:** ${names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)!}` : names[0]!} cleared.`,
   thisLockoutCount: (n: number) => `**This lockout:** ${n} other raids cleared.`,
@@ -92,9 +94,9 @@ const labelOf = (r: PostRaid) => {
 /** A raid that came from another night, or has bosses down: it says so on a line of its own. */
 const underWay = (r: PostRaid) => !r.cancelled && (r.movedFrom !== null || r.down !== null);
 
-/** "↪ Hyjal Summit 2 (20) · moved from Wednesday, 12/13 bosses". */
+/** "↪ Hyjal Summit 2 (20) · cont'd from Wed · 12/13 bosses". */
 function raidLine(r: PostRaid, tz: string): string {
-  const more = [r.movedFrom && POST_TEXT.raidMovedFrom(weekday(r.movedFrom, tz)), r.down !== null && r.bosses !== null && POST_TEXT.bosses(r.down, r.bosses)].filter(Boolean).join(", ");
+  const more = [r.movedFrom && (r.down ? POST_TEXT.raidContdFrom : POST_TEXT.raidMovedFrom)(weekday(r.movedFrom, tz)), r.down !== null && r.bosses !== null && POST_TEXT.bosses(r.down, r.bosses)].filter(Boolean).join(" · ");
   const label = r.movedFrom ? POST_TEXT.moved(labelOf(r)) : labelOf(r);
   return more ? `${label} · ${more}` : label;
 }
@@ -129,7 +131,7 @@ export function raidsShort(raids: Pick<PostRaid, "instance" | "size" | "title" |
   return groups.map((g) => (g.n > 1 ? `${g.name} ×${g.n}` : g.name)).join(" · ");
 }
 
-const weekday = (at: Date, tz: string) => DateTime.fromJSDate(at).setZone(tz).setLocale("en-US").toFormat("cccc");
+const weekday = (at: Date, tz: string) => DateTime.fromJSDate(at).setZone(tz).setLocale("en-US").toFormat("ccc");
 
 /** The ten-square bar: green for in, yellow for called out. */
 export function bar(inn: number, out: number, icons = true): string {

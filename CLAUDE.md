@@ -225,7 +225,7 @@ Vite 8 with Tailwind 4, in the bot's own process.
   for a timezone change), `schedulePost.ts` (what the schedule post shows:
   `schedulePostState`),
   `callOuts.ts` (piece 6: `setAttendance`, `setAttendanceFor`,
-  `myAttendance`), `nightMarks.ts` (piece 8: After the night's
+  `myAttendance`), `nightMarks.ts` (piece 8: Take attendance's
   `setNightMark` and the officers-only `attendanceCard`), `nightRoster.ts` (`nightRoster`,
   `countedPlaces`),
   `specs.ts` (each class's specs and their roles), `emojis.ts`
@@ -552,7 +552,8 @@ Vite 8 with Tailwind 4, in the bot's own process.
   **Moving** (`raidMoves.ts`, `raidPlacing.ts`): an officer moves a raid to
   any night of its lockout that hasn't started, from a started, cancelled or
   removed one too, and between Mandatory and Optional; back to the last night
-  it ran on undoes a move. A result with bosses left sends it to the next
+  it ran on undoes a move while that night is still on (`nightOver`, an hour past
+  its end), and a night that's over is never offered (owner, 2026-12-31). A result with bosses left sends it to the next
   Mandatory night (never an Optional, cancelled or full one); a blank one stays
   (owner, 2026-12-31), all down takes it back off a night that hasn't started,
   and blanking takes back only a raid its result moved (`autoMoved`). A live
@@ -580,7 +581,7 @@ Vite 8 with Tailwind 4, in the bot's own process.
   who was on the team when it began (`countedPlaces` with a moment,
   `countedAt`), those gone since marked Left since; no-shows go to officers only.
   **On Discord**: the post marks a raid moved from an earlier night ("↪ Hyjal
-  Summit 2 (20) · moved from Wednesday, 12/13 bosses"), says "last before
+  Summit 2 (20) · cont'd from Wed · 12/13 bosses"; "moved from" with none down; owner, 2026-12-31), says "last before
   reset" and names what's cleared elsewhere this lockout. `/results`
   (`lockoutResults`, `raid.manage`) has each raid's latest started night,
   `RESULTS_PAGE` (8) to a page so notices and the footer fit 40 components.
@@ -643,7 +644,7 @@ Vite 8 with Tailwind 4, in the bot's own process.
   out; they'll sign up. Every change answers privately with an Undo that
   sets the state it names, except My attendance, whose row button flips
   back (owner, 2026-12-30).
-- **After the night and the attendance card** (piece 8, `nightMarks.ts`,
+- **Take attendance and the attendance card** (piece 8, `nightMarks.ts`,
   `NightMark`, migration `20270106000000_night_marks`). Once a raid night
   has started, an officer (`attendance.manage`) marks those who were in as
   No-show or Excused (counts like a call-out); Was there is no row, so a

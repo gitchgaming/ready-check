@@ -36,9 +36,8 @@ export function NightWhen({ startsAt, endsAt, zone }: { startsAt: string; endsAt
     <>
       {dayOf(startsAt, zone)}
       <span className="max-sm:hidden"> · </span>
-      <span className="max-sm:block">
-        <Range startsAt={startsAt} endsAt={endsAt} zone={zone} />
-      </span>
+      {/* A long one may wrap on a phone, rather than run into the tag beside it. */}
+      <span className="max-sm:block sm:whitespace-nowrap">{`${rangeOf(startsAt, endsAt, zone)} ${zoneName(zone)}`}</span>
     </>
   );
 }

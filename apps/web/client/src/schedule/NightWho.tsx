@@ -5,7 +5,7 @@ import { ROLE_STYLE, RoleBadge } from "../components/RoleBadge.js";
 import { classText } from "../components/classColors.js";
 import { text } from "../text.js";
 import { addRaidCall, clockOf, localDate, localTime, mineCall, personCall, resultCall, shortDate, zoneName, type NightData, type NightPerson, type PageRaid, type Settle, type SpecRole } from "./api.js";
-import { RaidButtons, RaidName, raidSub, ResultTag, type RaidControls } from "./Lockout.js";
+import { RaidButtons, RaidName, RaidSub, ResultTag, type RaidControls } from "./Lockout.js";
 import { RaidTile, raidLabel, raidTitle, sizeTile, Tag } from "./parts.js";
 
 // The Night page's option D (owner and UX, 2026-12-30; the MVP canvas's
@@ -478,9 +478,7 @@ export function RaidStrip({ data, settle, controls }: { data: NightData; settle:
             </span>
             {raid.before !== null && raid.bosses !== null && <span className="text-[13px] whitespace-nowrap text-muted">{S.result.bosses(raid.before, raid.bosses)}</span>}
             {raid.closed && <Tag tone="muted">{S.result.closed}</Tag>}
-            <span className="[&_button]:size-8 pointer-coarse:[&_button]:size-11">
-              <Menu label={N.raidMenu(raidLabel(raid))} items={controls.more(raid, true)} />
-            </span>
+            <Menu small label={N.raidMenu(raidLabel(raid))} items={controls.more(raid, true)} />
           </li>
         ))}
         <li>
@@ -568,7 +566,7 @@ export function Results({ data, settle, controls }: { data: NightData; settle: S
   const narrow = !useMedia("(min-width: 640px)");
   // On a phone the bosses are right below, in the dropdown's "/ 13 bosses".
   const sub = (raid: PageRaid) => {
-    if (raid.cancelled || (raid.here && (raid.movedFrom || raid.before !== null))) return raidSub(raid, zone, narrow);
+    if (raid.cancelled || (raid.here && (raid.movedFrom || raid.before !== null))) return <RaidSub raid={raid} zone={zone} />;
     return R.size(raid.size, narrow && manage && raid.result !== null ? null : raid.bosses);
   };
   return (

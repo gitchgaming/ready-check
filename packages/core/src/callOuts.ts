@@ -127,7 +127,7 @@ async function change(
     const by = byOfficer ? { byOfficer: true } : undefined;
     if (out) {
       const row = await tx.callOut.create({ data: { guildId: team.guildId, teamId: team.id, raidNightId: id, teamMemberId: place.id, personId: who.personId } });
-      // A call-out takes the place of an After the night mark.
+      // A call-out takes the place of an attendance mark.
       await clearMarkInTx(tx, id, place.id);
       return { result: result(true), entry: { action: "attendance.out", guildId: team.guildId, teamId: team.id, subjectIds: [who.personId], targetIds: [id, row.id], change: by } };
     }

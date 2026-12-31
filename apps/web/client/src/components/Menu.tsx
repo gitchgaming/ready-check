@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useDismiss } from "./useDismiss.js";
 
 /** `sub` is a second line; a disabled item stays reachable, so its reason is read too. */
 export type MenuItem = { label: string; onPick: () => void; danger?: boolean; sub?: string; disabled?: boolean };
@@ -9,28 +10,16 @@ export type MenuItem = { label: string; onPick: () => void; danger?: boolean; su
  * from 640 px and a bottom sheet below. Escape or a click outside closes
  * it, and focus goes back to its button. No items, no menu.
  */
-/** A ⋯ button opening a menu; `trigger` swaps the ⋯ for words (with `triggerClass`), such as "+ Add a raid". */
-export function Menu({ label, items, trigger, triggerClass }: { label: string; items: MenuItem[]; trigger?: ReactNode; triggerClass?: string }) {
+/** A ⋯ button opening a menu (`small`: 32 px with a mouse, for a slim row; never size it from outside, which reaches the items too); `trigger` swaps the ⋯ for words (with `triggerClass`), such as "+ Add a raid". */
+export function Menu({ label, items, trigger, triggerClass, small = false }: { label: string; items: MenuItem[]; small?: boolean; trigger?: ReactNode; triggerClass?: string }) {
   const [open, setOpen] = useState(false);
   const id = useId();
   const button = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!open) return;
-    list.current?.querySelector("button")?.focus();
-    const close = (e: Event) => {
-      if (e instanceof KeyboardEvent ? e.key === "Escape" : !list.current?.contains(e.target as Node) && !button.current?.contains(e.target as Node)) {
-        setOpen(false);
-        if (e instanceof KeyboardEvent) button.current?.focus();
-      }
-    };
-    document.addEventListener("keydown", close);
-    document.addEventListener("pointerdown", close);
-    return () => {
-      document.removeEventListener("keydown", close);
-      document.removeEventListener("pointerdown", close);
-    };
+    if (open) list.current?.querySelector("button")?.focus();
   }, [open]);
+  useDismiss(open, () => setOpen(false), list, button);
   if (items.length === 0) return null;
   return (
     <div className="relative">
@@ -42,7 +31,7 @@ export function Menu({ label, items, trigger, triggerClass }: { label: string; i
         aria-expanded={open}
         aria-controls={id}
         onClick={() => setOpen((o) => !o)}
-        className={trigger ? triggerClass : "inline-flex size-11 items-center justify-center rounded-md text-xl text-zinc-300 hover:bg-zinc-800"}
+        className={trigger ? triggerClass : `inline-flex items-center justify-center rounded-md text-xl text-zinc-300 hover:bg-zinc-800 ${small ? "size-8 pointer-coarse:size-11" : "size-11"}`}
       >
         {trigger ?? <span aria-hidden="true">⋯</span>}
       </button>
@@ -80,7 +69,7 @@ export function Menu({ label, items, trigger, triggerClass }: { label: string; i
                 button.current?.focus();
                 item.onPick();
               }}
-              className={`flex min-h-11 flex-col justify-center rounded-md px-3 py-1 text-left ${item.disabled ? "cursor-default text-muted" : `hover:bg-zinc-800 ${item.danger ? "text-red-300" : "text-zinc-100"}`}`}
+              className={`flex min-h-11 shrink-0 flex-col justify-center rounded-md px-3 py-1 text-left ${item.disabled ? "cursor-default text-muted" : `hover:bg-zinc-800 ${item.danger ? "text-red-300" : "text-zinc-100"}`}`}
             >
               {item.label}
               {item.sub && <span className="text-xs text-muted">{item.sub}</span>}

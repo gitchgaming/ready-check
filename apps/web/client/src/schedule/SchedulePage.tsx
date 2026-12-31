@@ -39,7 +39,7 @@ import {
 import { AddRaidDialog, type AddStart } from "./AddRaid.js";
 import { CalendarWeeks, Legend } from "./Calendar.js";
 import { ChangeNightDialog, weekDaysOf } from "./Changes.js";
-import { LockoutBox, LockoutRaids, moveNights, MoveTrigger, NoNightYet, PastLockout, RaidName, raidSub, ResultTag, useRaidControls, type RaidControls } from "./Lockout.js";
+import { LockoutBox, LockoutRaids, moveNights, MoveTrigger, NoNightYet, PastLockout, RaidName, RaidSub, ResultTag, useRaidControls, type RaidControls } from "./Lockout.js";
 import { useMedia } from "./NightWho.js";
 import { PeopleCount, NightWhen, RaidTile, Tag, ToastLine, raidLabel, raidTitle, useToast, type Toast } from "./parts.js";
 
@@ -410,14 +410,14 @@ function NightCard({
           ...(!night.weekly && data.can.removeOffNight ? [{ label: S.menu.removeNight, danger: true, onPick: () => void removeNightCall(night.id).then((r) => onSettle(r, S.done.removed)) }] : []),
         ];
   const on = !night.cancelled && night.raids.some((r) => !r.cancelled);
-  const moved = night.movedFrom ? S.movedFrom(weekdayOf(night.movedFrom, zone)) : "";
+  const moved = night.movedFrom ? S.movedFrom(weekdayOf(night.movedFrom, zone, "short")) : "";
   // Over: quieter, by colours that still read (never by dimming the whole card).
   const look = night.ended ? "border-line bg-[#111113]" : off ? "border-accent-line bg-accent-soft/40" : isComing(night) ? "border-line-strong bg-surface" : "border-line bg-surface";
   return (
     <article aria-label={`${when} ${off ? S.offNightTag : ""}`.trim()} className={`rounded-[14px] border ${look}`}>
       <div className={`flex items-center gap-x-2.5 gap-y-0 py-2 pr-2 pl-4 ${night.cancelled ? "" : "border-b border-line"}`}>
         <div className="flex min-w-0 flex-1 flex-col">
-          <Link to={PAGES.night} search={{ id: night.id }} className={`flex min-h-7 items-center font-semibold pointer-coarse:min-h-11 hover:text-indigo-200 ${night.cancelled ? "text-muted line-through" : night.ended ? "text-muted" : ""}`}>
+          <Link to={PAGES.night} search={{ id: night.id }} className={`flex min-h-7 items-center font-semibold max-sm:text-[15px] pointer-coarse:min-h-11 hover:text-indigo-200 ${night.cancelled ? "text-muted line-through" : night.ended ? "text-muted" : ""}`}>
             <span>
               <NightWhen startsAt={night.startsAt} endsAt={night.endsAt} zone={zone} />
             </span>
@@ -469,13 +469,12 @@ const isComing = (night: PageNight) => !night.ended && !night.cancelled;
 
 function RaidRow({ raid, night, zone, items }: { raid: PageRaid; night: PageNight; zone: string; items: MenuItem[] }) {
   const quiet = raid.cancelled || night.ended;
-  const narrow = !useMedia("(min-width: 640px)");
   return (
     <li className="flex items-center gap-3">
       <RaidTile raid={raid} quiet={quiet} />
       <div className="flex min-w-0 flex-1 flex-col">
         <RaidName raid={raid} className={`${quiet ? "text-muted" : ""} ${raid.cancelled ? "line-through" : ""}`} />
-        <span className="text-[13px] text-muted">{raidSub(raid, zone, narrow)}</span>
+        <span className="text-[13px] text-muted"><RaidSub raid={raid} zone={zone} /></span>
       </div>
       <ResultTag raid={raid} zone={zone} />
       <Menu label={S.raidMenu(raidLabel(raid))} items={items} />

@@ -14,6 +14,7 @@ import { FakeDirectory } from "../access/directory.js";
 
 const SERVER = "111111111111111111";
 const NOW = new Date("2027-01-05T16:00:00Z"); // Tuesday 10:00 AM Central, an hour into the lockout
+const WED_NIGHT = new Date("2027-01-07T03:00:00Z"); // Wednesday 9:00 PM Central: its night is on
 const THURSDAY = new Date("2027-01-07T16:00:00Z");
 const TUESDAY = new Date("2027-01-12T03:00:00Z"); // Monday 9:00 PM Central: Monday's night is on
 const NEXT_WEEK = new Date("2027-01-13T16:00:00Z");
@@ -57,12 +58,15 @@ describe("a raid across its lockout", () => {
   });
 
   it("moved on by its result: on both nights, each with its own bosses", async () => {
-    vi.setSystemTime(THURSDAY);
+    vi.setSystemTime(WED_NIGHT);
     expect(await on(wed)).toMatchObject({ here: true, down: null, result: "NOT_FILLED_IN" });
     await result(wed, 9);
     expect(await on(wed)).toMatchObject({ here: false, down: 9, before: null, result: "NOT_FINISHED", now: { nightId: mon.id } });
     expect(await on(mon)).toMatchObject({ here: true, down: null, before: 9, result: null, movedFrom: wed.startsAt });
     expect(await inLockout()).toMatchObject({ state: "NOT_FINISHED", down: 9, now: { nightId: mon.id }, backTo: wed.id, controls: "OPEN" });
+    // Once Wednesday is over there's no going back to it.
+    vi.setSystemTime(THURSDAY);
+    expect(await inLockout()).toMatchObject({ now: { nightId: mon.id }, backTo: null });
     vi.setSystemTime(TUESDAY);
     await result(mon, 13);
     expect(await on(mon)).toMatchObject({ before: 9, down: 13, result: "CLEARED", controls: null });
@@ -106,11 +110,11 @@ describe("No night yet", () => {
     expect(await inLockout()).toMatchObject({ now: null, state: "NOT_STARTED", backTo: null });
   });
 
-  it("after a night it moved on to is cancelled, with its bosses and the way back", async () => {
+  it("after a night it moved on to is cancelled, with its bosses", async () => {
     vi.setSystemTime(THURSDAY);
     await result(wed, 9);
     await cancelNight(directory, officer, mon.id);
-    expect(await inLockout()).toMatchObject({ now: null, down: 9, state: "NOT_FINISHED", backTo: wed.id });
+    expect(await inLockout()).toMatchObject({ now: null, down: 9, state: "NOT_FINISHED", backTo: null });
   });
 
   it("on a removed night", async () => {

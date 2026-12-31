@@ -1,6 +1,6 @@
 import { prisma } from "./db.js";
 import { authorize, type Actor, type MemberDirectory } from "./accessControl.js";
-import { asUuid, weekStartOf } from "./raidNights.js";
+import { asUuid, nightOver, weekStartOf } from "./raidNights.js";
 import { bossTotal, instanceName, RAID_ORDER, raidNames } from "./raidInstances.js";
 import { lastRun } from "./raidPlacing.js";
 import { lockoutOver, resultOf, type RaidResult } from "./raidResults.js";
@@ -36,7 +36,7 @@ interface LiveRaid extends NamedRaid {
   /** The earlier night it came from: the last one it ran on, or its usual one. */
   movedFrom: Date | null;
   controls: RaidControls | null;
-  /** The night a move can still be undone to, though it has started: the last one it ran on. */
+  /** The night a move can still be undone to, though it has started: the last one it ran on, until that is over. */
   backTo: string | null;
   /** Added by hand and never run, so it can be removed. */
   removable: boolean;
@@ -79,7 +79,7 @@ export const nameRaid = (raid: { id: string; instance: string; size: number; tit
 
 const RAID_INCLUDE = {
   night: true,
-  runs: { include: { night: { select: { startsAt: true } } } },
+  runs: { include: { night: { select: { startsAt: true, lengthMinutes: true } } } },
   usual: { select: { weekday: true } },
 } as const;
 type RaidRow = Prisma.RaidGetPayload<{ include: typeof RAID_INCLUDE }>;
@@ -120,7 +120,7 @@ export async function readLockouts(teamId: string, clock: Parameters<typeof week
       now: nightGone || passed ? null : { nightId: raid.raidNightId, startsAt: raid.night.startsAt },
       movedFrom: earlier?.night.startsAt ?? moved ?? null,
       controls: over || cleared ? null : raid.cancelledAt ? (started ? null : "CANCELLED") : raid.closedAt ? "CLOSED" : "OPEN",
-      backTo: last && last.raidNightId !== raid.raidNightId && (!started || nightGone) ? last.raidNightId : null,
+      backTo: last && last.raidNightId !== raid.raidNightId && (!started || nightGone) && !nightOver(last.night, now) ? last.raidNightId : null,
       removable: raid.teamRaidId === null && raid.runs.length === 0 && !started,
     };
   };

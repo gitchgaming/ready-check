@@ -124,6 +124,8 @@ export function cleanLength(raw: unknown): number {
 
 /** When a night ends. A night past midnight still belongs to its start's day and lockout week. */
 export const endsAt = (night: { startsAt: Date; lengthMinutes: number }): Date => new Date(night.startsAt.getTime() + night.lengthMinutes * 60_000);
+/** Whether a night is over: it still counts as on for an hour past its end (owner). */
+export const nightOver = (night: { startsAt: Date; lengthMinutes: number }, now: Date): boolean => endsAt(night).getTime() + 3600_000 <= now.getTime();
 
 /** A raid's title: trimmed, inner spaces collapsed, 1 to 40 characters with no control characters; empty or none is null (rule raid_title). */
 export function cleanRaidTitle(raw: unknown): string | null {

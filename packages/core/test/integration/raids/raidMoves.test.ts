@@ -36,6 +36,7 @@ import { schedulePostState } from "@ready-check/core/schedulePost.js";
 
 const SERVER = "111111111111111111";
 const NOW = new Date("2027-01-05T16:00:00Z"); // Tuesday 10:00 AM Central, an hour into the lockout
+const WED_NIGHT = new Date("2027-01-07T03:00:00Z"); // Wednesday 9:00 PM Central: its night is on
 const THURSDAY = new Date("2027-01-07T16:00:00Z");
 const TUESDAY = new Date("2027-01-12T03:00:00Z"); // Monday 9:00 PM Central: Monday's night is on
 const NEXT_WEEK = new Date("2027-01-13T16:00:00Z");
@@ -156,8 +157,8 @@ describe("a result moves its raid", () => {
 });
 
 describe("an officer moves a raid", () => {
-  it("off a night that started, keeping it, and back again while the new night hasn't", async () => {
-    vi.setSystemTime(THURSDAY);
+  it("off a night that started, keeping it, and back again while that night is on", async () => {
+    vi.setSystemTime(WED_NIGHT);
     await move(hyjal, mon);
     expect(await prisma.raidRun.findFirstOrThrow()).toMatchObject({ raidNightId: wed.id, bossesDown: null });
     expect(await held()).toBe(1);
@@ -165,6 +166,23 @@ describe("an officer moves a raid", () => {
     expect([await nightOf(hyjal), await prisma.raidRun.count(), await held()]).toEqual([wed.id, 0, 1]);
     // Onyxia never ran Wednesday, so it can't go there now.
     expect(await refused(move(ony, wed))).toBe("started");
+  });
+
+  it("never back to a night that's over; correcting its result still brings the raid back", async () => {
+    vi.setSystemTime(WED_NIGHT);
+    await result(hyjal, wed, 11);
+    // An hour past its end it still counts as on; then it's over.
+    vi.setSystemTime(new Date("2027-01-07T05:59:00Z"));
+    await move(hyjal, wed);
+    await move(hyjal, mon);
+    vi.setSystemTime(new Date("2027-01-07T06:00:00Z"));
+    expect(await refused(move(hyjal, wed))).toBe("started");
+    // Nor when the night it's on now is cancelled.
+    await cancelNight(directory, as(officer), mon.id);
+    expect(await refused(move(hyjal, wed))).toBe("started");
+    await restoreNight(directory, as(officer), mon.id);
+    expect(await nightOf(hyjal)).toBe(mon.id);
+    expect((await result(hyjal, wed, 13)).movedTo).toBe(wed.id);
   });
 
   it("not a cleared one, not after the reset, and only as an officer", async () => {

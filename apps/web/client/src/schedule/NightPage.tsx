@@ -25,7 +25,7 @@ import {
   type SpecRole,
 } from "./api.js";
 import { ChangeNightDialog } from "./Changes.js";
-import { AfterNightDialog } from "./AfterNight.js";
+import { TakeAttendanceDialog } from "./TakeAttendance.js";
 import { useRaidControls } from "./Lockout.js";
 import { NightWhen, Tag, ToastLine, useToast, wantedOn } from "./parts.js";
 import { RoleBadge } from "../components/RoleBadge.js";
@@ -273,7 +273,7 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
               <div className="flex flex-wrap gap-2">
                 {off && <Tag tone="off">{S.offNightTag}</Tag>}
                 {n.cancelled && <Tag tone="muted">{S.cancelledTag}</Tag>}
-                {n.movedFrom && <Tag tone="warn">{S.movedFrom(weekdayOf(n.movedFrom, zone))}</Tag>}
+                {n.movedFrom && <Tag tone="warn">{S.movedFrom(weekdayOf(n.movedFrom, zone, "short"))}</Tag>}
                 {n.started && <Tag tone="muted">{n.ended ? S.ended : S.started}</Tag>}
               </div>
             )}
@@ -313,7 +313,7 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
           onDone={(w) => void finish(w)}
         />
       )}
-      {open?.kind === "after" && <AfterNightDialog data={data} onClose={() => setOpen(undefined)} onChanged={refresh} />}
+      {open?.kind === "after" && <TakeAttendanceDialog data={data} onClose={() => setOpen(undefined)} onChanged={refresh} />}
       {controls.dialog}
       <ToastLine toast={toast} onClose={() => setToast(undefined)} />
     </section>
