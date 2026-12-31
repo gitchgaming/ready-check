@@ -71,7 +71,8 @@ export function AddRaidDialog({ data, start, onClose, onDone }: { data: Schedule
   const joinsIndex = joins ? START_TIMES.findIndex((t) => t.hour === at.hour && t.minute === at.minute) : -1;
   // The name it gets with no title: the next number among that lockout's untitled raids of its kind.
   const picked = data.instances.find((i) => i.code === instance);
-  const lockout = data.weeks.filter((w) => date >= localDate(w.weekStart, zone)).at(-1);
+  const weekLater = (iso: string) => new Date(Date.parse(iso) + 7 * 86_400_000).toISOString();
+  const lockout = data.weeks.find((w) => date >= localDate(w.weekStart, zone) && localDate(weekLater(w.weekStart), zone) > date);
   const sameKind = lockout?.nights.flatMap((n) => n.raids).filter((r) => r.kind === picked?.name && !r.title).length ?? 0;
   const placeholder = picked ? (sameKind ? A.numbered(picked.name, sameKind + 1) : picked.name) : A.titleExample;
   const lengthNow = joins ? joins.lengthMinutes : length;

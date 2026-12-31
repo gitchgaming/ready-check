@@ -532,9 +532,7 @@ Vite 8 with Tailwind 4, in the bot's own process.
   raids don't move on the site in the first release (`moveRaid` and
   `moveRaidToDay` stay in core, unexposed). The post keeps a night in Next
   Up until it ends.
-- **Raid results and lockouts** (lockout planning, step 1;
-  `/mnt/project-files/lockout-planning/`: `notes.md` is the spec,
-  `engineering-review.md` the build order). `Raid.raidNightId` is only where
+- **Raid results and lockouts** (lockout planning). `Raid.raidNightId` is only where
   a raid is now; each night it ran is a `RaidRun` (`raidResults.ts`,
   `setRaidResult`: bosses down over the lockout so far, null for not filled
   in, never fewer than an earlier night; `bossTotal` as it was then). A raid

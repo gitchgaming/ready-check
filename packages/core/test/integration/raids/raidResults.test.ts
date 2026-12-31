@@ -9,6 +9,7 @@ import {
   addOneOffRaid,
   addWeeklyNight,
   addWeeklyRaid,
+  cancelRaid,
   moveRaid,
   raidRefusal,
   removeOneOffRaid,
@@ -167,8 +168,9 @@ describe("closing", () => {
     expect((await card())!.nights).toHaveLength(0);
     await result(raid!, 3);
     expect((await card())!.nights).toHaveLength(1);
+    // Entered by mistake: blank puts it back as it was.
     await result(raid!, null);
-    expect((await card())!.nights).toHaveLength(1);
+    expect((await card())!.nights).toHaveLength(0);
   });
 
   it("the reset closes what's open, for good", async () => {
@@ -179,6 +181,18 @@ describe("closing", () => {
     expect(isClosed(guild, raid!)).toBe(true);
     expect(await refused(closeRaid(directory, as(officer), raid!.id))).toBe("lockout_over");
     expect(await refused(reopenRaid(directory, as(officer), raid!.id))).toBe("lockout_over");
+  });
+});
+
+describe("cancelling", () => {
+  it("is refused once it ran, so its result can still be corrected", async () => {
+    await weekly(wed, "HYJAL");
+    await weekly(mon, "ONY");
+    const [hyjal, ony] = await raids();
+    vi.setSystemTime(THURSDAY);
+    await result(hyjal!, 9);
+    await moveOn(hyjal!, ony!.night);
+    expect(await refused(cancelRaid(directory, as(officer), hyjal!.id))).toBe("has_result");
   });
 });
 
@@ -243,6 +257,19 @@ describe("numbers", () => {
     await prisma.$executeRawUnsafe(sql.slice(sql.indexOf('UPDATE "Raid"')));
     expect(await read()).toEqual(before);
     expect(before.filter((r) => r.number === 3)).toHaveLength(1);
+  });
+
+  it("before the first night a removed raid's number is free again", async () => {
+    await weekly(wed, "BARROW");
+    await weekly(mon, "BARROW");
+    const [, monday] = await raids(1);
+    const add = () => addOneOffRaid(directory, as(officer), { raidNightId: monday!.raidNightId, instance: "BARROW" });
+    await removeOneOffRaid(directory, as(officer), (await add()).id);
+    vi.setSystemTime(THURSDAY);
+    await add();
+    vi.setSystemTime(new Date(NEXT_WEEK.getTime() + 86_400_000));
+    await add();
+    expect(await names(1)).toEqual(["BARROW1", "BARROW2", "BARROW3", "BARROW4"]);
   });
 
   it("two officers adding at once never share one", async () => {

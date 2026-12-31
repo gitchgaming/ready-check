@@ -459,6 +459,8 @@ async function setRaidCancelled(directory: MemberDirectory, actor: Actor, raidId
     if (raid.removedAt) throw new RaidRefused("not_found");
     notStarted(raid.night, new Date());
     if (Boolean(raid.cancelledAt) === cancel) throw new NothingToChange(raid);
+    // It ran earlier this lockout, and cancelling would lock that result: it's closed instead.
+    if (cancel && (await tx.raidRun.count({ where: { raidId: id } })) > 0) throw new RaidRefused("has_result");
     const row = await tx.raid.update({ where: { id }, data: { cancelledAt: cancel ? new Date() : null, version: { increment: 1 } } });
     return { result: row, entry: { action: cancel ? "raid.cancel" : "raid.restore", guildId: team.guildId, teamId, targetIds: [id, raid.raidNightId] } };
   });

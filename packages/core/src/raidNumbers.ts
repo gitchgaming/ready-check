@@ -57,7 +57,8 @@ export async function numberLockouts(tx: Tx, team: { id: string; guild: { resetW
       for (const r of counted) wanted.set(r.id, r.number ?? (counted.length > 1 ? ++last : null));
     } else counted.forEach((r, i) => wanted.set(r.id, counted.length > 1 ? i + 1 : null));
     for (const r of group) {
-      if (r.removedAt) continue;
+      // A removed raid keeps its number once the lockout is under way; before that nobody has seen it, so it's free again.
+      if (r.removedAt && settled.has(r.weekStart.getTime())) continue;
       const number = wanted.get(r.id) ?? null;
       if (number !== r.number) await tx.raid.update({ where: { id: r.id }, data: { number } });
     }

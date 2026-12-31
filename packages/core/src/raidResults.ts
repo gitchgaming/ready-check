@@ -94,10 +94,6 @@ export async function setRaidResult(
         : run
           ? await tx.raidRun.update({ where: { id: run.id }, data: { bossesDown, recordedById } })
           : await tx.raidRun.create({ data: { guildId: team.guildId, teamId, raidId: id, raidNightId: nightId, weekStart: raid.weekStart, bossesDown, bossTotal: total, recordedById } });
-    // Closed before the start, yet it has a result: it ran after all, so it stays closed from now instead.
-    if (here && raidOff(raid, raid.night)) {
-      await tx.raid.update({ where: { id }, data: { satOutNightId: null, ...(raid.closedAt ? { closedAt: now } : {}), version: { increment: 1 } } });
-    }
     return {
       result: { run: saved, before },
       entry: { action: "raid.result", guildId: team.guildId, teamId, targetIds: [id, nightId], change: { before: { bossesDown: before }, after: { bossesDown }, bossTotal: total } },
