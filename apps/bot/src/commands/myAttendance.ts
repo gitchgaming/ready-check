@@ -100,7 +100,7 @@ export function drawMyAttendance(teams: MyTeam[], scope: string, said: string | 
   const row = (s: Shown) => {
     const when = `**${several ? `${escapeName(s.team.teamName)} · ` : ""}${raidTime(s.night.startsAt)}**`;
     const status = s.night.cancelled ? MY_TEXT.cancelled : s.off ? (s.signedUp ? MY_TEXT.signedUp : MY_TEXT.notSignedUp) : s.night.out ? MY_TEXT.youreOut : MY_TEXT.youreIn;
-    const words = `${when}\n${raidsShort(s.night.raids)} · ${status}`;
+    const words = `${when}\n${escapeName(raidsShort(s.night.raids))} · ${status}`;
     if (s.night.cancelled || (!live(s.night) && !s.night.out && !s.signedUp)) return box.addTextDisplayComponents(text(words));
     const press = s.off
       ? s.signedUp

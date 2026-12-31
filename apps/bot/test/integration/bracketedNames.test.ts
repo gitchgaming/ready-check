@@ -3,7 +3,7 @@
 // (escapeName). A `[Verify](https://x)` under the bot's name is a phishing link.
 import { describe, expect, it } from "vitest";
 import { POST_TEXT, drawSchedulePost } from "../../src/lib/schedulePosts.js";
-import { MY_TEXT } from "../../src/commands/myAttendance.js";
+import { MY_TEXT, drawMyAttendance } from "../../src/commands/myAttendance.js";
 import { CHAR_TEXT } from "../../src/commands/character.js";
 import { CALLOUT_TEXT } from "../../src/commands/callout.js";
 import { teamsPickedText } from "../../src/lib/joinPosts.js";
@@ -40,6 +40,15 @@ describe("names with brackets never make a link", () => {
     ]) {
       noLink(line);
     }
+  });
+
+  it("in My attendance, with a raid titled with a link", () => {
+    const raids = [{ instance: "ONY", size: 40, title: TITLE, number: null, cancelled: false }];
+    const night = { id: "00000000-0000-4000-8000-000000000001", startsAt: new Date(Date.now() + 86_400_000), weekly: true, cancelled: false, raids, out: false };
+    const team = { teamId: "00000000-0000-4000-8000-000000000002", teamName: TEAM, timezone: "America/Chicago", type: "RAIDER" as const, nights: [night], offNights: [] };
+    const text = payloadText(drawMyAttendance([team], "all", undefined, () => "abcdef") as never);
+    expect(text).toContain("Free gold");
+    noLink(text);
   });
 
   it("in a drawn schedule post, with a raid titled with a link", () => {

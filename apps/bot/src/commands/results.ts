@@ -17,7 +17,7 @@ import { prisma } from "@ready-check/core/db.js";
 import { AccessDenied, authorize, type Actor } from "@ready-check/core/accessControl.js";
 import { lockoutResults, type LockoutResult } from "@ready-check/core/lockoutRaids.js";
 import { raidRefusal, type RaidRefusal } from "@ready-check/core/raidNights.js";
-import { setRaidResult } from "@ready-check/core/raidResults.js";
+import { lockoutOver, setRaidResult } from "@ready-check/core/raidResults.js";
 import { escapeName } from "../lib/escape.js";
 import { personFor } from "../lib/people.js";
 import { serverTeams, type ServerTeam } from "../lib/serverTeams.js";
@@ -53,6 +53,8 @@ export const RESULTS_TEXT = {
   officersOnly: "Only officers can fill in results.",
   starting: "Ready Check is still starting up here. Try again in a minute.",
   notHere: "That isn't there any more.",
+  /** A pick on a message left open over the reset, which then shows the new lockout. */
+  savedEarlier: (dates: string) => `Saved for the ${dates} lockout, which is over.`,
   /** In the site's words (resultsCommand.test.ts checks). */
   refusal: (code: RaidRefusal): string => {
     switch (code) {
@@ -156,7 +158,7 @@ async function draw(interaction: Interaction, actor: Actor, at: { teamId?: strin
   if (page > 0) foot.addComponents(turn(page - 1, RESULTS_TEXT.back));
   if (page < pages - 1) foot.addComponents(turn(page + 1, RESULTS_TEXT.next));
   const site = frontPage();
-  if (site) foot.addComponents(new ButtonBuilder().setURL(`${site}schedule?team=${team.id}`).setLabel(RESULTS_TEXT.more).setStyle(ButtonStyle.Link));
+  if (site) foot.addComponents(new ButtonBuilder().setURL(`${site}schedule?guild=${team.guildId}&team=${team.id}`).setLabel(RESULTS_TEXT.more).setStyle(ButtonStyle.Link));
   if (foot.components.length) message.addActionRowComponents(foot);
   return { components: [message], flags: MessageFlags.IsComponentsV2 as const, allowedMentions: NO_PINGS };
 }
@@ -166,10 +168,10 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
   await interaction.reply({ ...reply, flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral });
 }
 
-/** A raid's team, only if it's in this server. */
-async function teamHere(serverId: string | null, raidId: string): Promise<string | undefined> {
-  const raid = await prisma.raid.findUnique({ where: { id: raidId }, select: { teamId: true, night: { select: { team: { select: { guild: { select: { serverId: true } } } } } } } });
-  return raid && serverId && raid.night.team.guild.serverId === serverId ? raid.teamId : undefined;
+/** A raid's team, lockout and guild, only if it's in this server. */
+async function raidHere(serverId: string | null, raidId: string) {
+  const raid = await prisma.raid.findUnique({ where: { id: raidId }, select: { teamId: true, weekStart: true, night: { select: { team: { select: { guild: true } } } } } });
+  return raid && serverId && raid.night.team.guild.serverId === serverId ? { teamId: raid.teamId, weekStart: raid.weekStart, guild: raid.night.team.guild } : undefined;
 }
 
 export async function handleComponent(interaction: ButtonInteraction | StringSelectMenuInteraction): Promise<void> {
@@ -180,16 +182,17 @@ export async function handleComponent(interaction: ButtonInteraction | StringSel
   if (interaction.isStringSelectMenu() && action === "team" && UUID.test(value)) return update({ teamId: value });
   if (interaction.isButton() && action === "page" && UUID.test(id) && /^\d{1,2}$/.test(second) && !third) return update({ teamId: id, page: Number(second) });
   const picked = value === "blank" ? null : /^\d{1,2}$/.test(value) ? Number(value) : undefined;
-  const teamId = interaction.isStringSelectMenu() && action === "set" && UUID.test(id) && UUID.test(second) && /^\d{1,2}$/.test(third) && /^\d$/.test(fourth) && !rest.length && picked !== undefined ? await teamHere(interaction.guildId, id) : undefined;
-  if (!teamId) return void (await interaction.update(only(RESULTS_TEXT.notHere)));
+  const raid = interaction.isStringSelectMenu() && action === "set" && UUID.test(id) && UUID.test(second) && /^\d{1,2}$/.test(third) && /^\d$/.test(fourth) && !rest.length && picked !== undefined ? await raidHere(interaction.guildId, id) : undefined;
+  if (!raid) return void (await interaction.update(only(RESULTS_TEXT.notHere)));
   let said: string | undefined;
   try {
     await setRaidResult(directoryOf(interaction), actor, { raidId: id, raidNightId: second, bossesDown: picked });
+    if (lockoutOver(raid.guild, raid)) said = RESULTS_TEXT.savedEarlier(lockoutDates(raid.weekStart, raid.guild.timezone));
   } catch (err) {
     // Someone who's no longer an officer is told so by the redraw.
     const code = raidRefusal(err);
     if (!code && !(err instanceof AccessDenied)) throw err;
     said = code && RESULTS_TEXT.refusal(code);
   }
-  return update({ teamId, page: Number(third), n: (Number(fourth) + 1) % 10, said });
+  return update({ teamId: raid.teamId, page: Number(third), n: (Number(fourth) + 1) % 10, said });
 }

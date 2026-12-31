@@ -85,7 +85,7 @@ describe("/results", () => {
     const reply = await results();
     expect(payloadText(reply)).toBe(`**Results · this lockout (Jan 5 – 11)**\n${RESULTS_TEXT.none}`);
     expect((reply as { flags: number }).flags & 64).toBe(64);
-    expect(JSON.stringify(reply)).toContain(`https://example.test/schedule?team=${team.id}`);
+    expect(JSON.stringify(reply)).toContain(`https://example.test/schedule?guild=${guild.id}&team=${team.id}`);
   });
 
   it("has a dropdown for each raid that started, saves each pick, and says where an unfinished raid goes", async () => {
@@ -127,6 +127,16 @@ describe("/results", () => {
     expect(menuOf(refused, hyjal)).toBeUndefined();
     expect(menuOf(refused, ony).id).toMatch(/:0:1$/);
     expect(await saved(hyjal)).toEqual([]);
+  });
+
+  it("says so when a message left open over the reset saves to the lockout before", async () => {
+    vi.setSystemTime(WED_NIGHT);
+    const id = menuOf(await results(), hyjal).id;
+    vi.setSystemTime(new Date("2027-01-12T16:00:00Z"));
+    const after = payloadText(await pick(id, "9"));
+    expect(after).toContain(RESULTS_TEXT.savedEarlier("Jan 5 – 11"));
+    expect(after).toContain("this lockout (Jan 12 – 18)");
+    expect(await saved(hyjal)).toEqual([{ bossesDown: 9 }]);
   });
 
   it("leaves out a raid closed before its night, and keeps one closed after", async () => {
