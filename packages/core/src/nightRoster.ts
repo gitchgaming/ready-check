@@ -89,7 +89,7 @@ export async function nightRoster(directory: MemberDirectory, actor: Actor, inpu
   });
   if (!night || night.removedAt) throw new NightNotFound();
   await authorize(directory, actor, "night.view", { teamId: night.teamId });
-  const out = new Set(night.callOuts.map((c) => c.teamMemberId));
+  const out = new Set((night.kind === "MANDATORY" ? night.callOuts : []).map((c) => c.teamMemberId));
   const people = (await countedPlaces(night.teamId, night.guildId)).sort(byName);
   return {
     nightId: id,

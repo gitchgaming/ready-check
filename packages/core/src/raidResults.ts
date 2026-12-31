@@ -2,7 +2,8 @@ import { authorize, type Actor, type MemberDirectory } from "./accessControl.js"
 import type { Tx } from "./audit.js";
 import { audited, NothingToChange } from "./teams.js";
 import { bossTotal } from "./raidInstances.js";
-import { asUuid, lockNights, lockRaid, lockTeamShare, RaidRefused, teamOf, weekStartOf } from "./raidNights.js";
+import { asUuid, lockNights, lockRaid, lockTeamForRaids, RaidRefused, teamOf, weekStartOf } from "./raidNights.js";
+import { lastRun, nextNightInTx, PLACED_INCLUDE, putOnNightInTx } from "./raidPlacing.js";
 import { raidOff } from "./raidState.js";
 import type { Raid, RaidRun } from "./generated/prisma/client.js";
 
@@ -37,9 +38,8 @@ async function lockedRaid(tx: Tx, id: string) {
   const peek = await tx.raid.findUniqueOrThrow({ where: { id }, select: { raidNightId: true } });
   await lockNights(tx, [peek.raidNightId]);
   await lockRaid(tx, id);
-  const raid = await tx.raid.findUniqueOrThrow({ where: { id }, include: { night: true, runs: { include: { night: { select: { startsAt: true } } } } } });
-  // Moved between the look and the locks: its new night isn't locked, so the caller tries again.
-  if (raid.removedAt || raid.raidNightId !== peek.raidNightId) throw new RaidRefused("not_found");
+  const raid = await tx.raid.findUniqueOrThrow({ where: { id }, include: PLACED_INCLUDE });
+  if (raid.removedAt) throw new RaidRefused("not_found");
   return raid;
 }
 
@@ -48,12 +48,18 @@ async function lockedRaid(tx: Tx, id: string) {
  * leave it blank again. The night is where the raid is now or one it ran on
  * earlier, and must have started. Bosses down never go down from one night to
  * the next. Works after the reset too, for corrections.
+ *
+ * While the lockout runs, the result also says where the raid goes: one with
+ * bosses left moves to the next Mandatory night (nextNightInTx), unless it's
+ * closed. Correcting it to all down takes it back off a night that hasn't
+ * started, and so does blanking one that its result had moved. A blank raid
+ * stays on its night.
  */
 export async function setRaidResult(
   directory: MemberDirectory,
   actor: Actor,
   input: { raidId: unknown; raidNightId: unknown; bossesDown: unknown },
-): Promise<{ run: RaidRun | null; before: number | null }> {
+): Promise<{ run: RaidRun | null; before: number | null; movedTo: string | null }> {
   const id = asUuid(input.raidId);
   const nightId = asUuid(input.raidNightId);
   const teamId = await teamOf("raid", id);
@@ -62,7 +68,7 @@ export async function setRaidResult(
   if (down !== null && (!Number.isInteger(down) || (down as number) < 0)) throw new RaidRefused("bad_input");
   const bossesDown = down as number | null;
   return audited(actor, async (tx) => {
-    const team = await lockTeamShare(tx, teamId);
+    const team = await lockTeamForRaids(tx, teamId);
     const raid = await lockedRaid(tx, id);
     const here = raid.raidNightId === nightId;
     const run = raid.runs.find((r) => r.raidNightId === nightId);
@@ -85,7 +91,7 @@ export async function setRaidResult(
       }
     }
     const before = run?.bossesDown ?? null;
-    if (before === bossesDown) throw new NothingToChange({ run: run ?? null, before });
+    if (before === bossesDown) throw new NothingToChange({ run: run ?? null, before, movedTo: null });
     const recordedById = personId(actor);
     // Blank on the night it's still on needs no row; one it has left keeps its row, as it did run there.
     const saved =
@@ -94,9 +100,23 @@ export async function setRaidResult(
         : run
           ? await tx.raidRun.update({ where: { id: run.id }, data: { bossesDown, recordedById } })
           : await tx.raidRun.create({ data: { guildId: team.guildId, teamId, raidId: id, raidNightId: nightId, weekStart: raid.weekStart, bossesDown, bossTotal: total, recordedById } });
+    let movedTo: string | null = null;
+    if (!lockoutOver(team.guild, raid, now)) {
+      const left = bossesDown !== null && bossesDown < total;
+      if (here && left && !raid.closedAt) movedTo = (await nextNightInTx(tx, raid, now)) ?? null;
+      const waiting = !here && (raid.night.startsAt > now || raid.night.cancelledAt !== null || raid.night.removedAt !== null);
+      if (waiting && lastRun(raid.runs)!.raidNightId === nightId && (bossesDown === total || (bossesDown === null && raid.autoMoved))) movedTo = nightId;
+      if (movedTo) await putOnNightInTx(tx, raid, movedTo, here, now);
+    }
     return {
-      result: { run: saved, before },
-      entry: { action: "raid.result", guildId: team.guildId, teamId, targetIds: [id, nightId], change: { before: { bossesDown: before }, after: { bossesDown }, bossTotal: total } },
+      result: { run: bossesDown === null && movedTo === nightId ? null : saved, before, movedTo },
+      entry: {
+        action: "raid.result",
+        guildId: team.guildId,
+        teamId,
+        targetIds: [id, nightId, ...(movedTo && movedTo !== nightId ? [movedTo] : [])],
+        change: { before: { bossesDown: before }, after: { bossesDown }, bossTotal: total, ...(movedTo ? { movedTo } : {}) },
+      },
     };
   });
 }
@@ -106,7 +126,7 @@ async function setClosed(directory: MemberDirectory, actor: Actor, raidId: unkno
   const teamId = await teamOf("raid", id);
   await authorize(directory, actor, "raid.manage", { teamId });
   return audited(actor, async (tx) => {
-    const team = await lockTeamShare(tx, teamId);
+    const team = await lockTeamForRaids(tx, teamId);
     const raid = await lockedRaid(tx, id);
     const now = new Date();
     if (raid.cancelledAt) throw new RaidRefused("raid_cancelled");
@@ -118,6 +138,13 @@ async function setClosed(directory: MemberDirectory, actor: Actor, raidId: unkno
       where: { id },
       data: { closedAt: close ? now : null, closedById: close ? personId(actor) : null, ...(satOut ? { satOutNightId: raid.raidNightId } : {}), version: { increment: 1 } },
     });
+    // An unfinished raid reopened on a night that's over goes on as its result would have sent it.
+    const stopped = resultOf(raid.runs.find((r) => r.raidNightId === raid.raidNightId));
+    const next = !close && (stopped === "NOT_FINISHED" || stopped === "NO_KILLS") ? await nextNightInTx(tx, raid, now) : undefined;
+    if (next) {
+      const moved = await putOnNightInTx(tx, { ...raid, closedAt: null }, next, true, now);
+      return { result: moved, entry: { action: "raid.reopen", guildId: team.guildId, teamId, targetIds: [id, raid.raidNightId, next], change: { movedTo: next } } };
+    }
     return { result: row, entry: { action: close ? "raid.close" : "raid.reopen", guildId: team.guildId, teamId, targetIds: [id, raid.raidNightId] } };
   });
 }
@@ -125,16 +152,3 @@ async function setClosed(directory: MemberDirectory, actor: Actor, raidId: unkno
 /** Closes a raid for its lockout: no more tries. Before its night starts, that night isn't held for it; after, it was. */
 export const closeRaid = (d: MemberDirectory, a: Actor, id: unknown) => setClosed(d, a, id, true);
 export const reopenRaid = (d: MemberDirectory, a: Actor, id: unknown) => setClosed(d, a, id, false);
-
-/** Inside a move: a raid leaving a night that started keeps that night as a run, not filled in if nobody has. */
-export async function keepRunInTx(
-  tx: Tx,
-  raid: Raid & { night: { id: string; startsAt: Date; cancelledAt: Date | null } },
-  now = new Date(),
-): Promise<void> {
-  if (raid.night.startsAt > now || raid.night.cancelledAt || raidOff(raid, raid.night)) return;
-  await tx.raidRun.createMany({
-    data: [{ guildId: raid.guildId, teamId: raid.teamId, raidId: raid.id, raidNightId: raid.raidNightId, weekStart: raid.weekStart, bossTotal: bossTotal(raid.instance) }],
-    skipDuplicates: true,
-  });
-}

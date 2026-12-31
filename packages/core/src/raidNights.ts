@@ -27,7 +27,7 @@ export const RAID_TITLE_MAX = 40;
 /** At most this many raids on one night. */
 export const RAIDS_PER_NIGHT_MAX = 12;
 /** One-off nights can be added at most this far ahead. */
-const ONE_OFF_DAYS_MAX = 120;
+export const ONE_OFF_DAYS_MAX = 120;
 
 const NIL_UUID = "00000000-0000-0000-0000-000000000000";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -47,10 +47,7 @@ export const RAID_REFUSALS = [
   "other_week",
   "same_night",
   "weekly_only_cancel",
-  "night_has_raids",
   "team_removed",
-  // A move or Add raid that would mix a mandatory night with an off-night one.
-  "other_kind",
   // A night moved onto a time another night of the team covers.
   "overlap",
   // Removing a raid that already ran this lockout: it's closed instead.
@@ -59,6 +56,9 @@ export const RAID_REFUSALS = [
   "not_started",
   "raid_cancelled",
   "no_bosses",
+  // A closed raid is reopened before it moves; a cleared one is done.
+  "raid_closed",
+  "raid_cleared",
   // Bosses down only go up from night to night.
   "fewer_than_before",
   "more_than_after",
@@ -158,7 +158,7 @@ export async function lockTeamShare(tx: Tx, teamId: string) {
  * The same, for a change that adds, removes or renames raids: only one of
  * those at a time per team, so two officers never give two raids one number.
  */
-async function lockTeamForRaids(tx: Tx, teamId: string) {
+export async function lockTeamForRaids(tx: Tx, teamId: string) {
   const team = await tx.team.findUnique({ where: { id: teamId }, include: { guild: true } });
   if (!team) throw new RaidRefused("not_found");
   await lockGuildShare(tx, team.guildId);
@@ -189,7 +189,7 @@ export async function teamOf(kind: "teamNight" | "teamRaid" | "raidNight" | "rai
   return row.teamId;
 }
 
-const notStarted = (night: { startsAt: Date }, now: Date) => {
+export const notStarted = (night: { startsAt: Date }, now: Date) => {
   if (night.startsAt <= now) throw new RaidRefused("started");
 };
 
@@ -207,7 +207,7 @@ export async function addWeeklyNight(
   const { hour, minute } = cleanTime(input.hour, input.minute);
   const lengthMinutes = cleanLength(input.lengthMinutes);
   const night = await audited(actor, async (tx) => {
-    const team = await lockTeamShare(tx, teamId);
+    const team = await lockTeamForRaids(tx, teamId);
     const live = await tx.teamNight.findMany({ where: { teamId, removedAt: null } });
     if (live.some((n) => n.weekday === weekday && n.hour === hour && n.minute === minute)) throw new RaidRefused("night_taken");
     if (live.length >= WEEKLY_NIGHTS_MAX) throw new RaidRefused("too_many_nights");
@@ -262,7 +262,7 @@ export async function addWeeklyRaid(
   const { instance, size } = cleanRaid(input.instance, input.size);
   const title = cleanRaidTitle(input.title);
   const raid = await audited(actor, async (tx) => {
-    const team = await lockTeamShare(tx, teamId);
+    const team = await lockTeamForRaids(tx, teamId);
     const weekly = await tx.teamNight.findUniqueOrThrow({ where: { id: teamNightId } });
     if (weekly.removedAt) throw new RaidRefused("not_found");
     if ((await tx.teamRaid.count({ where: { teamNightId, removedAt: null } })) >= RAIDS_PER_NIGHT_MAX) throw new RaidRefused("too_many_raids");
@@ -300,28 +300,61 @@ export async function removeWeeklyRaid(directory: MemberDirectory, actor: Actor,
 export async function addOneOffNight(
   directory: MemberDirectory,
   actor: Actor,
-  input: { teamId: unknown; date: unknown; hour: unknown; minute: unknown },
+  input: NewNight & { teamId: unknown },
 ): Promise<RaidNight> {
   const teamId = asUuid(input.teamId);
   await authorize(directory, actor, "raid.manage", { teamId });
-  if (typeof input.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(input.date) || !DateTime.fromISO(input.date).isValid) throw new RaidRefused("bad_input");
-  const date = input.date;
-  const { hour, minute } = cleanTime(input.hour, input.minute);
+  const wanted = cleanNewNight(input);
   return audited(actor, async (tx) => {
-    const team = await lockTeamShare(tx, teamId);
-    const startsAt = nightStart(team.guild.timezone, date, hour, minute);
-    const now = new Date();
-    notStarted({ startsAt }, now);
-    if (startsAt.getTime() - now.getTime() > ONE_OFF_DAYS_MAX * 86_400_000) throw new RaidRefused("bad_input");
-    if (await tx.raidNight.findFirst({ where: { teamId, startsAt, removedAt: null } })) throw new RaidRefused("night_taken");
-    const row = await tx.raidNight.create({
-      data: { guildId: team.guildId, teamId, date: dateValue(date), startsAt, weekStart: weekStartOf(team.guild, startsAt) },
-    });
-    return { result: row, entry: { action: "raid.night.add", guildId: team.guildId, teamId, targetIds: [row.id], change: { after: { startsAt: startsAt.toISOString() } } } };
+    const team = await lockTeamForRaids(tx, teamId);
+    const row = await makeNightInTx(tx, team, wanted, new Date());
+    return {
+      result: row,
+      entry: { action: "raid.night.add", guildId: team.guildId, teamId, targetIds: [row.id], change: { after: { startsAt: row.startsAt.toISOString(), kind: row.kind, lengthMinutes: row.lengthMinutes } } },
+    };
   }).catch(liveIndexRace);
 }
 
-/** Removes a one-off night that hasn't started and holds no live raid. A night the sync made is cancelled instead. */
+/** A night to add by hand: Mandatory unless said, 3 hours unless said. */
+export interface NewNight {
+  kind?: unknown;
+  date: unknown;
+  hour: unknown;
+  minute: unknown;
+  lengthMinutes?: unknown;
+}
+
+export function cleanNewNight(input: NewNight) {
+  const kind = input.kind === undefined ? "MANDATORY" : input.kind;
+  if (!(KINDS as readonly unknown[]).includes(kind)) throw new RaidRefused("bad_input");
+  return { kind: kind as NightKindName, date: cleanDate(input.date), ...cleanTime(input.hour, input.minute), lengthMinutes: cleanLength(input.lengthMinutes) };
+}
+
+/** Makes a one-off night, refused in the past, too far ahead, or over another night that's on. */
+export async function makeNightInTx(
+  tx: Tx,
+  team: { id: string; guildId: string; guild: GuildClock },
+  { kind, date, hour, minute, lengthMinutes }: ReturnType<typeof cleanNewNight>,
+  now: Date,
+  weekStart?: Date,
+): Promise<RaidNight> {
+  const startsAt = nightStart(team.guild.timezone, date, hour, minute);
+  notStarted({ startsAt }, now);
+  if (startsAt.getTime() - now.getTime() > ONE_OFF_DAYS_MAX * 86_400_000) throw new RaidRefused("bad_input");
+  const week = weekStartOf(team.guild, startsAt);
+  if (weekStart && week.getTime() !== weekStart.getTime()) throw new RaidRefused("other_week");
+  if (await tx.raidNight.findFirst({ where: { teamId: team.id, startsAt, removedAt: null, cancelledAt: null } })) throw new RaidRefused("night_taken");
+  if (await overlapping(tx, team.id, startsAt, lengthMinutes)) throw new RaidRefused("overlap");
+  return tx.raidNight.create({ data: { guildId: team.guildId, teamId: team.id, kind, lengthMinutes, date: dateValue(date), startsAt, weekStart: week } });
+}
+
+/**
+ * Removes a one-off night that hasn't started, with the raids added to it. A
+ * raid that belongs to the lockout (a weekly one, or one that already ran)
+ * stays, waiting for a night: it's live on a removed night, which reads as
+ * No night yet, like one on a cancelled night. A night the sync made is
+ * cancelled instead.
+ */
 export async function removeOneOffNight(directory: MemberDirectory, actor: Actor, raidNightId: unknown): Promise<void> {
   const id = asUuid(raidNightId);
   const teamId = await teamOf("raidNight", id);
@@ -332,15 +365,13 @@ export async function removeOneOffNight(directory: MemberDirectory, actor: Actor
     const night = await tx.raidNight.findUniqueOrThrow({ where: { id } });
     if (night.removedAt) throw new NothingToChange(undefined);
     if (night.teamNightId) throw new RaidRefused("weekly_only_cancel");
-    notStarted(night, new Date());
-    // Removing an off-night raid's night removes its raids with it; a raid night must be emptied first.
-    const live = await tx.raid.findMany({ where: { raidNightId: id, removedAt: null }, select: { id: true } });
-    if (live.length && night.kind !== "OFF_NIGHT") throw new RaidRefused("night_has_raids");
-    if (live.length && (await tx.raidRun.count({ where: { raidId: { in: live.map((r) => r.id) } } })) > 0) throw new RaidRefused("has_result");
-    if (live.length) await tx.raid.updateMany({ where: { id: { in: live.map((r) => r.id) } }, data: { removedAt: new Date(), removedReason: "REMOVED", version: { increment: 1 } } });
-    await tx.raidNight.update({ where: { id }, data: { removedAt: new Date(), removedReason: "REMOVED", version: { increment: 1 } } });
-    if (live.length) await numberLockouts(tx, team, [night.weekStart]);
-    return { result: undefined, entry: { action: "raid.night.remove", guildId: team.guildId, teamId, targetIds: [id, ...live.map((r) => r.id)] } };
+    const now = new Date();
+    notStarted(night, now);
+    const gone = await tx.raid.findMany({ where: { raidNightId: id, removedAt: null, teamRaidId: null, runs: { none: {} } }, select: { id: true } });
+    await tx.raid.updateMany({ where: { id: { in: gone.map((r) => r.id) } }, data: { removedAt: now, removedReason: "REMOVED", version: { increment: 1 } } });
+    await tx.raidNight.update({ where: { id }, data: { removedAt: now, removedReason: "REMOVED", version: { increment: 1 } } });
+    if (gone.length) await numberLockouts(tx, team, [night.weekStart], now);
+    return { result: undefined, entry: { action: "raid.night.remove", guildId: team.guildId, teamId, targetIds: [id, ...gone.map((r) => r.id)] } };
   });
 }
 
@@ -394,55 +425,26 @@ export async function removeOneOffRaid(directory: MemberDirectory, actor: Actor,
 
 // ---------------------------------------------------------------- move, cancel, restore
 
-/** Moves one week's raid to another night of its team in the same lockout week. Only that week changes. */
-export async function moveRaid(directory: MemberDirectory, actor: Actor, input: { raidId: unknown; toNightId: unknown }): Promise<Raid> {
-  const id = asUuid(input.raidId);
-  const toNightId = asUuid(input.toNightId);
-  const teamId = await teamOf("raid", id);
-  await authorize(directory, actor, "raid.manage", { teamId });
-  return audited(actor, async (tx) => {
-    const team = await lockTeamShare(tx, teamId);
-    const peek = await tx.raid.findUniqueOrThrow({ where: { id }, select: { raidNightId: true } });
-    await lockNights(tx, [peek.raidNightId, toNightId]);
-    await lockRaid(tx, id);
-    const raid = await tx.raid.findUniqueOrThrow({ where: { id }, include: { night: true } });
-    const target = await tx.raidNight.findUnique({ where: { id: toNightId } });
-    if (raid.removedAt || !target || target.removedAt || target.teamId !== teamId) throw new RaidRefused("not_found");
-    if (target.id === raid.raidNightId) throw new RaidRefused("same_night");
-    const now = new Date();
-    notStarted(raid.night, now);
-    notStarted(target, now);
-    if (target.cancelledAt) throw new RaidRefused("night_cancelled");
-    // Only mandatory raids move between nights; an off-night raid's night is moved instead.
-    if (raid.night.kind !== "MANDATORY" || target.kind !== "MANDATORY") throw new RaidRefused("other_kind");
-    if (target.weekStart.getTime() !== raid.weekStart.getTime()) throw new RaidRefused("other_week");
-    if ((await tx.raid.count({ where: { raidNightId: target.id, removedAt: null } })) >= RAIDS_PER_NIGHT_MAX) throw new RaidRefused("too_many_raids");
-    const moved = await tx.raid.update({ where: { id }, data: { raidNightId: target.id, version: { increment: 1 } } });
-    return {
-      result: moved,
-      entry: { action: "raid.move", guildId: team.guildId, teamId, targetIds: [id, raid.raidNightId, target.id], change: { before: { raidNightId: raid.raidNightId }, after: { raidNightId: target.id } } },
-    };
-  });
-}
-
 async function setNightCancelled(directory: MemberDirectory, actor: Actor, raidNightId: unknown, cancel: boolean): Promise<RaidNight> {
   const id = asUuid(raidNightId);
   const teamId = await teamOf("raidNight", id);
   await authorize(directory, actor, "raid.manage", { teamId });
   return audited(actor, async (tx) => {
-    const team = await lockTeamShare(tx, teamId);
+    const team = await lockTeamForRaids(tx, teamId);
     await lockNights(tx, [id]);
     const night = await tx.raidNight.findUniqueOrThrow({ where: { id } });
     if (night.removedAt) throw new RaidRefused("not_found");
     notStarted(night, new Date());
     if (Boolean(night.cancelledAt) === cancel) throw new NothingToChange(night);
+    // Another night may have been added in its place since.
+    if (!cancel && (await overlapping(tx, teamId, night.startsAt, night.lengthMinutes, [id]))) throw new RaidRefused("overlap");
     const row = await tx.raidNight.update({ where: { id }, data: { cancelledAt: cancel ? new Date() : null, version: { increment: 1 } } });
     const entry: AuditEntry = { action: cancel ? "raid.night.cancel" : "raid.night.restore", guildId: team.guildId, teamId, targetIds: [id] };
     return { result: row, entry };
-  });
+  }).catch(liveIndexRace);
 }
 
-/** Cancels a night: its raids show as cancelled with it, untouched. */
+/** Cancels a night: its raids stay open and wait for a night (No night yet). Restoring brings back those that weren't moved. */
 export const cancelNight = (d: MemberDirectory, a: Actor, id: unknown) => setNightCancelled(d, a, id, true);
 export const restoreNight = (d: MemberDirectory, a: Actor, id: unknown) => setNightCancelled(d, a, id, false);
 
@@ -451,7 +453,7 @@ async function setRaidCancelled(directory: MemberDirectory, actor: Actor, raidId
   const teamId = await teamOf("raid", id);
   await authorize(directory, actor, "raid.manage", { teamId });
   return audited(actor, async (tx) => {
-    const team = await lockTeamShare(tx, teamId);
+    const team = await lockTeamForRaids(tx, teamId);
     const peek = await tx.raid.findUniqueOrThrow({ where: { id }, select: { raidNightId: true } });
     await lockNights(tx, [peek.raidNightId]);
     await lockRaid(tx, id);
@@ -471,7 +473,7 @@ export const cancelRaid = (d: MemberDirectory, a: Actor, id: unknown) => setRaid
 export const restoreRaid = (d: MemberDirectory, a: Actor, id: unknown) => setRaidCancelled(d, a, id, false);
 
 /** A live-index race (two officers adding the same night at once): the same answer as core's own check. */
-function liveIndexRace(err: unknown): never {
+export function liveIndexRace(err: unknown): never {
   if (typeof err === "object" && err && "code" in err && (err as { code: string }).code === "P2002") throw new RaidRefused("night_taken");
   throw err;
 }
@@ -728,7 +730,9 @@ export async function schedulePostState(teamId: string, now = new Date()): Promi
       signUps: { where: { endedAt: null }, select: { teamMemberId: true } },
     },
   });
-  const outOf = (n: (typeof nights)[number], t: string) => n.callOuts.filter((c) => typeOf.get(c.teamMemberId) === t).length;
+  // A switched night keeps its earlier answers, which only count under their own kind.
+  const outsOf = (n: (typeof nights)[number]) => (n.kind === "MANDATORY" ? n.callOuts : []);
+  const outOf = (n: (typeof nights)[number], t: string) => outsOf(n).filter((c) => typeOf.get(c.teamMemberId) === t).length;
   const shaped: PostNight[] = nights
     .filter((n) => endsAt(n) > now)
     .map((n) => ({
@@ -742,8 +746,8 @@ export async function schedulePostState(teamId: string, now = new Date()): Promi
       raids: n.raids.map((r) => ({ instance: r.instance, size: r.size, title: r.title, number: r.number, cancelled: raidOff(r, n) })),
       raidersOut: outOf(n, "RAIDER"),
       trialsOut: outOf(n, "TRIAL"),
-      signedUp: n.signUps.filter((u) => typeOf.has(u.teamMemberId)).length,
-      outIds: n.callOuts.map((c) => c.teamMemberId).filter((id) => typeOf.has(id)),
+      signedUp: n.kind === "OFF_NIGHT" ? n.signUps.filter((u) => typeOf.has(u.teamMemberId)).length : 0,
+      outIds: outsOf(n).map((c) => c.teamMemberId).filter((id) => typeOf.has(id)),
     }));
   const later = shaped.slice(1);
   return {
@@ -855,11 +859,13 @@ export async function retimeNightsInTx(tx: Tx, guildId: string, oldTz: string, n
   }
   // Two nights of a team at one moment: the moved ones against each other and against the started ones that stay.
   const staying = await tx.raidNight.findMany({
-    where: { guildId, removedAt: null, OR: [{ startsAt: { lte: now } }, { editedAt: { not: null } }] },
+    where: { guildId, removedAt: null, cancelledAt: null, OR: [{ startsAt: { lte: now } }, { editedAt: { not: null } }] },
     select: { teamId: true, startsAt: true },
   });
+  // A cancelled night takes no time.
   const taken = new Set(staying.map((n) => `${n.teamId}|${n.startsAt.getTime()}`));
   for (const m of moves) {
+    if (m.night.cancelledAt) continue;
     const key = `${m.night.teamId}|${m.startsAt.getTime()}`;
     if (taken.has(key)) throw new NightsWontMove("clash", m.night.team.name, m.date);
     taken.add(key);
@@ -955,11 +961,11 @@ function cleanDate(raw: unknown): string {
   return raw;
 }
 
-/** Another live night of the team whose time overlaps [start, start + length), other than `except`. */
+/** Another night of the team, not cancelled, whose time overlaps [start, start + length), other than `except`. */
 async function overlapping(tx: Tx, teamId: string, start: Date, lengthMinutes: number, except: string[] = []): Promise<boolean> {
   const end = new Date(start.getTime() + lengthMinutes * 60_000);
   const near = await tx.raidNight.findMany({
-    where: { teamId, removedAt: null, id: { notIn: except.length ? except : [NIL_UUID] }, startsAt: { lt: end, gt: new Date(start.getTime() - 720 * 60_000) } },
+    where: { teamId, removedAt: null, cancelledAt: null, id: { notIn: except.length ? except : [NIL_UUID] }, startsAt: { lt: end, gt: new Date(start.getTime() - 720 * 60_000) } },
     select: { startsAt: true, lengthMinutes: true },
   });
   return near.some((n) => endsAt(n) > start);
@@ -979,7 +985,7 @@ export async function updateWeeklyNight(
   const teamId = await teamOf("teamNight", id);
   await authorize(directory, actor, "raid.manage", { teamId });
   return audited(actor, async (tx) => {
-    const team = await lockTeamShare(tx, teamId);
+    const team = await lockTeamForRaids(tx, teamId);
     await tx.$queryRaw`SELECT "id" FROM "TeamNight" WHERE "id" = ${id}::uuid FOR UPDATE`;
     const weekly = await tx.teamNight.findUniqueOrThrow({ where: { id } });
     if (weekly.removedAt) throw new RaidRefused("not_found");
@@ -994,7 +1000,7 @@ export async function updateWeeklyNight(
     for (const m of moves) {
       if (m.startsAt <= now) throw new RaidRefused("started");
       if (weekStartOf(team.guild, m.startsAt).getTime() !== m.night.weekStart.getTime()) throw new RaidRefused("other_week");
-      if (await overlapping(tx, teamId, m.startsAt, lengthMinutes, coming.map((c) => c.id))) throw new RaidRefused("overlap");
+      if (!m.night.cancelledAt && await overlapping(tx, teamId, m.startsAt, lengthMinutes, coming.map((c) => c.id))) throw new RaidRefused("overlap");
     }
     for (const m of moves) await tx.raidNight.update({ where: { id: m.night.id }, data: { startsAt: new Date(m.night.startsAt.getTime() + 366 * 86_400_000) } });
     for (const m of moves) await tx.raidNight.update({ where: { id: m.night.id }, data: { startsAt: m.startsAt, lengthMinutes, version: { increment: 1 } } });
@@ -1013,10 +1019,9 @@ export async function updateWeeklyNight(
 }
 
 /**
- * The Schedule page's Add raid: a raid of either kind at a date and time.
- * It joins the team's live night of that kind at that moment, or makes the
- * night (with its length). A mandatory one counts for attendance; an
- * off-night one is opt-in. The other kind at that moment is refused.
+ * The Schedule page's Add raid, at a date and time. It joins the team's
+ * night then, Mandatory or Optional, or makes one of the kind asked for
+ * (with its length). A cancelled night then is left alone.
  */
 export async function addRaid(
   directory: MemberDirectory,
@@ -1038,12 +1043,10 @@ export async function addRaid(
     const now = new Date();
     notStarted({ startsAt }, now);
     if (startsAt.getTime() - now.getTime() > ONE_OFF_DAYS_MAX * 86_400_000) throw new RaidRefused("bad_input");
-    let night = await tx.raidNight.findFirst({ where: { teamId, startsAt, removedAt: null } });
+    let night = await tx.raidNight.findFirst({ where: { teamId, startsAt, removedAt: null, cancelledAt: null } });
     const newNight = !night;
     if (night) {
       await lockNights(tx, [night.id]);
-      if (night.kind !== kind) throw new RaidRefused("other_kind");
-      if (night.cancelledAt) throw new RaidRefused("night_cancelled");
       if ((await tx.raid.count({ where: { raidNightId: night.id, removedAt: null } })) >= RAIDS_PER_NIGHT_MAX) throw new RaidRefused("too_many_raids");
     } else {
       if (await overlapping(tx, teamId, startsAt, lengthMinutes)) throw new RaidRefused("overlap");
@@ -1060,7 +1063,7 @@ export async function addRaid(
         guildId: team.guildId,
         teamId,
         targetIds: [raid.id, night.id],
-        change: { after: { instance, size, kind, newNight, titled: title !== null, ...(newNight ? { startsAt: startsAt.toISOString(), lengthMinutes } : {}) } },
+        change: { after: { instance, size, kind: night.kind, newNight, titled: title !== null, ...(newNight ? { startsAt: startsAt.toISOString(), lengthMinutes } : {}) } },
       },
     };
   }).catch(liveIndexRace);
@@ -1095,11 +1098,15 @@ export async function moveNight(
     const sameTime = startsAt.getTime() === night.startsAt.getTime();
     if (sameTime && lengthMinutes === night.lengthMinutes) throw new NothingToChange(night);
     notStarted({ startsAt }, now);
-    // A raid night stays in its lockout week; an off-night raid may move to any coming day (its raids follow it to that week).
+    // A night stays in its lockout; only a one-off Optional night may move to another week, its raids
+    // with it, and not while it holds a raid that belongs to this lockout (a weekly one, or one that ran).
     const weekStart = weekStartOf(team.guild, startsAt);
-    if (night.kind === "MANDATORY" && weekStart.getTime() !== night.weekStart.getTime()) throw new RaidRefused("other_week");
+    if (weekStart.getTime() !== night.weekStart.getTime()) {
+      const held = await tx.raid.count({ where: { raidNightId: id, OR: [{ teamRaidId: { not: null } }, { runs: { some: {} } }] } });
+      if (night.kind === "MANDATORY" || night.teamNightId || held > 0) throw new RaidRefused("other_week");
+    }
     if (startsAt.getTime() - now.getTime() > ONE_OFF_DAYS_MAX * 86_400_000) throw new RaidRefused("bad_input");
-    if (await overlapping(tx, teamId, startsAt, lengthMinutes, [id])) throw new RaidRefused("overlap");
+    if (!night.cancelledAt && (await overlapping(tx, teamId, startsAt, lengthMinutes, [id]))) throw new RaidRefused("overlap");
     // The raids' weekStart follows the night's through their foreign key (ON UPDATE CASCADE).
     const moved = await tx.raidNight.update({
       where: { id },
@@ -1139,54 +1146,24 @@ export async function moveNight(
 }
 
 /**
- * Moves one week's mandatory raid to a day of its lockout week: it joins
- * that day's mandatory night, or a night is made that day at the raid's
- * current time and length, in the same transaction. Only that week
- * changes; Undo is the move back (moveRaid to the night it left).
+ * Makes a dated night Mandatory or Optional, until it starts (after that it
+ * would rewrite attendance). Its raids stay. Call-outs and sign-ups are kept
+ * under their own kind, so switching back brings the earlier answers back.
  */
-export async function moveRaidToDay(directory: MemberDirectory, actor: Actor, input: { raidId: unknown; date: unknown }): Promise<Raid> {
-  const id = asUuid(input.raidId);
-  const teamId = await teamOf("raid", id);
+export async function setNightKind(directory: MemberDirectory, actor: Actor, input: { raidNightId: unknown; kind: unknown }): Promise<RaidNight> {
+  const id = asUuid(input.raidNightId);
+  const teamId = await teamOf("raidNight", id);
   await authorize(directory, actor, "raid.manage", { teamId });
-  const date = cleanDate(input.date);
-  const guild = await prisma.guild.findFirstOrThrow({ where: { teams: { some: { id: teamId } } }, select: { timezone: true } });
-  const dayStart = nightStart(guild.timezone, date, 0, 0);
-  const dayEnd = nightStart(guild.timezone, DateTime.fromISO(date).plus({ days: 1 }).toISODate()!, 0, 0);
-  // That day's night, by when it starts (a weekly night moved there keeps its own date).
-  const existing = await prisma.raidNight.findFirst({ where: { teamId, removedAt: null, startsAt: { gte: dayStart, lt: dayEnd } }, orderBy: { startsAt: "asc" } });
-  if (existing) {
-    if (existing.kind !== "MANDATORY") throw new RaidRefused("other_kind");
-    return moveRaid(directory, actor, { raidId: id, toNightId: existing.id });
-  }
+  if (!(KINDS as readonly unknown[]).includes(input.kind)) throw new RaidRefused("bad_input");
+  const kind = input.kind as NightKindName;
   return audited(actor, async (tx) => {
-    const team = await lockTeamShare(tx, teamId);
-    const peek = await tx.raid.findUniqueOrThrow({ where: { id }, select: { raidNightId: true } });
-    await lockNights(tx, [peek.raidNightId]);
-    await lockRaid(tx, id);
-    const raid = await tx.raid.findUniqueOrThrow({ where: { id }, include: { night: true } });
-    if (raid.removedAt) throw new RaidRefused("not_found");
-    if (raid.night.kind !== "MANDATORY") throw new RaidRefused("other_kind");
-    const now = new Date();
-    notStarted(raid.night, now);
-    const was = DateTime.fromJSDate(raid.night.startsAt).setZone(team.guild.timezone);
-    const startsAt = nightStart(team.guild.timezone, date, was.hour, was.minute);
-    notStarted({ startsAt }, now);
-    if (weekStartOf(team.guild, startsAt).getTime() !== raid.weekStart.getTime()) throw new RaidRefused("other_week");
-    // A night made that day since the look above (or one moved there) wins the unique key: the caller tries again.
-    if (await overlapping(tx, teamId, startsAt, raid.night.lengthMinutes)) throw new RaidRefused("overlap");
-    const made = await tx.raidNight.create({
-      data: { guildId: team.guildId, teamId, kind: "MANDATORY", lengthMinutes: raid.night.lengthMinutes, date: dateValue(date), startsAt, weekStart: raid.weekStart },
-    });
-    const moved = await tx.raid.update({ where: { id }, data: { raidNightId: made.id, version: { increment: 1 } } });
-    return {
-      result: moved,
-      entry: {
-        action: "raid.move",
-        guildId: team.guildId,
-        teamId,
-        targetIds: [id, raid.raidNightId, made.id],
-        change: { before: { raidNightId: raid.raidNightId }, after: { raidNightId: made.id, newNight: true, startsAt: startsAt.toISOString() } },
-      },
-    };
-  }).catch(liveIndexRace);
+    const team = await lockTeamForRaids(tx, teamId);
+    await lockNights(tx, [id]);
+    const night = await tx.raidNight.findUniqueOrThrow({ where: { id } });
+    if (night.removedAt) throw new RaidRefused("not_found");
+    notStarted(night, new Date());
+    if (night.kind === kind) throw new NothingToChange(night);
+    const row = await tx.raidNight.update({ where: { id }, data: { kind, version: { increment: 1 } } });
+    return { result: row, entry: { action: "raid.night.kind", guildId: team.guildId, teamId, targetIds: [id], change: { before: { kind: night.kind }, after: { kind } } } };
+  });
 }

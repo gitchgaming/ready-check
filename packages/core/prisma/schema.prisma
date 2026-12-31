@@ -707,8 +707,9 @@ model RaidNight {
   date          DateTime           @db.Date
   startsAt      DateTime
   // MANDATORY nights count for attendance (everyone is in unless they call
-  // out); OFF_NIGHT ones are opt-in (sign-ups) and never count. A weekly
-  // night's dated nights are always MANDATORY (rule raid_night_kind).
+  // out); OFF_NIGHT ones (Optional) are opt-in (sign-ups) and never count. The
+  // sync makes weekly nights' dates MANDATORY; an officer can switch any
+  // date until it starts, and each kind's answers are kept for switching back.
   kind          NightKind          @default(MANDATORY)
   // Copied from the weekly night, or set by hand (rule raid_night_length).
   lengthMinutes Int                @default(180)
@@ -736,7 +737,7 @@ model RaidNight {
   nightMarks NightMark[]
 
   @@unique([teamNightId, date])
-  @@unique([teamId, startsAt], map: "raid_night_live_key", where: raw("\"removedAt\" IS NULL"))
+  @@unique([teamId, startsAt], map: "raid_night_live_key", where: raw("(\"removedAt\" IS NULL AND \"cancelledAt\" IS NULL)"))
   @@unique([id, teamId])
   @@unique([id, weekStart])
   @@index([teamId, startsAt])
@@ -771,6 +772,8 @@ model Raid {
   // The night it was closed for from before the start, kept when it's reopened
   // after that start, so reopening never makes a skipped night count.
   satOutNightId String?            @db.Uuid
+  // Its result moved it here, not an officer: blanking that result takes it back.
+  autoMoved     Boolean            @default(false)
   removedAt     DateTime?
   removedReason RaidRemovedReason?
   version       Int                @default(1)

@@ -518,19 +518,17 @@ Vite 8 with Tailwind 4, in the bot's own process.
 - **Raid nights and off-night raids** (`raid-kinds-build-notes.md`). A
   `RaidNight` is `MANDATORY` (counts for attendance; everyone is in unless
   they call out) or `OFF_NIGHT` (opt-in `SignUp`s, no spot limit, never
-  counted); one with a weekly night is always mandatory (rule
-  `raid_night_kind`). Call-outs are refused on off-nights and sign-ups on
+  counted); weekly dates start mandatory and an officer can switch
+  one. Call-outs are refused on off-nights and sign-ups on
   raid nights. Nights have a `lengthMinutes` (30 to 720 in 15-minute steps,
   default 180; the site offers 1 to 6 hours), copied by the sync and kept
   on a night edited by hand; a night past midnight belongs to its start's
-  day and week. `addRaid` joins that moment's night of the same kind or
+  day and week. `addRaid` joins that moment's night, whichever kind, or
   makes one. `moveNight` (Change day or time) moves a whole night: a raid
   night within its lockout week, no messages, `movedFrom` shown as "Moved
   from"; an off-night raid to any coming day, its sign-ups DMed
   (`raid.night.move` notice). It sets `editedAt`, so the sync and a
-  timezone change leave it alone; a weekly night keeps its `date`. Single
-  raids don't move on the site in the first release (`moveRaid` and
-  `moveRaidToDay` stay in core, unexposed). The post keeps a night in Next
+  timezone change leave it alone; a weekly night keeps its `date`. The post keeps a night in Next
   Up until it ends.
 - **Raid results and lockouts** (lockout planning). `Raid.raidNightId` is only where
   a raid is now; each night it ran is a `RaidRun` (`raidResults.ts`,
@@ -546,6 +544,19 @@ Vite 8 with Tailwind 4, in the bot's own process.
   plan until its first night starts, then fixed; every change that adds,
   removes or renames raids takes `lockTeamForRaids` and calls
   `numberLockouts`. Removing a weekly night or raid leaves any raid that ran.
+  **Moving** (`raidMoves.ts`, `raidPlacing.ts`): an officer moves a raid to
+  any night of its lockout that hasn't started, from a started, cancelled or
+  removed one too, and between Mandatory and Optional; back to the last night
+  it ran on undoes a move. A result with bosses left sends it to the next
+  Mandatory night (never an Optional, cancelled or full one); a blank one stays
+  (owner, 2026-12-31), all down takes it back off a night that hasn't started,
+  and blanking takes back only a raid its result moved (`autoMoved`). A live
+  raid on a cancelled or removed night has No night yet. `setNightKind`
+  switches a date until it starts; call-outs and sign-ups stay stored under
+  their own kind, so every reader counts only the night's own kind's. A
+  cancelled night takes no time (`raid_night_live_key`, the overlap check), and
+  Restore checks for a clash. Everything that changes a team's nights or raids
+  takes `lockTeamForRaids`.
 - **Raid sizes' colours** (owner decision): 40 gold `#a16207`, 20 cyan
   `#0e7490`, 10 slate `#475569`, white text, the size always written on
   the tile (`sizeTile` in `client/src/schedule/parts.tsx`, used by every

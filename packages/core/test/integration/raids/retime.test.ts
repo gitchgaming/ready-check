@@ -59,7 +59,7 @@ describe("changing the guild's timezone", () => {
     // 2:30 doesn't, so it moves forward to 3:30, onto the other night.
     vi.setSystemTime(new Date("2027-03-08T15:00:00Z"));
     await prisma.guild.update({ where: { id: guild.id }, data: { timezone: "America/Phoenix" } });
-    await addOneOffNight(directory, as(leader), { teamId: team.id, date: "2027-03-14", hour: 2, minute: 30 });
+    await addOneOffNight(directory, as(leader), { teamId: team.id, date: "2027-03-14", hour: 2, minute: 30, lengthMinutes: 60 });
     await addOneOffNight(directory, as(leader), { teamId: team.id, date: "2027-03-14", hour: 3, minute: 30 });
     const before = (await nights()).map((n) => n.startsAt.toISOString());
     const err = await updateGuildBasics(directory, as(leader), { guildId: guild.id, timezone: "America/Chicago" }).catch((e: unknown) => e);

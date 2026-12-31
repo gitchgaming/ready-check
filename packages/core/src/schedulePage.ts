@@ -105,7 +105,10 @@ export const NIGHT_INCLUDE = {
 } as const;
 
 export function pageNight(n: NightRow, counted: Set<string>, placeId: string | null, now: Date): PageNight {
-  const out = n.callOuts.filter((c) => counted.has(c.teamMemberId)).length;
+  // A switched night keeps its earlier answers, which only count under their own kind.
+  const outs = n.kind === "MANDATORY" ? n.callOuts : [];
+  const ups = n.kind === "OFF_NIGHT" ? n.signUps : [];
+  const out = outs.filter((c) => counted.has(c.teamMemberId)).length;
   return {
     id: n.id,
     kind: n.kind,
@@ -117,8 +120,8 @@ export function pageNight(n: NightRow, counted: Set<string>, placeId: string | n
     cancelled: n.cancelledAt !== null,
     started: n.startsAt <= now,
     raids: shapeRaids(n.raids, n),
-    counts: { in: n.kind === "MANDATORY" ? counted.size - out : 0, out: n.kind === "MANDATORY" ? out : 0, signedUp: n.signUps.filter((u) => counted.has(u.teamMemberId)).length },
-    mine: placeId ? { out: n.callOuts.some((c) => c.teamMemberId === placeId), signedUp: n.signUps.some((u) => u.teamMemberId === placeId) } : null,
+    counts: { in: n.kind === "MANDATORY" ? counted.size - out : 0, out, signedUp: ups.filter((u) => counted.has(u.teamMemberId)).length },
+    mine: placeId ? { out: outs.some((c) => c.teamMemberId === placeId), signedUp: ups.some((u) => u.teamMemberId === placeId) } : null,
   };
 }
 
@@ -241,7 +244,7 @@ export async function nightPage(directory: MemberDirectory, actor: Actor, input:
   const found = await prisma.raidNight.findUnique({ where: { id }, select: { teamId: true } });
   if (!found) throw new NightNotFound();
   await authorize(directory, actor, "night.view", { teamId: found.teamId });
-  const night = await prisma.raidNight.findUniqueOrThrow({
+  const stored = await prisma.raidNight.findUniqueOrThrow({
     where: { id },
     include: {
       team: { include: { guild: true } },
@@ -250,6 +253,8 @@ export async function nightPage(directory: MemberDirectory, actor: Actor, input:
       signUps: { where: { endedAt: null }, select: { teamMemberId: true, createdAt: true } },
     },
   });
+  // A switched night keeps its earlier answers, which only count under their own kind.
+  const night = { ...stored, callOuts: stored.kind === "MANDATORY" ? stored.callOuts : [], signUps: stored.kind === "OFF_NIGHT" ? stored.signUps : [] };
   if (night.removedAt || night.team.removedAt) throw new NightNotFound();
   const person = actingPerson(actor);
   // Call-outs the viewer made for someone else (the audit row names them as actor).

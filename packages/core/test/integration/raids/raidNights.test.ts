@@ -16,7 +16,6 @@ import {
   addWeeklyRaid,
   cancelNight,
   cancelRaid,
-  moveRaid,
   raidRefusal,
   removeOneOffNight,
   removeOneOffRaid,
@@ -28,6 +27,7 @@ import {
   weekStartOf,
   WEEKS_AHEAD,
 } from "@ready-check/core/raidNights.js";
+import { moveRaid } from "@ready-check/core/raidMoves.js";
 import type { Guild, Person, Team } from "@ready-check/core/generated/prisma/client.js";
 import { makeForeverTeam, makeGuild, makeGuildMember, makeGuildRole, makePerson, resetForever } from "../../../../../test/forever.js";
 import { FakeDirectory } from "../access/directory.js";
@@ -192,7 +192,7 @@ describe("moving a raid for one week", () => {
     expect(await prisma.raid.count({ where: { teamRaidId: forty.id, weekStart: week2.weekStart } })).toBe(1);
   });
 
-  it("refuses another lockout week, another team's night, a cancelled night, a started night and the same night", async () => {
+  it("refuses another lockout week, another team's night, a cancelled night and the same night", async () => {
     await mondayAndWednesday();
     const s = await teamSchedule(directory, as(officer), team.id);
     const the40 = on(s.weeks[1]!, 1).raids[0]!;
@@ -205,7 +205,7 @@ describe("moving a raid for one week", () => {
     expect(await refused(moveRaid(directory, as(officer), { raidId: the40.id, toNightId: elsewhere.id }))).toBe("not_found");
     vi.setSystemTime(new Date("2027-01-05T02:00:00Z"));
     const tonight = s.weeks[0]!.nights[0]!.raids[0]!;
-    expect(await refused(moveRaid(directory, as(officer), { raidId: tonight.id, toNightId: on(s.weeks[1]!, 3).id }))).toBe("started");
+    expect(await refused(moveRaid(directory, as(officer), { raidId: tonight.id, toNightId: on(s.weeks[1]!, 3).id }))).toBe("other_week");
   });
 
   it("with no night that day, an officer adds a one-off night first", async () => {
@@ -263,13 +263,12 @@ describe("cancelling, restoring and one-offs", () => {
     expect((await prisma.raid.findUniqueOrThrow({ where: { id: extra.id } })).removedReason).toBe("REMOVED");
   });
 
-  it("a one-off night can be removed while it holds no raid; a weekly one only cancelled", async () => {
+  it("a one-off night is removed with the raids added to it; a weekly one only cancelled", async () => {
     await mondayAndWednesday();
     const night = await addOneOffNight(directory, as(officer), { teamId: team.id, date: "2027-01-08", hour: 20, minute: 0 });
     const raid = await addOneOffRaid(directory, as(officer), { raidNightId: night.id, instance: "ONY", size: 40 });
-    expect(await refused(removeOneOffNight(directory, as(officer), night.id))).toBe("night_has_raids");
-    await removeOneOffRaid(directory, as(officer), raid.id);
     await removeOneOffNight(directory, as(officer), night.id);
+    expect((await prisma.raid.findUniqueOrThrow({ where: { id: raid.id } })).removedReason).toBe("REMOVED");
     const s = await teamSchedule(directory, as(officer), team.id);
     expect(await refused(removeOneOffNight(directory, as(officer), on(s.weeks[1]!, 3).id))).toBe("weekly_only_cancel");
     // A night with no raids shows as such (the doors draw "No raids planned").

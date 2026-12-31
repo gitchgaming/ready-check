@@ -1,7 +1,6 @@
 // The raid rework: raid nights (mandatory, counted for attendance) and
-// off-night raids (opt-in sign-ups, never counted), each night's length,
-// moving a night by hand and moving a mandatory raid to another day of its
-// lockout week.
+// off-night raids (opt-in sign-ups, never counted), each night's length and
+// moving a night by hand.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@ready-check/core/db.js";
 import type { Actor } from "@ready-check/core/accessControl.js";
@@ -10,8 +9,6 @@ import {
   addWeeklyNight,
   addWeeklyRaid,
   moveNight,
-  moveRaid,
-  moveRaidToDay,
   raidRefusal,
   schedulePostState,
   syncTeam,
@@ -79,21 +76,21 @@ describe("kinds and length", () => {
     expect(await refused(addRaid(directory, as(officer), { teamId: team.id, ...offNight, lengthMinutes: 720 }))).toBe("passed");
   });
 
-  it("never lets a weekly night be off-night (rule raid_night_kind) or a length break its rule", async () => {
+  it("never lets a length break its rule", async () => {
     const night = await firstWednesday();
-    await expect(prisma.raidNight.update({ where: { id: night.id }, data: { kind: "OFF_NIGHT" } })).rejects.toThrow();
     await expect(prisma.raidNight.update({ where: { id: night.id }, data: { lengthMinutes: 20 } })).rejects.toThrow();
   });
 });
 
 describe("Add raid", () => {
-  it("makes an off-night raid's night, then adds to it, and refuses the other kind at that moment", async () => {
+  it("makes an off-night raid's night, then adds to it, whichever kind is asked for", async () => {
     const first = await addRaid(directory, as(officer), { teamId: team.id, ...offNight, lengthMinutes: 120 });
     expect(first.newNight).toBe(true);
     expect([first.night.kind, first.night.lengthMinutes, first.night.teamNightId]).toEqual(["OFF_NIGHT", 120, null]);
     const second = await addRaid(directory, as(officer), { teamId: team.id, ...offNight, instance: "HYJAL" });
     expect([second.newNight, second.night.id]).toEqual([false, first.night.id]);
-    expect(await refused(addRaid(directory, as(officer), { teamId: team.id, ...offNight, kind: "MANDATORY" }))).toBe("other_kind");
+    const third = await addRaid(directory, as(officer), { teamId: team.id, ...offNight, kind: "MANDATORY" });
+    expect([third.newNight, third.night.id, third.night.kind]).toEqual([false, first.night.id, "OFF_NIGHT"]);
     const log = await prisma.auditLog.findFirstOrThrow({ where: { action: "raid.add" }, orderBy: { at: "asc" } });
     expect(log.change).toMatchObject({ after: { kind: "OFF_NIGHT", newNight: true, lengthMinutes: 120 } });
   });
@@ -204,30 +201,6 @@ describe("moving a night", () => {
     const after = await prisma.raidNight.findMany({ where: { teamNightId: wednesday.id }, orderBy: { startsAt: "asc" } });
     expect(after[0]!.lengthMinutes).toBe(240);
     expect(after.slice(1).every((n) => n.lengthMinutes === 150 && n.startsAt.getTime() === nights[after.indexOf(n)]!.startsAt.getTime() + 3_600_000)).toBe(true);
-  });
-});
-
-describe("moving a raid to a day", () => {
-  it("makes a raid night that day at the raid's time and length, and Undo moves it back", async () => {
-    const night = await firstWednesday();
-    const raid = night.raids[0]!;
-    const moved = await moveRaidToDay(directory, as(officer), { raidId: raid.id, date: "2027-01-09" });
-    const made = await prisma.raidNight.findUniqueOrThrow({ where: { id: moved.raidNightId } });
-    expect([made.kind, made.lengthMinutes, made.startsAt.toISOString(), made.teamNightId]).toEqual(["MANDATORY", 240, "2027-01-10T01:00:00.000Z", null]);
-    await moveRaid(directory, as(officer), { raidId: raid.id, toNightId: night.id });
-    expect((await prisma.raid.findUniqueOrThrow({ where: { id: raid.id } })).raidNightId).toBe(night.id);
-  });
-
-  it("joins that day's raid night, and refuses an off-night one, another week and an off-night raid", async () => {
-    const night = await firstWednesday();
-    const raid = night.raids[0]!;
-    const thursday = await addRaid(directory, as(officer), { teamId: team.id, ...offNight, kind: "MANDATORY" });
-    expect((await moveRaidToDay(directory, as(officer), { raidId: raid.id, date: "2027-01-07" })).raidNightId).toBe(thursday.night.id);
-    const friday = await addRaid(directory, as(officer), { teamId: team.id, ...offNight, date: "2027-01-08" });
-    expect(await refused(moveRaidToDay(directory, as(officer), { raidId: raid.id, date: "2027-01-08" }))).toBe("other_kind");
-    expect(await refused(moveRaidToDay(directory, as(officer), { raidId: raid.id, date: "2027-01-13" }))).toBe("other_week");
-    expect(await refused(moveRaidToDay(directory, as(officer), { raidId: friday.raid.id, date: "2027-01-09" }))).toBe("other_kind");
-    expect(await refused(moveRaid(directory, as(officer), { raidId: friday.raid.id, toNightId: night.id }))).toBe("other_kind");
   });
 });
 

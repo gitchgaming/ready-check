@@ -10,7 +10,6 @@ import {
   addWeeklyNight,
   addWeeklyRaid,
   cancelRaid,
-  moveRaid,
   raidRefusal,
   removeOneOffRaid,
   removeWeeklyNight,
@@ -19,7 +18,9 @@ import {
   syncTeam,
   weeklyNights,
 } from "@ready-check/core/raidNights.js";
-import { closeRaid, isClosed, keepRunInTx, reopenRaid, resultOf, setRaidResult } from "@ready-check/core/raidResults.js";
+import { closeRaid, isClosed, reopenRaid, resultOf, setRaidResult } from "@ready-check/core/raidResults.js";
+import { moveRaid } from "@ready-check/core/raidMoves.js";
+import { keepRunInTx } from "@ready-check/core/raidPlacing.js";
 import { setAttendance } from "@ready-check/core/callOuts.js";
 import { attendanceCard, setNightMark } from "@ready-check/core/nightMarks.js";
 import type { Guild, Person, Raid, RaidNight, Team, TeamMember, TeamNight } from "@ready-check/core/generated/prisma/client.js";
@@ -99,7 +100,7 @@ describe("results", () => {
     expect(await prisma.raidRun.count()).toBe(0);
     const audit = await prisma.auditLog.findMany({ where: { action: "raid.result" }, orderBy: { at: "asc" } });
     expect(audit).toHaveLength(4);
-    expect(audit[0]!.targetIds).toEqual([raid!.id, raid!.raidNightId]);
+    expect(audit[0]!.targetIds.slice(0, 2)).toEqual([raid!.id, raid!.raidNightId]);
   });
 
   it("only officers, and only on a night of the raid's own", async () => {

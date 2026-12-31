@@ -776,8 +776,6 @@ export const text = {
           return "That was removed meanwhile.";
         case "team_removed":
           return "That team was removed.";
-        case "other_kind":
-          return "Raid nights and off-night raids don't mix. Move an off-night raid by changing its night's day or time.";
         case "overlap":
           return "That would overlap another night of this team.";
         case "started":
@@ -1069,8 +1067,6 @@ export const text = {
     },
     refusal: (code: string): string => {
       switch (code) {
-        case "other_kind":
-          return "Raid nights and off-night raids don't mix. Move an off-night raid by changing its night's day or time.";
         case "overlap":
           return "There's already a raid night then. Pick another day or time.";
         case "started":
@@ -1087,14 +1083,16 @@ export const text = {
           return "That raid is already on that night.";
         case "weekly_only_cancel":
           return "That one comes from the weekly schedule, so cancel it for the week instead.";
-        case "night_has_raids":
-          return "That night still holds raids. Move or cancel them first.";
         case "has_result":
           return "That raid already ran this lockout, so it stays. Close it instead.";
         case "not_started":
           return "That night hasn't started yet, so there's no result.";
         case "raid_cancelled":
           return "That raid is cancelled. Restore it first.";
+        case "raid_closed":
+          return "That raid is closed. Reopen it first.";
+        case "raid_cleared":
+          return "That raid is cleared, so there's nothing left to move.";
         case "no_bosses":
           return "That raid has no boss count, so it can't have a result.";
         case "fewer_than_before":
