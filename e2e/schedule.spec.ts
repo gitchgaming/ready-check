@@ -186,7 +186,9 @@ test("a lockout under way: results move raids on, and a cancelled night's raids 
   await pick("Onyxia's Lair (40)", "1");
   await pick("Hyjal Summit 1 (20)", "13");
   await expect(results.getByText("Cleared")).toHaveCount(2);
-  await pick("Hyjal Summit 2 (20)", "12");
+  // Picks made while one saves: only the last counts, whatever order the answers come in.
+  for (const bosses of ["1", "5", "9", "12"]) await pick("Hyjal Summit 2 (20)", bosses);
+  await expect(results.getByRole("combobox", { name: "Bosses down in Hyjal Summit 2 (20)" })).toHaveValue("12");
   await expect(results.getByText(/^Not finished · to /)).toBeVisible();
   await shots(page, "results");
   await page.getByRole("link", { name: "← Back to schedule" }).click();

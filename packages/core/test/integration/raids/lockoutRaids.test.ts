@@ -171,4 +171,10 @@ describe("Edit night's kind", () => {
     const actions = (await prisma.auditLog.findMany({ where: { targetIds: { has: wed.id } }, orderBy: { at: "asc" } })).map((r) => r.action);
     expect(actions.slice(-2)).toEqual(["raid.night.kind", "raid.night.move"]);
   });
+
+  it("changes on a weekly night that overlaps another", async () => {
+    await addWeeklyNight(directory, officer, { teamId: team.id, weekday: 3, hour: 21, minute: 0 });
+    await moveNight(directory, officer, { raidNightId: wed.id, kind: "OFF_NIGHT" });
+    expect(await prisma.raidNight.findUniqueOrThrow({ where: { id: wed.id } })).toMatchObject({ kind: "OFF_NIGHT" });
+  });
 });

@@ -527,6 +527,32 @@ export function RaidList({ data, settle, controls }: { data: NightData; settle: 
 }
 
 /**
+ * Bosses down as picked, saved one at a time per raid: picks made while one
+ * saves wait, and only the latest is sent (arrow keys go through every number).
+ * The pick shows until the page has its answer.
+ */
+function useResultPicks(nightId: string, settle: Settle) {
+  const [picked, setPicked] = useState<ReadonlyMap<string, number | null>>(new Map());
+  const wanted = useRef(new Map<string, number | null>());
+  const saving = useRef(new Set<string>());
+  const pick = async (raidId: string, down: number | null) => {
+    wanted.current.set(raidId, down);
+    setPicked((p) => new Map(p).set(raidId, down));
+    if (saving.current.has(raidId)) return;
+    saving.current.add(raidId);
+    while (wanted.current.has(raidId)) {
+      const next = wanted.current.get(raidId)!;
+      wanted.current.delete(raidId);
+      const sent = await resultCall(raidId, nightId, next);
+      if (!wanted.current.has(raidId)) await settle(sent, S.done.saved);
+    }
+    saving.current.delete(raidId);
+    setPicked((p) => new Map([...p].filter(([id]) => id !== raidId)));
+  };
+  return { picked, pick: (raidId: string, down: number | null) => void pick(raidId, down) };
+}
+
+/**
  * Once the night has started: how each raid went. Officers pick the bosses
  * down, and each pick saves; everyone on the team sees the result.
  */
@@ -535,6 +561,7 @@ export function Results({ data, settle, controls }: { data: NightData; settle: S
   const zone = data.timezone;
   const R = S.result;
   const manage = data.can.manage;
+  const { picked, pick: save } = useResultPicks(n.id, settle);
   return (
     <section aria-labelledby="results-title" className="flex flex-col gap-3 rounded-[14px] border border-accent-line bg-[#131230] p-3.5 sm:p-4">
       <h3 id="results-title" className="text-lg font-bold">
@@ -563,8 +590,8 @@ export function Results({ data, settle, controls }: { data: NightData; settle: S
                     <select
                       aria-label={R.pick(raidLabel(raid))}
                       className="min-h-11 rounded-[9px] border border-line-strong bg-ground px-2.5 text-sm text-zinc-100"
-                      value={raid.down ?? ""}
-                      onChange={(e) => void resultCall(raid.id, n.id, e.target.value === "" ? null : Number(e.target.value)).then((r) => settle(r, S.done.saved))}
+                      value={(picked.has(raid.id) ? picked.get(raid.id) : raid.down) ?? ""}
+                      onChange={(e) => save(raid.id, e.target.value === "" ? null : Number(e.target.value))}
                     >
                       <option value="">{R.blank}</option>
                       {Array.from({ length: raid.bosses! - floor + 1 }, (_, i) => floor + i).map((down) => (

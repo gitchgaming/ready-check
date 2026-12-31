@@ -566,7 +566,7 @@ Vite 8 with Tailwind 4, in the bot's own process.
   Mandatory night is still to come. `controls` says what an officer can do with
   it (none once cleared or after the reset). Coming weeks is one box per
   lockout, its raids listed first in this one; later lockouts fold on phones.
-  Every raid has the same ··· (move, close, title), with Move ▾ beside it only
+  Every raid has the same ··· (move, close, reopen), with Move ▾ beside it only
   in No night yet and Results. A night has Ended an hour past its end. Results
   replaces the raids on a started night's page, each pick saving at once. An
   Optional night is measured against its raids' sizes added up. The site says

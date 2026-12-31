@@ -1114,7 +1114,8 @@ export async function moveNight(
       if (kind === "MANDATORY" || night.teamNightId || held > 0) throw new RaidRefused("other_week");
     }
     if (startsAt.getTime() - now.getTime() > ONE_OFF_DAYS_MAX * 86_400_000) throw new RaidRefused("bad_input");
-    if (!night.cancelledAt && (await overlapping(tx, teamId, startsAt, lengthMinutes, [id]))) throw new RaidRefused("overlap");
+    // Weekly nights may overlap, so switching one's kind never checks.
+    if (!sameNight && !night.cancelledAt && (await overlapping(tx, teamId, startsAt, lengthMinutes, [id]))) throw new RaidRefused("overlap");
     // The raids' weekStart follows the night's through their foreign key (ON UPDATE CASCADE).
     const moved = await tx.raidNight.update({
       where: { id },
