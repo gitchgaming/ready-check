@@ -54,6 +54,9 @@ export function raidLabel(raid: { instance: string; size: number; title?: string
   return `${name}${number ? ` ${number}` : ""} (${raid.size})`;
 }
 
+/** A Mandatory night needs the whole roster, whatever its raids (owner, 2026-12-31). */
+export const FULL_RAID = 40;
+
 /** How many bosses a raid has; null for a retired one, which can't have a result. */
 export const bossTotal = (instance: string): number | null => (isInstance(instance) ? RAID_INSTANCES[instance].bosses : null);
 

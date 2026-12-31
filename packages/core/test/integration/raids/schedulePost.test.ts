@@ -6,10 +6,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@ready-check/core/db.js";
 import { setFeatures } from "@ready-check/core/features.js";
 import type { Actor } from "@ready-check/core/accessControl.js";
-import { addOneOffNight, addWeeklyNight, addWeeklyRaid, cancelRaid, nightStart, recordSchedulePost, schedulePostState, syncTeam } from "@ready-check/core/raidNights.js";
-import type { Guild, Person, Team } from "@ready-check/core/generated/prisma/client.js";
+import { addOneOffNight, addRaid, cancelNight, addWeeklyNight, addWeeklyRaid, cancelRaid, nightStart, recordSchedulePost, syncTeam } from "@ready-check/core/raidNights.js";
+import type { Guild, Person, Raid, Team } from "@ready-check/core/generated/prisma/client.js";
 import { makeForeverTeam, makeGuild, makeGuildMember, makeGuildRole, makePerson, makeTeamMember, resetForever } from "../../../../../test/forever.js";
 import { FakeDirectory } from "../access/directory.js";
+import { moveRaid } from "@ready-check/core/raidMoves.js";
+import { setRaidResult } from "@ready-check/core/raidResults.js";
+import { schedulePostState } from "@ready-check/core/schedulePost.js";
 
 const SERVER = "111111111111111111";
 const NOW = new Date("2027-01-04T15:00:00Z"); // Monday 9:00 AM Central
@@ -106,9 +109,82 @@ describe("schedulePostState", () => {
     await cancelRaid(directory, as(officer), ony.id);
     const s = (await schedulePostState(team.id))!;
     expect(s.next!.raids).toEqual([
-      { instance: "ONY", size: 40, title: null, number: null, cancelled: false },
-      { instance: "BARROW", size: 10, title: null, number: null, cancelled: true },
+      { instance: "ONY", size: 40, title: null, number: null, cancelled: false, movedFrom: null, down: null, bosses: 1 },
+      { instance: "BARROW", size: 10, title: null, number: null, cancelled: true, movedFrom: null, down: null, bosses: 8 },
     ]);
+  });
+
+  describe("a lockout under way", () => {
+    // Monday's lockout ends Tuesday; from Wednesday January 6 at 7 PM the next one has two nights.
+    const WED = new Date("2027-01-07T01:00:00Z");
+    const later = (ms: number) => vi.setSystemTime(new Date(WED.getTime() + ms));
+    const HOUR = 3600_000;
+    async function twoNights() {
+      const wed = await addWeeklyNight(directory, as(officer), { teamId: team.id, weekday: 3, hour: 19, minute: 0 });
+      const mon = await addWeeklyNight(directory, as(officer), { teamId: team.id, weekday: 1, hour: 19, minute: 0 });
+      for (const instance of ["ONY", "HYJAL"]) await addWeeklyRaid(directory, as(officer), { teamNightId: wed.id, instance });
+      await addWeeklyRaid(directory, as(officer), { teamNightId: mon.id, instance: "BARROW" });
+      const on = async (instance: string) => prisma.raid.findFirstOrThrow({ where: { teamId: team.id, instance, weekStart: { gt: new Date("2027-01-05T00:00:00Z") } }, orderBy: { weekStart: "asc" } });
+      return { ony: await on("ONY"), hyjal: await on("HYJAL"), barrow: await on("BARROW") };
+    }
+    const result = (raid: Raid, bossesDown: number) => setRaidResult(directory, as(officer), { raidId: raid.id, raidNightId: raid.raidNightId, bossesDown });
+
+    it("says where a moved raid came from, how far it is, and what's cleared elsewhere", async () => {
+      const { ony, hyjal, barrow } = await twoNights();
+      later(HOUR);
+      await result(ony, 1);
+      await result(hyjal, 12);
+      // While Wednesday runs it keeps both, with how they went.
+      const tonight = (await schedulePostState(team.id))!;
+      expect(tonight.next!.raids.map((r) => [r.instance, r.down, r.cancelled])).toEqual([["ONY", 1, false], ["HYJAL", 12, false]]);
+      expect([tonight.lastBeforeReset, tonight.cleared]).toEqual([false, []]);
+      later(4 * HOUR);
+      const s = (await schedulePostState(team.id))!;
+      expect(s.next!.id).toBe(barrow.raidNightId);
+      expect(s.next!.raids).toMatchObject([
+        { instance: "HYJAL", movedFrom: WED, down: 12, bosses: 13 },
+        { instance: "BARROW", movedFrom: null, down: null, bosses: 8 },
+      ]);
+      expect(s.lastBeforeReset).toBe(true);
+      expect(s.cleared.map((r) => r.instance)).toEqual(["ONY"]);
+    });
+
+    it("leaves out an Optional night with nothing left on it, before taking the first two", async () => {
+      const { barrow } = await twoNights();
+      for (const day of ["08", "09", "10"]) await addRaid(directory, as(officer), { teamId: team.id, date: `2027-01-${day}`, hour: 19, minute: 0, instance: "BARROW", kind: "OFF_NIGHT" });
+      const nights = await prisma.raidNight.findMany({ where: { teamId: team.id, kind: "OFF_NIGHT" }, orderBy: { startsAt: "asc" } });
+      expect((await schedulePostState(team.id))!.offNights.map((n) => n.id)).toEqual([nights[0]!.id, nights[1]!.id]);
+      const off = await prisma.raid.findFirstOrThrow({ where: { raidNightId: nights[0]!.id } });
+      await moveRaid(directory, as(officer), { raidId: off.id, toNightId: barrow.raidNightId });
+      expect((await schedulePostState(team.id))!.offNights.map((n) => n.id)).toEqual([nights[1]!.id, nights[2]!.id]);
+    });
+
+    it("puts a night that took a cancelled one's time first", async () => {
+      const { hyjal } = await twoNights();
+      vi.setSystemTime(new Date(WED.getTime() - HOUR));
+      await cancelNight(directory, as(officer), hyjal.raidNightId);
+      const again = await addOneOffNight(directory, as(officer), { teamId: team.id, date: "2027-01-06", hour: 19, minute: 0 });
+      expect((await schedulePostState(team.id))!.next!.id).toBe(again.id);
+    });
+
+    it("counts who was on the team when the night started", async () => {
+      const { hyjal } = await twoNights();
+      const place = async (n: number, addedAt: Date, endedAt: Date | null) => {
+        const p = await makePerson({ discordId: `94000000000000000${n}`, displayName: `p${n}` });
+        await makeGuildMember(guild, p);
+        const row = await makeTeamMember(team, p, p, { endedAt });
+        await prisma.teamMember.update({ where: { id: row.id }, data: { addedAt } });
+        await prisma.callOut.create({ data: { guildId: guild.id, teamId: team.id, raidNightId: hyjal.raidNightId, teamMemberId: row.id, personId: p.id } });
+        return row.id;
+      };
+      const stayed = await place(1, new Date("2027-01-01T00:00:00Z"), null);
+      const left = await place(2, new Date("2027-01-01T00:00:00Z"), new Date(WED.getTime() + HOUR / 2));
+      await place(3, new Date(WED.getTime() + HOUR / 2), null);
+      later(HOUR);
+      const s = (await schedulePostState(team.id))!;
+      expect([...s.next!.outIds].sort()).toEqual([stayed, left].sort());
+      expect(s.raiders).toBe(2);
+    });
   });
 
   it("is undefined for a removed team, and only an officer records a post", async () => {

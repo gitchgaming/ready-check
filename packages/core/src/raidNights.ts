@@ -1,6 +1,5 @@
 import { DateTime } from "luxon";
 import { prisma } from "./db.js";
-import { featureOn } from "./features.js";
 import { authorize, type Actor, type MemberDirectory } from "./accessControl.js";
 import type { AuditEntry, Tx } from "./audit.js";
 import { audited, lockGuildShare, NothingToChange, TeamRemoved } from "./teams.js";
@@ -696,125 +695,7 @@ export async function syncAll(now = new Date()): Promise<{ nights: number; raids
 
 export { isoDate };
 
-// ---------------------------------------------------------------- the schedule post (piece 5)
-
-/** The longest a night runs: the post looks this far back for nights still running. */
-const LONGEST_NIGHT_MS = 720 * 60_000;
-/** How many nights Coming Up lists after Next Up. */
-export const COMING_UP_MAX = 6;
-/** The Discord post's Coming up: raid nights after Next up. */
-export const POST_RAID_NIGHTS_MAX = 4;
-/** The Discord post's off-night raids after Next up. */
-export const POST_OFF_NIGHTS_MAX = 2;
-
-export interface PostNight {
-  id: string;
-  startsAt: Date;
-  /** When it ends: a night stays Next Up until then, so tonight's raid shows while it runs. */
-  endsAt: Date;
-  weekly: boolean;
-  kind: "MANDATORY" | "OFF_NIGHT";
-  /** Where an officer first moved it from (a raid night's post says "Moved from" its weekday). */
-  movedFrom: Date | null;
-  cancelled: boolean;
-  raids: { instance: string; size: number; title: string | null; number: number | null; cancelled: boolean }[];
-  /** Raiders and Trials (counted as in the state's totals) who called out of this night. */
-  raidersOut: number;
-  trialsOut: number;
-  /** Who signed up for an off-night raid (counted as in the state's totals). */
-  signedUp: number;
-  /** The places that called out (counted ones), for the post's Called out list. */
-  outIds: string[];
-}
-
-export interface SchedulePostState {
-  teamId: string;
-  teamName: string;
-  guildId: string;
-  guildName: string;
-  timezone: string;
-  serverId: string;
-  channelId: string | null;
-  messageId: string | null;
-  /** The team's Raiders and Trials (nobody has called out yet: call-outs come in piece 6). */
-  raiders: number;
-  trials: number;
-  next: PostNight | undefined;
-  coming: PostNight[];
-  /** The Discord post's Coming up: the raid nights after Next up (POST_RAID_NIGHTS_MAX). */
-  raidNights: PostNight[];
-  /** The Discord post's off-night raids after Next up (POST_OFF_NIGHTS_MAX). */
-  offNights: PostNight[];
-  /** Whether this guild's raiders can sign in to the site (the deployment's switch and the guild's own setting), so the post links there. */
-  raidersSignIn: boolean;
-}
-
-/**
- * A team's schedule post as it stands now, for the bot to draw (system job
- * schedule.post: it reads one team, never people's names). Undefined for a
- * team that's gone or removed. Raiders and Trials count only live, approved,
- * unforgotten people with an active place.
- */
-export async function schedulePostState(teamId: string, now = new Date()): Promise<SchedulePostState | undefined> {
-  const team = await prisma.team.findUnique({ where: { id: teamId }, include: { guild: { select: { name: true, serverId: true, timezone: true, raidersSignIn: true } } } });
-  if (!team || team.removedAt) return undefined;
-  const placed = await prisma.teamMember.findMany({
-    where: { teamId, endedAt: null, type: { in: ["RAIDER", "TRIAL"] }, person: { forgottenAt: null, guildMembers: { some: { guildId: team.guildId, status: "APPROVED" } } } },
-    select: { id: true, type: true },
-  });
-  const typeOf = new Map(placed.map((p) => [p.id, p.type]));
-  const count = (t: string) => placed.filter((p) => p.type === t).length;
-  const nights = await prisma.raidNight.findMany({
-    where: { teamId, removedAt: null, startsAt: { gt: new Date(now.getTime() - LONGEST_NIGHT_MS) } },
-    orderBy: [{ startsAt: "asc" }, { id: "asc" }],
-    take: 60,
-    include: {
-      raids: { where: { removedAt: null }, orderBy: RAID_ORDER },
-      callOuts: { where: { endedAt: null }, select: { teamMemberId: true } },
-      signUps: { where: { endedAt: null }, select: { teamMemberId: true } },
-    },
-  });
-  // A switched night keeps its earlier answers, which only count under their own kind.
-  const outsOf = (n: (typeof nights)[number]) => (n.kind === "MANDATORY" ? n.callOuts : []);
-  const outOf = (n: (typeof nights)[number], t: string) => outsOf(n).filter((c) => typeOf.get(c.teamMemberId) === t).length;
-  const shaped: PostNight[] = nights
-    .filter((n) => endsAt(n) > now)
-    .map((n) => ({
-      id: n.id,
-      startsAt: n.startsAt,
-      endsAt: endsAt(n),
-      weekly: n.teamNightId !== null,
-      kind: n.kind,
-      movedFrom: n.movedFrom,
-      cancelled: n.cancelledAt !== null,
-      raids: n.raids.map((r) => ({ instance: r.instance, size: r.size, title: r.title, number: r.number, cancelled: raidOff(r, n) })),
-      raidersOut: outOf(n, "RAIDER"),
-      trialsOut: outOf(n, "TRIAL"),
-      signedUp: n.kind === "OFF_NIGHT" ? n.signUps.filter((u) => typeOf.has(u.teamMemberId)).length : 0,
-      outIds: outsOf(n).map((c) => c.teamMemberId).filter((id) => typeOf.has(id)),
-    }));
-  const later = shaped.slice(1);
-  return {
-    teamId,
-    teamName: team.name,
-    guildId: team.guildId,
-    guildName: team.guild.name,
-    timezone: team.guild.timezone,
-    serverId: team.guild.serverId,
-    channelId: team.channelId,
-    messageId: team.messageId,
-    raiders: count("RAIDER"),
-    trials: count("TRIAL"),
-    next: shaped[0],
-    coming: later.slice(0, COMING_UP_MAX),
-    raidNights: later.filter((n) => n.kind === "MANDATORY").slice(0, POST_RAID_NIGHTS_MAX),
-    offNights: later.filter((n) => n.kind === "OFF_NIGHT").slice(0, POST_OFF_NIGHTS_MAX),
-    raidersSignIn: featureOn("raidersOnSite") && team.guild.raidersSignIn,
-  };
-}
-
-/** Whether a night expects anyone: it isn't cancelled and holds a raid that isn't. A night with no raids expects nobody. */
-export const nightExpectsPeople = (n: PostNight): boolean => !n.cancelled && n.raids.some((r) => !r.cancelled);
+// ---------------------------------------------------------------- where a schedule post is (piece 5; schedulePost.ts reads what it shows)
 
 /** Teams with a schedule post, for the bot's redraws (a removed one's post is redrawn once to say so, then forgotten). */
 export async function postedTeams(guildId?: string): Promise<string[]> {

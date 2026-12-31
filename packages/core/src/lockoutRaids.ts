@@ -1,5 +1,6 @@
 import { prisma } from "./db.js";
-import { weekStartOf } from "./raidNights.js";
+import { authorize, type Actor, type MemberDirectory } from "./accessControl.js";
+import { asUuid, weekStartOf } from "./raidNights.js";
 import { bossTotal, instanceName, RAID_ORDER, raidNames } from "./raidInstances.js";
 import { lastRun } from "./raidPlacing.js";
 import { lockoutOver, resultOf, type RaidResult } from "./raidResults.js";
@@ -22,6 +23,8 @@ interface NamedRaid {
   kind: string;
   size: number;
   title: string | null;
+  /** Tells a lockout's untitled raids of one kind apart. */
+  number: number | null;
 }
 
 interface LiveRaid extends NamedRaid {
@@ -71,6 +74,7 @@ export const nameRaid = (raid: { id: string; instance: string; size: number; tit
   kind: instanceName(raid.instance),
   size: raid.size,
   title: raid.title,
+  number: raid.title ? null : raid.number,
 });
 
 const RAID_INCLUDE = {
@@ -156,4 +160,26 @@ export async function readLockouts(teamId: string, clock: Parameters<typeof week
           };
         }),
   };
+}
+
+export interface LockoutResult {
+  raid: PageRaid;
+  /** The last night it was on that has started: the one its result is for. */
+  nightId: string;
+  startsAt: Date;
+}
+
+/** This lockout's raids that have been on a night, largest first, each with its latest: what /results fills in (raid.manage). */
+export async function lockoutResults(directory: MemberDirectory, actor: Actor, teamIdRaw: unknown, now = new Date()): Promise<{ weekStart: Date; timezone: string; results: LockoutResult[] }> {
+  const teamId = asUuid(teamIdRaw);
+  await authorize(directory, actor, "raid.manage", { teamId });
+  const team = await prisma.team.findUniqueOrThrow({ where: { id: teamId }, include: { guild: true } });
+  const weekStart = weekStartOf(team.guild, now);
+  const [nights, lockouts] = await Promise.all([
+    prisma.raidNight.findMany({ where: { teamId, weekStart, removedAt: null, startsAt: { lte: now } }, orderBy: [{ startsAt: "asc" }, { id: "asc" }] }),
+    readLockouts(teamId, team.guild, [weekStart], now),
+  ]);
+  const latest = new Map<string, LockoutResult>();
+  for (const night of nights) for (const raid of lockouts.on(night)) if (raid.result !== null) latest.set(raid.id, { raid, nightId: night.id, startsAt: night.startsAt });
+  return { weekStart, timezone: team.guild.timezone, results: lockouts.inWeek(weekStart).flatMap((r) => latest.get(r.id) ?? []) };
 }

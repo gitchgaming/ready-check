@@ -4,11 +4,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@ready-check/core/db.js";
 import { AccessDenied, type Actor } from "@ready-check/core/accessControl.js";
-import { addOneOffNight, addWeeklyNight, addWeeklyRaid, cancelNight, schedulePostState } from "@ready-check/core/raidNights.js";
+import { addOneOffNight, addWeeklyNight, addWeeklyRaid, cancelNight } from "@ready-check/core/raidNights.js";
 import { attendanceRefusal, myAttendance, setAttendance } from "@ready-check/core/callOuts.js";
 import type { Guild, Person, RaidNight, Team } from "@ready-check/core/generated/prisma/client.js";
 import { makeForeverTeam, makeGuild, makeGuildMember, makeGuildRole, makePerson, makeTeamMember, resetForever } from "../../../../../test/forever.js";
 import { FakeDirectory } from "../access/directory.js";
+import { schedulePostState } from "@ready-check/core/schedulePost.js";
 
 const SERVER = "111111111111111111";
 const NOW = new Date("2027-01-04T15:00:00Z"); // Monday 9:00 AM Central

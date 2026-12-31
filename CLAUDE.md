@@ -9,8 +9,8 @@ today's raid commands and views (C4). The bot MVP (`/mnt/project-files/discord-b
 and the site design spec's "Discord bot" section) gives raiders five
 commands, `/join`, `/attendance`, `/character`, `/site` and `/help`, and posts
 the Ask to join post, each join request in the officer channel, each team's
-schedule post and DMs; officers have no commands, as their work is all on
-the site. Production keeps its last release until a new one.
+schedule post and DMs; officers have one, `/results`, as the rest of their
+work is on the site. Production keeps its last release until a new one.
 
 ## Stack and commands
 
@@ -182,7 +182,9 @@ Vite 8 with Tailwind 4, in the bot's own process.
   with Undo, and a Rename form, `rc-char:` ids), `/site` (`site.ts`: a link
   to the site) and `/help` (`help.ts`: how it works, naming the schedule
   channel, with Open the site while raiders can sign in, and no Privacy button; also the post's How it works,
-  `rc-help:post`), and on staging `/ghosts` (`ghosts.ts`).
+  `rc-help:post`), `/results` (`results.ts`, officers: this lockout's raids that
+  have started, one dropdown each, saved as picked, `rc-res:` ids), and on
+  staging `/ghosts` (`ghosts.ts`).
 - `apps/bot/src/interactions/router.ts` — routes slash commands and
   autocomplete by command name (`index.ts` only sets up the client). Every
   button, select or form gets `RETIRED_VIEW_REPLY` privately (the old
@@ -191,7 +193,7 @@ Vite 8 with Tailwind 4, in the bot's own process.
   `interactions/joinRequests.ts`, E4; parsed strictly; Decline's form has a
   reason and one checkbox, Let them ask again straight away), the
   call-outs' buttons (`rc-att:`, `commands/callout.ts`), `/character`'s
-  (`rc-char:`) and How it works (`rc-help:post`). Old buttons (`/roster`'s
+  (`rc-char:`), `/results`'s (`rc-res:`) and How it works (`rc-help:post`). Old buttons (`/roster`'s
   `rc-roster:`, Manage's `rc-mg:`, `/raidlead`'s `rc-reqlist:`, `rc-req:`
   ids marked `:list:`, `rc-att:of:` and `rc-att:status:`) get the retired
   reply. It also puts a person's waiting
@@ -219,11 +221,12 @@ Vite 8 with Tailwind 4, in the bot's own process.
   `lib/personNotices.ts` sends them),
   `raidInstances.ts` (the raids and sizes, `raidLabel`: "Onyxia's Lair (40)"),
   `raidNights.ts` (pieces 4 and 5: weekly and one-off nights and raids,
-  moving, cancelling, the sync `syncTeam`/`syncAll`, the post's
-  `schedulePostState`, and `retimeNightsInTx` for a timezone change),
+  moving, cancelling, the sync `syncTeam`/`syncAll`, and `retimeNightsInTx`
+  for a timezone change), `schedulePost.ts` (what the schedule post shows:
+  `schedulePostState`),
   `callOuts.ts` (piece 6: `setAttendance`, `setAttendanceFor`,
   `myAttendance`), `nightMarks.ts` (piece 8: After the night's
-  `setNightMark` and the officers-only `attendanceCard`), `nightRoster.ts` (`nightRoster`, `viewSchedule`,
+  `setNightMark` and the officers-only `attendanceCard`), `nightRoster.ts` (`nightRoster`,
   `countedPlaces`),
   `specs.ts` (each class's specs and their roles), `emojis.ts`
   (loads application emojis by name) and `time.ts` (Discord timestamps,
@@ -569,13 +572,18 @@ Vite 8 with Tailwind 4, in the bot's own process.
   Every raid has the same ··· (move, close, reopen), with Move ▾ beside it only
   in No night yet and Results. A night has Ended an hour past its end. Results
   replaces the raids on a started night's page, each pick saving at once. An
-  Optional night is measured against its raids' sizes added up. The site says
+  Optional night is measured against its raids' sizes added up. Both doors say
   Mandatory and Optional, never "off-night raid".
   **Past** (`pastLockouts`, `GET /api/teams/:teamId/past?before=`) is the
   lockouts before this one that had a night, 4 at a time back to the team's
   first; results there can still be corrected. A started night counts and lists
   who was on the team when it began (`countedPlaces` with a moment,
   `countedAt`), those gone since marked Left since; no-shows go to officers only.
+  **On Discord**: the post marks a raid moved from an earlier night ("↪ Hyjal
+  Summit 2 (20) · moved from Wednesday, 12/13 bosses"), says "last before
+  reset" and names what's cleared elsewhere this lockout. `/results`
+  (`lockoutResults`, `raid.manage`) has each raid's latest started night,
+  `RESULTS_PAGE` (8) to a page so notices and the footer fit 40 components.
   **Usual nights** (`moveWeeklyRaid`, `POST /api/raids/:id/move`): a weekly
   raid moves to another weekly night from the next lockout on, and the dated
   raids already made follow, except one an officer put elsewhere. Each `Raid`
@@ -588,12 +596,13 @@ Vite 8 with Tailwind 4, in the bot's own process.
   tiles, at any width, when any week can't give each raid day 150 px and
   each empty day 56 px (`weekWidth`), so the two formats never mix.
 - **The schedule post** (piece 5, redrawn for the bot MVP, `lib/schedulePosts.ts`,
-  `drawSchedulePost`, Components V2). Next Up's night has "N of M in", a
-  bar, the roles and who called out (first names, `CALLED_OUT_SHOWN`), with
+  `drawSchedulePost`, Components V2). Next Up's night has "👥 35/40"
+  (against 40 on a Mandatory night, its raids' sizes added up on an Optional
+  one), a bar, the roles and who called out (first names, `CALLED_OUT_SHOWN`), with
   Call out or I'm in for each raider's own answer; Coming Up lists up to
-  `POST_RAID_NIGHTS_MAX` raid nights as text only (owner, 2026-12-30: each
-  person's buttons are in My attendance) and `POST_OFF_NIGHTS_MAX` off-night
-  raids, each with + Sign up (owner, 2026-12-30), Called out one line per
+  `POST_RAID_NIGHTS_MAX` Mandatory nights as text only (owner, 2026-12-30: each
+  person's buttons are in My attendance) and `POST_OFF_NIGHTS_MAX` Optional
+  nights that still hold a raid, each with + Sign up (owner, 2026-12-30), Called out one line per
   class, then the My attendance button, How it works and Open the site. An
   edit that fails deletes the message and forgets it, so the sweep posts
   it again. One per team
@@ -798,7 +807,7 @@ Vite 8 with Tailwind 4, in the bot's own process.
   names past 10 and later nights), never the counts. In a channel it
   shares with the Ask to join post, the Join post is posted first
   (`schedulePostsBelowJoin` reposts a schedule post left above it). Coming
-  up shows each raid night's "N of M in". Its site links show only while
+  up shows each night's "👥 38/40". Its site links show only while
   raiders can sign in.
 - **Rank badges** (owner, 2026-12-30; `components/RankBadge.tsx`, words in
   `text.rank`): Guild Leader (gold crown), Officer (slate pip), Raider

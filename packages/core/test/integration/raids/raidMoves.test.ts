@@ -19,7 +19,6 @@ import {
   removeOneOffRaid,
   removeWeeklyRaid,
   restoreNight,
-  schedulePostState,
   syncTeam,
   updateWeeklyNight,
 } from "@ready-check/core/raidNights.js";
@@ -33,6 +32,7 @@ import { setFeatures } from "@ready-check/core/features.js";
 import type { Guild, Person, Raid, RaidNight, Team, TeamMember } from "@ready-check/core/generated/prisma/client.js";
 import { makeForeverTeam, makeGuild, makeGuildMember, makeGuildRole, makePerson, makeTeamMember, resetForever } from "../../../../../test/forever.js";
 import { FakeDirectory } from "../access/directory.js";
+import { schedulePostState } from "@ready-check/core/schedulePost.js";
 
 const SERVER = "111111111111111111";
 const NOW = new Date("2027-01-05T16:00:00Z"); // Tuesday 10:00 AM Central, an hour into the lockout

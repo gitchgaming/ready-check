@@ -39,7 +39,7 @@ const echo = (name: string): Command => ({
 
 describe("routeInteraction: commands", () => {
   it("registers the first release's five: /join, /attendance, /character, /site and /help; officers' work is on the site", () => {
-    expect(commands.map((c) => c.data.name)).toEqual(["join", "attendance", "character", "site", "help"]);
+    expect(commands.map((c) => c.data.name)).toEqual(["join", "attendance", "character", "site", "help", "results"]);
   });
 
   it("sends a slash command and its autocomplete to the command", async () => {

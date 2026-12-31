@@ -78,7 +78,7 @@ export const CALLOUT_TEXT = {
   // carries its own Ask to join button (owner, 2026-12-30).
   notOnTeam: (team: string) => `Only ${escapeName(team)}'s Raiders and Trials can mark attendance. Want in?`,
   // Off-night raids never count for attendance, so Sign up says what it's for (owner, 2026-12-30).
-  notOnTeamSignUp: (team: string) => `Only ${escapeName(team)}'s Raiders and Trials can sign up for off-night raids. Want in?`,
+  notOnTeamSignUp: (team: string) => `Only ${escapeName(team)}'s Raiders and Trials can sign up for Optional nights. Want in?`,
   notOnAnyTeam: "Only Raiders and Trials on a team can mark attendance. Want in?",
   notHere: "That isn't in this server.",
   starting: "Ready Check is still starting up here. Try again in a minute.",

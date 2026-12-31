@@ -5,10 +5,10 @@
 import { readdirSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { EMOJI_DIR, loadAppEmojis } from "@ready-check/core/emojis.js";
-import type { SchedulePostState } from "@ready-check/core/raidNights.js";
 import type { RosterPerson } from "@ready-check/core/nightRoster.js";
 import { CALLED_OUT_SHOWN, POST_TEXT_MAX, calledOutText, drawSchedulePost, postTextLength } from "../../src/lib/schedulePosts.js";
 import { payloadText } from "../../../../test/discord.js";
+import { type SchedulePostState } from "@ready-check/core/schedulePost.js";
 
 /** Every image's emoji, as long as Discord's markup gets: <:name_hash8:19-digit id>. */
 async function loadLongEmojis(names: string[]) {
@@ -17,7 +17,7 @@ async function loadLongEmojis(names: string[]) {
 }
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
-const TWELVE = Array.from({ length: 12 }, (_, i) => ({ instance: i % 3 === 0 ? "ONY" : i % 3 === 1 ? "HYJAL" : "BARROW", size: [40, 20, 10][i % 3]!, title: `Group ${String(i + 1).padStart(2, "0")} ${"x".repeat(31)}`, cancelled: false }));
+const TWELVE = Array.from({ length: 12 }, (_, i) => ({ instance: i % 3 === 0 ? "ONY" : i % 3 === 1 ? "HYJAL" : "BARROW", size: [40, 20, 10][i % 3]!, title: `Group ${String(i + 1).padStart(2, "0")} ${"x".repeat(31)}`, number: null, cancelled: false, movedFrom: new Date("2026-12-30T02:00:00Z"), down: 12, bosses: 13 }));
 
 /** Every component in a payload, nested ones included (Discord counts them all, up to 40). */
 function componentCount(payload: unknown): number {
@@ -77,6 +77,8 @@ describe("the schedule post's length", () => {
       raiders: 40,
       trials: 0,
       next: night(0),
+      lastBeforeReset: true,
+      cleared: TWELVE,
       coming: [1, 2, 3, 4].map((n) => night(n)),
       raidNights: [1, 2, 3, 4].map((n) => night(n)),
       offNights: [9, 10].map((n) => night(n, "OFF_NIGHT")),
@@ -86,14 +88,14 @@ describe("the schedule post's length", () => {
     // At its biggest it leaves out what's least missed, and still fits.
     const biggest = drawSchedulePost(state, people, new Date(), "https://example.test/");
     expect(postTextLength(biggest)).toBeLessThanOrEqual(POST_TEXT_MAX);
-    expect(payloadText(biggest)).toContain("**0 of 40 in** · 40 called out");
-    // Each off-night raid keeps its + Sign up (owner, 2026-12-30), within Discord's 40 components.
+    expect(payloadText(biggest)).toContain("👥 **0/40** · 40 called out");
+    // Each Optional night keeps its + Sign up (owner, 2026-12-30), within Discord's 40 components.
     const json = JSON.stringify(biggest);
     expect(json.match(/rc-att:signup:/g)).toHaveLength(2);
     expect(componentCount(biggest)).toBeGreaterThan(20);
     expect(componentCount(biggest)).toBeLessThanOrEqual(40);
     // A busy night without titles keeps every icon and all 25 names, the swords included.
-    const untitled = (n: (typeof state.raidNights)[number]) => ({ ...n, raids: n.raids.map((r) => ({ ...r, title: null })) });
+    const untitled = (n: (typeof state.raidNights)[number]) => ({ ...n, raids: n.raids.map((r) => ({ ...r, title: null, movedFrom: null, down: null })) });
     const usual = { ...state, next: untitled(state.next!), raidNights: state.raidNights.map(untitled), offNights: state.offNights.map(untitled) };
     const drawn = drawSchedulePost(usual, people, new Date(), "https://example.test/");
     expect(postTextLength(drawn)).toBeLessThanOrEqual(POST_TEXT_MAX);

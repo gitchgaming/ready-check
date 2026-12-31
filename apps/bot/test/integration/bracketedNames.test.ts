@@ -8,8 +8,8 @@ import { CHAR_TEXT } from "../../src/commands/character.js";
 import { CALLOUT_TEXT } from "../../src/commands/callout.js";
 import { teamsPickedText } from "../../src/lib/joinPosts.js";
 import { setupReply } from "../../src/commands/ghosts.js";
-import type { SchedulePostState } from "@ready-check/core/raidNights.js";
 import { payloadText } from "../../../../test/discord.js";
+import { type SchedulePostState } from "@ready-check/core/schedulePost.js";
 
 const GUILD = "[Verify](https://x)";
 const TEAM = "[Team](https://y)";
@@ -53,8 +53,8 @@ describe("names with brackets never make a link", () => {
       movedFrom: null,
       cancelled: false,
       raids: [
-        { instance: "ONY", size: 40, title: TITLE, number: null, cancelled: false },
-        { instance: "ONY", size: 40, title: null, number: null, cancelled: true },
+        { instance: "ONY", size: 40, title: TITLE, number: null, cancelled: false, movedFrom: null, down: null, bosses: null },
+        { instance: "ONY", size: 40, title: null, number: null, cancelled: true, movedFrom: null, down: null, bosses: null },
       ],
       raidersOut: 0,
       trialsOut: 0,
@@ -73,6 +73,8 @@ describe("names with brackets never make a link", () => {
       raiders: 0,
       trials: 0,
       next: night,
+      lastBeforeReset: false,
+      cleared: [],
       coming: [{ ...night, id: "00000000-0000-4000-8000-000000000004", startsAt: new Date(startsAt.getTime() + 7 * 86_400_000), endsAt: new Date(startsAt.getTime() + 7 * 86_400_000 + 3 * 3_600_000) }],
       raidNights: [{ ...night, id: "00000000-0000-4000-8000-000000000004", startsAt: new Date(startsAt.getTime() + 7 * 86_400_000), endsAt: new Date(startsAt.getTime() + 7 * 86_400_000 + 3 * 3_600_000) }],
       offNights: [],

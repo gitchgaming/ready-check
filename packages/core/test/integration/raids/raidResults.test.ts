@@ -14,7 +14,6 @@ import {
   removeOneOffRaid,
   removeWeeklyNight,
   removeWeeklyRaid,
-  schedulePostState,
   syncTeam,
   weeklyNights,
 } from "@ready-check/core/raidNights.js";
@@ -27,6 +26,7 @@ import type { Guild, Person, Raid, RaidNight, Team, TeamMember, TeamNight } from
 import { makeForeverTeam, makeGuild, makeGuildMember, makeGuildRole, makePerson, makeTeamMember, resetForever } from "../../../../../test/forever.js";
 import { FakeDirectory } from "../access/directory.js";
 import { CHECK, expectRefused, FOREIGN_KEY, UNIQUE } from "../schema/rules.js";
+import { schedulePostState } from "@ready-check/core/schedulePost.js";
 
 const SERVER = "111111111111111111";
 const NOW = new Date("2027-01-05T16:00:00Z"); // Tuesday 10:00 AM Central, an hour into the lockout

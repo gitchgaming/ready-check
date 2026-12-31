@@ -1,6 +1,5 @@
 import { prisma } from "./db.js";
 import { authorize, type Actor, type MemberDirectory } from "./accessControl.js";
-import { schedulePostState, type SchedulePostState } from "./raidNights.js";
 import { RAID_ORDER } from "./raidInstances.js";
 import { raidOff } from "./raidState.js";
 import type { SpecRole, TeamMemberType, WowClass } from "./generated/prisma/client.js";
@@ -124,22 +123,4 @@ export async function nightRoster(directory: MemberDirectory, actor: Actor, inpu
     in: people.filter((p) => !out.has(p.teamMemberId)),
     out: people.filter((p) => out.has(p.teamMemberId)),
   };
-}
-
-/** A team's schedule as the post shows it, plus the viewer's own call-outs (night.view). */
-export async function viewSchedule(
-  directory: MemberDirectory,
-  actor: Actor,
-  input: { teamId: unknown },
-): Promise<{ state: SchedulePostState; timezone: string; myOut: Set<string>; onTeam: boolean } | undefined> {
-  const teamId = asUuid(input.teamId);
-  await authorize(directory, actor, "night.view", { teamId });
-  const state = await schedulePostState(teamId);
-  if (!state) return undefined;
-  const person = actor.kind === "person" ? actor.person : undefined;
-  const place = person ? await prisma.teamMember.findFirst({ where: { teamId, personId: person.id, endedAt: null, type: { in: ["RAIDER", "TRIAL"] } } }) : null;
-  const ids = [state.next, ...state.coming].filter((n) => n !== undefined).map((n) => n.id);
-  const mine = place ? await prisma.callOut.findMany({ where: { teamMemberId: place.id, raidNightId: { in: ids }, endedAt: null }, select: { raidNightId: true } }) : [];
-  const team = await prisma.team.findUniqueOrThrow({ where: { id: teamId }, include: { guild: { select: { timezone: true } } } });
-  return { state, timezone: team.guild.timezone, myOut: new Set(mine.map((m) => m.raidNightId)), onTeam: place !== null };
 }

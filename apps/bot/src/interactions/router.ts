@@ -4,6 +4,7 @@ import * as join from "../commands/join.js";
 import * as callout from "../commands/callout.js";
 import * as character from "../commands/character.js";
 import * as help from "../commands/help.js";
+import * as results from "../commands/results.js";
 import { handleRequest } from "./joinRequests.js";
 import { REQ_PREFIX, outcomeNotices } from "../lib/joinPosts.js";
 import { waitingNotices } from "../lib/personNotices.js";
@@ -80,6 +81,12 @@ export async function routeInteraction(
     // /character's card, dropdowns and Rename form.
     if ((interaction.isButton() || interaction.isStringSelectMenu() || interaction.isModalSubmit()) && interaction.customId.startsWith(character.CHAR_PREFIX)) {
       await character.handleComponent(interaction);
+      return;
+    }
+
+    // /results' dropdowns and pages.
+    if ((interaction.isButton() || interaction.isStringSelectMenu()) && interaction.customId.startsWith(results.RESULTS_PREFIX)) {
+      await results.handleComponent(interaction);
       return;
     }
 

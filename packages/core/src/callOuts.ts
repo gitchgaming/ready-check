@@ -24,8 +24,8 @@ export const ATTENDANCE_REFUSALS = {
   no_raids: "That night has no raids planned, so nobody is expected.",
   not_on_team: "You're not a Raider or Trial on that team, so there's nothing to call out of.",
   team_removed: "That team has been removed.",
-  off_night: "That's an off-night raid: it's opt-in, so sign up for it instead of calling out.",
-  mandatory: "That's a raid night: you're in unless you call out, so there's nothing to sign up for.",
+  off_night: "That's an Optional night: sign up for it instead of calling out.",
+  mandatory: "That's a Mandatory night: you're in unless you call out.",
 } as const;
 export type AttendanceRefusalCode = keyof typeof ATTENDANCE_REFUSALS;
 

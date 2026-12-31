@@ -23,7 +23,7 @@ export const NOTICE_TEXT = {
   removed: (guild: string) => `You were removed from **${guild}**.`,
   reason: (reason: string) => `Reason: ${reason}`,
   undone: "That change was undone.",
-  nightMoved: (raids: string, to: number, end: number) => `The off-night raid you signed up for moved. ${raids ? `${raids} is` : "It's"} now <t:${to}:F> – <t:${end}:t>.\nYou're still signed up.`,
+  nightMoved: (raids: string, to: number, end: number) => `The Optional night you signed up for moved. ${raids ? `${raids} is` : "It's"} now <t:${to}:F> – <t:${end}:t>.\nYou're still signed up.`,
   cancelSignUp: "Cancel sign-up",
   place: { RAIDER: "Raider", TRIAL: "Trial" } as const,
 };

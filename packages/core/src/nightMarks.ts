@@ -29,7 +29,7 @@ export const MARKS: readonly Mark[] = ["THERE", "NO_SHOW", "EXCUSED"];
 export const MARK_REFUSALS = {
   not_found: "That raid night doesn't exist any more.",
   not_started: "That night hasn't started yet, so there's nothing to mark.",
-  off_night: "Off-night raids never count for attendance, so there's nothing to mark.",
+  off_night: "Optional nights never count for attendance, so there's nothing to mark.",
   cancelled: "That night is cancelled, so there's nothing to mark.",
   no_raids: "That night had no raids, so nobody was expected.",
   called_out: "They called out of that night, so there's nothing to mark.",

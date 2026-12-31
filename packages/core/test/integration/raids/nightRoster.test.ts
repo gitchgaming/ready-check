@@ -7,10 +7,11 @@ import { setFeatures } from "@ready-check/core/features.js";
 import { AccessDenied, type Actor } from "@ready-check/core/accessControl.js";
 import { addWeeklyNight, addWeeklyRaid, cancelNight } from "@ready-check/core/raidNights.js";
 import { attendanceRefusal, setAttendance, setAttendanceFor } from "@ready-check/core/callOuts.js";
-import { nightRoster, viewSchedule } from "@ready-check/core/nightRoster.js";
+import { nightRoster } from "@ready-check/core/nightRoster.js";
 import type { Guild, Person, RaidNight, Team, TeamMember } from "@ready-check/core/generated/prisma/client.js";
 import { makeCharacter, makeForeverTeam, makeGuild, makeGuildMember, makeGuildRole, makePerson, makeRosterCharacter, makeTeamMember, resetForever } from "../../../../../test/forever.js";
 import { FakeDirectory } from "../access/directory.js";
+import { viewSchedule } from "@ready-check/core/schedulePost.js";
 
 const SERVER = "111111111111111111";
 const NOW = new Date("2027-01-04T15:00:00Z");

@@ -8,12 +8,13 @@ import type { Actor } from "@ready-check/core/accessControl.js";
 import { addFreelancer } from "@ready-check/core/freelancers.js";
 import { addToTeam, changeType, removalPreview, removeFromGuild } from "@ready-check/core/teams.js";
 import { placeRefusal, undoChangeType, undoCheck } from "@ready-check/core/places.js";
-import { addWeeklyNight, addWeeklyRaid, schedulePostState } from "@ready-check/core/raidNights.js";
+import { addWeeklyNight, addWeeklyRaid } from "@ready-check/core/raidNights.js";
 import { nightRoster } from "@ready-check/core/nightRoster.js";
 import { outcomeDelivered, recordRequestPost } from "@ready-check/core/joins.js";
 import type { Guild, Person, Team } from "@ready-check/core/generated/prisma/client.js";
 import { makeCharacter, makeForeverTeam, makeGuild, makeGuildMember, makeGuildRole, makePerson, resetForever } from "../../../../../test/forever.js";
 import { FakeDirectory } from "../access/directory.js";
+import { schedulePostState } from "@ready-check/core/schedulePost.js";
 
 const SERVER = "111111111111111111";
 const LEADER_ROLE = "501";

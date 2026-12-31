@@ -41,7 +41,7 @@ export const MY_TEXT = {
   signedUp: "✅ Signed up",
   notSignedUp: "Not signed up",
   cancelled: "Cancelled",
-  offNights: "-# **OFF-NIGHT RAIDS · OPT-IN**",
+  offNights: "-# **OPTIONAL**",
   further: "**Further ahead?** Pick any later raid nights to call out of.",
   placeholder: "Call out of later nights…",
   footer: "-# Changes show on the schedule post straight away. Times show in your own timezone.",
