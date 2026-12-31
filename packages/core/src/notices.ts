@@ -1,4 +1,5 @@
-import { raidNames } from "./raidInstances.js";
+import { RAID_ORDER, raidNames } from "./raidInstances.js";
+import { raidOff } from "./raidState.js";
 import { prisma } from "./db.js";
 import type { Tx } from "./audit.js";
 
@@ -62,7 +63,7 @@ async function draw(rows: { id: string; kind: string; auditLogId: string; person
           id: true,
           startsAt: true,
           lengthMinutes: true,
-          raids: { where: { removedAt: null, cancelledAt: null }, orderBy: [{ size: "desc" }, { instance: "asc" }, { weekly: { createdAt: "asc" } }, { createdAt: "asc" }, { id: "asc" }] },
+          raids: { where: { removedAt: null }, orderBy: RAID_ORDER },
         },
       })
     ).map((n) => [n.id, n]),
@@ -86,7 +87,7 @@ async function draw(rows: { id: string; kind: string; auditLogId: string; person
       ...(r.kind === "raid.night.move" && log.targetIds[0] && moved.has(log.targetIds[0])
         ? (() => {
             const n = moved.get(log.targetIds[0]!)!;
-            return { nightId: n.id, endsAt: new Date(n.startsAt.getTime() + n.lengthMinutes * 60_000), raids: raidNames(n.raids).map((x) => x.name).join(" · ") };
+            return { nightId: n.id, endsAt: new Date(n.startsAt.getTime() + n.lengthMinutes * 60_000), raids: raidNames(n.raids.filter((x) => !raidOff(x, n))).map((x) => x.name).join(" · ") };
           })()
         : {}),
       ...(r.kind !== "undone" && log.texts[0] ? { reason: log.texts[0].text } : {}),

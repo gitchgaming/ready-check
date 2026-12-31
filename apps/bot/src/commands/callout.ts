@@ -17,7 +17,8 @@ import {
 import { prisma } from "@ready-check/core/db.js";
 import { AccessDenied, raidersOnSiteInServer, type Actor } from "@ready-check/core/accessControl.js";
 import { attendanceRefusal, myAttendance, setAttendance, setSignUp, type MyNight, type MyTeam } from "@ready-check/core/callOuts.js";
-import { raidNames } from "@ready-check/core/raidInstances.js";
+import { RAID_ORDER, raidNames } from "@ready-check/core/raidInstances.js";
+import { raidOff } from "@ready-check/core/raidState.js";
 import { raidTime, zoneGenericName } from "@ready-check/core/time.js";
 import { personFor } from "../lib/people.js";
 import { raidsShort } from "../lib/schedulePosts.js";
@@ -146,10 +147,11 @@ function attendanceAnswer(r: { nightId: string; startsAt: Date; out: boolean; ch
 
 async function raidsOf(nightId: string): Promise<string> {
   const raids = await prisma.raid.findMany({
-    where: { raidNightId: nightId, removedAt: null, cancelledAt: null },
-    orderBy: [{ size: "desc" }, { instance: "asc" }, { weekly: { createdAt: "asc" } }, { createdAt: "asc" }, { id: "asc" }],
+    where: { raidNightId: nightId, removedAt: null },
+    orderBy: RAID_ORDER,
+    include: { night: true },
   });
-  return raidNames(raids).map((r) => escapeName(r.name)).join(" · ");
+  return raidNames(raids.filter((r) => !raidOff(r, r.night))).map((r) => escapeName(r.name)).join(" · ");
 }
 
 async function signUpAnswer(r: { nightId: string; startsAt: Date; signedUp: boolean; changed: boolean }) {

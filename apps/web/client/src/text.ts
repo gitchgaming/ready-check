@@ -670,7 +670,7 @@ export const text = {
       raids: {
         label: "Raids",
         title: "What do you run each night?",
-        intro: "Add the raids on each night. Two raids of the same kind on one night get numbered, or give them a title.",
+        intro: "Add the raids on each night. Two raids of the same kind in a week get numbered, or give them a title.",
       },
       done: { label: "Done", title: (guild: string) => `${guild} is ready`, intro: "Here is everything you set up. Change any of it now, or later from this page." },
     },
@@ -1089,6 +1089,20 @@ export const text = {
           return "That one comes from the weekly schedule, so cancel it for the week instead.";
         case "night_has_raids":
           return "That night still holds raids. Move or cancel them first.";
+        case "has_result":
+          return "That raid already ran this lockout, so it stays. Close it instead.";
+        case "not_started":
+          return "That night hasn't started yet, so there's no result.";
+        case "raid_cancelled":
+          return "That raid is cancelled. Restore it first.";
+        case "no_bosses":
+          return "That raid has no boss count, so it can't have a result.";
+        case "fewer_than_before":
+          return "That's fewer bosses than on an earlier night.";
+        case "more_than_after":
+          return "That's more bosses than on a later night. Correct that one first.";
+        case "lockout_over":
+          return "That lockout is over, so its raids are closed.";
         case "not_found":
           return "That isn't there any more.";
         case "team_removed":

@@ -1,6 +1,8 @@
 import { prisma } from "./db.js";
 import { authorize, type Actor, type MemberDirectory } from "./accessControl.js";
 import { schedulePostState, type SchedulePostState } from "./raidNights.js";
+import { RAID_ORDER } from "./raidInstances.js";
+import { raidOff } from "./raidState.js";
 import type { SpecRole, TeamMemberType, WowClass } from "./generated/prisma/client.js";
 
 // Piece 6: what a team's own people (and officers) can see of its nights:
@@ -43,7 +45,7 @@ export interface NightRoster {
   startsAt: Date;
   weekly: boolean;
   cancelled: boolean;
-  raids: { instance: string; size: number; title: string | null; cancelled: boolean }[];
+  raids: { instance: string; size: number; title: string | null; number: number | null; cancelled: boolean }[];
   in: RosterPerson[];
   out: RosterPerson[];
 }
@@ -81,7 +83,7 @@ export async function nightRoster(directory: MemberDirectory, actor: Actor, inpu
     where: { id },
     include: {
       team: { include: { guild: { select: { timezone: true } } } },
-      raids: { where: { removedAt: null }, orderBy: [{ size: "desc" }, { instance: "asc" }, { weekly: { createdAt: "asc" } }, { createdAt: "asc" }, { id: "asc" }] },
+      raids: { where: { removedAt: null }, orderBy: RAID_ORDER },
       callOuts: { where: { endedAt: null }, select: { teamMemberId: true } },
     },
   });
@@ -97,7 +99,7 @@ export async function nightRoster(directory: MemberDirectory, actor: Actor, inpu
     startsAt: night.startsAt,
     weekly: night.teamNightId !== null,
     cancelled: night.cancelledAt !== null,
-    raids: night.raids.map((r) => ({ instance: r.instance, size: r.size, title: r.title, cancelled: r.cancelledAt !== null })),
+    raids: night.raids.map((r) => ({ instance: r.instance, size: r.size, title: r.title, number: r.number, cancelled: raidOff(r, night) })),
     in: people.filter((p) => !out.has(p.teamMemberId)),
     out: people.filter((p) => out.has(p.teamMemberId)),
   };

@@ -3,6 +3,7 @@ import { authorize, type Actor, type MemberDirectory } from "./accessControl.js"
 import type { Tx } from "./audit.js";
 import { lockPersonCharacters } from "./characters.js";
 import { audited, NothingToChange } from "./teams.js";
+import { HOLDS_INCLUDE, nightHolds } from "./raidState.js";
 import { lockTeamShare, weekStartOf } from "./raidNights.js";
 import { DateTime } from "luxon";
 import type { NightMarkKind } from "./generated/prisma/client.js";
@@ -17,8 +18,8 @@ import type { NightMarkKind } from "./generated/prisma/client.js";
 //
 // The attendance card (the design spec's My character and player pages)
 // sums a place's last four lockout weeks and its whole time on the team.
-// Each night held (mandatory, not cancelled, with a raid that isn't, and
-// started) shows one state, in this order: no-show, excused, called out,
+// Each night held (mandatory, not cancelled, started, and with a raid that
+// was on or ran that night) shows one state, in this order: no-show, excused, called out,
 // there. Sat out needs published lineups, so it waits for the lineup
 // builder rather than showing a zero.
 
@@ -78,12 +79,12 @@ export async function setNightMark(directory: MemberDirectory, actor: Actor, inp
     await lockPersonCharacters(tx, place.personId);
     const rows = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "RaidNight" WHERE "id" = ${id}::uuid FOR SHARE`;
     if (rows.length === 0) throw new MarkRefused("not_found");
-    const night = await tx.raidNight.findUniqueOrThrow({ where: { id }, include: { raids: { where: { removedAt: null, cancelledAt: null }, select: { id: true } } } });
+    const night = await tx.raidNight.findUniqueOrThrow({ where: { id }, include: HOLDS_INCLUDE });
     if (night.removedAt) throw new MarkRefused("not_found");
     if (night.kind !== "MANDATORY") throw new MarkRefused("off_night");
     if (night.startsAt > new Date()) throw new MarkRefused("not_started");
     if (night.cancelledAt) throw new MarkRefused("cancelled");
-    if (night.raids.length === 0) throw new MarkRefused("no_raids");
+    if (!nightHolds(night)) throw new MarkRefused("no_raids");
     const out = await tx.callOut.findFirst({ where: { raidNightId: id, teamMemberId, endedAt: null }, select: { id: true } });
     if (out) throw new MarkRefused("called_out");
     const live = await tx.nightMark.findUnique({ where: { raidNightId_teamMemberId: { raidNightId: id, teamMemberId } } });
@@ -133,18 +134,19 @@ export async function attendanceCard(teamMemberId: string, now = new Date()): Pr
   });
   if (!place || place.type === "FREE_LANCER") return null;
   const until = place.endedAt && place.endedAt < now ? place.endedAt : now;
-  const held = await prisma.raidNight.findMany({
+  const past = await prisma.raidNight.findMany({
     where: {
       teamId: place.teamId,
       removedAt: null,
       cancelledAt: null,
       kind: "MANDATORY",
       startsAt: { gte: place.addedAt, lte: until },
-      raids: { some: { removedAt: null, cancelledAt: null } },
     },
-    select: { id: true, startsAt: true, weekStart: true },
+    select: { id: true, startsAt: true, weekStart: true, ...HOLDS_INCLUDE },
     orderBy: [{ startsAt: "asc" }, { id: "asc" }],
   });
+  // Reads the runs too: a night whose raids all moved on afterwards was still held.
+  const held = past.filter(nightHolds);
   const ids = held.map((n) => n.id);
   const [outs, marks] = await Promise.all([
     prisma.callOut.findMany({ where: { teamMemberId, endedAt: null, raidNightId: { in: ids } }, select: { raidNightId: true } }),

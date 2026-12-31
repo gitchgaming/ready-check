@@ -504,9 +504,9 @@ Vite 8 with Tailwind 4, in the bot's own process.
   title (`TeamRaid.title`, copied to its dated `Raid`s; 1 to 40 characters,
   rules `team_raid_title`/`raid_title`; the
   audit row says only `titled`, never the words): "Main group: Barrow Deeps (10)".
-  Untitled raids of one kind on a night are numbered in the order added
-  ("Barrow Deeps 1 (10)", `raidNames`), and a night's raids sort by size,
-  then raid, then the order added. Every time the wizard writes names the
+  Untitled raids of one kind in a lockout are numbered ("Barrow Deeps 1
+  (10)", `raidNames`), and a night's raids sort by size, then raid, then
+  number (`RAID_ORDER`). Every time the wizard writes names the
   guild's zone ("Wednesdays at 8:00 PM CST"). Attendance belongs to the night: a night with no raids
   expects nobody. Night times on a clock change: a time that doesn't exist
   moves forward an hour; one that happens twice takes the first. Changing
@@ -532,6 +532,22 @@ Vite 8 with Tailwind 4, in the bot's own process.
   raids don't move on the site in the first release (`moveRaid` and
   `moveRaidToDay` stay in core, unexposed). The post keeps a night in Next
   Up until it ends.
+- **Raid results and lockouts** (lockout planning, step 1;
+  `/mnt/project-files/lockout-planning/`: `notes.md` is the spec,
+  `engineering-review.md` the build order). `Raid.raidNightId` is only where
+  a raid is now; each night it ran is a `RaidRun` (`raidResults.ts`,
+  `setRaidResult`: bosses down over the lockout so far, null for not filled
+  in, never fewer than an earlier night; `bossTotal` as it was then). A raid
+  leaving a night that started keeps it through `keepRunInTx`. `closeRaid`
+  and `reopenRaid` set `closedAt`; at the reset a raid is closed with no job
+  (`isClosed`). What's on for a night is `raidOff` and `nightHolds`
+  (`raidState.ts`): closed before the start it wasn't on, after it was, and a
+  night whose raids all moved on was still held, so attendance never loses
+  one. Never test `cancelledAt` alone. Untitled raids of one kind are numbered
+  across the lockout (`Raid.number`, `raidNumbers.ts`), following the weekly
+  plan until its first night starts, then fixed; every change that adds,
+  removes or renames raids takes `lockTeamForRaids` and calls
+  `numberLockouts`. Removing a weekly night or raid leaves any raid that ran.
 - **Raid sizes' colours** (owner decision): 40 gold `#a16207`, 20 cyan
   `#0e7490`, 10 slate `#475569`, white text, the size always written on
   the tile (`sizeTile` in `client/src/schedule/parts.tsx`, used by every

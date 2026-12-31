@@ -5,6 +5,8 @@ import { lockPersonCharacters } from "./characters.js";
 import { audited, NothingToChange, TeamRemoved } from "./teams.js";
 import { lockTeamShare } from "./raidNights.js";
 import { clearMarkInTx } from "./nightMarks.js";
+import { RAID_ORDER } from "./raidInstances.js";
+import { HOLDS_INCLUDE, nightHolds, raidOff } from "./raidState.js";
 
 // Piece 6: call-outs. Raiders and Trials are in for every raid night unless
 // they call out; one call-out covers every raid that night. A raider calls
@@ -108,7 +110,7 @@ async function change(
     await lockPersonCharacters(tx, who.personId);
     const rows = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "RaidNight" WHERE "id" = ${id}::uuid FOR SHARE`;
     if (rows.length === 0) throw new AttendanceRefused("not_found");
-    const night = await tx.raidNight.findUniqueOrThrow({ where: { id }, include: { raids: { where: { removedAt: null, cancelledAt: null } } } });
+    const night = await tx.raidNight.findUniqueOrThrow({ where: { id }, include: HOLDS_INCLUDE });
     if (night.removedAt) throw new AttendanceRefused("not_found");
     // Call-outs belong to raid nights; off-night raids are signed up for.
     if (night.kind !== "MANDATORY") throw new AttendanceRefused("off_night");
@@ -121,7 +123,7 @@ async function change(
     if (!byOfficer && night.startsAt <= new Date()) throw new AttendanceRefused("started");
     // Coming back in is always allowed; calling out needs something to miss.
     if (out && night.cancelledAt) throw new AttendanceRefused("cancelled");
-    if (out && night.raids.length === 0) throw new AttendanceRefused("no_raids");
+    if (out && !nightHolds(night)) throw new AttendanceRefused("no_raids");
     const by = byOfficer ? { byOfficer: true } : undefined;
     if (out) {
       const row = await tx.callOut.create({ data: { guildId: team.guildId, teamId: team.id, raidNightId: id, teamMemberId: place.id, personId: who.personId } });
@@ -193,7 +195,7 @@ async function changeSignUp(
     await lockPersonCharacters(tx, person.id);
     const rows = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "RaidNight" WHERE "id" = ${id}::uuid FOR SHARE`;
     if (rows.length === 0) throw new AttendanceRefused("not_found");
-    const night = await tx.raidNight.findUniqueOrThrow({ where: { id }, include: { raids: { where: { removedAt: null, cancelledAt: null } } } });
+    const night = await tx.raidNight.findUniqueOrThrow({ where: { id }, include: HOLDS_INCLUDE });
     if (night.removedAt) throw new AttendanceRefused("not_found");
     if (night.kind !== "OFF_NIGHT") throw new AttendanceRefused("mandatory");
     const place = await placeOf(tx, team.id, person.id);
@@ -204,7 +206,7 @@ async function changeSignUp(
     if (Boolean(live) === on) throw new NothingToChange(result(false));
     if (!byOfficer && night.startsAt <= new Date()) throw new AttendanceRefused("started");
     if (on && night.cancelledAt) throw new AttendanceRefused("cancelled");
-    if (on && night.raids.length === 0) throw new AttendanceRefused("no_raids");
+    if (on && !nightHolds(night)) throw new AttendanceRefused("no_raids");
     const by = byOfficer ? { byOfficer: true } : undefined;
     if (on) {
       const row = await tx.signUp.create({ data: { guildId: team.guildId, teamId: team.id, raidNightId: id, teamMemberId: place.id, personId: person.id } });
@@ -220,7 +222,7 @@ export interface MyNight {
   startsAt: Date;
   weekly: boolean;
   cancelled: boolean;
-  raids: { instance: string; size: number; title: string | null; cancelled: boolean }[];
+  raids: { instance: string; size: number; title: string | null; number: number | null; cancelled: boolean }[];
   out: boolean;
 }
 
@@ -269,7 +271,7 @@ export async function myAttendance(directory: MemberDirectory, actor: Actor, inp
       orderBy: [{ startsAt: "asc" }, { id: "asc" }],
       take: MY_NIGHTS_MAX,
       include: {
-        raids: { where: { removedAt: null }, orderBy: [{ size: "desc" }, { instance: "asc" }, { weekly: { createdAt: "asc" } }, { createdAt: "asc" }, { id: "asc" }] },
+        raids: { where: { removedAt: null }, orderBy: RAID_ORDER },
         callOuts: { where: { teamMemberId: place.id, endedAt: null }, select: { id: true } },
       },
     });
@@ -278,7 +280,7 @@ export async function myAttendance(directory: MemberDirectory, actor: Actor, inp
       orderBy: [{ startsAt: "asc" }, { id: "asc" }],
       take: MY_NIGHTS_MAX,
       include: {
-        raids: { where: { removedAt: null }, orderBy: [{ size: "desc" }, { instance: "asc" }, { weekly: { createdAt: "asc" } }, { createdAt: "asc" }, { id: "asc" }] },
+        raids: { where: { removedAt: null }, orderBy: RAID_ORDER },
         signUps: { where: { teamMemberId: place.id, endedAt: null }, select: { id: true } },
       },
     });
@@ -292,7 +294,7 @@ export async function myAttendance(directory: MemberDirectory, actor: Actor, inp
         startsAt: n.startsAt,
         weekly: n.teamNightId !== null,
         cancelled: n.cancelledAt !== null,
-        raids: n.raids.map((r) => ({ instance: r.instance, size: r.size, title: r.title, cancelled: r.cancelledAt !== null })),
+        raids: n.raids.map((r) => ({ instance: r.instance, size: r.size, title: r.title, number: r.number, cancelled: raidOff(r, n) })),
         out: n.callOuts.length > 0,
       })),
       offNights: offNights.map((n) => ({
@@ -300,7 +302,7 @@ export async function myAttendance(directory: MemberDirectory, actor: Actor, inp
         startsAt: n.startsAt,
         weekly: false,
         cancelled: n.cancelledAt !== null,
-        raids: n.raids.map((r) => ({ instance: r.instance, size: r.size, title: r.title, cancelled: r.cancelledAt !== null })),
+        raids: n.raids.map((r) => ({ instance: r.instance, size: r.size, title: r.title, number: r.number, cancelled: raidOff(r, n) })),
         out: false,
         signedUp: n.signUps.length > 0,
       })),

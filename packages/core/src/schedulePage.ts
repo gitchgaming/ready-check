@@ -5,7 +5,9 @@ import { TeamRemoved } from "./teams.js";
 import { countedPlaces, NightNotFound, type RosterPerson } from "./nightRoster.js";
 import { endsAt, inLockoutOrder, weekStartOf, WEEKS_AHEAD } from "./raidNights.js";
 import { marksOf } from "./nightMarks.js";
-import { INSTANCE_CODES, RAID_INSTANCES, instanceName, raidNames } from "./raidInstances.js";
+import { weeklyNumbers } from "./raidNumbers.js";
+import { raidOff } from "./raidState.js";
+import { INSTANCE_CODES, RAID_INSTANCES, RAID_ORDER, instanceName, raidNames } from "./raidInstances.js";
 import type { NightKind, SpecRole } from "./generated/prisma/client.js";
 
 // The site's Schedule and Night pages (night.view: the team's own people
@@ -19,7 +21,7 @@ const asUuid = (id: unknown): string => (typeof id === "string" && UUID.test(id)
 export interface PageRaid {
   id: string;
   instance: string;
-  /** The raid's own name ("Barrow Deeps 1" when untitled duplicates share a night). */
+  /** The raid's own name ("Barrow Deeps 1" when the lockout has more than one untitled one). */
   name: string;
   kind: string;
   size: number;
@@ -64,11 +66,11 @@ export interface SchedulePage {
   weeks: ScheduleWeek[];
 }
 
-export const RAID_ORDER = [{ size: "desc" as const }, { instance: "asc" as const }, { weekly: { createdAt: "asc" as const } }, { createdAt: "asc" as const }, { id: "asc" as const }];
-
 const INSTANCES = INSTANCE_CODES.map((code) => ({ code, name: RAID_INSTANCES[code].name, size: RAID_INSTANCES[code].size })).sort((a, b) => a.size - b.size);
 
-export function shapeRaids(raids: { id: string; instance: string; size: number; title: string | null; teamRaidId: string | null; cancelledAt: Date | null }[], nightCancelled: boolean): PageRaid[] {
+type RaidRow = { id: string; instance: string; size: number; title: string | null; number: number | null; teamRaidId: string | null; cancelledAt: Date | null; closedAt: Date | null; satOutNightId: string | null };
+
+export function shapeRaids(raids: RaidRow[], night: { id: string; startsAt: Date; cancelledAt: Date | null } | null): PageRaid[] {
   return raidNames(raids).map(({ raid: r, name }) => ({
     id: r.id,
     instance: r.instance,
@@ -77,7 +79,7 @@ export function shapeRaids(raids: { id: string; instance: string; size: number; 
     size: r.size,
     title: r.title,
     weekly: r.teamRaidId !== null,
-    cancelled: r.cancelledAt !== null || nightCancelled,
+    cancelled: night !== null && (night.cancelledAt !== null || raidOff(r, night)),
   }));
 }
 
@@ -90,7 +92,7 @@ export type NightRow = {
   movedFrom: Date | null;
   teamNightId: string | null;
   cancelledAt: Date | null;
-  raids: Parameters<typeof shapeRaids>[0];
+  raids: RaidRow[];
   callOuts: { teamMemberId: string }[];
   signUps: { teamMemberId: string }[];
 };
@@ -114,7 +116,7 @@ export function pageNight(n: NightRow, counted: Set<string>, placeId: string | n
     weekly: n.teamNightId !== null,
     cancelled: n.cancelledAt !== null,
     started: n.startsAt <= now,
-    raids: shapeRaids(n.raids, n.cancelledAt !== null),
+    raids: shapeRaids(n.raids, n),
     counts: { in: n.kind === "MANDATORY" ? counted.size - out : 0, out: n.kind === "MANDATORY" ? out : 0, signedUp: n.signUps.filter((u) => counted.has(u.teamMemberId)).length },
     mine: placeId ? { out: n.callOuts.some((c) => c.teamMemberId === placeId), signedUp: n.signUps.some((u) => u.teamMemberId === placeId) } : null,
   };
@@ -165,6 +167,7 @@ export async function schedulePage(directory: MemberDirectory, actor: Actor, tea
     checkAccess(directory, actor, "raid.removeOneOff", { teamId }),
   ]);
   const counted = new Set(people.map((p) => p.teamMemberId));
+  const numbers = weeklyNumbers(weekly);
   const byWeek = new Map<number, PageNight[]>();
   for (let i = 0; i < WEEKS_AHEAD; i++) byWeek.set(DateTime.fromJSDate(from).plus({ weeks: i }).toMillis(), []);
   for (const n of nights) byWeek.get(n.weekStart.getTime())?.push(pageNight(n, counted, place?.id ?? null, now));
@@ -182,7 +185,7 @@ export async function schedulePage(directory: MemberDirectory, actor: Actor, tea
       hour: w.hour,
       minute: w.minute,
       lengthMinutes: w.lengthMinutes,
-      raids: shapeRaids(w.raids.map((r) => ({ ...r, teamRaidId: r.id, cancelledAt: null })), false),
+      raids: shapeRaids(w.raids.map((r) => ({ ...r, teamRaidId: r.id, number: numbers.get(r.id) ?? null, cancelledAt: null, closedAt: null, satOutNightId: null })), null),
     })),
     weeks: [...byWeek.entries()].map(([ms, list]) => ({ weekStart: new Date(ms), nights: list })),
   };
@@ -310,7 +313,7 @@ export async function nightPage(directory: MemberDirectory, actor: Actor, input:
       weekly: night.teamNightId !== null,
       cancelled: night.cancelledAt !== null,
       started: night.startsAt <= now,
-      raids: shapeRaids(night.raids, night.cancelledAt !== null),
+      raids: shapeRaids(night.raids, night),
       counts: { in: night.kind === "MANDATORY" ? counted.size - out : 0, out: night.kind === "MANDATORY" ? out : 0, signedUp: night.signUps.filter((u) => counted.has(u.teamMemberId)).length },
       mine: place ? { out: outAt.has(place.id), signedUp: upAt.has(place.id) } : null,
     },

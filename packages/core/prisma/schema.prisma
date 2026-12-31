@@ -140,6 +140,7 @@ model Guild {
   callOuts        CallOut[]
   signUps         SignUp[]
   nightMarks      NightMark[]
+  raidRuns        RaidRun[]
 
   @@unique([serverId, name])
 }
@@ -255,6 +256,7 @@ model Team {
   callOuts         CallOut[]
   signUps          SignUp[]
   nightMarks       NightMark[]
+  raidRuns         RaidRun[]
 
   // Live teams' names are unique per guild ignoring capitals, even in a race.
   @@unique([guildId, nameKey], map: "team_name_key", where: raw("\"removedAt\" IS NULL"))
@@ -727,6 +729,8 @@ model RaidNight {
   raids      Raid[]      @relation("raidNight")
   // The targets of Raid's same-team and same-week links.
   inWeek     Raid[]      @relation("raidWeek")
+  runs       RaidRun[]   @relation("runNight")
+  runsInWeek RaidRun[]   @relation("runNightWeek")
   callOuts   CallOut[]
   signUps    SignUp[]
   nightMarks NightMark[]
@@ -753,9 +757,20 @@ model Raid {
   size          Int
   // Copied from its weekly raid when made, and kept in step while it hasn't started.
   title         String?
+  // Tells the lockout's untitled raids of one kind apart ("Hyjal Summit 2"),
+  // and stays with the raid when it moves (raidNumbers.ts). Null when it's
+  // titled or the only one. Rule raid_number: 1 or more.
+  number        Int?
   weekStart     DateTime
   createdAt     DateTime           @default(now())
   cancelledAt   DateTime?
+  // An officer closed it for the lockout (no more tries), before or after it
+  // started; Reopen clears both. At the reset every raid counts as closed.
+  closedAt      DateTime?
+  closedById    String?            @db.Uuid
+  // The night it was closed for from before the start, kept when it's reopened
+  // after that start, so reopening never makes a skipped night count.
+  satOutNightId String?            @db.Uuid
   removedAt     DateTime?
   removedReason RaidRemovedReason?
   version       Int                @default(1)
@@ -765,10 +780,47 @@ model Raid {
   night  RaidNight @relation("raidNight", fields: [raidNightId, teamId], references: [id, teamId], onDelete: Cascade)
   week   RaidNight @relation("raidWeek", fields: [raidNightId, weekStart], references: [id, weekStart], onDelete: Cascade)
   weekly TeamRaid? @relation(fields: [teamRaidId, teamId], references: [id, teamId], onDelete: Cascade)
+  runs       RaidRun[] @relation("runRaid")
+  runsInWeek RaidRun[] @relation("runRaidWeek")
 
   @@unique([teamRaidId, weekStart])
+  @@unique([id, teamId])
+  @@unique([id, weekStart])
   @@index([raidNightId])
   @@index([teamId, weekStart])
+}
+
+// Lockout planning: one night of a raid. Raid.raidNightId is only where the
+// raid is now, so a raid that ran Wednesday and moved to Monday keeps
+// Wednesday here. Written when an officer fills in a result, or when a raid
+// leaves a night that started (bossesDown null: not filled in). bossesDown
+// counts every boss down in the lockout after that night. bossTotal is the
+// raid's boss count at the time, so a later correction of raidInstances.ts
+// doesn't change past results; null for a retired raid, which has no result.
+// Same team and same lockout as both the raid and the night. Rule
+// raid_run_bosses: bossesDown is 0 to bossTotal, which is 1 or more.
+model RaidRun {
+  id           String   @id @default(uuid()) @db.Uuid
+  guildId      String   @db.Uuid
+  teamId       String   @db.Uuid
+  raidId       String   @db.Uuid
+  raidNightId  String   @db.Uuid
+  weekStart    DateTime
+  bossesDown   Int?
+  bossTotal    Int?
+  recordedById String?  @db.Uuid
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  guild     Guild     @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  team      Team      @relation(fields: [teamId, guildId], references: [id, guildId], onDelete: Cascade)
+  raid      Raid      @relation("runRaid", fields: [raidId, teamId], references: [id, teamId], onDelete: Cascade)
+  raidWeek  Raid      @relation("runRaidWeek", fields: [raidId, weekStart], references: [id, weekStart], onDelete: Cascade)
+  night     RaidNight @relation("runNight", fields: [raidNightId, teamId], references: [id, teamId], onDelete: Cascade)
+  nightWeek RaidNight @relation("runNightWeek", fields: [raidNightId, weekStart], references: [id, weekStart], onDelete: Cascade)
+
+  @@unique([raidId, raidNightId])
+  @@index([raidNightId])
 }
 
 // Piece 6: a call-out. Raiders and Trials are in for every raid night unless

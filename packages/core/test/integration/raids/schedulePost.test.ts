@@ -106,8 +106,8 @@ describe("schedulePostState", () => {
     await cancelRaid(directory, as(officer), ony.id);
     const s = (await schedulePostState(team.id))!;
     expect(s.next!.raids).toEqual([
-      { instance: "ONY", size: 40, title: null, cancelled: false },
-      { instance: "BARROW", size: 10, title: null, cancelled: true },
+      { instance: "ONY", size: 40, title: null, number: null, cancelled: false },
+      { instance: "BARROW", size: 10, title: null, number: null, cancelled: true },
     ]);
   });
 

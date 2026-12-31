@@ -53,8 +53,8 @@ describe("names with brackets never make a link", () => {
       movedFrom: null,
       cancelled: false,
       raids: [
-        { instance: "ONY", size: 40, title: TITLE, cancelled: false },
-        { instance: "ONY", size: 40, title: null, cancelled: true },
+        { instance: "ONY", size: 40, title: TITLE, number: null, cancelled: false },
+        { instance: "ONY", size: 40, title: null, number: null, cancelled: true },
       ],
       raidersOut: 0,
       trialsOut: 0,
