@@ -41,7 +41,7 @@ async function post(path: string, body: unknown, who?: Who) {
   return site().request(path, { method: "POST", headers, body: JSON.stringify(body) });
 }
 const approve = (m: GuildMember, body: Record<string, unknown> = {}, who: Who = "officer") =>
-  post(`/api/requests/${m.id}/approve`, { requestedAt: m.requestedAt.getTime(), type: "TRIAL", teamId: null, ...body }, who);
+  post(`/api/requests/${m.id}/approve`, { requestedAt: m.requestedAt.getTime(), type: "FREE_LANCER", teamId: null, ...body }, who);
 const decline = (m: GuildMember, body: Record<string, unknown> = {}, who: Who = "officer") =>
   post(`/api/requests/${m.id}/decline`, { requestedAt: m.requestedAt.getTime(), askAgain: "week", ...body }, who);
 const json = async (res: Response) => (await res.json()) as Record<string, any>;
@@ -97,14 +97,14 @@ describe("refusals before core", () => {
 
   it("a team of another guild is the same 403, and nothing changes", async () => {
     const other = await prisma.team.create({ data: { guildId: seeded.guildIds.second, name: "Elsewhere", nameKey: "elsewhere" } });
-    const res = await approve(pending[0], { teamId: other.id });
+    const res = await approve(pending[0], { type: "TRIAL", teamId: other.id });
     expect(res.status).toBe(403);
     expect((await row(pending[0])).status).toBe("PENDING");
     expect(await prisma.teamMember.count({ where: { teamId: other.id } })).toBe(0);
   });
 
   it("a non-UUID teamId is refused, never a 500", async () => {
-    expect([400, 403]).toContain((await approve(pending[0], { teamId: "nope" })).status);
+    expect([400, 403]).toContain((await approve(pending[0], { type: "TRIAL", teamId: "nope" })).status);
   });
 
   it("a POST from another origin is refused", async () => {
@@ -178,7 +178,22 @@ describe("the list", () => {
 });
 
 describe("approve", () => {
-  it.each(["RAIDER", "TRIAL", "FREE_LANCER"] as const)("as %s with no team", async (type) => {
+  it.each(["RAIDER", "TRIAL"] as const)("as %s with no team is team_needed, and nothing is approved", async (type) => {
+    const res = await approve(pending[0], { type, teamId: null });
+    expect(res.status).toBe(409);
+    expect(await json(res)).toMatchObject({ error: "team_needed" });
+    expect((await row(pending[0])).status).toBe("PENDING");
+  });
+
+  it("a Freelancer with a team is freelancer_no_team, and nothing is approved", async () => {
+    const res = await approve(pending[0], { type: "FREE_LANCER", teamId: mainRaid });
+    expect(res.status).toBe(409);
+    expect(await json(res)).toMatchObject({ error: "freelancer_no_team" });
+    expect((await row(pending[0])).status).toBe("PENDING");
+  });
+
+  it("as a Freelancer, on no team", async () => {
+    const type = "FREE_LANCER";
     const res = await approve(pending[0], { type });
     expect(res.status).toBe(200);
     const body = await json(res);
@@ -245,13 +260,13 @@ describe("every refusal by code", () => {
   };
 
   it("already_decided by an officer, with their name", async () => {
-    await approveRequest(world.directory(), await asLeader(), { memberId: pending[0].id, requestedAt: pending[0].requestedAt.getTime(), type: "TRIAL" });
+    await approveRequest(world.directory(), await asLeader(), { memberId: pending[0].id, requestedAt: pending[0].requestedAt.getTime(), type: "FREE_LANCER" });
     await expectRefusal(await approve(pending[0]), 409, { error: "already_decided", by: PEOPLE.leader.name });
     await expectRefusal(await decline(pending[0]), 409, { error: "already_decided", by: PEOPLE.leader.name });
   });
 
   it("already_decided with no by when the decider was forgotten", async () => {
-    await approveRequest(world.directory(), await asLeader(), { memberId: pending[0].id, requestedAt: pending[0].requestedAt.getTime(), type: "TRIAL" });
+    await approveRequest(world.directory(), await asLeader(), { memberId: pending[0].id, requestedAt: pending[0].requestedAt.getTime(), type: "FREE_LANCER" });
     await prisma.person.update({ where: { discordId: PEOPLE.leader.discordId }, data: { forgottenAt: new Date() } });
     const body = await json(await approve(pending[0]));
     expect(body.error).toBe("already_decided");
@@ -300,7 +315,7 @@ describe("every refusal by code", () => {
 
   it("team_removed", async () => {
     await prisma.team.update({ where: { id: mainRaid }, data: { removedAt: new Date() } });
-    await expectRefusal(await approve(pending[0], { teamId: mainRaid }), 409, { error: "team_removed" });
+    await expectRefusal(await approve(pending[0], { type: "TRIAL", teamId: mainRaid }), 409, { error: "team_removed" });
     expect((await row(pending[0])).status).toBe("PENDING");
   });
 
@@ -311,10 +326,10 @@ describe("every refusal by code", () => {
     expect((await row(pending[0])).status).toBe("PENDING");
   });
 
-  it("no_characters onto a team; Team to be decided still works", async () => {
+  it("no_characters onto a team; as a Freelancer still works", async () => {
     await prisma.character.updateMany({ where: { personId: pending[0].personId }, data: { removedAt: new Date() } });
-    await expectRefusal(await approve(pending[0], { teamId: mainRaid }), 409, { error: "no_characters" });
-    expect((await approve(pending[0], { teamId: null })).status).toBe(200);
+    await expectRefusal(await approve(pending[0], { type: "TRIAL", teamId: mainRaid }), 409, { error: "no_characters" });
+    expect((await approve(pending[0], { type: "FREE_LANCER", teamId: null })).status).toBe(200);
   });
 
   it.each(["x".repeat(201), "no\u200bthanks", "bad\u202eorder"])("bad_reason for %j", async (reason) => {
@@ -352,42 +367,5 @@ describe("every refusal by code", () => {
     expect([PEOPLE.officer.name, PEOPLE.leader.name]).toContain(loser.by);
     const rows = await prisma.auditLog.count({ where: { action: { in: ["join.approve", "join.decline"] }, targetIds: { has: pending[0].id } } });
     expect(rows).toBe(1);
-  });
-});
-
-// Option B: a Freelancer's teams through the site's door.
-describe("approve as Freelancer with teams", () => {
-  const expectRefusal = async (res: Response, status: number, body: Record<string, unknown>) => {
-    expect(res.status).toBe(status);
-    expect(await json(res)).toMatchObject(body);
-  };
-  it('"all" is any team, and the answer says so', async () => {
-    const res = await approve(pending[0], { type: "FREE_LANCER", teamId: null, teams: "all" });
-    expect(res.status).toBe(200);
-    expect(await json(res)).toMatchObject({ type: "FREE_LANCER", team: null, limit: null });
-  });
-
-  it("some teams are a limit, named in the answer A to Z", async () => {
-    const res = await approve(pending[0], { type: "FREE_LANCER", teamId: null, teams: [mainRaid] });
-    expect(res.status).toBe(200);
-    expect((await json(res)).limit).toEqual(["Main Raid"]);
-    const f = await prisma.guildFreelancer.findFirstOrThrow({ where: { personId: pending[0].personId, endedAt: null } });
-    expect(f.limited).toBe(true);
-  });
-
-  it("teams with a Trial is bad_request; a gone team is team_removed; nothing is approved", async () => {
-    await expectRefusal(await approve(pending[0], { type: "TRIAL", teams: "all" }), 400, { error: "bad_request" });
-    await expectRefusal(await approve(pending[0], { type: "FREE_LANCER", teamId: null, teams: ["00000000-0000-4000-8000-000000000999"] }), 409, { error: "team_removed" });
-    await expectRefusal(await approve(pending[0], { type: "FREE_LANCER", teamId: null, teams: [] }), 409, { error: "team_removed" });
-    expect((await row(pending[0])).status).toBe("PENDING");
-  });
-
-  it("the officer home counts limited Freelancers whose teams were all removed", async () => {
-    await approve(pending[0], { type: "FREE_LANCER", teamId: null, teams: [mainRaid] });
-    const { removeTeam } = await import("@ready-check/core/teams.js");
-    await removeTeam(world.directory(), await asLeader(), mainRaid);
-    const home = await json(await get("/api/home", "officer"));
-    const card = home.guilds.find((g: { id: string }) => g.id === seeded.guildIds.main);
-    expect(card.freelancersWithNoTeam).toBe(1);
   });
 });

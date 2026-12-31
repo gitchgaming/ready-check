@@ -1,17 +1,15 @@
-// QA for guild-wide Freelancers and one main per character, written from the
-// contract (/mnt/project-files/rework/guild-freelancers-contract.md) before
-// the build. Goes in packages/core/test/integration/teams/. The new module
-// is imported per test, so on main each test fails on its own.
+// QA for who's a Freelancer (anyone approved with no team) on rosters and when
+// approving, and for one main per character in a guild. The nights' side is
+// in raids/freelancerSignUps.test.ts.
 import { beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@ready-check/core/db.js";
-import { AccessDenied, type Actor } from "@ready-check/core/accessControl.js";
+import type { Actor } from "@ready-check/core/accessControl.js";
 import { approveRequest, requestToJoin, resetJoinAttempts } from "@ready-check/core/joins.js";
-import { addToTeam, changeType, getRoster, listTeams, removeFromGuild, removeTeam, restoreTeam, setRosterCharacters } from "@ready-check/core/teams.js";
+import { addToTeam, changeType, getRoster, listTeams, removeTeam, restoreTeam, setRosterCharacters } from "@ready-check/core/teams.js";
 import type { Character, Guild, Person, Team } from "@ready-check/core/generated/prisma/client.js";
 import { makeCharacter, makeForeverTeam, makeGuild, makeGuildMember, makeGuildRole, makePerson, resetForever } from "../../../../../test/forever.js";
 import { FakeDirectory } from "../access/directory.js";
 
-const fl = () => import("@ready-check/core/freelancers.js" as string) as Promise<any>;
 const teams = () => import("@ready-check/core/teams.js" as string) as Promise<any>;
 const SERVER = "111111111111111111";
 const OTHER = "222222222222222222";
@@ -28,9 +26,6 @@ let p: Record<"owner" | "leader" | "officer" | "thrall" | "maelis" | "pending" |
 let grim: Character;
 let heal: Character;
 const as = (person: Person): Actor => ({ kind: "person", person });
-const agent = (): Actor => ({ kind: "agent", officer: p.officer } as Actor);
-const active = (personId = p.thrall.id, guildId = guild.id) => prisma.guildFreelancer.findMany({ where: { personId, guildId, endedAt: null } } as never);
-const audit = (action: string) => prisma.auditLog.findMany({ where: { action }, orderBy: { at: "asc" } });
 
 beforeEach(async () => {
   await resetForever();
@@ -72,92 +67,6 @@ beforeEach(async () => {
 const place = (team: Team, mainId: string, characterIds = [mainId], type = "RAIDER", extra: object = {}) =>
   addToTeam(directory, as(p.officer), { teamId: team.id, personId: p.thrall.id, type, characterIds, mainId, ...extra } as never);
 
-describe("addFreelancer, endFreelancer, restoreFreelancer", () => {
-  it("adds once (a second add returns the same row), audited with ids only", async () => {
-    const { addFreelancer } = await fl();
-    const a = await addFreelancer(directory, as(p.officer), { guildId: guild.id, personId: p.thrall.id });
-    const b = await addFreelancer(directory, as(p.officer), { guildId: guild.id, personId: p.thrall.id });
-    expect(b.id).toBe(a.id);
-    expect(await active()).toHaveLength(1);
-    const rows = await audit("freelancer.add");
-    expect(rows).toHaveLength(1);
-    expect(JSON.stringify(rows[0])).not.toMatch(/thrall|Thrallgrim/i);
-  });
-
-  it("only an approved member of that guild", async () => {
-    const { addFreelancer } = await fl();
-    for (const who of [p.pending, p.outsider, p.officerB]) {
-      await expect(addFreelancer(directory, as(p.officer), { guildId: guild.id, personId: who.id }), who.displayName).rejects.toThrow();
-    }
-    expect(await prisma.guildFreelancer.count({} as never)).toBe(0);
-  });
-
-  it.each([
-    ["a raider", () => as(p.maelis)],
-    ["a pending person", () => as(p.pending)],
-    ["an outsider", () => as(p.outsider)],
-    ["the server owner", () => as(p.owner)],
-    ["another guild's officer", () => as(p.officerB)],
-    ["an agent", agent],
-  ])("refuses %s", async (_w, actor) => {
-    const { addFreelancer } = await fl();
-    await expect(addFreelancer(directory, actor(), { guildId: guild.id, personId: p.thrall.id })).rejects.toBeInstanceOf(AccessDenied);
-  });
-
-  it("ends with FREELANCER_ENDED, the reason only in AuditText; Undo restores; Undo refused when they freelance again or left", async () => {
-    const { addFreelancer, endFreelancer, restoreFreelancer } = await fl();
-    const row = await addFreelancer(directory, as(p.officer), { guildId: guild.id, personId: p.thrall.id });
-    await endFreelancer(directory, as(p.officer), row.id, { reason: "Took a break" });
-    const ended = await prisma.guildFreelancer.findUniqueOrThrow({ where: { id: row.id } } as never);
-    expect(ended).toMatchObject({ endReason: "FREELANCER_ENDED", endedById: p.officer.id });
-    const entry = (await audit("freelancer.end"))[0]!;
-    expect(JSON.stringify(entry)).not.toContain("Took a break");
-    expect(await prisma.auditText.count({ where: { auditLogId: entry.id } } as never)).toBe(1);
-
-    await restoreFreelancer(directory, as(p.officer), row.id);
-    expect(await active()).toHaveLength(1);
-
-    await endFreelancer(directory, as(p.officer), row.id);
-    const again = await addFreelancer(directory, as(p.officer), { guildId: guild.id, personId: p.thrall.id });
-    await expect(restoreFreelancer(directory, as(p.officer), row.id)).rejects.toThrow();
-    await endFreelancer(directory, as(p.officer), again.id);
-    await removeFromGuild(directory, as(p.officer), { guildId: guild.id, personId: p.thrall.id });
-    await expect(restoreFreelancer(directory, as(p.officer), again.id)).rejects.toThrow();
-  });
-
-  it("Undo is checked against the row's own guild, never the caller's", async () => {
-    const { addFreelancer, endFreelancer, restoreFreelancer } = await fl();
-    const row = await addFreelancer(directory, as(p.officer), { guildId: guild.id, personId: p.thrall.id });
-    await expect(endFreelancer(directory, as(p.officerB), row.id)).rejects.toBeInstanceOf(AccessDenied);
-    await endFreelancer(directory, as(p.officer), row.id);
-    await expect(restoreFreelancer(directory, as(p.officerB), row.id)).rejects.toBeInstanceOf(AccessDenied);
-  });
-
-  it("removeFromGuild ends the guild place", async () => {
-    const { addFreelancer } = await fl();
-    await addFreelancer(directory, as(p.officer), { guildId: guild.id, personId: p.thrall.id });
-    await removeFromGuild(directory, as(p.officer), { guildId: guild.id, personId: p.thrall.id });
-    expect(await active()).toHaveLength(0);
-  });
-
-  it("two officers adding at once: one row, one audit entry", async () => {
-    const { addFreelancer } = await fl();
-    const rows = await Promise.all([p.officer, p.leader].map((o) => addFreelancer(directory, as(o), { guildId: guild.id, personId: p.thrall.id })));
-    expect(rows[0].id).toBe(rows[1].id);
-    expect(await audit("freelancer.add")).toHaveLength(1);
-  });
-
-  it("adding while they're removed: never a Freelancer who isn't a member", async () => {
-    const { addFreelancer } = await fl();
-    await Promise.allSettled([
-      addFreelancer(directory, as(p.officer), { guildId: guild.id, personId: p.thrall.id }),
-      removeFromGuild(directory, as(p.leader), { guildId: guild.id, personId: p.thrall.id }),
-    ]);
-    const member = await prisma.guildMember.findFirstOrThrow({ where: { guildId: guild.id, personId: p.thrall.id } });
-    if (member.status !== "APPROVED") expect(await active()).toHaveLength(0);
-  });
-});
-
 describe("team places", () => {
   it("FREE_LANCER is refused on a team: addToTeam and changeType", async () => {
     const { InvalidPlaceType } = await teams();
@@ -197,23 +106,11 @@ describe("team places", () => {
     expect((results.find((r) => r.status === "rejected") as PromiseRejectedResult).reason).toBeInstanceOf(MainElsewhere);
   });
 
-  // Adjusted to the contract's "Settled after QA's review" point 3: changing a
-  // place to Freelancer, alsoFreelances and their Undos move to feature 4.
-  it("Raider to Freelancer: changeType to FREE_LANCER is refused (feature 4 adds it), and the place stays", async () => {
+  it("Raider to Freelancer: changeType to FREE_LANCER is refused, and the place stays", async () => {
     const { InvalidPlaceType } = await teams();
     const raider = await place(mainRaid, grim.id);
     await expect(changeType(directory, as(p.officer), raider.id, "FREE_LANCER")).rejects.toBeInstanceOf(InvalidPlaceType);
     expect((await prisma.teamMember.findUniqueOrThrow({ where: { id: raider.id } })).endedAt).toBeNull();
-    expect(await active()).toHaveLength(0);
-  });
-
-  it("Freelancer to Raider is addToTeam: the guild place is kept (they freelance for the other teams)", async () => {
-    const { addFreelancer } = await fl();
-    await addFreelancer(directory, as(p.officer), { guildId: guild.id, personId: p.thrall.id });
-    await place(mainRaid, grim.id);
-    expect(await active()).toHaveLength(1);
-    await place(altRaid, heal.id);
-    expect(await active()).toHaveLength(1);
   });
 
   it("restoreTeam never brings back a FREE_LANCER place, and switches or skips a main that's now the main elsewhere", async () => {
@@ -239,28 +136,36 @@ describe("team places", () => {
 });
 
 describe("rosters", () => {
-  it("every team shows the guild's Freelancers after its Raiders and Trials, flagged; someone placed here shows once", async () => {
-    const { addFreelancer } = await fl();
-    await addFreelancer(directory, as(p.officer), { guildId: guild.id, personId: p.maelis.id });
-    await place(mainRaid, grim.id, [grim.id], "RAIDER", { alsoFreelances: true });
-    await addFreelancer(directory, as(p.officer), { guildId: guild.id, personId: p.thrall.id });
+  it("every team shows the guild's Freelancers after its Raiders and Trials; someone on either team is never one", async () => {
+    await place(mainRaid, grim.id);
     for (const team of [mainRaid, altRaid]) {
-      const roster = (await getRoster(directory, as(p.officer), team.id)) as any[];
-      expect(roster.filter((e) => e.personId === p.thrall.id), team.name).toHaveLength(1);
-      const maelis = roster.find((e) => e.personId === p.maelis.id);
-      expect(maelis?.freelancer, team.name).toBe(true);
-      expect(roster.at(-1).freelancer).toBe(true);
+      const roster = await getRoster(directory, as(p.officer), team.id);
+      expect(roster.filter((e) => e.personId === p.thrall.id), team.name).toHaveLength(team === mainRaid ? 1 : 0);
+      const maelis = roster.find((e) => e.personId === p.maelis.id)!;
+      const member = await prisma.guildMember.findFirstOrThrow({ where: { guildId: guild.id, personId: p.maelis.id } });
+      expect(maelis, team.name).toMatchObject({ type: "FREE_LANCER", teamMemberId: null, memberId: member.id });
+      expect(roster.at(-1)!.type).toBe("FREE_LANCER");
+      // Waiting, gone and another guild's people never show.
+      for (const who of [p.pending, p.outsider, p.officerB]) expect(roster.map((e) => e.personId)).not.toContain(who.id);
     }
   });
 
-  it("counts: Freelancers on a team are the guild's, minus anyone placed there", async () => {
-    const { addFreelancer } = await fl();
-    await addFreelancer(directory, as(p.officer), { guildId: guild.id, personId: p.maelis.id });
-    await addFreelancer(directory, as(p.officer), { guildId: guild.id, personId: p.thrall.id });
-    await place(mainRaid, grim.id, [grim.id], "RAIDER", { alsoFreelances: true });
+  it("counts: Freelancers are everyone approved with no team, whichever team is asked about", async () => {
+    // Before: the leader, the officer, Thrall and Maelis have no team.
+    await place(mainRaid, grim.id);
     const counts = Object.fromEntries((await listTeams(directory, as(p.officer), guild.id)).map((t) => [t.name, t.counts]));
-    expect(counts["Main Raid"]).toEqual({ raiders: 1, trials: 0, freelancers: 1 });
-    expect(counts["Alt Raid"]).toEqual({ raiders: 0, trials: 0, freelancers: 2 });
+    expect(counts["Main Raid"]).toEqual({ raiders: 1, trials: 0, freelancers: 3 });
+    expect(counts["Alt Raid"]).toEqual({ raiders: 0, trials: 0, freelancers: 3 });
+  });
+
+  it("removing a team makes its people Freelancers, and restoring it takes them back", async () => {
+    await place(altRaid, grim.id);
+    const freelancers = async () => (await getRoster(directory, as(p.officer), mainRaid.id)).filter((e) => e.type === "FREE_LANCER").map((e) => e.personId);
+    expect(await freelancers()).not.toContain(p.thrall.id);
+    await removeTeam(directory, as(p.officer), altRaid.id);
+    expect(await freelancers()).toContain(p.thrall.id);
+    await restoreTeam(directory, as(p.officer), altRaid.id);
+    expect(await freelancers()).not.toContain(p.thrall.id);
   });
 
   it("alsoOn names only this guild's other teams, with the main there", async () => {
@@ -275,8 +180,6 @@ describe("rosters", () => {
   });
 
   it("a Freelancer's characters are oldest first, and only those claimed in this guild", async () => {
-    const { addFreelancer } = await fl();
-    await addFreelancer(directory, as(p.officer), { guildId: guild.id, personId: p.thrall.id });
     const entry = ((await getRoster(directory, as(p.officer), mainRaid.id)) as any[]).find((e) => e.personId === p.thrall.id);
     expect(entry.characters.map((c: any) => c.firstName)).toEqual(["Thrallgrim", "Healbot"]);
   });
@@ -295,34 +198,28 @@ describe("approving", () => {
     return { asker, row };
   }
 
-  it("as Freelancer makes a guild place, no team place", async () => {
+  it("as Freelancer: approved, with no team place", async () => {
     const { asker, row } = await ask();
-    await approveRequest(directory, as(p.officer), { memberId: row.id, requestedAt: row.requestedAt, type: "FREE_LANCER" });
-    expect(await active(asker.id)).toHaveLength(1);
+    const done = await approveRequest(directory, as(p.officer), { memberId: row.id, requestedAt: row.requestedAt, type: "FREE_LANCER" });
+    expect(done).toMatchObject({ status: "APPROVED", decidedType: "FREE_LANCER", decidedTeamId: null });
     expect(await prisma.teamMember.count({ where: { personId: asker.id } })).toBe(0);
   });
 
-  it("as Freelancer with a team is refused (freelancer_no_team) and writes nothing", async () => {
+  it.each([
+    ["a Freelancer with a team", "FREE_LANCER", true, "freelancer_no_team"],
+    ["a Raider with none", "RAIDER", false, "team_needed"],
+    ["a Trial with none", "TRIAL", false, "team_needed"],
+  ] as const)("%s is refused in words and writes nothing", async (_w, type, onTeam, code) => {
     const { decisionRefusal } = await import("@ready-check/core/joins.js");
     const { asker, row } = await ask();
-    const err = await approveRequest(directory, as(p.officer), { memberId: row.id, requestedAt: row.requestedAt, type: "FREE_LANCER", teamId: mainRaid.id }).catch((e) => e);
-    expect((await decisionRefusal(err))?.code).toBe("freelancer_no_team");
+    const err = await approveRequest(directory, as(p.officer), { memberId: row.id, requestedAt: row.requestedAt, type, ...(onTeam ? { teamId: mainRaid.id } : {}) }).catch((e) => e);
+    expect((await decisionRefusal(err))?.code).toBe(code);
     expect((await prisma.guildMember.findUniqueOrThrow({ where: { id: row.id } })).status).toBe("PENDING");
-    expect(await active(asker.id)).toHaveLength(0);
-  });
-
-  it("auto-approve: a Freelancer request becomes a guild Freelancer, addedBy Ready Check (null)", async () => {
-    await prisma.guild.update({ where: { id: guild.id }, data: { autoApprove: true } });
-    const { asker } = await ask("WHEN_FREE");
-    const rows = (await active(asker.id)) as any[];
-    expect(rows).toHaveLength(1);
-    expect(rows[0].addedById).toBeNull();
-  });
-
-  it("auto-approve: a Raider request stays a Trial with no team and no guild place", async () => {
-    await prisma.guild.update({ where: { id: guild.id }, data: { autoApprove: true } });
-    const { asker } = await ask("EVERY_RAID");
-    expect(await active(asker.id)).toHaveLength(0);
     expect(await prisma.teamMember.count({ where: { personId: asker.id } })).toBe(0);
+  });
+
+  it("a Freelancer request waits for an officer even with auto-approve on", async () => {
+    await prisma.guild.update({ where: { id: guild.id }, data: { autoApprove: true } });
+    expect((await ask("WHEN_FREE")).row.status).toBe("PENDING");
   });
 });

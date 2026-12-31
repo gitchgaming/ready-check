@@ -7,7 +7,6 @@ import type { Actor } from "@ready-check/core/accessControl.js";
 import { FeatureOff, readFeatures, setFeatures } from "@ready-check/core/features.js";
 import { featureLines } from "@ready-check/core/featureChecks.js";
 import { approveRequest, decisionRefusal, requestToJoin, resetJoinAttempts } from "@ready-check/core/joins.js";
-import { addFreelancer, endFreelancer, restoreFreelancer } from "@ready-check/core/freelancers.js";
 import { addToTeam, createTeam, getRoster, LastTeam, listTeams, removeTeam, restoreTeam, setRosterCharacters } from "@ready-check/core/teams.js";
 import { updateGuildSettings } from "@ready-check/core/guilds.js";
 import { createCharacter } from "@ready-check/core/characters.js";
@@ -40,7 +39,7 @@ beforeEach(async () => {
     .join(SERVER, p.thrall.discordId)
     .join(SERVER, p.maelis.discordId);
   await makeCharacter(p.maelis, { firstName: "Maelis", lastName: "Hopeful" });
-  setFeatures({ freelancers: false, multipleGuilds: false, multipleTeams: false, alts: false });
+  setFeatures({ multipleGuilds: false, multipleTeams: false, alts: false });
 });
 
 afterEach(() => setFeatures());
@@ -93,16 +92,15 @@ describe("QA: a brand-new guild, every switch off", () => {
     expect(await prisma.teamMember.count({ where: { personId: p.maelis.id, teamId: team!.id, endedAt: null } })).toBe(1);
   });
 
-  it("a second guild, a second team, and a Freelancer request are all refused", async () => {
+  it("a second guild, and a second team are refused", async () => {
     const g = await brandNew();
     await expect(createGuild(directory, as(p.owner), { serverId: NEW_SERVER, name: "Second", timezone: "Europe/London" }, { allowedServerIds: [NEW_SERVER] })).rejects.toBeInstanceOf(FeatureOff);
     await expect(createTeam(directory, as(p.officer), { guildId: g.id, name: "Alt Raid" } as never)).rejects.toBeInstanceOf(FeatureOff);
-    await expect(requestToJoin(directory, as(p.maelis), { guildId: g.id, fromServerId: NEW_SERVER, commitment: "WHEN_FREE" })).rejects.toBeInstanceOf(FeatureOff);
     expect(await teamsOf(g)).toHaveLength(1);
     expect(await prisma.guild.count({ where: { serverId: NEW_SERVER } })).toBe(1);
   });
 
-  it("the one team removed: approving waits with no team, a new team can be made, the old one can't come back beside it", async () => {
+  it("the one team removed: a Raider can only be approved once there is a team, a new team can be made, the old one can't come back beside it", async () => {
     const g = await brandNew();
     const [old] = await teamsOf(g);
     // Removing the one team is refused while several teams is off (LastTeam,
@@ -112,9 +110,11 @@ describe("QA: a brand-new guild, every switch off", () => {
     await removeTeam(directory, as(p.officer), old!.id);
     setFeatures({ multipleTeams: false });
     const r = await requestToJoin(directory, as(p.maelis), { guildId: g.id, fromServerId: NEW_SERVER, commitment: "EVERY_RAID" });
-    await approveRequest(directory, as(p.officer), { memberId: r.id, requestedAt: r.requestedAt, type: "RAIDER" });
-    expect(await prisma.teamMember.count({ where: { personId: p.maelis.id, endedAt: null } })).toBe(0);
+    const approve = () => approveRequest(directory, as(p.officer), { memberId: r.id, requestedAt: r.requestedAt, type: "RAIDER" });
+    expect((await decisionRefusal(await approve().catch((e) => e)))?.code).toBe("team_needed");
     await createTeam(directory, as(p.officer), { guildId: g.id, name: "Fresh Start" } as never);
+    await approve();
+    expect(await prisma.teamMember.count({ where: { personId: p.maelis.id, endedAt: null } })).toBe(1);
     await expect(restoreTeam(directory, as(p.officer), old!.id)).rejects.toBeInstanceOf(FeatureOff);
     expect(await teamsOf(g)).toHaveLength(1);
   });
@@ -134,46 +134,41 @@ describe("QA: a brand-new guild, every switch off", () => {
 
 describe("QA: a staging-like guild (Freelancers, alts, two teams), every switch off", () => {
   async function stagingLike() {
-    setFeatures({ freelancers: true, multipleGuilds: true, multipleTeams: true, alts: true });
+    setFeatures({ multipleGuilds: true, multipleTeams: true, alts: true });
     const main = await makeForeverTeam(guild, { name: "Main Raid" });
     const alt = await makeForeverTeam(guild, { name: "Alt Raid" });
-    const officerActor = as(p.officer);
     await makeCharacter(p.thrall, { firstName: "Thrallgrim", lastName: "Stormborn" });
     await makeCharacter(p.thrall, { firstName: "Healbot", lastName: "Stormborn", createdAt: new Date(Date.now() + 1000) } as never);
     const { claimNamesInGuild } = await import("@ready-check/core/characters.js");
     await prisma.$transaction((tx) => claimNamesInGuild(tx as never, p.thrall.id, guild.id));
-    const fl = await addFreelancer(directory, officerActor, { guildId: guild.id, personId: p.thrall.id });
     const r = await requestToJoin(directory, as(p.maelis), { guildId: guild.id, fromServerId: SERVER, commitment: "WHEN_FREE" });
-    setFeatures({ freelancers: false, multipleGuilds: false, multipleTeams: false, alts: false });
-    return { main, alt, fl, r };
+    setFeatures({ multipleGuilds: false, multipleTeams: false, alts: false });
+    return { main, alt, r };
   }
 
-  it("a waiting Freelancer request from before: Trial on a named team works; Freelancer is feature_off; nothing auto-picks a team when there are two", async () => {
+  it("a waiting Freelancer request from before: Trial on a named team works, and nothing auto-picks a team when there are two", async () => {
     const { main, r } = await stagingLike();
-    const err = await approveRequest(directory, as(p.officer), { memberId: r.id, requestedAt: r.requestedAt, type: "FREE_LANCER", teams: "all" } as never).catch((e) => e);
-    expect((await decisionRefusal(err))?.code).toBe("feature_off");
     await approveRequest(directory, as(p.officer), { memberId: r.id, requestedAt: r.requestedAt, type: "TRIAL", teamId: main.id });
     expect(await prisma.teamMember.count({ where: { personId: p.maelis.id, teamId: main.id, endedAt: null } })).toBe(1);
   });
 
-  it("a Trial with no team named, two teams live: waits with no team (no guessing)", async () => {
+  it("a Trial with no team named, two teams live: is refused in words, still waiting (no guessing)", async () => {
     const { r } = await stagingLike();
-    await approveRequest(directory, as(p.officer), { memberId: r.id, requestedAt: r.requestedAt, type: "TRIAL" });
+    await approveRequest(directory, as(p.officer), { memberId: r.id, requestedAt: r.requestedAt, type: "TRIAL" }).catch(async (err) => expect((await decisionRefusal(err))?.code).toBe("team_needed"));
+    expect((await prisma.guildMember.findUniqueOrThrow({ where: { id: r.id } })).status).toBe("PENDING");
     expect(await prisma.teamMember.count({ where: { personId: p.maelis.id, endedAt: null } })).toBe(0);
   });
 
-  it("an existing Freelancer with two characters can be added with their main alone, and still ends cleanly", async () => {
-    const { main, fl } = await stagingLike();
+  it("an existing Freelancer with two characters can be added with their main alone", async () => {
+    const { main } = await stagingLike();
     const chars = await prisma.character.findMany({ where: { personId: p.thrall.id }, orderBy: { createdAt: "asc" } });
     await expect(addToTeam(directory, as(p.officer), { teamId: main.id, personId: p.thrall.id, type: "RAIDER", characterIds: chars.map((c) => c.id), mainId: chars[0]!.id } as never)).rejects.toBeInstanceOf(FeatureOff);
     await addToTeam(directory, as(p.officer), { teamId: main.id, personId: p.thrall.id, type: "RAIDER", characterIds: [chars[0]!.id], mainId: chars[0]!.id } as never);
-    await endFreelancer(directory, as(p.officer), fl.id);
-    await expect(restoreFreelancer(directory, as(p.officer), fl.id)).rejects.toBeInstanceOf(FeatureOff);
   });
 
-  it("boot warns about all three, and never stops", async () => {
+  it("boot warns about both, and never stops", async () => {
     await stagingLike();
     const { warnings } = await featureLines();
-    expect(warnings.join("\n")).toMatch(/FEATURE_FREELANCERS[\s\S]*FEATURE_MULTIPLE_TEAMS[\s\S]*FEATURE_ALTS/);
+    expect(warnings.join("\n")).toMatch(/FEATURE_MULTIPLE_TEAMS[\s\S]*FEATURE_ALTS/);
   });
 });

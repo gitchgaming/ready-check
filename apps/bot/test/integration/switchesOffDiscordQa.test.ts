@@ -31,8 +31,7 @@ import {
 import { FakeDirectory } from "../../../../packages/core/test/integration/access/directory.js";
 
 // QA for PR 92 on Discord with every switch off: a guild with its one team,
-// Approve from the post, a Freelancer request from before the switch, and an
-// open picker that still has Freelancer picked. Goes in
+// Approve from the post, and a Freelancer request. Goes in
 // apps/bot/test/integration/.
 
 const SERVER = "111111111111111111";
@@ -149,41 +148,29 @@ async function approveVia(taps: string[], userId = OFFICER) {
 
 
 const labels = (view: never) => buttonLabels(view).map((b) => b.label);
-const allOff = () => setFeatures({ freelancers: false, multipleGuilds: false, multipleTeams: false, alts: false });
+const allOff = () => setFeatures({ multipleGuilds: false, multipleTeams: false, alts: false });
 afterEach(() => setFeatures());
 
 describe("QA: every switch off, one team", () => {
-  it("Approve from the post: Raider and Trial only, no team boxes, and Approve puts them on the one team", async () => {
+  it("Approve from the post: no team boxes, and Approve puts them on the one team", async () => {
     allOff();
     setup();
     await ask();
     const view = await picker();
-    expect(labels(view)).toEqual(["Raider", "✓ Trial", "Approve Zul", "Cancel"]);
+    expect(labels(view)).toEqual(["Raider", "✓ Trial", "Freelancer", "Approve Zul", "Cancel"]);
     const done = await tap(view, "Approve");
     expect(payloadText(done)).toContain("approved as Trial on Main Raid");
     expect(await prisma.teamMember.count({ where: { personId: asker.id, teamId: team.id, endedAt: null } })).toBe(1);
     expect(payloadText(latest())).not.toMatch(/to be decided/i);
   });
 
-  it("a Freelancer request made before the switch went off starts as a Trial, with no Freelancer box", async () => {
-    setup();
-    await ask({ commitment: "WHEN_FREE" });
+  it("a Freelancer request starts as one, with no team to pick, and is approved as one", async () => {
     allOff();
-    const view = await picker();
-    expect(labels(view)).toEqual(["Raider", "✓ Trial", "Approve Zul", "Cancel"]);
-  });
-
-  it("a picker opened before the switch went off, still on Freelancer: Approve says why in words, decides nothing, and offers Raider and Trial", async () => {
     setup();
     await ask({ commitment: "WHEN_FREE" });
     const view = await picker();
-    allOff();
-    const after = await tap(view, "Approve");
-    expect(payloadText(after)).toContain("Freelancers aren't switched on. Approve as a Raider or Trial.");
-    expect((await row()).status).toBe("PENDING");
-    expect(labels(after)).not.toContain("✓ Freelancer");
-    const trial = await tap(after, "Trial");
-    await tap(trial, "Approve");
-    expect((await row()).status).toBe("APPROVED");
+    expect(labels(view)).toEqual(["Raider", "Trial", "✓ Freelancer", "Approve Zul", "Cancel"]);
+    await tap(view, "Approve");
+    expect(await row()).toMatchObject({ status: "APPROVED", decidedType: "FREE_LANCER", decidedTeamId: null });
   });
 });

@@ -47,7 +47,7 @@ it("offers the five presets", () => {
 });
 
 describe("every ghost", () => {
-  it.each(GHOST_PRESETS)("from %s is a test player, an approved member and on the team (or a guild Freelancer), with valid characters", async (preset) => {
+  it.each(GHOST_PRESETS)("from %s is a test player, an approved member and on the team (or a Freelancer), with valid characters", async (preset) => {
     const people = await add(preset, { count: 8 });
     expect(people).toHaveLength(8);
     const ghosts = await ghostsOn(world.teamA.id);
@@ -145,7 +145,7 @@ describe("presets", () => {
     }
   });
 
-  it("trialsFreelancers places Trials, and makes guild Freelancers", async () => {
+  it("trialsFreelancers places Trials, and makes Freelancers", async () => {
     await add("trialsFreelancers", { count: 10 });
     const types = new Set((await ghostsOn(world.teamA.id)).map((m) => m.type));
     expect(types.has("TRIAL")).toBe(true);
@@ -154,14 +154,14 @@ describe("presets", () => {
   });
 
   // Owner feedback, staging: the presets follow the switches.
-  it("with Freelancers off, trialsFreelancers places only Trials; with alts off, no preset makes an alt", async () => {
-    setFeatures({ freelancers: false, alts: false });
+  it("with alts off, no preset makes an alt", async () => {
+    setFeatures({ alts: false });
     try {
       await add("trialsFreelancers", { count: 6 });
       await add("full40", { count: 30 });
       const placed = await ghostsOn(world.teamA.id);
-      expect(placed.filter((m) => m.type === "TRIAL")).toHaveLength(6);
-      expect(await ghostFreelancers(world.guild.id)).toHaveLength(0);
+      expect(placed.filter((m) => m.type === "TRIAL")).toHaveLength(3);
+      expect(await ghostFreelancers(world.guild.id)).toHaveLength(3);
       for (const { characters } of placed) expect(characters.filter((c) => !c.isMain)).toEqual([]);
     } finally {
       setFeatures();

@@ -1,5 +1,5 @@
-// The plan's three switches: off when missing, and while off core refuses
-// new Freelancers, a second guild in a server and a second live team.
+// The plan's switches: off when missing, and while off core refuses
+// a second guild in a server, a second live team and alts.
 // Existing ones keep working.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@ready-check/core/db.js";
@@ -7,11 +7,9 @@ import type { Actor } from "@ready-check/core/accessControl.js";
 import { FeatureOff, readFeatures, setFeatures } from "@ready-check/core/features.js";
 import { featureLines } from "@ready-check/core/featureChecks.js";
 import { approveRequest, decisionRefusal, requestToJoin, resetJoinAttempts } from "@ready-check/core/joins.js";
-import { addFreelancer, endFreelancer, restoreFreelancer } from "@ready-check/core/freelancers.js";
 import { addToTeam, createTeam, LastTeam, removeTeam, restoreTeam, setRosterCharacters } from "@ready-check/core/teams.js";
 import { createCharacter } from "@ready-check/core/characters.js";
 import { createGuild } from "@ready-check/core/guilds.js";
-import { placeRefusal } from "@ready-check/core/places.js";
 import type { Guild, Person } from "@ready-check/core/generated/prisma/client.js";
 import { makeCharacter, makeForeverTeam, makeGuild, makeGuildMember, makeGuildRole, makePerson, resetForever } from "../../../../test/forever.js";
 import { FakeDirectory } from "./access/directory.js";
@@ -39,49 +37,28 @@ beforeEach(async () => {
     .join(SERVER, p.thrall.discordId)
     .join(SERVER, p.maelis.discordId);
   await makeCharacter(p.maelis, { firstName: "Maelis", lastName: "Hopeful" });
-  setFeatures({ freelancers: false, multipleGuilds: false, multipleTeams: false, alts: false });
+  setFeatures({ multipleGuilds: false, multipleTeams: false, alts: false });
 });
 
 afterEach(() => setFeatures());
 
 describe("reading the switches", () => {
   it("is off when a variable is missing or unreadable, and on for 1 or true", () => {
-    expect(readFeatures({})).toEqual({ freelancers: false, multipleGuilds: false, multipleTeams: false, alts: false, raidersOnSite: false });
-    expect(readFeatures({ FEATURE_FREELANCERS: "yes", FEATURE_MULTIPLE_GUILDS: "0", FEATURE_MULTIPLE_TEAMS: "", FEATURE_ALTS: "no" })).toEqual({ freelancers: false, multipleGuilds: false, multipleTeams: false, alts: false, raidersOnSite: false });
-    expect(readFeatures({ FEATURE_FREELANCERS: "1", FEATURE_MULTIPLE_GUILDS: "TRUE", FEATURE_MULTIPLE_TEAMS: "true", FEATURE_ALTS: "1" })).toEqual({ freelancers: true, multipleGuilds: true, multipleTeams: true, alts: true, raidersOnSite: false });
+    expect(readFeatures({})).toEqual({ multipleGuilds: false, multipleTeams: false, alts: false, raidersOnSite: false });
+    expect(readFeatures({ FEATURE_MULTIPLE_GUILDS: "0", FEATURE_MULTIPLE_TEAMS: "", FEATURE_ALTS: "no" })).toEqual({ multipleGuilds: false, multipleTeams: false, alts: false, raidersOnSite: false });
+    expect(readFeatures({ FEATURE_MULTIPLE_GUILDS: "TRUE", FEATURE_MULTIPLE_TEAMS: "true", FEATURE_ALTS: "1" })).toEqual({ multipleGuilds: true, multipleTeams: true, alts: true, raidersOnSite: false });
     // Raiders on the site: on only where asked, and never in production.
     expect(readFeatures({ FEATURE_RAIDERS_ON_SITE: "1" }).raidersOnSite).toBe(true);
     expect(readFeatures({ FEATURE_RAIDERS_ON_SITE: "1", RAILWAY_ENVIRONMENT_NAME: "production" }).raidersOnSite).toBe(false);
   });
 });
 
-describe("Freelancers off", () => {
-  it("refuses asking to join as a Freelancer, and lets them ask as a Raider", async () => {
-    await expect(requestToJoin(directory, as(p.maelis), { guildId: guild.id, fromServerId: SERVER, commitment: "WHEN_FREE" })).rejects.toBeInstanceOf(FeatureOff);
-    expect(await prisma.guildMember.count({ where: { personId: p.maelis.id } })).toBe(0);
-    await requestToJoin(directory, as(p.maelis), { guildId: guild.id, fromServerId: SERVER, commitment: "EVERY_RAID" });
-  });
-
-  it("refuses approving as a Freelancer (feature_off), even a request made as one before; Trial still works", async () => {
-    setFeatures({ freelancers: true });
-    await requestToJoin(directory, as(p.maelis), { guildId: guild.id, fromServerId: SERVER, commitment: "WHEN_FREE" });
-    setFeatures({ freelancers: false });
-    const row = await prisma.guildMember.findFirstOrThrow({ where: { personId: p.maelis.id } });
-    const decide = (type: string) => approveRequest(directory, as(p.officer), { memberId: row.id, requestedAt: row.requestedAt.getTime(), type } as never);
-    const err = await decide("FREE_LANCER").catch((e) => e);
-    expect(await decisionRefusal(err)).toEqual({ code: "feature_off" });
-    await decide("TRIAL");
-    expect(await prisma.guildFreelancer.count()).toBe(0);
-  });
-
-  it("refuses making one and bringing one back (feature_off), and lets an existing one be removed", async () => {
-    await expect(addFreelancer(directory, as(p.officer), { guildId: guild.id, personId: p.thrall.id })).rejects.toBeInstanceOf(FeatureOff);
-    setFeatures({ freelancers: true });
-    const row = await addFreelancer(directory, as(p.officer), { guildId: guild.id, personId: p.thrall.id });
-    setFeatures({ freelancers: false });
-    await endFreelancer(directory, as(p.officer), row.id);
-    const err = await restoreFreelancer(directory, as(p.officer), row.id).catch((e) => e);
-    expect(placeRefusal(err)).toEqual({ code: "feature_off" });
+describe("Freelancers have no switch", () => {
+  it("anyone can ask to join as one, and be approved as one, with every switch off", async () => {
+    const row = await requestToJoin(directory, as(p.maelis), { guildId: guild.id, fromServerId: SERVER, commitment: "WHEN_FREE" });
+    await approveRequest(directory, as(p.officer), { memberId: row.id, requestedAt: row.requestedAt.getTime(), type: "FREE_LANCER" });
+    expect(await prisma.guildMember.findUniqueOrThrow({ where: { id: row.id } })).toMatchObject({ status: "APPROVED", decidedType: "FREE_LANCER" });
+    expect(await prisma.teamMember.count()).toBe(0);
   });
 });
 
@@ -193,15 +170,14 @@ describe("alts off", () => {
 describe("boot's lines", () => {
   it("say which switches are on, and warn (without stopping) when one is off over data that has it", async () => {
     expect((await featureLines()).warnings).toEqual([]);
-    await prisma.guildFreelancer.create({ data: { guildId: guild.id, personId: p.thrall.id } });
     await makeForeverTeam(guild, { name: "Main Raid" });
     await makeForeverTeam(guild, { name: "Alt Raid" });
     await makeGuild({ serverId: SERVER, name: "Valor" });
     const lines = await featureLines();
-    expect(lines.info).toBe("Switches: Freelancers off, several guilds off, several teams off, alts off.");
-    expect(lines.warnings).toHaveLength(3);
-    expect(lines.warnings[0]).toContain("FEATURE_FREELANCERS is off, but 1 active Freelancer");
-    setFeatures({ freelancers: true, multipleGuilds: true, multipleTeams: true, alts: true });
+    expect(lines.info).toBe("Switches: several guilds off, several teams off, alts off.");
+    expect(lines.warnings).toHaveLength(2);
+    expect(lines.warnings[0]).toContain("FEATURE_MULTIPLE_GUILDS is off, but 1 server");
+    setFeatures({ multipleGuilds: true, multipleTeams: true, alts: true });
     expect((await featureLines()).warnings).toEqual([]);
   });
 });

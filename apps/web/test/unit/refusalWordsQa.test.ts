@@ -18,14 +18,13 @@ const CONTRACT_CODES = [
   "team_removed",
   "already_on_team",
   "no_characters",
-  // Feature 3 (guild-freelancers-contract.md): approving as Freelancer names no team.
+  // A Freelancer has no team, and a Raider or Trial always has one.
   "freelancer_no_team",
+  "team_needed",
   // Freelancer follow-ups (from the PR 86 reviews): a main used on another team, said plainly.
   "main_elsewhere",
   "bad_reason",
   "bad_request",
-  // The plan's switches: approving as a Freelancer while they're switched off.
-  "feature_off",
 ] as const;
 
 const site = (code: string, by?: string, status?: string) => (text.requests.refusal as any)(code, { by, status });
@@ -61,7 +60,7 @@ describe("decision refusals", () => {
   });
 
   it("main_elsewhere names the character and the team, and says what to do, on both doors", () => {
-    const words = "Healbot Stormborn is already the main on Alt Raid. Approve with Decide later, then place them with another character.";
+    const words = "Healbot Stormborn is already the main on Alt Raid. Approve them as a Freelancer, then add them to the team with another character.";
     expect((text.requests.refusal as any)("main_elsewhere", { main: "Healbot Stormborn", team: "Alt Raid" })).toBe(words);
     expect((REQ_TEXT.refusal as any)("main_elsewhere", { main: "Healbot Stormborn", team: "Alt Raid" })).toBe(words);
     expect((REQ_TEXT.refusal as any)("main_elsewhere", { main: "A", team: "**Raid**" })).not.toMatch(/(^|[^\\])\*\*Raid/);

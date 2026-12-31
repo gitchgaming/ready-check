@@ -34,8 +34,6 @@ export const ALLOWED: Record<(typeof ACTIONS)[number], readonly Persona[]> = {
   "join.decide": officers,
   "roster.manage": officers,
   "member.remove": officers,
-  // Feature 3: guild Freelancer places.
-  "freelancer.manage": officers,
   "team.manage": officers,
   "team.remove": officers,
   // Piece 4: raid nights and raids (officers until raiders get view).
@@ -94,7 +92,6 @@ export function targetFor(world: World, action: string, self: Persona) {
     case "officer.confirm":
       return { guildId: guildA.id, personId: people.pending.id };
     case "member.remove":
-    case "freelancer.manage":
     case "note.view":
     case "note.write":
       return { guildId: guildA.id, personId: people.member.id };

@@ -77,7 +77,7 @@ async function site(method: "GET" | "POST", path: string, who: Person, body?: ob
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
-  setFeatures({ freelancers: false, multipleGuilds: false, multipleTeams: false, alts: false });
+  setFeatures({ multipleGuilds: false, multipleTeams: false, alts: false });
   await resetForever();
   resetJoinAttempts();
   resetJoinPosts();
@@ -159,7 +159,7 @@ describe("the whole stack, every switch off", () => {
     await settle();
     expect(post()).toContain("👥 **1/40**");
     const preview = await site("GET", `/api/guilds/${guild.id}/members/${lyra.id}/removal`, officer);
-    expect(preview.body).toMatchObject({ ok: true, teams: ["Main Raid"], freelancer: false });
+    expect(preview.body).toMatchObject({ ok: true, teams: ["Main Raid"] });
     const { version, fingerprint } = preview.body as { version: number; fingerprint: string };
     expect((await site("POST", `/api/guilds/${guild.id}/members/${lyra.id}/remove`, officer, { version, fingerprint })).body).toEqual({ ok: true });
     await settle();

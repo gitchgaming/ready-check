@@ -61,7 +61,7 @@ describe("Change type on the site", () => {
 describe("Remove from the guild on the site", () => {
   it("shows what it ends, then removes with that list's version and fingerprint", async () => {
     const preview = await call("GET", `/api/guilds/${guild.id}/members/${rae.id}/removal`, officer);
-    expect(preview.body).toMatchObject({ ok: true, teams: ["Main Raid"], freelancer: false });
+    expect(preview.body).toMatchObject({ ok: true, teams: ["Main Raid"] });
     const { version, fingerprint } = preview.body as { version: number; fingerprint: string };
     expect((await call("POST", `/api/guilds/${guild.id}/members/${rae.id}/remove`, officer, { version, fingerprint, reason: "Moved on" })).body).toEqual({ ok: true });
     expect((await prisma.guildMember.findFirstOrThrow({ where: { personId: rae.id } })).status).toBe("LEFT");

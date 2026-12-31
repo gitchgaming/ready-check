@@ -109,15 +109,16 @@ async function ask(person: Person, commitment: "EVERY_RAID" | "WHEN_FREE" = "EVE
     ...(has ? {} : { character: { firstName: first, lastName: "Ky", wowClass: "ROGUE", main: "Subtlety" } }),
   });
 }
-const approve = (row: GuildMember, type = "TRIAL", teamId?: string, by: Actor = officer()) =>
-  approveRequest(directory, by, { memberId: row.id, requestedAt: row.requestedAt, type, ...(teamId ? { teamId } : {}) });
+/** As a Freelancer with no team, or a Trial on the one given, unless told. */
+const approve = (row: GuildMember, type = "", teamId?: string, by: Actor = officer()) =>
+  approveRequest(directory, by, { memberId: row.id, requestedAt: row.requestedAt, type: type || (teamId ? "TRIAL" : "FREE_LANCER"), ...(teamId ? { teamId } : {}) });
 const decline = (row: GuildMember, reason?: string, by: Actor = officer(), askAgain: "week" | "now" = "week") =>
   declineRequest(directory, by, { memberId: row.id, requestedAt: row.requestedAt, askAgain, ...(reason !== undefined ? { reason } : {}) });
 
 describe("approveRequest", () => {
   it("with no team: APPROVED, the decider and time, claims kept, audited with ids only, announced", async () => {
     const row = await ask(p.asker);
-    const out = await approve(row, "TRIAL");
+    const out = await approve(row);
     expect(out).toMatchObject({ id: row.id, status: "APPROVED", decidedById: p.officer.id });
     expect(out.decidedAt).toBeInstanceOf(Date);
     expect(await prisma.teamMember.count({ where: { personId: p.asker.id } })).toBe(0);
@@ -131,7 +132,7 @@ describe("approveRequest", () => {
     await expectClaimsMatchMemberships();
   });
 
-  // Feature 3: a Freelancer is approved onto the guild, never a team (guildFreelancersQa.test.ts).
+  // A Freelancer is approved with no team (freelancersQa.test.ts).
   it.each(["RAIDER", "TRIAL"] as const)("onto a team as a %s, with every live character, the oldest as main", async (type) => {
     const person = p.asker;
     const old = await makeCharacter(person, { firstName: "Oldest", lastName: "One", createdAt: new Date("2026-01-01") });
@@ -438,25 +439,25 @@ describe("the request on the post", () => {
 
   it("accepts requestedAt as milliseconds, as the button id carries it", async () => {
     const row = await ask(p.asker);
-    await approveRequest(directory, officer(), { memberId: row.id, requestedAt: row.requestedAt.getTime(), type: "TRIAL" });
+    await approveRequest(directory, officer(), { memberId: row.id, requestedAt: row.requestedAt.getTime(), type: "FREE_LANCER" });
     expect((await rowOf(p.asker)).status).toBe("APPROVED");
   });
 });
 
 describe("auto-approve", () => {
-  it("approves in the request's transaction: Trial for Raider, Freelancer for Freelancer, no team, in one join.request row", async () => {
+  it("approves in the request's transaction: Trial for Raider, in one join.request row; a Freelancer request waits for an officer", async () => {
     await updateGuildSettings(directory, as(p.leader), guild.id, { autoApprove: true });
     const a = await ask(p.asker, "EVERY_RAID");
     const b = await ask(p.asker2, "WHEN_FREE");
-    expect([a.status, b.status]).toEqual(["APPROVED", "APPROVED"]);
+    expect([a.status, b.status]).toEqual(["APPROVED", "PENDING"]);
     expect(a.decidedById).toBeNull();
     const rows = await audit("join.request");
     expect(rows).toHaveLength(2);
     expect(rows[0]).toMatchObject({ actorPersonId: p.asker.id, targetIds: expect.arrayContaining([a.id]) });
-    for (const r of rows) {
-      expect(JSON.stringify(r.change)).toContain('"status":"APPROVED"');
-      expect(JSON.stringify(r.change)).toContain('"auto":true');
-    }
+    expect(JSON.stringify(rows[0]!.change)).toContain('"status":"APPROVED"');
+    expect(JSON.stringify(rows[0]!.change)).toContain('"auto":true');
+    expect(JSON.stringify(rows[1]!.change)).toContain('"status":"PENDING"');
+    expect(JSON.stringify(rows[1]!.change)).not.toContain('"auto"');
     expect(await audit("join.approve")).toHaveLength(0);
     expect(await prisma.teamMember.count({ where: { personId: { in: [p.asker.id, p.asker2.id] } } })).toBe(0);
     await flush();

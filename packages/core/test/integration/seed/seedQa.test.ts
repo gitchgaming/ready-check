@@ -20,7 +20,7 @@ import { SPECS } from "@ready-check/core/specs.js";
 import { SEED_PLAN } from "@ready-check/core/seedPool.js";
 import { SeedNotAllowed, SeedRunning, seedGuild, seedMemberInTx } from "@ready-check/core/seed.js";
 import { makeCharacter, makeForeverTeam, makeTeamMember } from "../../../../../test/forever.js";
-import { NOT_ALLOWED, PRODUCTION, SERVER, STAGING, buildGhostWorld, ghostRowCount, realRows, type GhostWorld } from "../ghosts/setup.js";
+import { NOT_ALLOWED, PRODUCTION, SERVER, STAGING, buildGhostWorld, ghostFreelancers, ghostRowCount, realRows, type GhostWorld } from "../ghosts/setup.js";
 
 const DAY = 24 * 60 * 60 * 1000;
 let world: GhostWorld;
@@ -118,19 +118,15 @@ describe("a run", () => {
     const main = await active((await team("Main Raid")).id);
     const alt = await active((await team("Alt Raid")).id);
     const of = (rows: typeof main, t: string) => rows.filter((r) => r.type === t).length;
-    // Feature 3 (adjusted): Freelancers belong to the guild, so no team place is FREE_LANCER.
+    // A Freelancer has no team, so no place is FREE_LANCER.
     expect([of(main, "RAIDER"), of(main, "TRIAL"), of(main, "FREE_LANCER")]).toEqual([34, 5, 0]);
     expect([of(alt, "RAIDER"), of(alt, "TRIAL"), of(alt, "FREE_LANCER")]).toEqual([8, 1, 0]);
     // Overlaps: 1 Main Raid Raider is an Alt Raid Raider too.
     const mainIds = new Set(main.map((r) => r.personId));
     expect(alt.filter((r) => mainIds.has(r.personId))).toHaveLength(1);
     expect(new Set(alt.map((r) => r.personId)).size).toBe(9);
-    // 7 guild Freelancers: 1 Main Raid Raider, 3 Alt Raid Raiders and 3 on no team.
-    const freelancers = await prisma.guildFreelancer.findMany({ where: { guildId: world.guild.id, endedAt: null } });
-    expect(freelancers).toHaveLength(7);
-    const ids = new Set(freelancers.map((f) => f.personId));
-    expect(main.filter((r) => ids.has(r.personId))).toHaveLength(1);
-    expect(alt.filter((r) => ids.has(r.personId))).toHaveLength(3);
+    // 7 Freelancers: approved, on neither team.
+    expect(await ghostFreelancers(world.guild.id)).toHaveLength(7);
   });
 
   it("reuses a team the guild already has, ignoring capitals", async () => {
@@ -231,7 +227,7 @@ describe("a run", () => {
   });
 
   it("replies with the counts", async () => {
-    expect(await seed()).toMatchObject({ added: 62, mainRaid: 39, altRaid: 9, freelancers: 7, noTeam: 4, pending: 6 });
+    expect(await seed()).toMatchObject({ added: 62, mainRaid: 39, altRaid: 9, freelancers: 7, pending: 6 });
   });
 });
 
@@ -249,7 +245,7 @@ describe("audit", () => {
       expect(JSON.stringify(r.change)).toContain("askedDaysAgo");
     }
     const placed = rows.filter((r) => JSON.stringify(r.change).includes("placedDaysAgo"));
-    // Feature 3 (adjusted): the 3 guild Freelancers on no team have no place.
+    // The Freelancers have no place.
     expect(placed.length).toBeGreaterThanOrEqual(47);
   });
 

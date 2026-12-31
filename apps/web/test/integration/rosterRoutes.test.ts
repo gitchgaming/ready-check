@@ -63,7 +63,7 @@ describe("GET /api/guilds/:guildId/teams", () => {
     for (const who of [people.officer, people.leader]) {
       const { status, body } = await get(`/api/guilds/${guildOne.id}/teams`, who);
       expect(status).toBe(200);
-      expect(body).toEqual({ guild: { id: guildOne.id, name: "Guild One" }, teams: [{ id: main.id, name: "Main Raid", counts: { raiders: 0, trials: 1, freelancers: 0 } }] });
+      expect(body).toEqual({ guild: { id: guildOne.id, name: "Guild One" }, teams: [{ id: main.id, name: "Main Raid", counts: { raiders: 0, trials: 1, freelancers: 2 } }] });
     }
   });
 
@@ -80,7 +80,7 @@ describe("GET /api/teams/:teamId/roster", () => {
   it("gives the team, its counts and its roster, with the place's start and whether a review is due", async () => {
     const { status, body } = await get(`/api/teams/${main.id}/roster`, people.officer);
     expect(status).toBe(200);
-    expect(body.team).toEqual({ id: main.id, name: "Main Raid", guildId: guildOne.id, counts: { raiders: 0, trials: 1, freelancers: 0 } });
+    expect(body.team).toEqual({ id: main.id, name: "Main Raid", guildId: guildOne.id, counts: { raiders: 0, trials: 1, freelancers: 2 } });
     const [place] = body.roster as Record<string, unknown>[];
     expect(place).toMatchObject({ type: "TRIAL", reviewDue: true, displayName: "Rae Raider" });
     expect(typeof place!.addedAt).toBe("string");

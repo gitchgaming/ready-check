@@ -8,11 +8,11 @@ import { prisma } from "@ready-check/core/db.js";
 import { AccessDenied, type Actor } from "@ready-check/core/accessControl.js";
 import { resetJoinAttempts } from "@ready-check/core/joins.js";
 import { addToTeam, changeType, endPlace, removeFromGuild, removeTeam, restoreTeam, setRosterCharacters } from "@ready-check/core/teams.js";
+import { freelancerCheck } from "@ready-check/core/nightRoster.js";
 import type { Character, Guild, Person, Team } from "@ready-check/core/generated/prisma/client.js";
 import { makeCharacter, makeForeverTeam, makeGuild, makeGuildMember, makeGuildRole, makePerson, resetForever } from "../../../../../test/forever.js";
 import { FakeDirectory } from "../access/directory.js";
 
-const fl = () => import("@ready-check/core/freelancers.js" as string) as Promise<any>;
 // The build put the Undos and refusals in places.ts, beside teams.ts.
 const teams = async () => ({ ...(await import("@ready-check/core/teams.js")), ...(await import("@ready-check/core/places.js")) }) as any;
 const SERVER = "111111111111111111";
@@ -31,7 +31,8 @@ let grim: Character;
 let heal: Character;
 const as = (person: Person): Actor => ({ kind: "person", person });
 const agent = (): Actor => ({ kind: "agent", officer: p.officer } as Actor);
-const active = (personId = p.thrall.id, guildId = guild.id) => prisma.guildFreelancer.findMany({ where: { personId, guildId, endedAt: null } } as never);
+/** Whether they're one of the guild's Freelancers now: approved, with no team. */
+const freelances = async (personId = p.thrall.id) => (await freelancerCheck(prisma, guild.id, [personId]))(personId);
 const audit = (action: string) => prisma.auditLog.findMany({ where: { action }, orderBy: { at: "asc" } });
 
 beforeEach(async () => {
@@ -223,39 +224,24 @@ describe("restorePlace (Undo of Take off)", () => {
   });
 });
 
-describe("Add with Keep freelancing", () => {
-  it("on by default: a guild Freelancer placed on a team keeps freelancing", async () => {
-    const { addFreelancer } = await fl();
-    await addFreelancer(directory, as(p.officer), { guildId: guild.id, personId: p.thrall.id });
-    await place(mainRaid, grim.id);
-    expect(await active()).toHaveLength(1);
-  });
-
-  it("off: the guild place ends NOW_ON_TEAM, and the audit entry names it (endedFreelancerId)", async () => {
-    const { addFreelancer } = await fl();
-    const row = await addFreelancer(directory, as(p.officer), { guildId: guild.id, personId: p.thrall.id });
-    const placed = await place(mainRaid, grim.id, [grim.id], "TRIAL", { alsoFreelances: false });
-    expect(await active()).toHaveLength(0);
-    expect(await prisma.guildFreelancer.findUniqueOrThrow({ where: { id: row.id } })).toMatchObject({ endReason: "NOW_ON_TEAM" });
-    const entry = await prisma.auditLog.findFirstOrThrow({ where: { action: "roster.add", targetIds: { has: placed.id } } });
-    expect(JSON.stringify(entry.change)).toContain(row.id);
-  });
-
-  it("Undo of that Add ends the team place and brings back the guild place it ended, and only that one", async () => {
-    // GAP: the contract names no function for "Undo of Add"; endPlace alone can't know to restore a guild place.
-    const { addFreelancer, undoAdd } = { ...(await fl()), ...(await teams()) };
-    await addFreelancer(directory, as(p.officer), { guildId: guild.id, personId: p.thrall.id });
-    const placed = await place(mainRaid, grim.id, [grim.id], "TRIAL", { alsoFreelances: false });
+describe("Add and being a Freelancer", () => {
+  it("Add makes a Freelancer a Raider, and its Undo makes them a Freelancer again", async () => {
+    const { undoAdd } = await teams();
+    expect(await freelances()).toBe(true);
+    const placed = await place(mainRaid, grim.id);
+    expect(await freelances()).toBe(false);
     await undoAdd(directory, as(p.officer), placed.id, version(await reload(placed.id)));
     expect((await reload(placed.id)).endedAt).not.toBeNull();
-    expect(await active()).toHaveLength(1);
+    expect(await freelances()).toBe(true);
   });
 
-  it("Undo of an Add that didn't end a guild place leaves the guild alone", async () => {
-    const { undoAdd } = await teams();
-    const placed = await place(mainRaid, grim.id);
-    await undoAdd(directory, as(p.officer), placed.id, version(await reload(placed.id)));
-    expect(await active()).toHaveLength(0);
+  it("someone on two teams is a Freelancer only once they're off both", async () => {
+    const one = await place(mainRaid, grim.id);
+    const two = await place(altRaid, heal.id);
+    await takeOff(one.id);
+    expect(await freelances()).toBe(false);
+    await takeOff(two.id);
+    expect(await freelances()).toBe(true);
   });
 });
 

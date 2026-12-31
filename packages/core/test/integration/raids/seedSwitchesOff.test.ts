@@ -26,17 +26,15 @@ beforeEach(async () => {
   guild = await makeGuild({ serverId: SERVER, name: "Ascend" });
   await makeGuildRole(guild, officer, { roleId: "502", level: "OFFICER" });
   directory = new FakeDirectory().join(SERVER, officer.discordId, ["502"]);
-  setFeatures({ freelancers: false, multipleGuilds: false, multipleTeams: false, alts: false });
+  setFeatures({ multipleGuilds: false, multipleTeams: false, alts: false });
 });
 afterEach(() => setFeatures());
 
 describe("/ghosts seed with every switch off", () => {
-  it("puts everyone on the guild's one team with one character, and nobody freelances", async () => {
+  it("puts everyone on the guild's one team with one character", async () => {
     const team = await makeForeverTeam(guild, { name: "Ascend" });
     await seedGuild(directory, as(officer), { guildId: guild.id, serverId: SERVER }, STAGING);
     expect((await prisma.team.findMany({ where: { guildId: guild.id } })).map((t) => t.id)).toEqual([team.id]);
-    expect(await prisma.guildFreelancer.count()).toBe(0);
-    expect(await prisma.guildMember.count({ where: { commitment: "WHEN_FREE" } })).toBe(0);
     const people = await prisma.person.findMany({ where: { isTest: true }, include: { characters: true } });
     expect(people.length).toBeGreaterThan(50);
     expect(people.every((p) => p.characters.length === 1)).toBe(true);

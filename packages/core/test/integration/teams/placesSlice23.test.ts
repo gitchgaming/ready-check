@@ -5,7 +5,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@ready-check/core/db.js";
 import type { Actor } from "@ready-check/core/accessControl.js";
-import { addFreelancer } from "@ready-check/core/freelancers.js";
 import { addToTeam, changeType, removalPreview, removeFromGuild } from "@ready-check/core/teams.js";
 import { placeRefusal, undoChangeType, undoCheck } from "@ready-check/core/places.js";
 import { addWeeklyNight, addWeeklyRaid } from "@ready-check/core/raidNights.js";
@@ -98,7 +97,7 @@ describe("Remove from the guild", () => {
     await place(main);
     await place(alt, "TRIAL");
     const preview = await removalPreview(directory, as(p.officer), { guildId: guild.id, personId: p.thrall.id });
-    expect(preview).toMatchObject({ ok: true, teams: ["Alt Raid", "Main Raid"], freelancer: false, pending: false });
+    expect(preview).toMatchObject({ ok: true, teams: ["Alt Raid", "Main Raid"], pending: false });
     expect(await removalPreview(directory, as(p.officer), { guildId: guild.id, personId: p.officer.id })).toEqual({ ok: false, refusal: "self" });
     expect(await removalPreview(directory, as(p.officer), { guildId: guild.id, personId: p.officer2.id })).toEqual({ ok: false, refusal: "holds-role" });
     await makeGuildMember(guild, p.owner);
@@ -110,16 +109,15 @@ describe("Remove from the guild", () => {
     await place(main);
     const first = await removalPreview(directory, as(p.officer), { guildId: guild.id, personId: p.thrall.id });
     if (!first.ok) throw new Error("expected ok");
-    await addFreelancer(directory, as(p.officer), { guildId: guild.id, personId: p.thrall.id });
+    await place(alt, "TRIAL");
     expect(await code(removeFromGuild(directory, as(p.officer), { guildId: guild.id, personId: p.thrall.id, version: first.version, fingerprint: first.fingerprint }))).toBe("removal_changed");
-    expect(await prisma.teamMember.count({ where: { personId: p.thrall.id, endedAt: null } })).toBe(1);
+    expect(await prisma.teamMember.count({ where: { personId: p.thrall.id, endedAt: null } })).toBe(2);
     const second = await removalPreview(directory, as(p.officer), { guildId: guild.id, personId: p.thrall.id });
     if (!second.ok) throw new Error("expected ok");
-    expect(second.freelancer).toBe(true);
+    expect(second.teams).toEqual(["Alt Raid", "Main Raid"]);
     expect(await code(removeFromGuild(directory, as(p.officer), { guildId: guild.id, personId: p.thrall.id, version: second.version + 1, fingerprint: second.fingerprint }))).toBe("stale");
     await removeFromGuild(directory, as(p.officer), { guildId: guild.id, personId: p.thrall.id, version: second.version, fingerprint: second.fingerprint, reason: "Moved on" });
     expect(await prisma.teamMember.count({ where: { personId: p.thrall.id, endedAt: null } })).toBe(0);
-    expect(await prisma.guildFreelancer.count({ where: { personId: p.thrall.id, endedAt: null } })).toBe(0);
     expect(await prisma.personNotice.count({ where: { personId: p.thrall.id, kind: "member.remove" } })).toBe(1);
   });
 

@@ -379,7 +379,6 @@ describe("the post", () => {
           removedBy: null,
           decidedType: null,
           decidedTeam: null,
-          decidedLimit: null,
           auto: false,
           mayAskAgainAt: null,
           reason: null,
@@ -402,7 +401,7 @@ describe("Approve and Decline", () => {
     await setup();
     await ask();
     const { button, view } = await approveVia(["Raider"]); // the only team stays selected from the start
-    expect(JSON.stringify(button.replies[0])).toContain("Decide later");
+    expect(payloadText(button.replies[0] as never)).toContain("Joins Main Raid as a Trial");
     expect(payloadText(view)).toContain("Zul Ky approved as Raider on Main Raid");
     expect(payloadText(latest())).toContain(`**Approved** by <@${OFFICER}> · Raider on Main Raid`);
     expect(payloadText(latest())).not.toContain("couldn't be reached");
@@ -412,15 +411,14 @@ describe("Approve and Decline", () => {
     expect(row).toMatchObject({ status: "APPROVED", outcomeUnseen: false });
   });
 
-  it("starts on Trial for a Raider request and Freelancer for a Freelancer one, with every team selected", async () => {
+  it("starts on Trial for a Raider request and Freelancer for a Freelancer one, with no team to pick", async () => {
     await setup();
     await ask(undefined, "WHEN_FREE");
     const button = await press("approve");
     const labels = buttonLabels(button.replies[0] as never).map((b) => b.label);
-    expect(labels).toEqual(["Raider", "Trial", "✓ Freelancer", "✓ Pick now", "Decide later", "✓ Main Raid", "Approve Zul", "Cancel"]);
+    expect(labels).toEqual(["Raider", "Trial", "✓ Freelancer", "Approve Zul", "Cancel"]);
     expect(payloadText(button.replies[0] as never)).toContain("Wants to join as a Freelancer");
-    expect(payloadText(button.replies[0] as never)).toContain("At least one team stays selected.");
-    expect(buttonLabels(button.replies[0] as never).find((b) => b.label === "✓ Main Raid")!.disabled).toBe(true);
+    expect(payloadText(button.replies[0] as never)).toContain("In the guild, on no team. They can sign up for any raid.");
     expect((button.replies[0] as { flags?: number }).flags! & 64).toBe(64);
   });
 
@@ -429,28 +427,27 @@ describe("Approve and Decline", () => {
     await ask();
     const before = post().payloads.length;
     const button = await press("approve");
-    // The only team starts selected; Decide later, then Pick now brings it back.
-    const tbd = fakeButton(buttonId(button.replies[0] as never, "Decide later"), base(OFFICER));
-    await handleRequest(tbd);
-    expect(buttonLabels(tbd.updates[0] as never).map((b) => b.label)).toContain("✓ Decide later");
-    const tap = fakeButton(buttonId(tbd.updates[0] as never, "Pick now"), base(OFFICER));
+    // Freelancer drops the guild's only team, and Trial brings it back.
+    const free = fakeButton(buttonId(button.replies[0] as never, "Freelancer"), base(OFFICER));
+    await handleRequest(free);
+    expect(buttonLabels(free.updates[0] as never).map((b) => b.label)).toContain("✓ Freelancer");
+    const tap = fakeButton(buttonId(free.updates[0] as never, "Trial"), base(OFFICER));
     await handleRequest(tap);
-    expect(buttonLabels(tap.updates[0] as never).map((b) => b.label)).toContain("✓ Main Raid");
     expect(payloadText(tap.updates[0] as never)).toContain("Joins Main Raid as a Trial, up for review on <t:");
     await settle();
     expect(post().payloads.length).toBe(before);
     expect((await prisma.guildMember.findFirstOrThrow({ where: { personId: asker.id } })).status).toBe("PENDING");
   });
 
-  it("approves a Freelancer for any team: the post and DM say so", async () => {
+  it("approves a Freelancer, on no team: the post and DM say so", async () => {
     await setup();
     await ask(undefined, "WHEN_FREE");
     const { view } = await approveVia([]);
-    expect(payloadText(view)).toContain("Zul Ky approved as Freelancer for any team. We'll let them know.");
-    expect(await prisma.guildFreelancer.count({ where: { guildId: guild.id, personId: asker.id, endedAt: null, limited: false } })).toBe(1);
+    expect(payloadText(view)).toContain("Zul Ky approved as Freelancer. We'll let them know.");
     expect(await prisma.teamMember.count({ where: { personId: asker.id } })).toBe(0);
-    expect(payloadText(latest())).toContain(`**Approved** by <@${OFFICER}> · Freelancer for any team`);
-    expect(payloadText(dmsOf(client).get(ASKER)!.at(-1) as never)).toContain("You can sign up for any of the guild's teams.");
+    expect(payloadText(latest())).toContain(`**Approved** by <@${OFFICER}> · Freelancer`);
+    expect(payloadText(latest())).not.toMatch(/any team|to be decided/);
+    expect(payloadText(dmsOf(client).get(ASKER)!.at(-1) as never)).toContain("Sign up for any raid with /attendance.");
   });
 
   it("Cancel from the post says nothing was changed", async () => {

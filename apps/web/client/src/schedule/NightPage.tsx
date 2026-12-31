@@ -221,7 +221,8 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
     </section>
   );
 
-  const myRow = me ? <MyRow person={me} data={data} onSettle={settle} /> : n.mine?.freelancer ? <MyFreelancerRow data={data} onSettle={settle} /> : null;
+  const freelancing = n.mine?.freelancer && <MyFreelancerRow data={data} onSettle={settle} />;
+  const myRow = me ? <MyRow person={me} data={data} onSettle={settle} /> : freelancing;
   const bench = withBench ? { people: benched, side: wide } : undefined;
   let body: ReactNode;
   if (wide && withBench && !big) body = (

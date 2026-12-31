@@ -1,6 +1,7 @@
 import { claimNamesInGuild } from "@ready-check/core/characters.js";
 import type { Guild, Person, Team } from "@ready-check/core/generated/prisma/client.js";
 import type { Actor } from "@ready-check/core/accessControl.js";
+import { freelancerWhere } from "@ready-check/core/nightRoster.js";
 import { prisma } from "@ready-check/core/db.js";
 import {
   makeCharacter,
@@ -97,7 +98,7 @@ export async function realRows() {
     teamMembers: await prisma.teamMember.findMany({ where: { person: real }, orderBy: { id: "asc" } }),
     characters: await prisma.character.findMany({ where: { person: real }, orderBy: { id: "asc" }, include: { specs: true } }),
     roster: await prisma.rosterCharacter.findMany({ where: { character: { person: real } }, orderBy: { id: "asc" } }),
-    freelancers: await prisma.guildFreelancer.findMany({ where: { person: real }, orderBy: { id: "asc" } }),
+    signUps: await prisma.signUp.findMany({ where: { member: { person: real } }, orderBy: { id: "asc" } }),
   };
 }
 
@@ -109,9 +110,9 @@ export async function ghostRowCount() {
   };
 }
 
-/** The guild's ghost Freelancers (feature 3: a Freelancer belongs to the guild), as person ids. */
+/** The guild's ghost Freelancers (approved, with no team), as person ids. */
 export async function ghostFreelancers(guildId: string): Promise<string[]> {
-  const rows = await prisma.guildFreelancer.findMany({ where: { guildId, endedAt: null, person: { isTest: true } }, select: { personId: true } });
+  const rows = await prisma.guildMember.findMany({ where: { AND: [freelancerWhere(guildId), { person: { isTest: true } }] }, select: { personId: true } });
   return rows.map((r) => r.personId);
 }
 

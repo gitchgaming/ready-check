@@ -89,7 +89,7 @@ describe("GET /api/session", () => {
 
   it.each(["officer", "leader", "owner"] as const)("is open for the %s", async (who) => {
     const { body } = await get(site(), "/api/session", await cookieFor(people[who]));
-    expect(body).toEqual({ signedIn: true, person: { id: people[who].id, displayName: people[who].displayName }, me: { id: people[who].id, displayName: people[who].displayName }, viewing: null, canViewAs: false, access: "open", features: { freelancers: true, multipleGuilds: true, multipleTeams: true, alts: true, raidersOnSite: false }, pages: expect.any(Array), waiting: expect.any(Number), pill: expect.any(String), setup: SETUP[who] });
+    expect(body).toEqual({ signedIn: true, person: { id: people[who].id, displayName: people[who].displayName }, me: { id: people[who].id, displayName: people[who].displayName }, viewing: null, canViewAs: false, access: "open", features: { multipleGuilds: true, multipleTeams: true, alts: true, raidersOnSite: false }, pages: expect.any(Array), waiting: expect.any(Number), pill: expect.any(String), setup: SETUP[who] });
   });
 
   // The setup banner: the first guild whose required setup isn't saved, at a step this person may do.
@@ -176,9 +176,8 @@ describe("GET /api/home", () => {
     ]),
     canViewRoster,
     canDecide,
-    freelancersWithNoTeam: 0,
-    // Read only for those who can pick their teams; Guild One has no teams.
-    hasTeams: !canViewRoster,
+    // Guild One has no teams, so its setup isn't finished.
+    hasTeams: false,
   });
   const normalise = (body: Record<string, unknown>) => {
     const guilds = byId(body.guilds as { id: string; officerRoles: { id: string }[]; leaderRoles: { id: string }[] }[]).map(
@@ -200,7 +199,7 @@ describe("GET /api/home", () => {
     expect(normalise(body)).toEqual({
       guilds: byId([
         guildOneCard(),
-        { id: guildThree.id, name: "Guild Three", serverName: "Main Server", leaderRoles: [], officerRoles: [], canViewRoster: false, canDecide: false, freelancersWithNoTeam: 0, hasTeams: true },
+        { id: guildThree.id, name: "Guild Three", serverName: "Main Server", leaderRoles: [], officerRoles: [], canViewRoster: false, canDecide: false, hasTeams: false },
       ]),
       // The owner is no officer, so no roster opens for them.
       rosterGuilds: [],

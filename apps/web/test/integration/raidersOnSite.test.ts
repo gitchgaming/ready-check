@@ -9,6 +9,7 @@ import { createSession } from "@ready-check/core/sessions.js";
 import { createSite } from "../../src/app.js";
 import { resetAndSeed, type Seeded } from "../../src/testing/seed.js";
 import { ALLOWED_SERVER_IDS, SERVER, World } from "../../src/testing/world.js";
+import { freelancerWhere } from "@ready-check/core/nightRoster.js";
 import { mePage } from "@ready-check/core/mePage.js";
 
 const world = new World();
@@ -50,6 +51,19 @@ const cookie = async (personId: string) => ({ cookie: `__Host-rc_session=${(awai
 const get = async (path: string, personId = raider.personId) => site().request(path, { headers: await cookie(personId) });
 const send = async (method: string, path: string, body: unknown, personId = raider.personId) =>
   site().request(path, { method, headers: { ...(await cookie(personId)), origin: "http://localhost", "content-type": "application/json" }, body: JSON.stringify(body) });
+
+/** A seeded Freelancer who signed up for a coming Mandatory night, so they're on its bench. */
+async function benchedFreelancer() {
+  const { addWeeklyNight, addWeeklyRaid } = await import("@ready-check/core/raidNights.js");
+  const officer = await prisma.person.findFirstOrThrow({ where: { discordId: (await import("../../src/testing/world.js")).PEOPLE.officer.discordId } });
+  const actor = { kind: "person" as const, person: officer };
+  const weekly = await addWeeklyNight(world.directory(), actor, { teamId: mainRaid, weekday: 3, hour: 19, minute: 0 });
+  await addWeeklyRaid(world.directory(), actor, { teamNightId: weekly.id, instance: "ONY", size: 40 });
+  const night = (await prisma.raidNight.findFirstOrThrow({ where: { teamId: mainRaid, kind: "MANDATORY", startsAt: { gt: new Date() } }, orderBy: { startsAt: "asc" } })).id;
+  const member = await prisma.guildMember.findFirstOrThrow({ where: { AND: [freelancerWhere(seeded.guildIds.main), { person: { discordId: { startsWith: "92000000000000" } } }] }, orderBy: { requestedAt: "asc" } });
+  expect((await send("PUT", `/api/raid-nights/${night}/me`, { signedUp: true }, member.personId)).status).toBe(200);
+  return { freelancer: { personId: member.personId, memberId: member.id }, night, officer: officer.id };
+}
 
 describe("an approved Raider, with the switch on", () => {
   it("is let in, with Home, Schedule, Roster and My character in the menu", async () => {
@@ -148,6 +162,41 @@ describe("After the night and the attendance card", () => {
     expect(page.marks[raider.teamMemberId]).toBe("NO_SHOW");
     const player = (await (await get(`/api/places/${raider.teamMemberId}/player`, officer.id)).json()) as { attendance: { noShows: number } };
     expect(player.attendance.noShows).toBe(1);
+  });
+});
+
+describe("Freelancers and the bench", () => {
+  it("a Raider sees who's on the bench and who was brought in, never when or by whom, and can't change it", async () => {
+    const { freelancer, night, officer } = await benchedFreelancer();
+    expect((await send("PUT", `/api/raid-nights/${night}/members/${freelancer.memberId}`, { in: true }, officer)).status).toBe(200);
+    for (const path of [`/api/raid-nights/${night}`, `/api/teams/${mainRaid}/schedule`, "/api/home", "/api/me", `/api/teams/${mainRaid}/roster`]) {
+      for (const who of [raider.personId, freelancer.personId, officer]) {
+        const raw = await (await get(path, who)).text();
+        expect(raw, path).not.toMatch(/broughtInAt|broughtInById/);
+        if (who !== officer) expect(raw, path).not.toContain(officer);
+      }
+    }
+    const page = (await (await get(`/api/raid-nights/${night}`)).json()) as { people: { memberId: string | null; broughtIn: boolean }[] };
+    expect(page.people.find((x) => x.memberId === freelancer.memberId)).toMatchObject({ broughtIn: true });
+    for (const who of [raider.personId, freelancer.personId]) {
+      for (const [method, path, body] of [
+        ["PUT", `/api/raid-nights/${night}/members/${freelancer.memberId}`, { in: false }],
+        ["PUT", `/api/raid-nights/${night}/members/${freelancer.memberId}`, { signedUp: false }],
+        ["PUT", `/api/raid-nights/${night}/members/${freelancer.memberId}/mark`, { mark: "NO_SHOW" }],
+        ["PUT", `/api/members/${freelancer.memberId}/note`, { text: "mine" }],
+      ] as const) expect((await send(method, path, body, who)).status, `${method} ${path}`).toBe(403);
+      expect((await get(`/api/members/${freelancer.memberId}/player`, who)).status).toBe(403);
+    }
+    expect(await prisma.signUp.count({ where: { raidNightId: night, endedAt: null, broughtInAt: { not: null } } })).toBe(1);
+  });
+
+  it("a Freelancer signs in, sees the night, and signs up and cancels for themselves", async () => {
+    const { freelancer, night } = await benchedFreelancer();
+    const today = ((await (await get("/api/home", freelancer.personId)).json()) as { today: Record<string, unknown> }).today;
+    expect(today).toMatchObject({ onTeam: false, freelancer: true, rank: "FREELANCER", needs: null });
+    expect((await send("PUT", `/api/raid-nights/${night}/me`, { signedUp: false }, freelancer.personId)).status).toBe(200);
+    expect(await prisma.signUp.count({ where: { raidNightId: night, endedAt: null } })).toBe(0);
+    expect((await send("PUT", `/api/raid-nights/${night}/me`, { out: true }, freelancer.personId)).status).toBeGreaterThanOrEqual(400);
   });
 });
 

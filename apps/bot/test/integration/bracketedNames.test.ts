@@ -5,8 +5,9 @@ import { describe, expect, it } from "vitest";
 import { POST_TEXT, drawSchedulePost } from "../../src/lib/schedulePosts.js";
 import { MY_TEXT, drawMyAttendance } from "../../src/commands/myAttendance.js";
 import { CHAR_TEXT } from "../../src/commands/character.js";
+import { PICKER_TEXT } from "../../src/lib/approvePicker.js";
+import { escapeName } from "../../src/lib/joinPosts.js";
 import { CALLOUT_TEXT } from "../../src/commands/callout.js";
-import { teamsPickedText } from "../../src/lib/joinPosts.js";
 import { setupReply } from "../../src/commands/ghosts.js";
 import { payloadText } from "../../../../test/discord.js";
 import { type SchedulePostState } from "@ready-check/core/schedulePost.js";
@@ -34,8 +35,7 @@ describe("names with brackets never make a link", () => {
       CHAR_TEXT.notJoined(GUILD, "the join post"),
       CHAR_TEXT.taken("Aldric Dawnward", GUILD),
       CALLOUT_TEXT.notOnTeam(TEAM),
-      teamsPickedText(GUILD, [TEAM]),
-      teamsPickedText(GUILD, null),
+      PICKER_TEXT.joinsLine(escapeName(TEAM), "Raider"),
       setupReply({ guildName: GUILD, teamName: TEAM, madeGuild: true, madeTeam: true }),
     ]) {
       noLink(line);

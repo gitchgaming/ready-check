@@ -24,7 +24,7 @@ describe("the browser tests' way in", () => {
     for (const p of plan) world.directory.join(SERVER, idFor(p.key));
     for (const p of SEED_PLAN.filter((p) => p.status === "PENDING")) world.directory.join(SERVER, idFor(p.key));
     const result = await seedGuild(world.directory, world.asOfficer, { guildId: world.guild.id, serverId: SERVER, mode: { kind: "testWorld", discordIdFor: idFor } }, TEST_DB);
-    expect(result).toMatchObject({ already: false, added: 62, mainRaid: 39, altRaid: 9, freelancers: 7, noTeam: 4, pending: 6 });
+    expect(result).toMatchObject({ already: false, added: 62, mainRaid: 39, altRaid: 9, freelancers: 7, pending: 6 });
     expect(await prisma.person.count({ where: { isTest: true } })).toBe(0);
     expect(await prisma.person.count({ where: { discordId: { startsWith: "9200000000000000" } } })).toBe(62);
   });

@@ -6,9 +6,9 @@ import { altLine, summaryLine, trialWeek } from "../../client/src/roster/wording
 
 describe("summary line", () => {
   it.each([
-    [{ raiders: 34, trials: 5, freelancers: 3 }, "34 Raiders · 5 Trials · 3 guild Freelancers"],
-    [{ raiders: 1, trials: 1, freelancers: 1 }, "1 Raider · 1 Trial · 1 guild Freelancer"],
-    [{ raiders: 8, trials: 0, freelancers: 4 }, "8 Raiders · 4 guild Freelancers"],
+    [{ raiders: 34, trials: 5, freelancers: 3 }, "34 Raiders · 5 Trials · 3 Freelancers"],
+    [{ raiders: 1, trials: 1, freelancers: 1 }, "1 Raider · 1 Trial · 1 Freelancer"],
+    [{ raiders: 8, trials: 0, freelancers: 4 }, "8 Raiders · 4 Freelancers"],
     [{ raiders: 0, trials: 2, freelancers: 0 }, "2 Trials"],
     [{ raiders: 0, trials: 0, freelancers: 0 }, "No one on Main Raid yet."],
   ])("%j", (counts, line) => expect(summaryLine(counts, "Main Raid")).toBe(line));

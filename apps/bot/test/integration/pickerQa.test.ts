@@ -29,9 +29,9 @@ import {
 } from "../../../../test/discord.js";
 import { FakeDirectory } from "../../../../packages/core/test/integration/access/directory.js";
 
-// QA for PR 89 (option B's picker on Discord), on top of the build's own
+// QA for Approve's picker on Discord, on top of the build's own
 // joinRequestsQa.test.ts: teams changing while it's open, 0, 1, 20 and 21
-// teams, another server's tap, and what core records for each pick. Goes in
+// teams, another server's tap, and pickers left open from before. Goes in
 // apps/bot/test/integration/.
 
 const SERVER = "111111111111111111";
@@ -147,136 +147,114 @@ async function approveVia(taps: string[], userId = OFFICER) {
 }
 
 
-const freelancerRow = () => prisma.guildFreelancer.findFirst({ where: { guildId: guild.id, personId: asker.id, endedAt: null } }) as Promise<any>;
-const limitTeams = async () => {
-  const f = await freelancerRow();
-  return ((await (prisma as any).guildFreelancerTeam.findMany({ where: { guildFreelancerId: f.id, endedAt: null } })) as { teamId: string }[]).map((r) => r.teamId);
-};
 const labels = (view: never) => buttonLabels(view).map((b) => b.label);
 const teams = async (n: number) => {
   for (let i = 2; i <= n; i++) await makeForeverTeam(guild, { name: `Team ${String(i).padStart(2, "0")}` });
 };
 
-describe("QA: Freelancer picks and what core records", () => {
-  it("every team left selected: any team, no limit rows", async () => {
-    setup();
-    await makeForeverTeam(guild, { name: "Alt Raid" });
-    await ask({ commitment: "WHEN_FREE" });
-    const done = await approveVia([]);
-    expect(payloadText(done)).toContain("Zul Ky approved as Freelancer for any team.");
-    expect((await freelancerRow()).limited).toBe(false);
-  });
-
-  it("one team unselected: limited to the rest, named on the result line", async () => {
-    setup();
-    const alt = await makeForeverTeam(guild, { name: "Alt Raid" });
-    await ask({ commitment: "WHEN_FREE" });
-    const done = await approveVia(["Alt Raid"]);
-    expect(payloadText(done)).toContain("Zul Ky approved as Freelancer for Main Raid only.");
-    expect((await freelancerRow()).limited).toBe(true);
-    expect(await limitTeams()).toEqual([team.id]);
-    expect(await limitTeams()).not.toContain(alt.id);
-  });
-
-  it("unselect then select again: any team, as the site sends", async () => {
-    setup();
-    await makeForeverTeam(guild, { name: "Alt Raid" });
-    await ask({ commitment: "WHEN_FREE" });
-    await approveVia(["Alt Raid", "Alt Raid"]);
-    expect((await freelancerRow()).limited).toBe(false);
-  });
-});
+/** The team they were placed on, or null when they're a Freelancer. */
+const placedOn = async () => (await prisma.teamMember.findFirst({ where: { personId: asker.id, endedAt: null } }))?.teamId ?? null;
+const gone = () => prisma.team.update({ where: { id: team.id }, data: { removedAt: new Date() } });
+const approveButton = (view: never) => buttonLabels(view).find((b) => b.label.startsWith("Approve "))!;
 
 describe("QA: teams changing while the picker is open", () => {
-  it("a team added: the picks reset, nothing is decided, and the next Approve is any team, the new one included", async () => {
+  it("a team added: the pick resets and nothing is decided", async () => {
     setup();
-    await ask({ commitment: "WHEN_FREE" });
+    await ask();
     const view = await picker();
     await makeForeverTeam(guild, { name: "Alt Raid" });
     const after = await tap(view, "Approve");
-    expect(payloadText(after)).toContain("The guild's teams changed, so the picks were reset.");
+    expect(payloadText(after)).toContain("The guild's teams changed, so the pick was reset.");
     expect((await row()).status).toBe("PENDING");
-    expect(labels(after)).toEqual(expect.arrayContaining(["✓ Alt Raid", "✓ Main Raid"]));
-    await tap(after, "Approve");
-    expect((await freelancerRow()).limited).toBe(false);
+    expect(labels(after)).toEqual(["Raider", "✓ Trial", "Freelancer", "Alt Raid", "Main Raid", "Approve Zul", "Cancel"]);
   });
 
-  it("a team renamed: the picks stay, the new name shows", async () => {
-    setup();
-    const alt = await makeForeverTeam(guild, { name: "Alt Raid" });
-    await ask({ commitment: "WHEN_FREE" });
-    // Choosing Pick now themselves keeps it when the place changes (UX: until then a place switch starts afresh).
-    const view = await tap(await tap(await picker(), "Pick now"), "Alt Raid");
-    await prisma.team.update({ where: { id: team.id }, data: { name: "Core Raid", nameKey: "core raid" } });
-    const redrawn = await tap(view, "Raider");
-    expect(payloadText(redrawn)).not.toContain("picks were reset");
-    // From Freelancer with one team selected, Raider keeps it.
-    expect(labels(redrawn)).toContain("✓ Core Raid");
-    expect(labels(redrawn)).toContain("Alt Raid");
-    void alt;
-  });
-
-  it("the only selected team removed: reset, nothing decided", async () => {
+  it("a team renamed: the pick stays, the new name shows", async () => {
     setup();
     await makeForeverTeam(guild, { name: "Alt Raid" });
     await ask();
-    const view = await tap(await tap(await picker(), "Pick now"), "Main Raid");
-    await prisma.team.update({ where: { id: team.id }, data: { removedAt: new Date() } });
+    const view = await tap(await picker(), "Main Raid");
+    await prisma.team.update({ where: { id: team.id }, data: { name: "Core Raid", nameKey: "core raid" } });
+    const redrawn = await tap(view, "Raider");
+    expect(payloadText(redrawn)).not.toContain("pick was reset");
+    expect(labels(redrawn)).toEqual(expect.arrayContaining(["✓ Core Raid", "Alt Raid"]));
+    await tap(redrawn, "Approve");
+    expect(await placedOn()).toBe(team.id);
+  });
+
+  it("the picked team removed: reset, nothing decided", async () => {
+    setup();
+    await makeForeverTeam(guild, { name: "Alt Raid" });
+    await ask();
+    const view = await tap(await picker(), "Main Raid");
+    await gone();
     const after = await tap(view, "Approve");
-    expect(payloadText(after)).toContain("picks were reset");
+    expect(payloadText(after)).toContain("pick was reset");
     expect((await row()).status).toBe("PENDING");
   });
 });
 
 describe("QA: 0, 1, 20 and 21 teams", () => {
-  it("0 teams: a Freelancer has no Teams row, says so, and is approved for any team", async () => {
-    await prisma.team.update({ where: { id: team.id }, data: { removedAt: new Date() } });
+  it("0 teams: a Freelancer is approved; a Trial can't be, and it says why", async () => {
+    await gone();
     setup();
     await ask({ commitment: "WHEN_FREE" });
-    const view = await picker();
-    expect(labels(view)).toEqual(["Raider", "Trial", "✓ Freelancer", "Approve Zul", "Cancel"]);
-    expect(payloadText(view)).toContain("This guild has no teams yet. They can sign up for any team you add.");
-    await tap(view, "Approve");
-    expect((await freelancerRow()).limited).toBe(false);
+    const free = await picker();
+    const trial = await tap(free, "Trial");
+    expect(payloadText(trial)).toContain("This guild has no team yet.");
+    expect(approveButton(trial).disabled).toBe(true);
+    // Discord never sends a disabled button's press, so this one is forged.
+    const forged = fakeButton(approveButton(trial).id, base(OFFICER));
+    await handleRequest(forged);
+    expect((await row()).status).toBe("PENDING");
+    expect(payloadText(await tap(trial, "Freelancer"))).toContain("They can sign up for any raid.");
+    await tap(free, "Approve");
+    expect(await row()).toMatchObject({ status: "APPROVED", decidedType: "FREE_LANCER", decidedTeamId: null });
   });
 
-  it("0 teams: a Raider or Trial has no Teams choice, and waits for a team", async () => {
-    await prisma.team.update({ where: { id: team.id }, data: { removedAt: new Date() } });
+  it("several teams, none picked: a forged Approve decides nothing", async () => {
+    await makeForeverTeam(guild, { name: "Alt Raid" });
     setup();
     await ask();
-    const view = await picker();
-    expect(labels(view)).toEqual(["Raider", "✓ Trial", "Freelancer", "Approve Zul", "Cancel"]);
-    expect(payloadText(view)).toContain("The officers pick a team soon.");
+    const forged = fakeButton(approveButton(await picker()).id, base(OFFICER));
+    await handleRequest(forged);
+    expect((await row()).status).toBe("PENDING");
+    expect(await placedOn()).toBeNull();
   });
 
-  it("1 team: a Freelancer's only team is selected and can't be unselected", async () => {
-    setup();
-    await ask({ commitment: "WHEN_FREE" });
-    const view = await picker();
-    const only = buttonLabels(view).find((b) => b.label === "✓ Main Raid") as any;
-    expect(only?.disabled ?? only?.data?.disabled).toBe(true);
-    expect(payloadText(view)).toContain("At least one team stays selected.");
-    await tap(view, "Approve");
-    expect((await freelancerRow()).limited).toBe(false);
-  });
-
-  it("20 teams: a Freelancer limited to one fits and is recorded", async () => {
+  it("20 teams: every one can be picked, and the last is recorded", async () => {
     setup();
     await teams(20);
-    await ask({ commitment: "WHEN_FREE" });
-    let view = await picker();
-    for (let i = 2; i <= 20; i++) view = await tap(view, `Team ${String(i).padStart(2, "0")}`);
+    await ask();
+    const view = await tap(await picker(), "Team 20");
     expect(flattenComponents(view).length).toBeLessThanOrEqual(40);
     await tap(view, "Approve");
-    expect(await limitTeams()).toEqual([team.id]);
+    expect((await prisma.team.findUniqueOrThrow({ where: { id: (await placedOn())! } })).name).toBe("Team 20");
   });
 
-  it("21 teams: a Freelancer on Pick now is any team", async () => {
+  it("21 teams: a Trial goes to the website, a Freelancer is approved here", async () => {
     setup();
     await teams(21);
-    await ask({ commitment: "WHEN_FREE" });
-    await approveVia([]);
-    expect((await freelancerRow()).limited).toBe(false);
+    await ask();
+    const view = await picker();
+    expect(payloadText(view)).toContain("approve on the website");
+    await handleRequest(fakeButton(approveButton(view).id, base(OFFICER)));
+    expect((await row()).status).toBe("PENDING");
+    await tap(await tap(view, "Freelancer"), "Approve");
+    expect((await row()).decidedType).toBe("FREE_LANCER");
+  });
+});
+
+describe("QA: a picker left open from before", () => {
+  it.each(["ok", "l", "f"])("an older one's tap (c%s) redraws today's choices and decides nothing", async (old) => {
+    setup();
+    await ask();
+    const r = await row();
+    const b = fakeButton(`rc-req:c${old}:${r.id}:${r.requestedAt.getTime()}:fL0:abcdef`, base(OFFICER));
+    await handleRequest(b);
+    expect(payloadText(b.updates[0] as never)).toContain("Approve has changed. Pick again.");
+    expect(labels(b.updates[0] as never)).toEqual(["Raider", "✓ Trial", "Freelancer", "Approve Zul", "Cancel"]);
+    expect((await row()).status).toBe("PENDING");
   });
 });
 
@@ -295,7 +273,7 @@ describe("QA: who may tap", () => {
     await ask();
     const view = await picker();
     const r = await row();
-    await approveRequest(directory, as(leader), { memberId: r.id, requestedAt: r.requestedAt, type: "RAIDER" });
+    await approveRequest(directory, as(leader), { memberId: r.id, requestedAt: r.requestedAt, type: "RAIDER", teamId: team.id });
     const after = await tap(view, "Approve");
     expect(payloadText(after)).toContain("already approved them");
     expect(await prisma.auditLog.count({ where: { action: "join.approve" } })).toBe(1);
