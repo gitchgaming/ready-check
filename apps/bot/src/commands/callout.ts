@@ -16,7 +16,7 @@ import {
 } from "discord.js";
 import { prisma } from "@ready-check/core/db.js";
 import { AccessDenied, raidersOnSiteInServer, type Actor } from "@ready-check/core/accessControl.js";
-import { attendanceRefusal, myAttendance, setAttendance, setSignUp, type MyNight, type MyTeam } from "@ready-check/core/callOuts.js";
+import { answerNight, attendanceRefusal, myAttendance, setAttendance, setSignUp, type MyNight, type MyTeam, type SignUpResult } from "@ready-check/core/callOuts.js";
 import { RAID_ORDER, raidNames } from "@ready-check/core/raidInstances.js";
 import { raidOff } from "@ready-check/core/raidState.js";
 import { raidTime, zoneGenericName } from "@ready-check/core/time.js";
@@ -53,6 +53,8 @@ export const CALLOUT_TEXT = {
   alreadyIn: (when: string) => `You're already in for **${when}**.`,
   signedUp: (when: string, raids: string) => `✅ You're signed up for **${when}**${raids ? `, ${raids}` : ""}.`,
   signedUpMore: "-# Officers pick the lineup from everyone who signs up.",
+  // A Freelancer on a Mandatory night.
+  benchMore: "-# You're on the bench. Officers bring people in from there.",
   signUpCancelled: (when: string) => `Your sign-up for **${when}** is cancelled.`,
   alreadySignedUp: (when: string) => `You're already signed up for **${when}**.`,
   notSignedUp: (when: string) => `You weren't signed up for **${when}**.`,
@@ -77,8 +79,8 @@ export const CALLOUT_TEXT = {
   // Whichever button they pressed (Call out, I'm in, Sign up, Future raids): it names none, and
   // carries its own Ask to join button (owner, 2026-12-30).
   notOnTeam: (team: string) => `Only ${escapeName(team)}'s Raiders and Trials can mark attendance. Want in?`,
-  // Off-night raids never count for attendance, so Sign up says what it's for (owner, 2026-12-30).
-  notOnTeamSignUp: (team: string) => `Only ${escapeName(team)}'s Raiders and Trials can sign up for Optional nights. Want in?`,
+  // Anyone approved in the guild can sign up, on a team or not.
+  notInGuild: (guild: string) => `Only ${escapeName(guild)}'s members can sign up. Want in?`,
   notOnAnyTeam: "Only Raiders and Trials on a team can mark attendance. Want in?",
   notHere: "That isn't in this server.",
   starting: "Ready Check is still starting up here. Try again in a minute.",
@@ -111,12 +113,13 @@ type Said = { content: string; components?: ActionRowBuilder<ButtonBuilder>[] };
 
 /** "Only Main Raid's Raiders and Trials can mark attendance. Want in?" with Ask to join for the team's guild (else this server's first). */
 async function notOnTeamReply(serverId: string | null, team?: { teamId: string; teamName: string }, signUp = false): Promise<Said> {
+  const found = team ? await prisma.team.findUnique({ where: { id: team.teamId }, select: { guild: { select: { id: true, name: true } } } }) : null;
   const guildId = team
-    ? (await prisma.team.findUnique({ where: { id: team.teamId }, select: { guildId: true } }))?.guildId
+    ? found?.guild.id
     : serverId
       ? (await prisma.guild.findFirst({ where: { serverId }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { id: true } }))?.id
       : undefined;
-  const content = team ? (signUp ? CALLOUT_TEXT.notOnTeamSignUp : CALLOUT_TEXT.notOnTeam)(team.teamName) : CALLOUT_TEXT.notOnAnyTeam;
+  const content = team ? (signUp && found ? CALLOUT_TEXT.notInGuild(found.guild.name) : CALLOUT_TEXT.notOnTeam(team.teamName)) : CALLOUT_TEXT.notOnAnyTeam;
   return guildId ? { content, components: [row(askToJoinButton(guildId))] } : { content };
 }
 
@@ -154,7 +157,7 @@ async function raidsOf(nightId: string): Promise<string> {
   return raidNames(raids.filter((r) => !raidOff(r, r.night))).map((r) => escapeName(r.name)).join(" · ");
 }
 
-async function signUpAnswer(r: { nightId: string; startsAt: Date; signedUp: boolean; changed: boolean }) {
+async function signUpAnswer(r: SignUpResult) {
   const when = raidTime(r.startsAt);
   if (!r.changed)
     return r.signedUp
@@ -162,7 +165,7 @@ async function signUpAnswer(r: { nightId: string; startsAt: Date; signedUp: bool
       : { content: CALLOUT_TEXT.notSignedUp(when), components: [row(btn(`${ATT_PREFIX}su:${r.nightId}:on`, CALLOUT_TEXT.signUp))] };
   const undo = row(btn(`${ATT_PREFIX}su:${r.nightId}:${r.signedUp ? "off" : "on"}`, CALLOUT_TEXT.undo));
   return r.signedUp
-    ? { content: `${CALLOUT_TEXT.signedUp(when, await raidsOf(r.nightId))}\n${CALLOUT_TEXT.signedUpMore}`, components: [undo] }
+    ? { content: `${CALLOUT_TEXT.signedUp(when, await raidsOf(r.nightId))}\n${r.bench ? CALLOUT_TEXT.benchMore : CALLOUT_TEXT.signedUpMore}`, components: [undo] }
     : { content: CALLOUT_TEXT.signUpCancelled(when), components: [undo] };
 }
 
@@ -194,7 +197,7 @@ async function mySet(interaction: ButtonInteraction, scope: string, nightId: str
   try {
     if (to === "on" || to === "off") {
       const r = await setSignUp(directory, actor, { raidNightId: nightId, on: to === "on" });
-      said = !r.changed ? MY_TEXT.nothingChanged : r.signedUp ? MY_TEXT.nowSignedUp(raidTime(r.startsAt)) : MY_TEXT.nowLeft(raidTime(r.startsAt));
+      said = !r.changed ? MY_TEXT.nothingChanged : r.signedUp ? (r.bench ? MY_TEXT.nowOnBench : MY_TEXT.nowSignedUp)(raidTime(r.startsAt)) : MY_TEXT.nowLeft(raidTime(r.startsAt));
     } else {
       const r = await setAttendance(directory, actor, { raidNightId: nightId, out: to === "out" });
       said = !r.changed ? MY_TEXT.nothingChanged : r.out ? MY_TEXT.nowOut(raidTime(r.startsAt)) : MY_TEXT.nowIn(raidTime(r.startsAt));
@@ -245,7 +248,7 @@ async function myPicked(interaction: StringSelectMenuInteraction, scope: string,
 
 /** The nights the dropdown lists: raid nights that expect people, or that they're out of, soonest first, at most 25. */
 export function listedNights(teams: MyTeam[]): { team: MyTeam; night: MyNight }[] {
-  const all = teams.flatMap((team) => team.nights.filter((n) => (!n.cancelled && n.raids.some((r) => !r.cancelled)) || n.out).map((night) => ({ team, night })));
+  const all = teams.filter((t) => t.type !== "FREE_LANCER").flatMap((team) => team.nights.filter((n) => (!n.cancelled && n.raids.some((r) => !r.cancelled)) || n.out).map((night) => ({ team, night })));
   all.sort((a, b) => a.night.startsAt.getTime() - b.night.startsAt.getTime() || a.night.id.localeCompare(b.night.id));
   return all.slice(0, 25);
 }
@@ -401,7 +404,9 @@ export async function handleComponent(interaction: ButtonInteraction | StringSel
       if (!team) return void (await fail(CALLOUT_TEXT.notHere));
       const actor = await actorOf(interaction);
       if (action === "signup") return void (await interaction.reply({ ...(await signUpAnswer(await setSignUp(directory, actor, { raidNightId: id, on: true }))), ...privately }));
-      return void (await interaction.reply({ ...attendanceAnswer(await setAttendance(directory, actor, { raidNightId: id, out: action === "out" })), ...privately }));
+      // Call out and I'm in go by who presses: a call-out for the team's own, a sign-up for a Freelancer.
+      const answer = await answerNight(directory, actor, { raidNightId: id, coming: action === "in" });
+      return void (await interaction.reply({ ...(answer.kind === "signup" ? await signUpAnswer(answer.result) : attendanceAnswer(answer.result)), ...privately }));
     }
     if (action === "set" && parts.length === 4 && (parts[3] === "in" || parts[3] === "out")) {
       team = await nightHere(interaction.guildId, id);
@@ -438,7 +443,7 @@ export async function handleComponent(interaction: ButtonInteraction | StringSel
     }
     await fail(CALLOUT_TEXT.wentWrong);
   } catch (err) {
-    const said = await refusalText(err, interaction.guildId, team?.teamName ? team : undefined, action === "signup" || action === "su");
+    const said = await refusalText(err, interaction.guildId, team?.teamName ? team : undefined, ["signup", "su", "out", "in"].includes(action ?? ""));
     if (!said) console.error("Call-out button:", err);
     await fail(said ?? CALLOUT_TEXT.wentWrong);
   }

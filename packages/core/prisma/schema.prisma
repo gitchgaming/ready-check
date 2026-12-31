@@ -58,23 +58,24 @@ model Person {
   endedFreelancerTeams GuildFreelancerTeam[] @relation("freelancerTeamEndedBy")
   mappedRoles          GuildRole[]
   notices              PersonNotice[]
+  broughtInSignUps     SignUp[]              @relation("signUpBroughtInBy")
 }
 
 // One signed-in browser. Only a hash of the session id is stored.
 // Rule session_lifetime: expiresAt is at most 90 days after createdAt. The
 // 30-day idle window (refreshed at most hourly) is the site's to apply.
 model Session {
-  id         String   @id @default(uuid()) @db.Uuid
-  tokenHash  String   @unique
-  personId   String   @db.Uuid
-  createdAt  DateTime @default(now())
-  lastUsedAt DateTime @default(now())
-  expiresAt  DateTime
+  id             String   @id @default(uuid()) @db.Uuid
+  tokenHash      String   @unique
+  personId       String   @db.Uuid
+  createdAt      DateTime @default(now())
+  lastUsedAt     DateTime @default(now())
+  expiresAt      DateTime
   // View as (staging only): the test person this session's guild leader is
   // seeing the site as, and the one guild it's scoped to. Honoured only while
   // ghosts are allowed and every check in viewAs.ts passes; otherwise cleared.
-  viewAsPersonId String? @db.Uuid
-  viewAsGuildId  String? @db.Uuid
+  viewAsPersonId String?  @db.Uuid
+  viewAsGuildId  String?  @db.Uuid
 
   person Person @relation(fields: [personId], references: [id], onDelete: Cascade)
 
@@ -221,6 +222,9 @@ model GuildMember {
   decidedBy Person? @relation("decidedBy", fields: [decidedById], references: [id])
   removedBy Person? @relation("removedBy", fields: [removedById], references: [id])
 
+  signUps    SignUp[]
+  nightMarks NightMark[]
+
   @@unique([guildId, personId])
   // E4: the router's lookup of a person's waiting outcomes, before every command.
   @@index([personId, outcomeUnseen])
@@ -326,7 +330,6 @@ model TeamMember {
   endedBy    Person?           @relation("endedBy", fields: [endedById], references: [id])
   characters RosterCharacter[]
   callOuts   CallOut[]
-  signUps    SignUp[]
   nightMarks NightMark[]
 
   // The target of RosterCharacter's same-person link.
@@ -555,28 +558,28 @@ enum AuditActor {
 // Rule audit_actor: a PERSON or AGENT entry names a person (for the agent,
 // the officer it acted for); a SYSTEM entry names none.
 model AuditLog {
-  id            String     @id @default(uuid()) @db.Uuid
-  at            DateTime   @default(now())
+  id               String     @id @default(uuid()) @db.Uuid
+  at               DateTime   @default(now())
   // None for a person's own characters, which belong to no guild.
-  guildId       String?    @db.Uuid
-  teamId        String?    @db.Uuid
-  actor         AuditActor
-  actorPersonId String?    @db.Uuid
+  guildId          String?    @db.Uuid
+  teamId           String?    @db.Uuid
+  actor            AuditActor
+  actorPersonId    String?    @db.Uuid
   // A short fixed name, such as raider.approve, that the site turns into a
   // sentence.
-  action        String
+  action           String
   // The people it's about, so each can be shown the entries about themselves.
-  subjectIds    String[]   @db.Uuid
+  subjectIds       String[]   @db.Uuid
   // The ids of every record it touched.
-  targetIds     String[]   @db.Uuid
+  targetIds        String[]   @db.Uuid
   // Before and after values of fields that aren't personal.
-  change        Json?
+  change           Json?
   // The suggester's reason code, such as bench.rotation.
-  reasonCode    String?
+  reasonCode       String?
   // The change fields raiders must not see.
-  hiddenFields  String[]
+  hiddenFields     String[]
   // View as: the real person who did this while seeing the site as a test person (actorPersonId).
-  actedForPersonId String? @db.Uuid
+  actedForPersonId String?    @db.Uuid
 
   texts AuditText[]
 
@@ -655,10 +658,10 @@ model TeamNight {
   // Goes up in every write to the row (core only).
   version       Int       @default(1)
 
-  guild  Guild       @relation(fields: [guildId], references: [id], onDelete: Cascade)
-  team   Team        @relation(fields: [teamId, guildId], references: [id, guildId], onDelete: Cascade)
-  raids  TeamRaid[]
-  nights RaidNight[]
+  guild      Guild       @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  team       Team        @relation(fields: [teamId, guildId], references: [id, guildId], onDelete: Cascade)
+  raids      TeamRaid[]
+  nights     RaidNight[]
   usualRaids Raid[]
 
   @@unique([teamId, weekday, hour, minute], map: "team_night_live_key", where: raw("\"removedAt\" IS NULL"))
@@ -786,14 +789,14 @@ model Raid {
   removedReason RaidRemovedReason?
   version       Int                @default(1)
 
-  guild  Guild     @relation(fields: [guildId], references: [id], onDelete: Cascade)
-  team   Team      @relation(fields: [teamId, guildId], references: [id, guildId], onDelete: Cascade)
-  night  RaidNight @relation("raidNight", fields: [raidNightId, teamId], references: [id, teamId], onDelete: Cascade)
-  week   RaidNight @relation("raidWeek", fields: [raidNightId, weekStart], references: [id, weekStart], onDelete: Cascade)
-  weekly TeamRaid? @relation(fields: [teamRaidId, teamId], references: [id, teamId], onDelete: Cascade)
-  usual  TeamNight? @relation(fields: [teamNightId, teamId], references: [id, teamId], onDelete: Cascade)
-  runs       RaidRun[] @relation("runRaid")
-  runsInWeek RaidRun[] @relation("runRaidWeek")
+  guild      Guild      @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  team       Team       @relation(fields: [teamId, guildId], references: [id, guildId], onDelete: Cascade)
+  night      RaidNight  @relation("raidNight", fields: [raidNightId, teamId], references: [id, teamId], onDelete: Cascade)
+  week       RaidNight  @relation("raidWeek", fields: [raidNightId, weekStart], references: [id, weekStart], onDelete: Cascade)
+  weekly     TeamRaid?  @relation(fields: [teamRaidId, teamId], references: [id, teamId], onDelete: Cascade)
+  usual      TeamNight? @relation(fields: [teamNightId, teamId], references: [id, teamId], onDelete: Cascade)
+  runs       RaidRun[]  @relation("runRaid")
+  runsInWeek RaidRun[]  @relation("runRaidWeek")
 
   @@unique([teamRaidId, weekStart])
   @@unique([id, teamId])
@@ -873,19 +876,23 @@ model NightMark {
   guildId      String        @db.Uuid
   teamId       String        @db.Uuid
   raidNightId  String        @db.Uuid
-  teamMemberId String        @db.Uuid
+  // Null for a no-show on a sign-up, which never counts for attendance
+  // (rule night_mark_sign_up: only NO_SHOW is allowed there).
+  teamMemberId String?       @db.Uuid
   personId     String        @db.Uuid
   mark         NightMarkKind
   markedById   String?       @db.Uuid
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
 
-  guild Guild      @relation(fields: [guildId], references: [id], onDelete: Cascade)
-  team  Team       @relation(fields: [teamId, guildId], references: [id, guildId], onDelete: Cascade)
-  night RaidNight  @relation(fields: [raidNightId, teamId], references: [id, teamId], onDelete: Cascade)
-  place TeamMember @relation(fields: [teamMemberId, teamId, personId], references: [id, teamId, personId], onDelete: Cascade)
+  guild  Guild       @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  team   Team        @relation(fields: [teamId, guildId], references: [id, guildId], onDelete: Cascade)
+  night  RaidNight   @relation(fields: [raidNightId, teamId], references: [id, teamId], onDelete: Cascade)
+  place  TeamMember? @relation(fields: [teamMemberId, teamId, personId], references: [id, teamId, personId], onDelete: Cascade)
+  // Holds the person to the guild even with no place.
+  member GuildMember @relation(fields: [guildId, personId], references: [guildId, personId], onDelete: Cascade)
 
-  @@unique([raidNightId, teamMemberId])
+  @@unique([raidNightId, personId])
   @@index([teamMemberId])
   @@index([personId])
 }
@@ -910,25 +917,32 @@ enum NightKind {
   OFF_NIGHT
 }
 
-// A sign-up for an off-night raid's night: opt-in, so only those who sign up
-// are expected, and it never counts for attendance. One live row per place
-// and night; ended rows are kept. Points at the place, like a call-out.
+// Someone's sign-up for a night: a Raider or Trial of the team for an Optional
+// one, a Freelancer (an approved member with no Raider or Trial place) for
+// either kind. It points at the person's membership, not a place, so it
+// stays theirs when they join or leave the team. One live row per person and
+// night; ended rows are kept.
 model SignUp {
-  id           String    @id @default(uuid()) @db.Uuid
-  guildId      String    @db.Uuid
-  teamId       String    @db.Uuid
-  raidNightId  String    @db.Uuid
-  teamMemberId String    @db.Uuid
-  personId     String    @db.Uuid
-  createdAt    DateTime  @default(now())
-  endedAt      DateTime?
+  id            String    @id @default(uuid()) @db.Uuid
+  guildId       String    @db.Uuid
+  teamId        String    @db.Uuid
+  raidNightId   String    @db.Uuid
+  personId      String    @db.Uuid
+  createdAt     DateTime  @default(now())
+  endedAt       DateTime?
+  // A Freelancer an officer brought in from the bench of a Mandatory night,
+  // and which officer (never sent to a raider). Read only on Mandatory
+  // nights; gone once the sign-up ends (rule sign_up_brought_in).
+  broughtInAt   DateTime?
+  broughtInById String?   @db.Uuid
 
-  guild Guild      @relation(fields: [guildId], references: [id], onDelete: Cascade)
-  team  Team       @relation(fields: [teamId, guildId], references: [id, guildId], onDelete: Cascade)
-  night RaidNight  @relation(fields: [raidNightId, teamId], references: [id, teamId], onDelete: Cascade)
-  place TeamMember @relation(fields: [teamMemberId, teamId, personId], references: [id, teamId, personId], onDelete: Cascade)
+  guild       Guild       @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  team        Team        @relation(fields: [teamId, guildId], references: [id, guildId], onDelete: Cascade)
+  night       RaidNight   @relation(fields: [raidNightId, teamId], references: [id, teamId], onDelete: Cascade)
+  member      GuildMember @relation(fields: [guildId, personId], references: [guildId, personId], onDelete: Cascade)
+  broughtInBy Person?     @relation("signUpBroughtInBy", fields: [broughtInById], references: [id])
 
-  @@unique([raidNightId, teamMemberId], map: "sign_up_live_key", where: raw("\"endedAt\" IS NULL"))
+  @@unique([raidNightId, personId], map: "sign_up_live_key", where: raw("\"endedAt\" IS NULL"))
   @@index([raidNightId])
   @@index([personId])
 }

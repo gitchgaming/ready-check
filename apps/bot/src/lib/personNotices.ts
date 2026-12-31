@@ -23,7 +23,7 @@ export const NOTICE_TEXT = {
   removed: (guild: string) => `You were removed from **${guild}**.`,
   reason: (reason: string) => `Reason: ${reason}`,
   undone: "That change was undone.",
-  nightMoved: (raids: string, to: number, end: number) => `The Optional night you signed up for moved. ${raids ? `${raids} is` : "It's"} now <t:${to}:F> – <t:${end}:t>.\nYou're still signed up.`,
+  nightMoved: (raids: string, to: number, end: number) => `A night you signed up for moved. ${raids ? `${raids} is` : "It's"} now <t:${to}:F> – <t:${end}:t>.\nYou're still signed up.`,
   cancelSignUp: "Cancel sign-up",
   place: { RAIDER: "Raider", TRIAL: "Trial" } as const,
 };
@@ -49,7 +49,7 @@ export function noticeText(n: NoticeToSend): string | null {
   }
 }
 
-/** A notice's message; a moved off-night raid gets Cancel sign-up. */
+/** A notice's message; a moved night gets Cancel sign-up. */
 const box = (text: string, n?: NoticeToSend) => {
   const b = new ContainerBuilder().addTextDisplayComponents((t) => t.setContent(text));
   if (n?.kind === "raid.night.move" && n.nightId)

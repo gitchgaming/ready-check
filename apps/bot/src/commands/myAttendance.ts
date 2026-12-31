@@ -35,10 +35,12 @@ const OFF_KEPT = 3;
 export const MY_TEXT = {
   header: (team: string | null) => `-# **${team ? `${escapeName(team).toUpperCase()} · ` : ""}YOUR ATTENDANCE**`,
   inOf: (inn: number, of: number) => `You're in for **${inn} of the next ${of}** raid night${of === 1 ? "" : "s"}.`,
+  signedUpOf: (n: number, of: number) => `You're signed up for **${n} of the next ${of}** raid night${of === 1 ? "" : "s"}.`,
   noRaidNights: "No raid nights coming up yet.",
   youreIn: "✅ You're in",
   youreOut: "❌ You're out",
   signedUp: "✅ Signed up",
+  onBench: "✅ Signed up, on the bench",
   notSignedUp: "Not signed up",
   cancelled: "Cancelled",
   offNights: "-# **OPTIONAL**",
@@ -55,6 +57,7 @@ export const MY_TEXT = {
   nowOut: (when: string) => `❌ You're out for ${when}.`,
   nowIn: (when: string) => `✅ You're back in for ${when}.`,
   nowSignedUp: (when: string) => `✅ You're signed up for ${when}.`,
+  nowOnBench: (when: string) => `✅ You're signed up for ${when}, on the bench.`,
   nowLeft: (when: string) => `You left ${when}.`,
   started: (when: string) => `${when} has started, so it can't change here. Tell an officer if your plans changed.`,
   nothingChanged: "Nothing changed.",
@@ -68,7 +71,8 @@ export const MY_IDS = {
   pick: (scope: string, fp: string) => `rc-att:mpick:${scope}:${fp}`,
 } as const;
 
-type Shown = { team: MyTeam; night: MyNight; off: boolean; signedUp: boolean };
+/** `ask`: they sign up for it (an Optional night, or any night for a Freelancer) instead of calling out. */
+type Shown = { team: MyTeam; night: MyNight; ask: boolean; signedUp: boolean; isIn: boolean; status: string };
 
 const live = (n: MyNight) => !n.cancelled && n.raids.some((r) => !r.cancelled);
 
@@ -76,11 +80,15 @@ const live = (n: MyNight) => !n.cancelled && n.raids.some((r) => !r.cancelled);
 export function myNights(teams: MyTeam[]): { raid: Shown[]; off: Shown[]; later: Shown[] } {
   const by = (a: Shown, b: Shown) => a.night.startsAt.getTime() - b.night.startsAt.getTime() || a.night.id.localeCompare(b.night.id);
   // A night with no raids expects nobody; one they're out of stays, so they can come back.
-  const raid = teams.flatMap((team) => team.nights.filter((n) => live(n) || n.out || n.cancelled).map((night) => ({ team, night, off: false, signedUp: false }))).sort(by);
-  const off = teams.flatMap((team) => (team.offNights ?? []).filter((n) => live(n) || n.signedUp).map((night) => ({ team, night, off: true, signedUp: night.signedUp }))).sort(by);
+  const raid = teams.flatMap((team) => team.nights.filter((n) => live(n) || n.out || n.signedUp || n.cancelled).map((night) => {
+    const ask = team.type === "FREE_LANCER";
+    const status = !ask ? (night.out ? MY_TEXT.youreOut : MY_TEXT.youreIn) : night.broughtIn ? MY_TEXT.youreIn : night.signedUp ? MY_TEXT.onBench : MY_TEXT.notSignedUp;
+    return { team, night, ask, signedUp: night.signedUp, isIn: ask ? night.broughtIn : !night.out, status };
+  })).sort(by);
+  const off = teams.flatMap((team) => (team.offNights ?? []).filter((n) => live(n) || n.signedUp).map((night) => ({ team, night, ask: true, signedUp: night.signedUp, isIn: night.signedUp, status: night.signedUp ? MY_TEXT.signedUp : MY_TEXT.notSignedUp }))).sort(by);
   const raidShown = Math.min(raid.length, MY_SHOWN - Math.min(off.length, OFF_KEPT));
   const offShown = Math.min(off.length, MY_SHOWN - raidShown);
-  const later = raid.slice(raidShown).filter((s) => live(s.night) || s.night.out).slice(0, 25);
+  const later = raid.slice(raidShown).filter((s) => !s.ask && (live(s.night) || s.night.out)).slice(0, 25);
   return { raid: raid.slice(0, raidShown), off: off.slice(0, offShown), later };
 }
 
@@ -94,15 +102,17 @@ export function drawMyAttendance(teams: MyTeam[], scope: string, said: string | 
   const several = teams.length > 1;
   const box = new ContainerBuilder().setAccentColor(0x5865f2);
   const counted = raid.filter((s) => live(s.night));
-  const inn = counted.filter((s) => !s.night.out).length;
-  const head = [...(said ? [said, ""] : []), MY_TEXT.header(several ? null : (teams[0]?.teamName ?? null)), counted.length ? MY_TEXT.inOf(inn, counted.length) : MY_TEXT.noRaidNights];
+  // Someone who only signs up (a Freelancer everywhere here) is told how many they're signed up for.
+  const asks = counted.length > 0 && counted.every((s) => s.ask);
+  const inn = counted.filter((s) => (asks ? s.signedUp : s.isIn)).length;
+  const head = [...(said ? [said, ""] : []), MY_TEXT.header(several ? null : (teams[0]?.teamName ?? null)), counted.length ? (asks ? MY_TEXT.signedUpOf : MY_TEXT.inOf)(inn, counted.length) : MY_TEXT.noRaidNights];
   box.addTextDisplayComponents(text(head.join("\n")));
   const row = (s: Shown) => {
     const when = `**${several ? `${escapeName(s.team.teamName)} · ` : ""}${raidTime(s.night.startsAt)}**`;
-    const status = s.night.cancelled ? MY_TEXT.cancelled : s.off ? (s.signedUp ? MY_TEXT.signedUp : MY_TEXT.notSignedUp) : s.night.out ? MY_TEXT.youreOut : MY_TEXT.youreIn;
+    const status = s.night.cancelled ? MY_TEXT.cancelled : s.status;
     const words = `${when}\n${escapeName(raidsShort(s.night.raids))} · ${status}`;
     if (s.night.cancelled || (!live(s.night) && !s.night.out && !s.signedUp)) return box.addTextDisplayComponents(text(words));
-    const press = s.off
+    const press = s.ask
       ? s.signedUp
         ? btn(MY_IDS.set(scope, s.night.id, "off"), MY_TEXT.leave)
         : btn(MY_IDS.set(scope, s.night.id, "on"), MY_TEXT.signUp, ButtonStyle.Primary)

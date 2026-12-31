@@ -114,7 +114,7 @@ describe("Past", () => {
     // Home counts a night that's still on the same way.
     vi.setSystemTime(new Date(night.startsAt.getTime() + 3600_000));
     await prisma.teamMember.update({ where: { id: left.id }, data: { endedAt: new Date(night.startsAt.getTime() + 60_000) } });
-    expect((await comingNightsFor({ id: stayed.id, teamId: team.id }, guild.id, 1))[0]).toMatchObject({ id: night.id, counts: { in: 2, out: 0 } });
+    expect((await comingNightsFor(stayed.personId, team.id, guild.id, 1))[0]).toMatchObject({ id: night.id, counts: { in: 2, out: 0 } });
     // Taken off and added back: a new place, so the old one's answer is fixed, but they haven't left.
     await makeTeamMember(team, await prisma.person.findUniqueOrThrow({ where: { id: left.personId } }));
     expect((await nightPage(directory, officer, { raidNightId: night.id })).people.find((p) => p.teamMemberId === left.id)).toMatchObject({ left: false, placeEnded: true });

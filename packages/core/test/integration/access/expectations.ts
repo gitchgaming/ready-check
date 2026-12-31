@@ -27,7 +27,9 @@ export const ALLOWED: Record<(typeof ACTIONS)[number], readonly Persona[]> = {
   "guild.view": members,
   // E6: officers only until E10.
   "roster.view": officers,
-  "signup.own": ["teamMember"],
+  "callout.own": ["teamMember"],
+  // Anyone approved by their own record; callOuts.ts decides which nights. An officer by role with no row, or waiting, doesn't pass.
+  "signup.own": ["member", "teamMember", "endedTeamMember", "officer", "raidLead", "leader"],
   "audit.viewGuild": officers,
   "join.decide": officers,
   "roster.manage": officers,
@@ -40,7 +42,6 @@ export const ALLOWED: Record<(typeof ACTIONS)[number], readonly Persona[]> = {
   "raid.view": officers,
   "raid.manage": officers,
   "raid.removeOneOff": officers,
-  // Piece 6: the team's own people and officers; an ended place doesn't count.
   // A raider sees nights only where their guild lets raiders sign in (off here; siteEnter.test.ts turns it on).
   "night.view": officers,
   "attendance.manage": officers,
@@ -78,6 +79,7 @@ export function targetFor(world: World, action: string, self: Persona) {
       return { guildId: guildA.id, personId: people[self].id };
     case "roster.view":
     case "roster.manage":
+    case "callout.own":
     case "signup.own":
     case "team.manage":
     case "team.remove":

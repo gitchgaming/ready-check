@@ -78,7 +78,7 @@ export async function playerPage(directory: MemberDirectory, actor: Actor, teamM
   const [member, note, nights, canNote, canAttendance] = await Promise.all([
     prisma.guildMember.findUnique({ where: { guildId_personId: { guildId, personId: place.personId } }, select: { decidedAt: true, status: true } }),
     main ? prisma.guildCharacterNote.findUnique({ where: { guildId_characterId: { guildId, characterId: main.id } } }) : null,
-    place.endedAt ? [] : comingNightsFor(place, guildId, PLAYER_NIGHTS),
+    place.endedAt ? [] : comingNightsFor(place.personId, teamId, guildId, PLAYER_NIGHTS),
     main ? checkAccess(directory, actor, "note.view", { guildId, characterId: main.id }) : false,
     checkAccess(directory, actor, "attendance.manage", { teamId }),
   ]);

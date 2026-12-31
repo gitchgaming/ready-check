@@ -77,7 +77,7 @@ export async function mePage(
       timezone: place.team.guild.timezone,
       type: place.type as "RAIDER" | "TRIAL",
       lead: (await mappedLevels(directory, place.team.guildId))(person.discordId),
-      nights: await comingNightsFor(place, place.team.guildId, MY_NIGHTS, now),
+      nights: await comingNightsFor(person.id, place.teamId, place.team.guildId, MY_NIGHTS, now),
       ...(card ? { attendance: card } : {}),
     });
   }

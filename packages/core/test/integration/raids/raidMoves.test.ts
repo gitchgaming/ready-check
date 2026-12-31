@@ -281,13 +281,13 @@ describe("Mandatory or Optional", () => {
     await setAttendance(directory, as(rae), { raidNightId: mon.id, out: true });
     await kind(mon, "OFF_NIGHT");
     const page = await nightPage(directory, as(officer), { raidNightId: mon.id });
-    expect([page.night.counts, page.people[0]!.out]).toEqual([{ in: 0, out: 0, signedUp: 0 }, false]);
+    expect([page.night.counts, page.people[0]!.out]).toEqual([{ in: 0, out: 0, bench: 0, signedUp: 0 }, false]);
     const post = [(await schedulePostState(team.id))!].flatMap((s) => [s.next!, ...s.coming]).find((n) => n.id === mon.id)!;
     expect([post.kind, post.outIds, post.raidersOut]).toEqual(["OFF_NIGHT", [], 0]);
     await setSignUp(directory, as(rae), { raidNightId: mon.id, on: true });
     await kind(mon, "MANDATORY");
     const back = await nightPage(directory, as(officer), { raidNightId: mon.id });
-    expect([back.night.counts, back.people[0]!.out, back.people[0]!.signedUp]).toEqual([{ in: 0, out: 1, signedUp: 0 }, true, false]);
+    expect([back.night.counts, back.people[0]!.out, back.people[0]!.signedUp]).toEqual([{ in: 0, out: 1, bench: 0, signedUp: 0 }, true, false]);
     await kind(mon, "OFF_NIGHT");
     expect((await nightPage(directory, as(officer), { raidNightId: mon.id })).night.counts.signedUp).toBe(1);
     await syncTeam(team.id);

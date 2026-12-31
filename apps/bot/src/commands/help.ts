@@ -24,6 +24,7 @@ export const HELP_TEXT = {
   nights: (where: string) => `**Raid nights:** Attendance is required for Raiders and Trials. Can't make it? Press **Call out** on the post in ${where}.`,
   ahead: "**Planning ahead:** Press **My attendance** or use `/attendance` to see your nights and call out of later ones.",
   offNights: "**Optional nights:** These don't count toward attendance. Press **Sign up** to join one.",
+  freelancers: "**Freelancers:** Not on a team? Press **I'm in** or **Sign up** for any night, and officers bring people in.",
   character: "**Your character:** Use `/character` to change your name or specs.",
   site: "-# Everything works right here in Discord, no sign-in needed.",
   theSchedule: "the schedule channel",
@@ -47,7 +48,7 @@ export function helpReply(where: string, raiders: boolean, site = frontPage()) {
   const box = new ContainerBuilder()
     .setAccentColor(0x5865f2)
     .addTextDisplayComponents(
-      new TextDisplayBuilder().setContent([HELP_TEXT.title, HELP_TEXT.nights(where), HELP_TEXT.ahead, HELP_TEXT.offNights, HELP_TEXT.character, HELP_TEXT.site].join("\n")),
+      new TextDisplayBuilder().setContent([HELP_TEXT.title, HELP_TEXT.nights(where), HELP_TEXT.ahead, HELP_TEXT.offNights, HELP_TEXT.freelancers, HELP_TEXT.character, HELP_TEXT.site].join("\n")),
     );
   // Open the site only once raiders can sign in there (the coordinator, 2026-12-30). No Privacy button
   // (owner, 2026-12-30): the policy is on the Ask to join post, where people first give their details, and the site.

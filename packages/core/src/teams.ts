@@ -6,6 +6,7 @@ import { authorize, checkAccess, guildStanding, mappedLevels, STANDINGS, type Ac
 import { withAudit, type AuditEntry, type Tx } from "./audit.js";
 import { cleanGuildName, cleanParagraph, guildNameKey } from "./guilds.js";
 import { lockPersonCharacters, releaseNamesInGuild } from "./characters.js";
+import { clearBroughtInInTx, endComingSignUpsInTx } from "./callOuts.js";
 import { GHOST_LOCK_PATH, GhostsNotAllowed, ghostsAllowed, type Env } from "./ghosts.js";
 import type { Character, CharacterSpec, Team, TeamMember, TeamMemberType } from "./generated/prisma/client.js";
 
@@ -424,6 +425,7 @@ export async function restoreTeam(directory: MemberDirectory, actor: Actor, team
         continue;
       }
       await tx.teamMember.update({ where: { id: place.id }, data: { endedAt: null, endedById: null, endReason: null, version: { increment: 1 } } });
+      await clearBroughtInInTx(tx, team.guildId, place.personId, new Date());
       // Alts come back even while alts are switched off: what already exists
       // keeps working, and the switch only refuses making new ones.
       for (const r of rows) {
@@ -755,6 +757,7 @@ export async function placeInTx(tx: Tx, by: string | null, input: PlaceInput, no
   const place = await tx.teamMember.create({
     data: { teamId: team.id, personId: input.personId, type: input.type, addedById: by, reviewBy },
   });
+  await clearBroughtInInTx(tx, team.guildId, input.personId, now);
   await tx.rosterCharacter.createMany({
     data: roster.ids.map((characterId) => ({
       teamMemberId: place.id,
@@ -1093,6 +1096,7 @@ export async function removeFromGuild(
       await tx.guildFreelancer.updateMany({ where: { guildId, personId, endedAt: null }, data: { endedAt: now, endedById: by, endReason: "REMOVED_FROM_GUILD", version: { increment: 1 } } });
       await tx.guildMember.update({ where: { id: member.id }, data: { status: "LEFT", leftAt: now, removedById: by, version: { increment: 1 } } });
       await releaseNamesInGuild(tx, personId, guildId);
+      await endComingSignUpsInTx(tx, { guildId, personId }, now);
       return places.length;
     },
   );

@@ -68,9 +68,9 @@ type Rule =
   | { atLeast: Standing }
   | "visitor"
   | "teamMember"
-  // Officers and above, or someone with an active place on the team (piece 6:
-  // a night's roster is for that guild's team only, never the whole server).
-  | "teamMemberOrOfficer"
+  // An approved member by their own record, never by a role alone: signing up,
+  // which a Freelancer (anyone approved with no team) does too.
+  | "guildMember"
   | "auditGuild"
   | "leaderOrServerOwner"
   // Officer and above, or the owner of the guild's server: read-only views
@@ -100,7 +100,10 @@ export const ACTION_RULES = {
   // E6: officers, and the guild's members while raiders are on the site (E10's
   // read-only view; officer-only fields are left out by core, never hidden).
   "roster.view": "officerOrSiteMember",
-  "signup.own": "teamMember",
+  // Calling out of a Mandatory night is a Raider's or Trial's; signing up is
+  // any approved member's, and callOuts.ts decides who may for which night.
+  "callout.own": "teamMember",
+  "signup.own": "guildMember",
   "audit.viewGuild": "auditGuild",
   "join.decide": { atLeast: "OFFICER" },
   "roster.manage": { atLeast: "OFFICER" },
@@ -117,8 +120,9 @@ export const ACTION_RULES = {
   // Removing a one-off raid can't be restored, so it's its own action (refused to the agent).
   "raid.removeOneOff": { atLeast: "OFFICER" },
   // Piece 6: a team's schedule and a night's roster (who's in by class and
-  // role, who called out), for the team's own people and officers.
-  "night.view": "teamMemberOrOfficer",
+  // role, who called out), for officers and, while raiders are on the site,
+  // the guild's approved members: a Freelancer sees the nights they sign up for.
+  "night.view": "officerOrSiteMember",
   // Piece 6: an officer calling someone out of a night, or back in.
   "attendance.manage": { atLeast: "OFFICER" },
   "note.view": { atLeast: "OFFICER" },
@@ -194,6 +198,7 @@ export const AGENT_REFUSED: readonly Action[] = [
   "roster.manage",
   // Calling out of a night, or coming back in, is a person's own choice (piece 6),
   // and an officer doing it for them stays with a person.
+  "callout.own",
   "signup.own",
   "attendance.manage",
   // Asking to join, or taking it back, is a person's own choice (E3).
@@ -454,12 +459,15 @@ async function refuse(
     return rank(standing) >= rank("MEMBER") ? undefined : "not-member";
   }
 
-  if (rule === "teamMember" || rule === "teamMemberOrOfficer") {
+  if (rule === "guildMember") {
+    // Their own record, whatever roles they hold: an Officer by role who never joined, or is waiting, doesn't pass.
+    if (standing === "OUTSIDER" || membership !== "MEMBER") return "not-member";
+    const me = await prisma.person.findUnique({ where: { id: person.id }, select: { forgottenAt: true } });
+    return !me || me.forgottenAt ? "forgotten" : undefined;
+  }
+  if (rule === "teamMember") {
     if (target.teamId === undefined) return "no-team";
-    if (rule === "teamMemberOrOfficer" && rank(standing) >= rank("OFFICER")) return undefined;
     if (rank(standing) < rank("MEMBER")) return "not-member";
-    // night.view is the site's alone: a raider sees nights only where their guild lets raiders sign in.
-    if (rule === "teamMemberOrOfficer" && !(await raidersOnSiteIn(guildId))) return "officers-only";
     const onTeam = await prisma.teamMember.findFirst({
       where: { teamId: target.teamId, personId: person.id, endedAt: null },
     });

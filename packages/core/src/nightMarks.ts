@@ -5,8 +5,9 @@ import { lockPersonCharacters } from "./characters.js";
 import { audited, NothingToChange } from "./teams.js";
 import { HOLDS_INCLUDE, nightHolds } from "./raidState.js";
 import { lockTeamShare, weekStartOf } from "./raidNights.js";
+import { freelancerCheck } from "./nightRoster.js";
 import { DateTime } from "luxon";
-import type { NightMarkKind } from "./generated/prisma/client.js";
+import type { Guild, NightKind, NightMarkKind } from "./generated/prisma/client.js";
 
 // Piece 8, After the night: once a raid night has started, an officer
 // (attendance.manage) marks the exceptions among those who were in (not
@@ -15,6 +16,11 @@ import type { NightMarkKind } from "./generated/prisma/client.js";
 // needs no taps. Each mark is one audited change; its Undo sets the mark it
 // names. Officers only: nothing here is ever sent to a Raider, even about
 // themselves. Forget me deletes them.
+//
+// Someone who signed up can be marked No-show too, never Excused: anyone on
+// an Optional night, and on a Mandatory one a Freelancer an officer brought
+// in. That mark has no place, so it never counts for attendance; it shows on
+// the person (signUpCard).
 //
 // The attendance card (the design spec's My character and player pages)
 // sums a place's last four lockout weeks and its whole time on the team.
@@ -29,7 +35,10 @@ export const MARKS: readonly Mark[] = ["THERE", "NO_SHOW", "EXCUSED"];
 export const MARK_REFUSALS = {
   not_found: "That raid night doesn't exist any more.",
   not_started: "That night hasn't started yet, so there's nothing to mark.",
-  off_night: "Optional nights never count for attendance, so there's nothing to mark.",
+  only_no_show: "Someone who signed up is either there or a no-show.",
+  not_signed_up: "They weren't signed up for that night, so there's nothing to mark.",
+  on_bench: "They were on the bench that night, so there's nothing to mark.",
+  not_freelancer: "They were on the team that night. Mark their own row.",
   cancelled: "That night is cancelled, so there's nothing to mark.",
   no_raids: "That night had no raids, so nobody was expected.",
   called_out: "They called out of that night, so there's nothing to mark.",
@@ -50,61 +59,81 @@ const asUuid = (id: unknown): string => (typeof id === "string" && UUID.test(id)
 
 export interface MarkResult {
   nightId: string;
-  teamMemberId: string;
+  /** The row marked: the place, or a Freelancer's membership. */
+  id: string;
   mark: Mark;
   /** The mark before this change, for Undo. */
   before: Mark;
   changed: boolean;
 }
 
-/** A night's marks by place (officers: callers check attendance.manage). */
-export async function marksOf(raidNightId: string): Promise<Record<string, NightMarkKind>> {
-  const rows = await prisma.nightMark.findMany({ where: { raidNightId }, select: { teamMemberId: true, mark: true } });
-  return Object.fromEntries(rows.map((r) => [r.teamMemberId, r.mark]));
+/** A night's marks by person (officers: callers check attendance.manage). */
+export async function marksOf(raidNightId: string): Promise<Map<string, NightMarkKind>> {
+  const rows = await prisma.nightMark.findMany({ where: { raidNightId }, select: { personId: true, mark: true } });
+  return new Map(rows.map((r) => [r.personId, r.mark]));
 }
 
-/** Marks someone who was in a started raid night as there, a no-show or excused (attendance.manage on its team). */
-export async function setNightMark(directory: MemberDirectory, actor: Actor, input: { raidNightId: unknown; teamMemberId: unknown; mark: unknown }): Promise<MarkResult> {
+/**
+ * Marks someone who was in a started night (attendance.manage on its team):
+ * a Raider or Trial by their place, a Freelancer by their membership.
+ */
+export async function setNightMark(directory: MemberDirectory, actor: Actor, input: { raidNightId: unknown; teamMemberId?: unknown; memberId?: unknown; mark: unknown }): Promise<MarkResult> {
   const id = asUuid(input.raidNightId);
-  const teamMemberId = asUuid(input.teamMemberId);
+  const freelancer = input.memberId !== undefined;
+  const rowId = asUuid(freelancer ? input.memberId : input.teamMemberId);
   const found = await prisma.raidNight.findUnique({ where: { id }, select: { teamId: true } });
   if (!found) throw new MarkRefused("not_found");
-  await authorize(directory, actor, "attendance.manage", { teamId: found.teamId, teamMemberId });
+  await authorize(directory, actor, "attendance.manage", { teamId: found.teamId, ...(freelancer ? { memberId: rowId } : { teamMemberId: rowId }) });
   if (typeof input.mark !== "string" || !MARKS.includes(input.mark as Mark)) throw new MarkRefused("bad_mark");
   const mark = input.mark as Mark;
-  const place = await prisma.teamMember.findUnique({ where: { id: teamMemberId }, select: { personId: true, teamId: true, type: true } });
-  if (!place || place.teamId !== found.teamId || place.type === "FREE_LANCER") throw new MarkRefused("not_on_team");
+  let personId: string;
+  if (freelancer) personId = (await prisma.guildMember.findUniqueOrThrow({ where: { id: rowId }, select: { personId: true } })).personId;
+  else {
+    const place = await prisma.teamMember.findUnique({ where: { id: rowId }, select: { personId: true, teamId: true, type: true } });
+    if (!place || place.teamId !== found.teamId || place.type === "FREE_LANCER") throw new MarkRefused("not_on_team");
+    personId = place.personId;
+  }
   return audited(actor, async (tx) => {
     const team = await lockTeamShare(tx, found.teamId);
-    await lockPersonCharacters(tx, place.personId);
+    await lockPersonCharacters(tx, personId);
     const rows = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "RaidNight" WHERE "id" = ${id}::uuid FOR SHARE`;
     if (rows.length === 0) throw new MarkRefused("not_found");
     const night = await tx.raidNight.findUniqueOrThrow({ where: { id }, include: HOLDS_INCLUDE });
     if (night.removedAt) throw new MarkRefused("not_found");
-    if (night.kind !== "MANDATORY") throw new MarkRefused("off_night");
     if (night.startsAt > new Date()) throw new MarkRefused("not_started");
     if (night.cancelledAt) throw new MarkRefused("cancelled");
     if (!nightHolds(night)) throw new MarkRefused("no_raids");
-    const out = await tx.callOut.findFirst({ where: { raidNightId: id, teamMemberId, endedAt: null }, select: { id: true } });
-    if (out) throw new MarkRefused("called_out");
-    const live = await tx.nightMark.findUnique({ where: { raidNightId_teamMemberId: { raidNightId: id, teamMemberId } } });
+    // On an Optional night, and for a Freelancer, the mark is on their sign-up.
+    const onSignUp = freelancer || night.kind === "OFF_NIGHT";
+    if (onSignUp) {
+      if (freelancer && !(await freelancerCheck(tx, team.guildId, [personId]))(personId, night.startsAt)) throw new MarkRefused("not_freelancer");
+      const up = await tx.signUp.findFirst({ where: { raidNightId: id, personId, endedAt: null }, select: { broughtInAt: true } });
+      if (!up) throw new MarkRefused("not_signed_up");
+      if (night.kind === "MANDATORY" && !up.broughtInAt) throw new MarkRefused("on_bench");
+      if (mark === "EXCUSED") throw new MarkRefused("only_no_show");
+    } else {
+      const out = await tx.callOut.findFirst({ where: { raidNightId: id, teamMemberId: rowId, endedAt: null }, select: { id: true } });
+      if (out) throw new MarkRefused("called_out");
+    }
+    const live = await tx.nightMark.findUnique({ where: { raidNightId_personId: { raidNightId: id, personId } } });
     const before: Mark = live?.mark ?? "THERE";
-    const result = (changed: boolean): MarkResult => ({ nightId: id, teamMemberId, mark, before, changed });
+    const result = (changed: boolean): MarkResult => ({ nightId: id, id: rowId, mark, before, changed });
     if (before === mark) throw new NothingToChange(result(false));
     const markedById = actor.kind === "person" ? actor.person.id : null;
+    const teamMemberId = onSignUp ? null : rowId;
     if (mark === "THERE") await tx.nightMark.delete({ where: { id: live!.id } });
-    else if (live) await tx.nightMark.update({ where: { id: live.id }, data: { mark, markedById } });
-    else await tx.nightMark.create({ data: { guildId: team.guildId, teamId: team.id, raidNightId: id, teamMemberId, personId: place.personId, mark, markedById } });
+    else if (live) await tx.nightMark.update({ where: { id: live.id }, data: { mark, markedById, teamMemberId } });
+    else await tx.nightMark.create({ data: { guildId: team.guildId, teamId: team.id, raidNightId: id, teamMemberId, personId, mark, markedById } });
     return {
       result: result(true),
-      entry: { action: "attendance.mark", guildId: team.guildId, teamId: team.id, subjectIds: [place.personId], targetIds: [id, teamMemberId], change: { from: before, to: mark } },
+      entry: { action: "attendance.mark", guildId: team.guildId, teamId: team.id, subjectIds: [personId], targetIds: [id, rowId], change: { from: before, to: mark } },
     };
   });
 }
 
-/** Ends a place's mark on a night when it's called out, so a mark never hides behind a call-out. */
-export async function clearMarkInTx(tx: Tx, raidNightId: string, teamMemberId: string): Promise<void> {
-  await tx.nightMark.deleteMany({ where: { raidNightId, teamMemberId } });
+/** Ends someone's mark on a night when they're called out of it, taken off it or sent back to the bench, so a mark never hides behind one. */
+export async function clearMarkInTx(tx: Tx, raidNightId: string, personId: string): Promise<void> {
+  await tx.nightMark.deleteMany({ where: { raidNightId, personId } });
 }
 
 export type NightState = "THERE" | "CALLED_OUT" | "NO_SHOW" | "EXCUSED";
@@ -168,4 +197,38 @@ export async function attendanceCard(teamMemberId: string, now = new Date()): Pr
     showedUp: pct(count("THERE"), nights.length),
     since: { from: place.addedAt, nights: held.length, showedUp: pct(thereSince, held.length) },
   };
+}
+
+export type SignUpState = "THERE" | "NO_SHOW" | "BENCH";
+
+/** Someone's sign-ups over the last four lockout weeks. Never attendance, so there's no percentage. */
+export interface SignUpCard {
+  /** Nights held that they signed up for, oldest first. */
+  nights: { id: string; startsAt: Date; kind: NightKind; state: SignUpState }[];
+  signedUp: number;
+  noShows: number;
+}
+
+/**
+ * A person's sign-ups in a guild: Optional nights, and Mandatory ones while
+ * they were a Freelancer. Callers check attendance.manage first: officers only.
+ */
+export async function signUpCard(guild: Guild, personId: string, now = new Date()): Promise<SignUpCard> {
+  const from = DateTime.fromJSDate(weekStartOf(guild, now)).minus({ weeks: CARD_WEEKS - 1 }).toJSDate();
+  const rows = await prisma.signUp.findMany({
+    where: { guildId: guild.id, personId, endedAt: null, night: { removedAt: null, cancelledAt: null, startsAt: { lte: now }, weekStart: { gte: from } } },
+    select: { broughtInAt: true, night: { select: { id: true, kind: true, startsAt: true, ...HOLDS_INCLUDE } } },
+    orderBy: [{ night: { startsAt: "asc" } }, { raidNightId: "asc" }],
+  });
+  const free = await freelancerCheck(prisma, guild.id, [personId]);
+  const held = rows.filter(({ night }) => nightHolds(night) && (night.kind === "OFF_NIGHT" || free(personId, night.startsAt)));
+  const marks = await prisma.nightMark.findMany({ where: { personId, mark: "NO_SHOW", raidNightId: { in: held.map((h) => h.night.id) } }, select: { raidNightId: true } });
+  const missed = new Set(marks.map((m) => m.raidNightId));
+  const nights = held.map(({ night, broughtInAt }) => ({
+    id: night.id,
+    startsAt: night.startsAt,
+    kind: night.kind,
+    state: missed.has(night.id) ? ("NO_SHOW" as const) : night.kind === "MANDATORY" && !broughtInAt ? ("BENCH" as const) : ("THERE" as const),
+  }));
+  return { nights, signedUp: nights.length, noShows: nights.filter((n) => n.state === "NO_SHOW").length };
 }

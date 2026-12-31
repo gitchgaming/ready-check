@@ -12,6 +12,7 @@ const TEST_TEAM = "Test Team";
 import type { Person, TeamMemberType, WowClass } from "./generated/prisma/client.js";
 import { SPECS } from "./specs.js";
 import { characterNameKey, claimNamesInGuild, cleanCharacterName, lockPersonCharacters } from "./characters.js";
+import { endComingSignUpsInTx } from "./callOuts.js";
 import { startFreelancerInTx } from "./freelancers.js";
 import { PENDING_PER_GUILD, TooManyRequests, requestToJoin } from "./joins.js";
 
@@ -438,7 +439,8 @@ async function forgetGhosts(actor: Actor, input: { guildId: string; teamId?: str
       // Gone from every guild, so their names are free everywhere.
       await tx.characterNameClaim.deleteMany({ where: { character: { personId: { in: ids }, person: { isTest: true } } } });
       // Forgetting deletes their After the night marks.
-      await tx.nightMark.deleteMany({ where: { personId: { in: ids }, place: { person: { isTest: true } } } });
+      await tx.nightMark.deleteMany({ where: { personId: { in: ids }, member: { person: { isTest: true } } } });
+      await endComingSignUpsInTx(tx, { personId: { in: ids } }, now);
       for (const id of ids) {
         await tx.person.update({
           where: { id, isTest: true },

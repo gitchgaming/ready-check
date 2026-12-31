@@ -11,6 +11,8 @@ import { HELP_TEXT, helpReply } from "../../src/commands/help.js";
 import { SITE_TEXT } from "../../src/commands/site.js";
 import { routeInteraction } from "../../src/interactions/router.js";
 import { weeklyNight } from "../raidSetup.js";
+import { setBroughtIn } from "@ready-check/core/callOuts.js";
+import { postFor } from "../../src/lib/schedulePosts.js";
 import { addRaid } from "@ready-check/core/raidNights.js";
 import { DateTime } from "luxon";
 import { buttonId, buttonLabels, fakeButton, fakeChatInput, fakeClient, fakeGuild, fakeModalSubmit, fakeSelect, flattenComponents, payloadText } from "../../../../test/discord.js";
@@ -107,7 +109,7 @@ describe("Call out and I'm in on the post", () => {
     expect(buttonLabels(reply(again)).map((b) => b.label)).toEqual([CALLOUT_TEXT.callOut]);
   });
 
-  it("refuses Sign up for someone not on the team in off-night words, with Ask to join (owner, 2026-12-30)", async () => {
+  it("refuses Sign up for someone who hasn't joined the guild, with Ask to join", async () => {
     const { night } = await addRaid(directory, { kind: "person", person: await prisma.person.findFirstOrThrow({ where: { discordId: OFFICER } }) }, {
       teamId: team.id,
       kind: "OFF_NIGHT",
@@ -117,7 +119,7 @@ describe("Call out and I'm in on the post", () => {
       instance: "BARROW",
     });
     const out = await press(`rc-att:signup:${night.id}`, STRANGER);
-    expect(said(reply(out))).toBe(CALLOUT_TEXT.notOnTeamSignUp("Main Raid"));
+    expect(said(reply(out))).toBe(CALLOUT_TEXT.notInGuild("Ascend"));
     expect(buttonId(reply(out), "Ask to join")).toMatch(/^rc-join:start:/);
   });
 
@@ -139,13 +141,44 @@ describe("Call out and I'm in on the post", () => {
     expect(await prisma.signUp.count({ where: { raidNightId: night.id, endedAt: null } })).toBe(1);
   });
 
-  it("refuses someone not on the team, with its own Ask to join button, naming neither button (owner, 2026-12-30)", async () => {
+  it("refuses someone who hasn't joined the guild, with its own Ask to join button, naming neither button (owner, 2026-12-30)", async () => {
     const [tonight] = await nights();
     for (const pressed of ["out", "in"]) {
       const out = await press(`rc-att:${pressed}:${tonight!.id}`, STRANGER);
-      expect(said(reply(out))).toBe(CALLOUT_TEXT.notOnTeam("Main Raid"));
+      expect(said(reply(out))).toBe(CALLOUT_TEXT.notInGuild("Ascend"));
       expect(buttonId(reply(out), "Ask to join")).toMatch(/^rc-join:start:/);
     }
+    expect(await outCount()).toBe(0);
+  });
+
+  it("signs a Freelancer up with I'm in: on the bench, then in once an officer brings them in, with no DM", async () => {
+    const [tonight, wednesday] = await nights();
+    const fen = await prisma.person.findFirstOrThrow({ where: { discordId: STRANGER } });
+    const member = await makeGuildMember(guild, fen);
+    await makeCharacter(fen, { firstName: "Fen", lastName: "Oak", class: "DRUID" }, { spec: "Restoration", role: "HEALER" });
+    const post = async () => payloadText(((await postFor(team.id)) as { payload: unknown }).payload as never);
+    const officer = { kind: "person" as const, person: await prisma.person.findFirstOrThrow({ where: { discordId: OFFICER } }) };
+
+    const first = await press(`rc-att:in:${tonight!.id}`, STRANGER);
+    expect(said(reply(first))).toContain(CALLOUT_TEXT.benchMore);
+    expect(buttonLabels(reply(first)).map((b) => b.label)).toEqual([CALLOUT_TEXT.undo]);
+    expect(await post()).toContain("👥 **1/40**");
+    expect(await post()).toContain("**+1 on the bench**: Fen");
+    expect(said(reply(await cmd("attendance", STRANGER)))).toContain(MY_TEXT.onBench);
+
+    await setBroughtIn(directory, officer, { raidNightId: tonight!.id, memberId: member.id, in: true });
+    expect(await post()).toContain("👥 **2/40**");
+    expect(await post()).not.toContain("on the bench");
+    expect(said(reply(await cmd("attendance", STRANGER)))).toContain(MY_TEXT.youreIn);
+
+    await setBroughtIn(directory, officer, { raidNightId: tonight!.id, memberId: member.id, in: false });
+    // No DM either way (owner, 2026-12-31: that waits for published lineups).
+    expect(await prisma.personNotice.count()).toBe(0);
+
+    // Call out takes the sign-up back; on a night they never signed up for it changes nothing.
+    await press(`rc-att:out:${tonight!.id}`, STRANGER);
+    expect(await prisma.signUp.count({ where: { endedAt: null } })).toBe(0);
+    await press(`rc-att:out:${wednesday!.id}`, STRANGER);
     expect(await outCount()).toBe(0);
   });
 

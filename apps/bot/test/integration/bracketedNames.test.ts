@@ -44,7 +44,7 @@ describe("names with brackets never make a link", () => {
 
   it("in My attendance, with a raid titled with a link", () => {
     const raids = [{ instance: "ONY", size: 40, title: TITLE, number: null, cancelled: false }];
-    const night = { id: "00000000-0000-4000-8000-000000000001", startsAt: new Date(Date.now() + 86_400_000), weekly: true, cancelled: false, raids, out: false };
+    const night = { id: "00000000-0000-4000-8000-000000000001", startsAt: new Date(Date.now() + 86_400_000), weekly: true, cancelled: false, raids, out: false, signedUp: false, broughtIn: false };
     const team = { teamId: "00000000-0000-4000-8000-000000000002", teamName: TEAM, timezone: "America/Chicago", type: "RAIDER" as const, nights: [night], offNights: [] };
     const text = payloadText(drawMyAttendance([team], "all", undefined, () => "abcdef") as never);
     expect(text).toContain("Free gold");
@@ -68,6 +68,8 @@ describe("names with brackets never make a link", () => {
       raidersOut: 0,
       trialsOut: 0,
       signedUp: 0,
+      broughtIn: [],
+      bench: [],
       outIds: [],
     };
     const state: SchedulePostState = {

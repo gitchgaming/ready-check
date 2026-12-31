@@ -131,11 +131,16 @@ async function homeToday(directory: SiteDirectory, found: SignedIn, servers: str
       break;
     }
   }
+  // A Freelancer's: the first guild they're approved in with no place.
+  if (!guild) {
+    const member = await prisma.guildMember.findFirst({ where: { personId: found.person.id, status: "APPROVED", guildId: { in: guilds.map((g) => g.id) } }, orderBy: { requestedAt: "asc" }, select: { guildId: true } });
+    guild = guilds.find((g) => g.id === member?.guildId);
+  }
   if (!guild) return null;
   const team = place ? place.team : await prisma.team.findFirst({ where: { guildId: guild.id, removedAt: null }, orderBy: { createdAt: "asc" } });
   const now = new Date();
   const seen = team && (await checkAccess(directory, actor, "night.view", { teamId: team.id }));
-  const nights = team && seen ? await comingNightsFor({ id: place?.id ?? NIL_UUID, teamId: team.id }, guild.id, 4, now) : [];
+  const nights = team && seen ? await comingNightsFor(found.person.id, team.id, guild.id, 4, now) : [];
   const officer = await checkAccess(directory, actor, "raid.view", { guildId: guild.id });
   let needs: HomeToday["needs"] = null;
   if (officer) {

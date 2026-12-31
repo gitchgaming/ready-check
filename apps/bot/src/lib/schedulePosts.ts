@@ -14,7 +14,7 @@ import {
 } from "discord.js";
 import { onChange } from "@ready-check/core/changes.js";
 import { appEmoji } from "@ready-check/core/emojis.js";
-import { countedPlaces, type RosterPerson } from "@ready-check/core/nightRoster.js";
+import { countedPlaces, freelancerPeople, type NightFreelancer, type RosterPerson } from "@ready-check/core/nightRoster.js";
 import { FULL_RAID, instanceName, raidNames } from "@ready-check/core/raidInstances.js";
 import { discordTime, raidTime } from "@ready-check/core/time.js";
 import { frontPage } from "../commands/site.js";
@@ -55,6 +55,8 @@ export const POST_TEXT = {
   nobody: "Nobody on the team yet.",
   roles: (tanks: string, healers: string, damage: string) => `${tanks}   ${healers}   ${damage}`,
   calledOutLabel: (n: number) => `-# **CALLED OUT · ${n}**`,
+  /** Freelancers who signed up and haven't been brought in. */
+  bench: (n: number, names: string[]) => `**+${n} on the bench**${names.length ? `: ${names.join(", ")}` : ""}`,
   andMore: (n: number) => `and ${n} more`,
   started: "-# This night has started. Call-outs are closed.",
   comingUp: "-# **COMING UP**",
@@ -78,6 +80,9 @@ const CLEARED_NAMED = 3;
 
 /** The Called out list stops here and says how many more. */
 export const CALLED_OUT_SHOWN = 25;
+
+/** The bench's names stop here and say how many more. */
+export const BENCH_SHOWN = 5;
 
 const CLASS_ICON = (c: string | null) => (c ? appEmoji(c.toLowerCase()) : "");
 // Every role has its mark, damage too (owner, 2026-12-30: "add the sword on damage dealers for continuity").
@@ -140,11 +145,14 @@ export function bar(inn: number, out: number, icons = true): string {
   return (icons ? appEmoji("seg_green", "🟩") : "🟩").repeat(green) + (icons ? appEmoji("seg_yellow", "🟨") : "🟨").repeat(yellow);
 }
 
-/** Each person by first name, or full name when someone else on the team shares it. */
-function shortNames(people: RosterPerson[]): Map<string, string> {
+/** A row's own key: a place, or a Freelancer's membership. */
+const keyOf = (p: RosterPerson | NightFreelancer) => ("memberId" in p ? p.memberId : p.teamMemberId);
+
+/** Each person by first name, or full name when someone else on the night shares it. */
+function shortNames(people: (RosterPerson | NightFreelancer)[]): Map<string, string> {
   const firsts = new Map<string, number>();
   for (const p of people) if (p.name) firsts.set(p.name.split(" ")[0]!, (firsts.get(p.name.split(" ")[0]!) ?? 0) + 1);
-  return new Map(people.map((p) => [p.teamMemberId, !p.name ? "?" : (firsts.get(p.name.split(" ")[0]!) ?? 0) > 1 ? p.name : p.name.split(" ")[0]!]));
+  return new Map(people.map((p) => [keyOf(p), !p.name ? "?" : (firsts.get(p.name.split(" ")[0]!) ?? 0) > 1 ? p.name : p.name.split(" ")[0]!]));
 }
 
 /**
@@ -171,6 +179,14 @@ export function calledOutText(people: RosterPerson[], outIds: string[], fit: Pic
   }
   const more = out.length - shown.length;
   return [POST_TEXT.calledOutLabel(out.length), lines.join("\n") + (more > 0 ? `\n${POST_TEXT.andMore(more)}` : "")].join("\n");
+}
+
+/** "+3 on the bench: Brakka, Bjorna, Ivra", A to Z, the first few named. */
+function benchText(people: RosterPerson[], guests: NightFreelancer[], bench: NightFreelancer[], shown: number): string {
+  const names = shortNames([...people, ...guests]);
+  const sorted = bench.map((p) => names.get(p.memberId) ?? "?").sort((a, b) => a.localeCompare(b));
+  const list = sorted.slice(0, shown).map(escapeName);
+  return POST_TEXT.bench(bench.length, list.length && sorted.length > shown ? [...list, POST_TEXT.andMore(sorted.length - shown)] : list);
 }
 
 /** The post's button ids (commands/callout.ts answers them). */
@@ -204,7 +220,7 @@ function nightLines(n: PostNight, tz: string, fit: Pick<Fit, "comingTitles" | "c
   if (n.cancelled) return `~~**${raidTime(n.startsAt)}**~~\n-# ${POST_TEXT.cancelled}`;
   // The count first (owner, 2026-12-30): "👥 38/40".
   const second: string[] = [];
-  if (nightExpectsPeople(n) && (n.kind === "OFF_NIGHT" || team > 0)) second.push(POST_TEXT.count(n.kind === "OFF_NIGHT" ? n.signedUp : team - n.outIds.length, spots(n)));
+  if (nightExpectsPeople(n) && (n.kind === "OFF_NIGHT" || team > 0)) second.push(POST_TEXT.count(n.kind === "OFF_NIGHT" ? n.signedUp : team - n.outIds.length + n.broughtIn.length, spots(n)));
   if (n.movedFrom) second.push(POST_TEXT.movedFrom(weekday(n.movedFrom, tz)));
   const raids = untitled(n.raids, fit.comingTitles);
   const own = fit.comingLines ? raids.filter(underWay) : [];
@@ -231,8 +247,8 @@ export const POST_TEXT_MAX = 4000;
  * can run to twice that (owner, 2026-12-30). Each step keeps everything
  * the one before dropped dropped.
  */
-type Fit = { comingTitles: boolean; comingLines: boolean; barIcons: boolean; nextTitles: boolean; marks: boolean; classes: boolean; calledOut: number; raidNights: number; offNights: number };
-const FULL: Fit = { comingTitles: true, comingLines: true, barIcons: true, nextTitles: true, marks: true, classes: true, calledOut: CALLED_OUT_SHOWN, raidNights: Infinity, offNights: Infinity };
+type Fit = { comingTitles: boolean; comingLines: boolean; barIcons: boolean; nextTitles: boolean; marks: boolean; classes: boolean; calledOut: number; bench: number; raidNights: number; offNights: number };
+const FULL: Fit = { comingTitles: true, comingLines: true, barIcons: true, nextTitles: true, marks: true, classes: true, calledOut: CALLED_OUT_SHOWN, bench: BENCH_SHOWN, raidNights: Infinity, offNights: Infinity };
 const FITS: Fit[] = [
   FULL,
   { ...FULL, barIcons: false },
@@ -241,8 +257,8 @@ const FITS: Fit[] = [
   { ...FULL, comingTitles: false, barIcons: false, nextTitles: false, marks: false },
   { ...FULL, comingTitles: false, barIcons: false, nextTitles: false, marks: false, classes: false },
   { ...FULL, comingTitles: false, comingLines: false, barIcons: false, nextTitles: false, marks: false, classes: false },
-  { ...FULL, comingTitles: false, comingLines: false, barIcons: false, nextTitles: false, marks: false, classes: false, calledOut: 10 },
-  { ...FULL, comingTitles: false, comingLines: false, barIcons: false, nextTitles: false, marks: false, classes: false, calledOut: 10, raidNights: 2, offNights: 1 },
+  { ...FULL, comingTitles: false, comingLines: false, barIcons: false, nextTitles: false, marks: false, classes: false, calledOut: 10, bench: 0 },
+  { ...FULL, comingTitles: false, comingLines: false, barIcons: false, nextTitles: false, marks: false, classes: false, calledOut: 10, bench: 0, raidNights: 2, offNights: 1 },
 ];
 
 /** The text a payload holds, as Discord counts it toward POST_TEXT_MAX. */
@@ -263,18 +279,19 @@ export function postTextLength(p: PostPayload): number {
  * The schedule post (the Discord bot page's schedule-post board): Next up
  * with its bar and who called out, Coming up's raid nights, the next
  * Optional nights, My attendance, and the footer. `people` are who counts on
- * Next up. Every time a Discord timestamp; names are characters' names, never Discord's; nothing pings.
+ * Next up, and `guests` the Freelancers signed up for it: those brought in
+ * count as in, and the rest are on the bench. Every time a Discord timestamp; names are characters' names, never Discord's; nothing pings.
  */
-export function drawSchedulePost(s: SchedulePostState, people: RosterPerson[], now = new Date(), site = frontPage()): PostPayload {
+export function drawSchedulePost(s: SchedulePostState, people: RosterPerson[], now = new Date(), site = frontPage(), guests: NightFreelancer[] = []): PostPayload {
   let drawn: PostPayload | undefined;
   for (const fit of FITS) {
-    drawn = drawFitted(s, people, now, site, fit);
+    drawn = drawFitted(s, people, now, site, fit, guests);
     if (postTextLength(drawn) <= POST_TEXT_MAX) return drawn;
   }
   return drawn!;
 }
 
-function drawFitted(s: SchedulePostState, people: RosterPerson[], now: Date, site: string | null | undefined, fit: Fit): PostPayload {
+function drawFitted(s: SchedulePostState, people: RosterPerson[], now: Date, site: string | null | undefined, fit: Fit, guests: NightFreelancer[]): PostPayload {
   const box = new ContainerBuilder().setAccentColor(0x5865f2);
   const n = s.next;
   if (!n) box.addTextDisplayComponents(text(POST_TEXT.nothing(s.teamName)));
@@ -289,15 +306,18 @@ function drawFitted(s: SchedulePostState, people: RosterPerson[], now: Date, sit
     const expects = nightExpectsPeople(n);
     if (n.kind === "OFF_NIGHT") head.push(...(expects ? [POST_TEXT.count(n.signedUp, spots(n))] : []));
     else if (expects) {
-      const total = people.length;
+      const broughtIn = guests.filter((p) => n.broughtIn.includes(p.personId));
+      const bench = guests.filter((p) => n.bench.includes(p.personId));
+      const total = people.length + broughtIn.length;
       const out = n.outIds.length;
       if (total === 0) head.push(POST_TEXT.nobody);
       else {
         head.push(`${bar(total - out, out, fit.barIcons)}\n${POST_TEXT.count(total - out, spots(n))} · ${POST_TEXT.calledOutCount(out)}`);
-        const inn = people.filter((p) => !n.outIds.includes(p.teamMemberId));
+        const inn = [...people.filter((p) => !n.outIds.includes(p.teamMemberId)), ...broughtIn];
         const count = (r: string) => inn.filter((p) => p.role === r).length;
         head.push(POST_TEXT.roles(`${appEmoji("tank")} Tanks ${count("TANK")}`.trim(), `${appEmoji("healer")} Healers ${count("HEALER")}`.trim(), `${appEmoji("dps")} Damage ${count("DAMAGE")}`.trim()));
       }
+      if (bench.length) head.push(benchText(people, guests, bench, fit.bench));
     }
     if (s.cleared.length) head.push(s.cleared.length <= CLEARED_NAMED ? POST_TEXT.thisLockout(untitled(s.cleared, fit.nextTitles).map((r) => escapeName(raidNames([r])[0]!.name))) : POST_TEXT.thisLockoutCount(s.cleared.length));
     if (started) head.push(POST_TEXT.started);
@@ -345,7 +365,8 @@ export async function postFor(teamId: string): Promise<{ state: SchedulePostStat
   if (!state) return { state };
   const now = new Date();
   const people = await countedPlaces(teamId, state.guildId, state.next && state.next.startsAt <= now ? state.next.startsAt : undefined);
-  return { state, payload: drawSchedulePost(state, people, now) };
+  const guests = state.next ? await freelancerPeople(state.guildId, [...state.next.broughtIn, ...state.next.bench]) : [];
+  return { state, payload: drawSchedulePost(state, people, now, frontPage(), guests) };
 }
 
 // ---------------------------------------------------------------- redraws, batched per team

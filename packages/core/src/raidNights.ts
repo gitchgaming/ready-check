@@ -4,6 +4,7 @@ import { authorize, type Actor, type MemberDirectory } from "./accessControl.js"
 import type { AuditEntry, Tx } from "./audit.js";
 import { audited, lockGuildShare, NothingToChange, TeamRemoved } from "./teams.js";
 import { RAID_INSTANCES, RAID_ORDER, RETIRED_INSTANCES, instanceName, instanceSize, isInstance, raidNames } from "./raidInstances.js";
+import { freelancerCheck } from "./nightRoster.js";
 import { inLockoutOrder, numberLockouts, weeklyNumbers } from "./raidNumbers.js";
 import { raidOff } from "./raidState.js";
 import type { Raid, RaidNight, TeamNight, TeamRaid } from "./generated/prisma/client.js";
@@ -1061,7 +1062,10 @@ export async function moveNight(
       await numberLockouts(tx, team, [night.weekStart, weekStart], now);
     }
     // Only a new time is news: a length change alone tells nobody.
-    const signedUp = night.kind === "OFF_NIGHT" && kind === "OFF_NIGHT" ? await tx.signUp.findMany({ where: { raidNightId: id, endedAt: null }, select: { personId: true } }) : [];
+    // Everyone who signed up for an Optional night, and on either kind the Freelancers who did.
+    const ups = sameTime ? [] : await tx.signUp.findMany({ where: { raidNightId: id, endedAt: null, member: { status: "APPROVED" } }, select: { personId: true } });
+    const free = await freelancerCheck(tx, team.guildId, ups.map((u) => u.personId));
+    const signedUp = night.kind === "OFF_NIGHT" && kind === "OFF_NIGHT" ? ups : ups.filter((u) => free(u.personId));
     return {
       result: moved,
       entry: {
@@ -1073,7 +1077,7 @@ export async function moveNight(
           before: { startsAt: night.startsAt.toISOString(), ...(lengthMinutes !== night.lengthMinutes ? { lengthMinutes: night.lengthMinutes } : {}), ...(kind !== night.kind ? { kind: night.kind } : {}) },
           after: { startsAt: startsAt.toISOString(), ...(lengthMinutes !== night.lengthMinutes ? { lengthMinutes } : {}), ...(kind !== night.kind ? { kind } : {}) },
         },
-        ...(signedUp.length && !sameTime ? { notify: signedUp.map((s) => ({ personId: s.personId })) } : {}),
+        ...(signedUp.length ? { notify: signedUp.map((s) => ({ personId: s.personId })) } : {}),
       },
     };
   }).catch(liveIndexRace);

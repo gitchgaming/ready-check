@@ -151,7 +151,7 @@ describe("the whole stack, every switch off", () => {
     const card = await cmd("character", {}, LYRA);
     expect(payloadText(card.replies.at(-1) as never)).toContain("Lyra Dawn");
     const guide = await cmd("help", {}, LYRA);
-    expect(payloadText(guide.replies.at(-1) as never)).not.toMatch(/team:|Freelancer|alts/);
+    expect(payloadText(guide.replies.at(-1) as never)).not.toMatch(/team:|alts/);
 
     // On the site: make her a Trial, then remove her from the guild; the post drops her straight away.
     const place = await prisma.teamMember.findFirstOrThrow({ where: { teamId: team.id, personId: lyra.id, endedAt: null } });

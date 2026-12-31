@@ -2,7 +2,7 @@ import { prisma } from "./db.js";
 import { authorize, type Actor, type MemberDirectory } from "./accessControl.js";
 import { featureOn } from "./features.js";
 import { readLockouts } from "./lockoutRaids.js";
-import { countedAt } from "./nightRoster.js";
+import { countedAt, freelancerCheck, whosIn } from "./nightRoster.js";
 import { asUuid, endsAt } from "./raidNights.js";
 
 // What a team's schedule post shows (piece 5): the next night, the ones
@@ -48,6 +48,9 @@ export interface PostNight {
   trialsOut: number;
   /** Who signed up for an Optional night (counted as in the state's totals). */
   signedUp: number;
+  /** Person ids: the Freelancers brought in from the bench of a Mandatory night, who count as in, and those still on it (freelancerPeople names them). */
+  broughtIn: string[];
+  bench: string[];
   /** The places that called out (counted ones), for the post's Called out list. */
   outIds: string[];
 }
@@ -91,7 +94,7 @@ export async function schedulePostState(teamId: string, now = new Date()): Promi
   const [placed, nights, then] = await Promise.all([
     prisma.teamMember.findMany({
       where: { teamId, type: { in: ["RAIDER", "TRIAL"] } },
-      select: { id: true, type: true, endedAt: true, person: { select: { forgottenAt: true, guildMembers: { where: { guildId: team.guildId, status: "APPROVED" }, select: { id: true } } } } },
+      select: { id: true, personId: true, type: true, endedAt: true, person: { select: { forgottenAt: true, guildMembers: { where: { guildId: team.guildId, status: "APPROVED" }, select: { id: true } } } } },
     }),
     prisma.raidNight.findMany({
       where: { teamId, removedAt: null, startsAt: { gt: new Date(now.getTime() - LONGEST_NIGHT_MS) } },
@@ -99,21 +102,21 @@ export async function schedulePostState(teamId: string, now = new Date()): Promi
       take: 60,
       include: {
         callOuts: { where: { endedAt: null }, select: { teamMemberId: true } },
-        signUps: { where: { endedAt: null }, select: { teamMemberId: true } },
+        signUps: { where: { endedAt: null }, select: { personId: true, broughtInAt: true } },
       },
     }),
     countedAt(teamId),
   ]);
   const typeOf = new Map(placed.map((p) => [p.id, p.type]));
-  const today = new Set(placed.filter((p) => !p.endedAt && !p.person.forgottenAt && p.person.guildMembers.length > 0).map((p) => p.id));
+  const today = new Map(placed.filter((p) => !p.endedAt && !p.person.forgottenAt && p.person.guildMembers.length > 0).map((p) => [p.id, p.personId]));
   const count = (ids: Iterable<string>, type: string) => [...ids].filter((id) => typeOf.get(id) === type).length;
   const live = nights.filter((n) => endsAt(n) > now);
   const lockouts = await readLockouts(teamId, team.guild, [...new Set(live.map((n) => n.weekStart.getTime()))].map((t) => new Date(t)), now);
+  const free = await freelancerCheck(prisma, team.guildId, live.flatMap((n) => n.signUps.map((u) => u.personId)));
   const shaped = live
     .map((n): PostNight => {
       const counted = n.startsAt <= now ? then(n.startsAt) : today;
-      // A switched night keeps its earlier answers, which only count under their own kind.
-      const outIds = (n.kind === "MANDATORY" ? n.callOuts : []).map((c) => c.teamMemberId).filter((id) => counted.has(id));
+      const who = whosIn(n, counted, (id) => free(id, n.startsAt <= now ? n.startsAt : undefined));
       return {
         id: n.id,
         startsAt: n.startsAt,
@@ -123,10 +126,12 @@ export async function schedulePostState(teamId: string, now = new Date()): Promi
         movedFrom: n.movedFrom,
         cancelled: n.cancelledAt !== null,
         raids: lockouts.on(n).map((r) => ({ instance: r.instance, size: r.size, title: r.title, number: r.number, cancelled: r.cancelled, movedFrom: r.movedFrom, down: r.down ?? r.before, bosses: r.bosses })),
-        raidersOut: count(outIds, "RAIDER"),
-        trialsOut: count(outIds, "TRIAL"),
-        signedUp: n.kind === "OFF_NIGHT" ? n.signUps.filter((u) => counted.has(u.teamMemberId)).length : 0,
-        outIds,
+        raidersOut: count(who.out, "RAIDER"),
+        trialsOut: count(who.out, "TRIAL"),
+        signedUp: who.signedUp.length + who.freelancers.length,
+        broughtIn: who.broughtIn,
+        bench: who.bench,
+        outIds: who.out,
       };
     })
     // An Optional night left with nothing on it isn't worth a place.
@@ -147,8 +152,8 @@ export async function schedulePostState(teamId: string, now = new Date()): Promi
     serverId: team.guild.serverId,
     channelId: team.channelId,
     messageId: team.messageId,
-    raiders: count(today, "RAIDER"),
-    trials: count(today, "TRIAL"),
+    raiders: count(today.keys(), "RAIDER"),
+    trials: count(today.keys(), "TRIAL"),
     next,
     lastBeforeReset: ofWeek.length > 1 && ofWeek.at(-1)!.id === next?.id,
     cleared: week ? lockouts.inWeek(week).filter((r) => r.state === "CLEARED" && !onNext.has(r.id)) : [],

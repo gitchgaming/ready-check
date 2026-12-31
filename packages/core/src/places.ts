@@ -3,6 +3,7 @@ import { FeatureOff } from "./features.js";
 import { authorize, type Actor, type MemberDirectory } from "./accessControl.js";
 import { DryRun, withAudit, wouldWork, type Tx } from "./audit.js";
 import { lockPersonCharacters } from "./characters.js";
+import { clearBroughtInInTx } from "./callOuts.js";
 import { activeFreelancer, AlreadyFreelancer, FreelancerUndoExpired, restoreFreelancer, StaleFreelancer, startFreelancerInTx } from "./freelancers.js";
 import { undoNoticesInTx } from "./notices.js";
 import {
@@ -203,6 +204,7 @@ export async function restorePlace(directory: MemberDirectory, actor: Actor, tea
         throw new CannotUndo("no_character");
       }
       const restored = await tx.teamMember.update({ where: { id }, data: { endedAt: null, endedById: null, endReason: null, version: { increment: 1 } } });
+      await clearBroughtInInTx(tx, guildId, place.personId, now);
       // The main first, so the one-main indexes never see two. Alts come back
       // even while alts are switched off: what already exists keeps working,
       // and the switch only refuses making new ones.

@@ -80,14 +80,14 @@ describe("a night's roster", () => {
     expect(r.raids).toEqual([{ instance: "ONY", size: 40, title: null, number: null, cancelled: false }]);
   });
 
-  it("is for the team's own people and officers, not the rest of the guild or another team", async () => {
+  it("is for officers and the guild's approved members, nobody else", async () => {
     expect((await nightRoster(directory, as(officer), { raidNightId: monday.id })).in).toHaveLength(3);
     const member = await makePerson({ discordId: "920000000000000014", displayName: "m" });
     await makeGuildMember(guild, member);
     directory.join(SERVER, member.discordId);
-    await expect(nightRoster(directory, as(member), { raidNightId: monday.id })).rejects.toBeInstanceOf(AccessDenied);
-    const other = await makeForeverTeam(guild, { name: "Alt Raid" });
-    await makeTeamMember(other, member);
+    // A Freelancer sees the night they may sign up for.
+    expect((await nightRoster(directory, as(member), { raidNightId: monday.id })).in).toHaveLength(3);
+    await prisma.guildMember.updateMany({ where: { personId: member.id }, data: { status: "PENDING" } });
     await expect(nightRoster(directory, as(member), { raidNightId: monday.id })).rejects.toBeInstanceOf(AccessDenied);
     await expect(viewSchedule(directory, as(member), { teamId: team.id })).rejects.toBeInstanceOf(AccessDenied);
   });

@@ -5,7 +5,7 @@
 import { readdirSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { EMOJI_DIR, loadAppEmojis } from "@ready-check/core/emojis.js";
-import type { RosterPerson } from "@ready-check/core/nightRoster.js";
+import type { NightFreelancer, RosterPerson } from "@ready-check/core/nightRoster.js";
 import { CALLED_OUT_SHOWN, POST_TEXT_MAX, calledOutText, drawSchedulePost, postTextLength } from "../../src/lib/schedulePosts.js";
 import { payloadText } from "../../../../test/discord.js";
 import { type SchedulePostState } from "@ready-check/core/schedulePost.js";
@@ -40,7 +40,7 @@ describe("the schedule post's length", () => {
   it("fits 4,000 characters with 12 titled raids a night and a full Called out list, every role marked when it can", () => {
     const people: RosterPerson[] = Array.from({ length: 40 }, (_, i) => ({
       teamMemberId: id(100 + i),
-      discordId: String(900000000000000100 + i),
+      discordId: String(900000000000000100 + i), personId: "p",
       type: "RAIDER",
       name: `${"Abcdefghijkl".slice(0, 12)}${i} Mnopqrstuvwx`,
       wowClass: "WARLOCK",
@@ -49,6 +49,8 @@ describe("the schedule post's length", () => {
       offRole: null,
       offSpec: null,
     }));
+    // Twelve Freelancers signed up too, ten of them on the bench.
+    const guests: NightFreelancer[] = people.slice(0, 12).map(({ teamMemberId: _place, type: _type, ...p }, i) => ({ ...p, memberId: id(300 + i), personId: `g${i}`, type: "FREE_LANCER", left: false }));
     const startsAt = new Date(Date.now() + 3_600_000);
     const night = (n: number, kind: "MANDATORY" | "OFF_NIGHT" = "MANDATORY") => ({
       id: id(n),
@@ -63,6 +65,8 @@ describe("the schedule post's length", () => {
       raidersOut: 40,
       trialsOut: 0,
       signedUp: 0,
+      broughtIn: guests.slice(0, 2).map((g) => g.personId),
+      bench: guests.slice(2).map((g) => g.personId),
       outIds: people.map((p) => p.teamMemberId),
     });
     const state = {
@@ -86,9 +90,10 @@ describe("the schedule post's length", () => {
       raidersSignIn: true,
     } as unknown as SchedulePostState;
     // At its biggest it leaves out what's least missed, and still fits.
-    const biggest = drawSchedulePost(state, people, new Date(), "https://example.test/");
+    const biggest = drawSchedulePost(state, people, new Date(), "https://example.test/", guests);
     expect(postTextLength(biggest)).toBeLessThanOrEqual(POST_TEXT_MAX);
-    expect(payloadText(biggest)).toContain("👥 **0/40** · 40 called out");
+    expect(payloadText(biggest)).toContain("👥 **2/40** · 40 called out");
+    expect(payloadText(biggest)).toContain("**+10 on the bench**");
     // Each Optional night keeps its + Sign up (owner, 2026-12-30), within Discord's 40 components.
     const json = JSON.stringify(biggest);
     expect(json.match(/rc-att:signup:/g)).toHaveLength(2);
@@ -97,7 +102,7 @@ describe("the schedule post's length", () => {
     // A busy night without titles keeps every icon and all 25 names, the swords included.
     const untitled = (n: (typeof state.raidNights)[number]) => ({ ...n, raids: n.raids.map((r) => ({ ...r, title: null, movedFrom: null, down: null })) });
     const usual = { ...state, next: untitled(state.next!), raidNights: state.raidNights.map(untitled), offNights: state.offNights.map(untitled) };
-    const drawn = drawSchedulePost(usual, people, new Date(), "https://example.test/");
+    const drawn = drawSchedulePost(usual, people, new Date(), "https://example.test/", guests);
     expect(postTextLength(drawn)).toBeLessThanOrEqual(POST_TEXT_MAX);
     const text = payloadText(drawn);
     expect(text.match(/<:mark_(tank|healer|dps)_/g)).toHaveLength(CALLED_OUT_SHOWN);
@@ -108,7 +113,7 @@ describe("the schedule post's length", () => {
 
   it("groups who called out by class: one line a class, A to Z, the icon once, names A to Z with their marks", () => {
     const person = (n: number, name: string, wowClass: RosterPerson["wowClass"], role: "TANK" | "HEALER" | "DAMAGE"): RosterPerson => ({
-      teamMemberId: id(200 + n), discordId: String(900000000000000200 + n), type: "RAIDER", name: `${name} Stone`, wowClass, role, spec: null, offRole: null, offSpec: null,
+      teamMemberId: id(200 + n), discordId: String(900000000000000200 + n), personId: "p", type: "RAIDER", name: `${name} Stone`, wowClass, role, spec: null, offRole: null, offSpec: null,
     });
     const people = [person(1, "Zed", "WARRIOR", "TANK"), person(2, "Bree", "PRIEST", "HEALER"), person(3, "Ada", "WARRIOR", "DAMAGE"), person(4, "Cal", "DRUID", "HEALER")];
     const lines = calledOutText(people, people.map((p) => p.teamMemberId)).split("\n");
