@@ -154,7 +154,8 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
   const notIn = data.people.filter((p) => !yes(p));
   const others = off ? inPeople : data.people;
   const expects = !n.cancelled && n.raids.some((r) => !r.cancelled);
-  // Owner, 2026-12-30: a raid night is measured against 40, the biggest raid size, whatever its raids;
+  // Owner, 2026-12-30 and 12-31: a raid night is measured against 40, the biggest raid size, whatever
+  // its raids, since a raid night needs the whole roster;
   // an off-night against its own biggest raid (UX). Green at the target, yellow from 75%, red below.
   const liveRaids = n.cancelled ? [] : n.raids.filter((r) => !r.cancelled);
   const target = liveRaids.length === 0 ? null : off ? Math.max(...liveRaids.map((r) => r.size)) : FULL_RAID;

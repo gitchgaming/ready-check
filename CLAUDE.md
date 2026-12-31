@@ -613,7 +613,8 @@ Vite 8 with Tailwind 4, in the bot's own process.
   list whose names unfold, scroll to and ring their row for 2 s. Your own card
   has the same switch, one size up (full width inside the card on phones, never pinned). Switches show what
   they saved, so they get no toast, only a refusal. Off-nights keep the Not
-  signed up card. Who's coming measures a raid night against 40 (`FULL_RAID`;
+  signed up card. Who's coming measures every raid night against 40, whatever its raids
+  (owner, 2026-12-31: a raid night needs the whole roster) (`FULL_RAID`;
   green at it, yellow from 75%, `NEAR_SHARE`, red below; an off-night against
   its biggest raid), with "N short of 40." under the bar.
 - **Change type and Remove from the guild** (feature 4 slices 2 and 3, the
