@@ -6,7 +6,7 @@ import { classText } from "../components/classColors.js";
 import { text } from "../text.js";
 import { addRaidCall, clockOf, localDate, localTime, mineCall, personCall, resultCall, shortDate, zoneName, type NightData, type NightPerson, type PageRaid, type Settle, type SpecRole } from "./api.js";
 import { RaidButtons, RaidName, raidSub, ResultTag, type RaidControls } from "./Lockout.js";
-import { RaidTile, raidLabel, raidTitle, sizeTile } from "./parts.js";
+import { RaidTile, raidLabel, raidTitle, sizeTile, Tag } from "./parts.js";
 
 // The Night page's option D (owner and UX, 2026-12-30; the MVP canvas's
 // "Night page on wide screens" boards): the raids along the top, who called
@@ -477,6 +477,7 @@ export function RaidStrip({ data, settle, controls }: { data: NightData; settle:
               <span className="sr-only"> ({raid.size})</span>
             </span>
             {raid.before !== null && raid.bosses !== null && <span className="text-[13px] whitespace-nowrap text-muted">{S.result.bosses(raid.before, raid.bosses)}</span>}
+            {raid.closed && <Tag tone="muted">{S.result.closed}</Tag>}
             <span className="[&_button]:size-8 pointer-coarse:[&_button]:size-11">
               <Menu label={N.raidMenu(raidLabel(raid))} items={controls.more(raid, true)} />
             </span>
@@ -509,6 +510,7 @@ export function RaidList({ data, settle, controls }: { data: NightData; settle: 
               <span className="sr-only"> ({raid.size})</span>
               {raid.before !== null && raid.bosses !== null && <span className="ml-2 font-normal text-muted">{S.result.bosses(raid.before, raid.bosses)}</span>}
             </span>
+            {raid.closed && <Tag tone="muted">{S.result.closed}</Tag>}
             <Menu label={N.raidMenu(raidLabel(raid))} items={controls.more(raid, true)} />
           </li>
         ))}

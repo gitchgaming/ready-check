@@ -52,7 +52,7 @@ export const lockoutReset = (weekStart: string, zone: string) => L.resets(`${wee
 /** A raid's players and bosses, or how far it is and where it came from (`narrow`: "From Wed", to fit a phone's row). */
 export function raidSub(raid: PageRaid, zone: string, narrow = false): string {
   if (raid.cancelled) return raid.closed ? R.closed : raid.controls === null ? R.didntRun : raid.controls === "CANCELLED" ? R.cancelled : raid.now ? "" : L.noNight;
-  if (!raid.here) return raid.now ? L.movedTo(weekdayOf(raid.now.startsAt, zone)) : L.noNight;
+  if (!raid.here) return raid.now ? L.movedTo(weekdayOf(raid.now.startsAt, zone)) : raid.closed ? R.closed : L.noNight;
   const from = !raid.movedFrom ? "" : narrow ? S.fromShort(weekdayOf(raid.movedFrom, zone, "short")) : S.movedFrom(weekdayOf(raid.movedFrom, zone));
   const far = raid.before !== null && raid.bosses !== null ? R.bosses(raid.before, raid.bosses) : from ? "" : R.size(raid.size, raid.bosses);
   return [from, far].filter(Boolean).join(" · ");
@@ -159,27 +159,29 @@ export function RaidButtons({ raid, controls }: { raid: LiveRaid; controls: Raid
   );
 }
 
-/** Raids whose night was cancelled, was full or passed without them. */
+/** Raids whose night was cancelled, was full or passed without them. Officers also see those closed since, as nothing else here can reopen one. */
 export function NoNightYet({ raids, controls }: { raids: LockoutRaid[]; controls: RaidControls }) {
   const waiting = raids.filter((r) => r.now === null && r.controls === "OPEN");
-  if (waiting.length === 0) return null;
+  const shown = raids.filter((r) => waiting.includes(r) || (r.now === null && controls.more(r).length !== 0));
+  if (shown.length === 0) return null;
   return (
-    <article aria-label={L.noNight} className="rounded-[14px] border border-dashed border-amber-700 bg-surface">
+    <article aria-label={L.noNight} className={`rounded-[14px] border border-dashed bg-surface ${waiting.length ? "border-amber-700" : "border-line-strong"}`}>
       <div className="flex items-center gap-2.5 border-b border-line py-2.5 pr-3 pl-4">
         <div className="flex min-w-0 grow flex-col">
           <h4 className="font-semibold">{L.noNight}</h4>
-          <p className="text-[13px] text-muted">{L.noNightSub}</p>
+          {waiting.length !== 0 && <p className="text-[13px] text-muted">{L.noNightSub}</p>}
         </div>
-        <Tag tone="warn">{L.raidCount(waiting.length)}</Tag>
+        {waiting.length !== 0 && <Tag tone="warn">{L.raidCount(waiting.length)}</Tag>}
       </div>
       <ul className="flex flex-col gap-1.5 pt-2 pr-2 pb-2.5 pl-4">
-        {waiting.map((raid) => (
+        {shown.map((raid) => (
           <li key={raid.id} className="flex items-center gap-3">
-            <RaidTile raid={raid} />
+            <RaidTile raid={raid} quiet={!waiting.includes(raid)} />
             <div className="flex min-w-0 flex-1 flex-col">
-              <RaidName raid={raid} />
+              <RaidName raid={raid} className={waiting.includes(raid) ? "" : "text-muted line-through"} />
               <span className="text-[13px] text-muted">{raid.down !== null && raid.bosses !== null ? R.bosses(raid.down, raid.bosses) : R.notStarted}</span>
             </div>
+            {!waiting.includes(raid) && <Tag tone="muted">{stateWords(raid)}</Tag>}
             <RaidButtons raid={raid} controls={controls} />
           </li>
         ))}

@@ -229,6 +229,15 @@ test("a lockout under way: results move raids on, and a cancelled night's raids 
   await expect(optional.getByText("0/20", { exact: true })).toBeVisible();
   await expect(waiting.getByRole("listitem")).toHaveCount(2);
   await shots(page, "optional");
+  // One closed while it waits stays there, to reopen.
+  await waiting.getByRole("button", { name: /^Options for / }).first().click();
+  await page.getByRole("menuitem", { name: "Close for this lockout" }).click();
+  await expect(waiting.getByText("Closed", { exact: true })).toBeVisible();
+  await expect(waiting.getByText("1 raid", { exact: true })).toBeVisible();
+  await shots(page, "no-night-closed");
+  await waiting.getByRole("listitem").filter({ hasText: "Closed" }).getByRole("button", { name: /^Options for / }).click();
+  await page.getByRole("menuitem", { name: "Reopen" }).click();
+  await expect(waiting.getByText("Closed", { exact: true })).toHaveCount(0);
   await lockout.getByRole("button", { name: "Restore" }).click();
   await expect(waiting).toHaveCount(0);
 
