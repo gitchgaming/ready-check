@@ -52,14 +52,26 @@ export interface NightRoster {
 
 const byName = (a: RosterPerson, b: RosterPerson) => (a.name ?? "\uffff").localeCompare(b.name ?? "\uffff") || a.teamMemberId.localeCompare(b.teamMemberId);
 
-/** The team's Raiders and Trials who count (approved, not forgotten, active place), with their mains. */
-export async function countedPlaces(teamId: string, guildId: string): Promise<RosterPerson[]> {
+/** Places that counted at a moment gone by: begun by then, and not ended yet. */
+const placeAt = (at: Date) => ({ addedAt: { lte: at }, OR: [{ endedAt: null }, { endedAt: { gt: at } }] });
+
+/**
+ * The team's Raiders and Trials who count (approved, not forgotten, active
+ * place), with their mains. With `at`, those who counted then, for a night
+ * that has started: people who left since are in it, and new ones aren't.
+ */
+export async function countedPlaces(teamId: string, guildId: string, at?: Date): Promise<(RosterPerson & { left: boolean })[]> {
   const places = await prisma.teamMember.findMany({
-    where: { teamId, endedAt: null, type: { in: ["RAIDER", "TRIAL"] }, person: { forgottenAt: null, guildMembers: { some: { guildId, status: "APPROVED" } } } },
-    include: { person: { select: { discordId: true } }, characters: { where: { endedAt: null, isMain: true }, include: { character: { include: { specs: true } } } } },
+    where: {
+      teamId,
+      type: { in: ["RAIDER", "TRIAL"] },
+      ...(at ? { ...placeAt(at), person: { forgottenAt: null } } : { endedAt: null, person: { forgottenAt: null, guildMembers: { some: { guildId, status: "APPROVED" } } } }),
+    },
+    include: { person: { select: { discordId: true } }, characters: { where: { isMain: true }, orderBy: { addedAt: "desc" }, include: { character: { include: { specs: true } } } } },
   });
   return places.map((p) => {
-    const main = p.characters[0]?.character;
+    // Then: the main that covered the moment, or the one they left with. Now: the active one.
+    const main = ((at && p.characters.find((c) => c.addedAt <= at && (!c.endedAt || c.endedAt > at))) ?? p.characters.find((c) => c.endedAt === null) ?? (at ? p.characters[0] : undefined))?.character;
     const spec = main?.specs.find((s) => s.slot === "MAIN");
     const off = main?.specs.find((s) => s.slot === "OFF");
     return {
@@ -72,8 +84,15 @@ export async function countedPlaces(teamId: string, guildId: string): Promise<Ro
       offRole: off?.role ?? null,
       offSpec: off?.spec ?? null,
       discordId: p.person.discordId,
+      left: p.endedAt !== null,
     };
   });
+}
+
+/** Who counted on each of a team's started nights, as place ids: countedPlaces with `at`, for many nights at once. */
+export async function countedAt(teamId: string): Promise<(at: Date) => Set<string>> {
+  const places = await prisma.teamMember.findMany({ where: { teamId, type: { in: ["RAIDER", "TRIAL"] }, person: { forgottenAt: null } }, select: { id: true, addedAt: true, endedAt: true } });
+  return (at) => new Set(places.filter((p) => p.addedAt <= at && (!p.endedAt || p.endedAt > at)).map((p) => p.id));
 }
 
 /** One night's roster: who's in and who called out (night.view on its team). */
