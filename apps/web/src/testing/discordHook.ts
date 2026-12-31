@@ -34,7 +34,7 @@ export const HookBody = z.discriminatedUnion("op", [
   z.object({ op: z.literal("removeAltRaid") }).strict(),
   // Lockout planning: Main Raid with last night's raids over and another night to come.
   z.object({ op: z.literal("lockoutUnderWay") }).strict(),
-  // The plan's switches: all four off over the seeded world (which has Freelancers, alts and two teams); reset turns them back on.
+  // The plan's switches: all three off over the seeded world (which has alts and two teams); reset turns them back on.
   z.object({ op: z.literal("switchesOff") }).strict(),
   // View as: ghosts on, as on staging, with three of the main guild's test people (reset turns ghosts off).
   z.object({ op: z.literal("ghosts") }).strict(),
@@ -56,7 +56,7 @@ export function discordHookRoutes(app: Hono, world: World): void {
       const body = parsed.data;
       const directory = world.directory();
       if (body.op === "switchesOff") {
-        setFeatures({ freelancers: false, multipleGuilds: false, multipleTeams: false, alts: false });
+        setFeatures({ multipleGuilds: false, multipleTeams: false, alts: false });
         return c.json({ ok: true });
       }
       if (body.op === "ghosts") {

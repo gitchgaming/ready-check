@@ -1,4 +1,4 @@
-// The first release's switches (the plan's "Starting small"): Freelancers,
+// The first release's switches (the plan's "Starting small"):
 // several guilds in a server, several teams in a guild, alts (a person's
 // characters past their one main), and raiders on the site (approved
 // members signing in to see the pages read-only; staging only until the
@@ -9,12 +9,11 @@
 // one (FeatureOff, the `feature_off` code); what already exists keeps
 // working and keeps showing.
 
-export const FEATURES = ["freelancers", "multipleGuilds", "multipleTeams", "alts", "raidersOnSite"] as const;
+export const FEATURES = ["multipleGuilds", "multipleTeams", "alts", "raidersOnSite"] as const;
 export type Feature = (typeof FEATURES)[number];
 
 /** Each switch's deployment variable: "1" or "true" turns it on. */
 export const FEATURE_VARIABLES: Record<Feature, string> = {
-  freelancers: "FEATURE_FREELANCERS",
   multipleGuilds: "FEATURE_MULTIPLE_GUILDS",
   multipleTeams: "FEATURE_MULTIPLE_TEAMS",
   alts: "FEATURE_ALTS",
@@ -54,8 +53,4 @@ export class FeatureOff extends Error {
     super(`That's switched off (${feature}).`);
     this.name = "FeatureOff";
   }
-}
-
-export function requireFeature(feature: Feature): void {
-  if (!featureOn(feature)) throw new FeatureOff(feature);
 }

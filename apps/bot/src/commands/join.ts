@@ -103,8 +103,8 @@ export const TEXT = {
   nextHint: (needClass: boolean) => `-# Pick ${needClass ? "a class and a main spec" : "a main spec"} to go on.`,
   spotsNote: "-# Raiders get spots first. Freelancers fill the rest.",
   cooldown: (guild: string, until: Date) => `You can ask to join ${guild} again <t:${Math.floor(until.getTime() / 1000)}:R>.`,
-  autoApproved: (guild: string, type: string) =>
-    [`✅ **You're in ${guild} as a ${type}.**`, "You're in for every raid night unless you call out. Got a detail wrong? Fix it with /character."].join("\n"),
+  autoApproved: (guild: string, type: string, onTeam: boolean) =>
+    [`✅ **You're in ${guild} as a ${type}.**`, `${onTeam ? "You're in for every raid night unless you call out." : "Sign up for any raid with /attendance."} Got a detail wrong? Fix it with /character.`].join("\n"),
   sent: (guild: string, what: string) =>
     [`✅ **Request sent to ${guild}'s officers.**`, "You'll get a DM from Ready Check when it's decided. Until then you can withdraw it here or from the join post.", `-# ${what}`].join("\n"),
   stepLabel: (guild: string, leads = false) => `-# **${guild.toUpperCase()} · ${leads ? "JOIN" : "ASK TO JOIN"} · STEP 1 OF 2**`,
@@ -286,9 +286,8 @@ export function stepOne(guild: { id: string; name: string }, s: DraftState, char
     }
   }
 
-  // While Freelancers are switched off, everyone asks as a Raider: no choice to show.
-  if (featureOn("freelancers")) box.addTextDisplayComponents((t) => t.setContent("**How often can you raid?**"));
-  for (const pick of featureOn("freelancers") ? (["raider", "freelancer"] as const) : []) {
+  box.addTextDisplayComponents((t) => t.setContent("**How often can you raid?**"));
+  for (const pick of ["raider", "freelancer"] as const) {
     const c = COMMITMENTS[pick];
     if (pick === s.commitment) {
       // The picked one has no button: a disabled one looks unavailable, and an enabled one would do nothing.
@@ -303,7 +302,7 @@ export function stepOne(guild: { id: string; name: string }, s: DraftState, char
       );
     }
   }
-  if (featureOn("freelancers")) box.addTextDisplayComponents((t) => t.setContent(TEXT.spotsNote));
+  box.addTextDisplayComponents((t) => t.setContent(TEXT.spotsNote));
   box.addSeparatorComponents(new SeparatorBuilder());
   const ready = s.mode === "have" || (s.cls !== null && s.main !== null);
   box.addActionRowComponents(
@@ -637,7 +636,7 @@ async function onForm(interaction: ModalSubmitInteraction, guild: { id: string; 
     row = await requestToJoin(directoryFor(interaction), actor, {
       guildId: guild.id,
       fromServerId: interaction.guildId,
-      commitment: featureOn("freelancers") ? COMMITMENTS[s.commitment].value : "EVERY_RAID",
+      commitment: COMMITMENTS[s.commitment].value,
       note,
       character:
         s.mode === "new" && s.cls && s.main
@@ -677,7 +676,7 @@ async function onForm(interaction: ModalSubmitInteraction, guild: { id: string; 
   }
   // E4: with auto-approve on, they're in already.
   if (row.status === "APPROVED" && row.decidedType) {
-    return answer(interaction, message(TEXT.autoApproved(escapeName(guild.name), TYPE_NAMES[row.decidedType])));
+    return answer(interaction, message(TEXT.autoApproved(escapeName(guild.name), TYPE_NAMES[row.decidedType], row.decidedTeamId !== null)));
   }
   // What they sent, as stored (names as the game shows them).
   const sent = await ownCharacters(row.personId);

@@ -9,13 +9,13 @@ import { UpdatedJustNow } from "../LiveUpdates.js";
 import { useSetupBanner } from "../SetupBanner.js";
 import { PageHeader } from "../components/PageHeader.js";
 import { PAGES } from "../pages.js";
-import { fetchHome, siteFeatures, type ApiResult, type Person } from "../session.js";
+import { fetchHome, type ApiResult, type Person } from "../session.js";
 import { text } from "../text.js";
 import { getTeams, type PlaceType } from "../roster/api.js";
 import { approve, decline, getRequests, type DecisionResult, type RequestCard, type RequestsData } from "./api.js";
 import { Chip } from "../components/Chip.js";
-import { RANK_STYLE, RankGlyph, RankMark } from "../components/RankBadge.js";
-import { approvePayload, canApprove, pickTeam, setMode, setPlace, showsTeamChoice, startPick, type Pick } from "./approveTeams.js";
+import { RANK_STYLE, RankGlyph, RankMark, rankOf } from "../components/RankBadge.js";
+import { approvePayload, canApprove, pickTeam, setPlace, showsTeams, startPick, type Pick } from "./approveTeams.js";
 
 // E6.3: a guild's join requests, oldest first, for officers and guild
 // leaders (join.decide). Approve and Decline open a panel inside the card;
@@ -228,7 +228,7 @@ function GuildRequests({ guildId, guildName, control, pick, picker }: { guildId:
                         </span>
                         {main?.mainRole && <RoleWords role={main.mainRole} off={main.offRole} />}
                         <span className="flex items-center gap-2 text-[13px] text-muted">
-                          {[main ? R.className[main.class] : null, T.listWants[siteFeatures().freelancers ? card.commitment : "EVERY_RAID"], ago(card.requestedAtMs, Date.now())].filter(Boolean).join(" · ")}
+                          {[main ? R.className[main.class] : null, T.listWants[card.commitment], ago(card.requestedAtMs, Date.now())].filter(Boolean).join(" · ")}
                           {kept.get(card.memberId)?.done ? ` · ${T.decidedMark}` : ""}
                         </span>
                       </span>
@@ -399,12 +399,10 @@ function Card({
           ))}
         </ul>
       )}
-      {siteFeatures().freelancers && (
-        <p className="text-zinc-200">
-          {T.wantsAs}
-          <strong className="font-semibold">{T.listWants[card.commitment]}</strong>.
-        </p>
-      )}
+      <p className="text-zinc-200">
+        {T.wantsAs}
+        <strong className="font-semibold">{T.listWants[card.commitment]}</strong>.
+      </p>
       {card.note && (
         <div className="flex flex-col gap-1">
           <p className="sr-only">{T.noteLabel}</p>
@@ -567,11 +565,10 @@ function ApprovePanel({
   const teams = useQuery({ queryKey: ["guild", guildId, "teams"], queryFn: () => getTeams(guildId) });
   const answer = teams.data;
   const loaded = answer?.status === "ok";
-  // Option B: the guild's live teams, A to Z.
+  // The guild's live teams, A to Z.
   const live = answer?.status === "ok" ? [...answer.data.teams].sort((x, y) => x.name.localeCompare(y.name, "en", { sensitivity: "base" })) : [];
   const liveKey = live.map((t) => t.id).sort().join(",");
-  // The teams as the panel drew them. If the guild's teams change while it's open, the picks reset and
-  // say so, as on Discord: an unchecked team removed meanwhile must never turn a limit into "any team".
+  // The teams as the panel drew them. If the guild's teams change while it's open, the pick resets and says so, as on Discord.
   const [drawn, setDrawn] = useState<{ key: string; teams: typeof live } | null>(null);
   const [pick, setPick] = useState<Pick | null>(null);
   const [notice, setNotice] = useState<string>();
@@ -590,47 +587,33 @@ function ApprovePanel({
   const list = (drawn?.teams ?? live).map((t) => live.find((l) => l.id === t.id) ?? t);
   const ids = list.map((t) => t.id);
   const nameOf = (id: string) => list.find((t) => t.id === id)?.name ?? "";
-  const current: Pick = pick ?? startPick(card.commitment, ids, siteFeatures().freelancers, card.lead !== null);
-  const shownTeams = current.teams.filter((id) => ids.includes(id));
+  const current: Pick = pick ?? startPick(card.commitment, ids, card.lead !== null);
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<{ text: string; final: boolean }>();
   const placeName = useId();
   const teamName = useId();
   const lineId = useId();
-  const hintId = useId();
-  const firstChip = useRef<HTMLInputElement>(null);
-  const free = current.place === "FREE_LANCER";
-  const laterName = useId();
   const blockedId = useId();
-  const whichId = useId();
+  const firstChip = useRef<HTMLInputElement>(null);
   const firstTeam = useRef<HTMLInputElement>(null);
-  // Pick now or Decide later shows only when the guild has teams; the boxes only under Pick now.
-  // While several teams are switched off, a guild's one team needs no choosing: a Raider or Trial goes straight onto it.
-  const oneTeam = !siteFeatures().multipleTeams && ids.length === 1 && !free;
-  const showChoice = loaded && showsTeamChoice(ids) && !oneTeam;
-  const showBoxes = showChoice && !(current.mode === "later");
+  // The guild's only team needs no picking; a Freelancer has none.
+  const showBoxes = loaded && showsTeams(current, ids);
   const ready = canApprove(current, ids);
-  const all = ids.every((id) => shownTeams.includes(id));
-  const line = free
-    ? ids.length === 0
-      ? T.noTeamsLine
-      : (current.mode === "later")
-        ? T.freelancerLaterLine
-        : all
-          ? T.anyTeamLine
-          : T.someTeamsLine(shownTeams.map(nameOf))
-    : !(current.mode === "later") && shownTeams[0]
-      ? current.place === "TRIAL"
-        ? T.joinsTrialLine(nameOf(shownTeams[0]), reviewDay(timezone))
-        : T.joinsLine(nameOf(shownTeams[0]), T.place[current.place])
-      : (current.mode === "later")
-        ? T.tbdLine
-        : T.pickATeam;
+  const line =
+    current.place === "FREE_LANCER"
+      ? T.freelancerLine
+      : ids.length === 0
+        ? T.noTeamsLine
+        : !current.team || !ready
+          ? T.pickATeam
+          : current.place === "TRIAL"
+            ? T.joinsTrialLine(nameOf(current.team), reviewDay(timezone))
+            : T.joinsLine(nameOf(current.team), T.place[current.place]);
 
   const submit = async () => {
-    // An empty or failed team list never sends "all", and teams that changed since they were drawn send nothing.
+    // Teams that failed to load, or changed since they were drawn, send nothing.
     if (!loaded || drawn === null || drawn.key !== liveKey) return;
-    // Pick now with no team picked: nothing is sent; the team boxes take focus.
+    // No team picked: nothing is sent; the team boxes take focus.
     if (!ready) return firstTeam.current?.focus();
     setBusy(true);
     // Check the teams once more before sending, in case a live update hasn't arrived yet.
@@ -642,14 +625,14 @@ function ApprovePanel({
       if (freshKey === null) setRefusal({ text: T.unreachable, final: false });
       return;
     }
-    const result = await approve(guildId, card, current.place, approvePayload(current, ids));
+    const result = await approve(guildId, card, approvePayload(current));
     setBusy(false);
     if (result.status === "signedOut") return control.signedOut();
     if (result.status === "ok") {
       const a = result.data;
       const review = a.reviewBy ? new Date(a.reviewBy).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: timezone }) : null;
       decided(queries, guildId);
-      return done(T.approved(named, T.place[a.type], a.team?.name ?? null, review, a.ghost, a.limit ?? null));
+      return done(T.approved(named, T.place[a.type], a.team?.name ?? null, review, a.ghost));
     }
     if (result.status === "refused" && result.code === "team_removed") {
       // Back to the starting point with the teams as they are now.
@@ -676,7 +659,7 @@ function ApprovePanel({
           <legend className="mb-2 text-sm text-zinc-300">{T.placeLabel}</legend>
           {/* All three fit one row at 360px: a wrapped Freelancer box is what sank the class boxes. */}
           <div className="flex flex-wrap gap-1.5">
-            {(siteFeatures().freelancers ? (["RAIDER", "TRIAL", "FREE_LANCER"] as const) : (["RAIDER", "TRIAL"] as const)).map((t) => (
+            {(["RAIDER", "TRIAL", "FREE_LANCER"] as const).map((t) => (
               <Chip
                 key={t}
                 type="radio"
@@ -685,56 +668,28 @@ function ApprovePanel({
                 checked={current.place === t}
                 onChange={() => setPick(setPlace(current, t, ids))}
                 tight
-                icon={t !== "FREE_LANCER"}
+                icon
                 label={
                   // A rank keeps its icon when selected; the fill shows the pick (UX), so all three still fit one row at 360 px.
-                  t === "FREE_LANCER" ? (
-                    T.place[t]
-                  ) : (
-                    <>
-                      <span className={RANK_STYLE[t].words}>
-                        <RankGlyph rank={t} size={14} />
-                      </span>
-                      {T.place[t]}
-                    </>
-                  )
+                  <>
+                    <span className={RANK_STYLE[rankOf(t, null)].words}>
+                      <RankGlyph rank={rankOf(t, null)} size={14} />
+                    </span>
+                    {T.place[t]}
+                  </>
                 }
               />
             ))}
           </div>
         </fieldset>
-        {showChoice && (
+        {showBoxes && (
           <fieldset className="flex flex-col gap-2">
             <legend className="mb-2 text-sm text-zinc-300">{T.teamLabel}</legend>
-            <div className="flex flex-wrap gap-1.5">
-              <Chip type="radio" name={laterName} checked={!(current.mode === "later")} onChange={() => setPick(setMode(current, "now", ids))} label={T.pickNow} />
-              <Chip type="radio" name={laterName} checked={(current.mode === "later")} onChange={() => setPick(setMode(current, "later", ids))} label={T.decideLater} />
-            </div>
-            {showBoxes && (
-            <div role="group" aria-labelledby={whichId} className="mt-2 flex flex-col gap-2 border-l-2 border-zinc-700 pl-3">
-            <p id={whichId} className="text-sm text-muted">{free ? T.whichTeams : T.whichTeam}</p>
             <div className="flex flex-wrap gap-2">
               {list.map((t, i) => (
-                <Chip
-                  key={t.id}
-                  inputRef={i === 0 ? firstTeam : undefined}
-                  type={free ? "checkbox" : "radio"}
-                  name={teamName}
-                  checked={shownTeams.includes(t.id)}
-                  onChange={() => setPick(pickTeam(current, t.id, ids))}
-                  label={t.name}
-                  describedBy={free && shownTeams.length === 1 && shownTeams[0] === t.id ? hintId : undefined}
-                  dim={free && shownTeams.length === 1 && shownTeams[0] === t.id}
-                />
+                <Chip key={t.id} inputRef={i === 0 ? firstTeam : undefined} type="radio" name={teamName} checked={current.team === t.id} onChange={() => setPick(pickTeam(current, t.id, ids))} label={t.name} />
               ))}
             </div>
-            {free && shownTeams.length === 1 && (
-              <p id={hintId} className="text-sm text-muted">
-                {T.lastTeam}
-              </p>
-            )}
-            </div>
-            )}
           </fieldset>
         )}
         {notice && (

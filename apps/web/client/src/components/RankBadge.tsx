@@ -3,16 +3,18 @@ import { text } from "../text.js";
 /**
  * A person's rank badge (UX's "Rank badges", locked by the owner 2026-12-30):
  * Guild Leader (gold crown), Officer (slate pip), Raider (fuchsia chevrons)
- * and Trial (teal sprout; the sprout, not the colour, tells it from Healers' green).
+ * and Trial (teal sprout; the sprout, not the colour, tells it from Healers' green),
+ * and Freelancer (sky arrow at a line: someone who comes in for a raid).
  * Leaders and officers count as Raiders: their badge replaces Raider's.
  */
-export type Rank = "GUILD_LEADER" | "OFFICER" | "RAIDER" | "TRIAL";
+export type Rank = "GUILD_LEADER" | "OFFICER" | "RAIDER" | "TRIAL" | "FREELANCER";
 
 const RANK_PATH: Record<Rank, string> = {
   GUILD_LEADER: "M3 7l4 4 5-6 5 6 4-4-2 11H5z",
   OFFICER: "M12 3l2.4 6.6L21 12l-6.6 2.4L12 21l-2.4-6.6L3 12l6.6-2.4z",
   RAIDER: "M6 12.5l6-4.5 6 4.5M6 18l6-4.5 6 4.5",
   TRIAL: "M12 21v-8M12 13c0-4 3-6.5 7-6.5 0 4-3 6.5-7 6.5zM12 15c0-3.2-2.4-5.2-5.6-5.2 0 3.2 2.4 5.2 5.6 5.2z",
+  FREELANCER: "M3 12h12M11 7l5 5-5 5M20 4v16",
 };
 
 export const RANK_STYLE: Record<Rank, { box: string; words: string }> = {
@@ -20,10 +22,12 @@ export const RANK_STYLE: Record<Rank, { box: string; words: string }> = {
   OFFICER: { box: "border border-[#475569] bg-[#1e2530] text-[#cbd5e1]", words: "text-[#cbd5e1]" },
   RAIDER: { box: "border border-[#86198f] bg-[#34103a] text-[#f0abfc]", words: "text-[#f0abfc]" },
   TRIAL: { box: "border border-[#115e59] bg-[#0b2b29] text-[#5eead4]", words: "text-[#5eead4]" },
+  FREELANCER: { box: "border border-[#0c4a6e] bg-[#0b2233] text-[#7dd3fc]", words: "text-[#7dd3fc]" },
 };
 
-/** The badge a team place shows: a leader's or officer's replaces Raider's (a Trial stays a Trial). */
-export const rankOf = (type: "RAIDER" | "TRIAL", lead: "GUILD_LEADER" | "OFFICER" | null | undefined): Rank => (type === "RAIDER" && lead ? lead : type);
+/** The badge someone shows: a leader's or officer's replaces Raider's and Freelancer's (a Trial stays a Trial). */
+export const rankOf = (type: "RAIDER" | "TRIAL" | "FREE_LANCER", lead: "GUILD_LEADER" | "OFFICER" | null | undefined): Rank =>
+  type === "TRIAL" ? "TRIAL" : (lead ?? (type === "FREE_LANCER" ? "FREELANCER" : "RAIDER"));
 
 /** The rank's icon alone, decorative, in the colour around it. */
 export function RankGlyph({ rank, size }: { rank: Rank; size: number | string }) {
@@ -34,7 +38,7 @@ export function RankGlyph({ rank, size }: { rank: Rank; size: number | string })
   );
 }
 
-/** The 22 px tile for the roster's Raiders and Trials tiles, as RoleIcon is for Tanks, Healers and Damage. */
+/** The 22 px tile for the roster's rank tiles, as RoleIcon is for Tanks, Healers and Damage. */
 export function RankIcon({ rank }: { rank: Rank }) {
   return (
     <span aria-hidden="true" className={`inline-flex size-[22px] items-center justify-center rounded-md ${RANK_STYLE[rank].box}`}>

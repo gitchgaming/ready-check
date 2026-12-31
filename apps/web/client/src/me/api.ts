@@ -12,7 +12,7 @@ export type MyTeam = {
   teamName: string;
   guildName: string;
   timezone: string;
-  type: "RAIDER" | "TRIAL";
+  type: "RAIDER" | "TRIAL" | "FREE_LANCER";
   lead: "GUILD_LEADER" | "OFFICER" | null;
   nights: PageNight[];
   /** Officers only: their own attendance card. */

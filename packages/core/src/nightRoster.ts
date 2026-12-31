@@ -111,6 +111,13 @@ export async function countedAt(teamId: string): Promise<(at: Date) => Map<strin
   return (at) => new Map(places.filter((p) => p.addedAt <= at && (!p.endedAt || p.endedAt > at)).map((p) => [p.id, p.personId]));
 }
 
+/** The guild's Freelancers now: approved, not forgotten, and with no Raider or Trial place on any of its teams. */
+export const freelancerWhere = (guildId: string) => ({
+  guildId,
+  status: "APPROVED" as const,
+  person: { forgottenAt: null, teamMembers: { none: { endedAt: null, team: { guildId } } } },
+});
+
 /**
  * Whether someone is a Freelancer: approved, not forgotten, and with no
  * Raider or Trial place on any of the guild's live teams. Nothing stores it.

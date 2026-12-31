@@ -154,16 +154,23 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
     setToast({ words, tone: "done" });
     await refresh();
   };
+  // On a Mandatory night a signed-up Freelancer waits on the bench until an officer brings them in; from then on
+  // they're an ordinary row. An Optional night has no bench: everyone there signed up.
+  const onBench = (p: NightPerson) => !off && p.memberId !== null && !p.broughtIn;
+  const benched = data.people.filter(onBench);
+  const people = data.people.filter((p) => !onBench(p));
+  // Kept while anyone's brought in, so bringing in the last one doesn't move the page.
+  const withBench = !off && data.people.some((p) => p.memberId !== null);
   const yes = (p: NightPerson) => (off ? p.signedUp : !p.out);
   const me = data.people.find((p) => p.me);
-  const inPeople = data.people.filter(yes);
+  const inPeople = people.filter(yes);
   const roleCount = (r: SpecRole) => inPeople.filter((p) => p.role === r).length;
-  const counts = { everyone: data.people.length, yes: inPeople.length, no: data.people.length - inPeople.length };
+  const counts = { everyone: people.length, yes: inPeople.length, no: people.length - inPeople.length };
   // Your own row is on top for a quick Call out, and you're listed with everyone else too, marked You,
   // so the sections add up to the counts and search finds you (owner, 2026-12-30). On a raid night
   // nobody moves: those out stay in their role, dimmed, and Called out lists them (option B).
-  const notIn = data.people.filter((p) => !yes(p));
-  const others = off ? inPeople : data.people;
+  const notIn = people.filter((p) => !yes(p));
+  const others = off ? inPeople : people;
   const expects = !n.cancelled && n.raids.some((r) => !r.cancelled);
   // Owner, 2026-12-30 and 12-31: a raid night is measured against 40, the biggest raid size, whatever
   // its raids, since a raid night needs the whole roster;
@@ -198,11 +205,12 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
               <span className={level ? LEVEL_TEXT[level] : "text-[#4ade80]"}>{N.countIn(counts.yes)}</span>
               <span className="text-muted"> · </span>
               <span className="text-[#a1a1aa]">{N.countOut(counts.no)}</span>
+              {benched.length !== 0 && <span className="text-[#7dd3fc]">{` ${N.onBench(benched.length)}`}</span>}
             </>
           )}
         </p>
       </div>
-      <Bar part={counts.yes} whole={target ?? counts.everyone} level={level} off={off} />
+      <Bar part={counts.yes} whole={target ?? counts.everyone} bench={benched.length} level={level} off={off} />
       <p className="text-[13px] text-muted">
         {target !== null && level !== "full" && level !== null && (
           <span className={`font-semibold ${LEVEL_TEXT[level]}`}>{`${N.short(target - counts.yes, target)} `}</span>
@@ -213,18 +221,30 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
     </section>
   );
 
+  const myRow = me ? <MyRow person={me} data={data} onSettle={settle} /> : n.mine?.freelancer ? <MyFreelancerRow data={data} onSettle={settle} /> : null;
+  const bench = withBench ? { people: benched, side: wide } : undefined;
   let body: ReactNode;
-  if (wide) body = (
+  if (wide && withBench && !big) body = (
+        // The bench needs the rail's room below 1760 px, so your row and Called out sit above the roles.
+        <>
+          {raids}
+          {myRow}
+          {whoCard}
+          <CalledOutCard people={notIn} data={data} expects={expects} onSettle={settle} q={q} across />
+          <RoleSections people={others} data={data} expects={expects} onSettle={settle} q={q} cells={2} foldable={false} bench={bench} />
+        </>
+  );
+  else if (wide) body = (
         <>
           {raids}
           <div className="grid items-start gap-4 [--rail:300px] min-[1440px]:[--rail:330px] min-[2200px]:[--rail:400px] xl:grid-cols-[var(--rail)_minmax(0,1fr)]">
             <div className="flex flex-col gap-4 xl:sticky xl:top-20">
-              {me && <MyRow person={me} data={data} onSettle={settle} />}
+              {myRow}
               <CalledOutCard people={notIn} data={data} expects={expects} onSettle={settle} q={q} />
             </div>
             <div className="flex min-w-0 flex-col gap-4">
               {whoCard}
-              <RoleSections people={others} data={data} expects={expects} onSettle={settle} q={q} cells={cells} foldable={false} />
+              <RoleSections people={others} data={data} expects={expects} onSettle={settle} q={q} cells={withBench ? (huge ? 3 : 2) : cells} foldable={false} bench={bench} />
             </div>
           </div>
         </>
@@ -232,10 +252,10 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
   else if (phone) body = (
         <>
           {raids}
-          {me && <MyRow person={me} data={data} onSettle={settle} />}
+          {myRow}
           {whoCard}
           <CalledOutCard people={notIn} data={data} expects={expects} onSettle={settle} q={q} />
-          <RoleSections people={others} data={data} expects={expects} onSettle={settle} q={q} cells={1} foldable />
+          <RoleSections people={others} data={data} expects={expects} onSettle={settle} q={q} cells={1} foldable bench={bench} />
         </>
   );
   else body = (
@@ -243,10 +263,10 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
           {/* Results need the width; the raids before the night don't. */}
           <div className={ran ? "col-span-12" : "col-span-5 flex flex-col gap-4 lg:sticky lg:top-20"}>{raids}</div>
           <div className={`${ran ? "col-span-12" : "col-span-7"} flex flex-col gap-4`}>
-            {me && <MyRow person={me} data={data} onSettle={settle} />}
+            {myRow}
             {whoCard}
             <CalledOutCard people={notIn} data={data} expects={expects} onSettle={settle} q={q} />
-            <RoleSections people={others} data={data} expects={expects} onSettle={settle} q={q} cells={1} foldable={false} />
+            <RoleSections people={others} data={data} expects={expects} onSettle={settle} q={q} cells={1} foldable={false} bench={bench} />
           </div>
         </div>
   );
@@ -329,13 +349,36 @@ function RoleLine({ person }: { person: NightPerson }) {
   );
 }
 
+/** A Freelancer who hasn't signed up isn't in the lists, so their own card carries only the switch. */
+function MyFreelancerRow({ data, onSettle }: { data: NightData; onSettle: Settle }) {
+  const n = data.night;
+  if (n.started || n.cancelled || !n.raids.some((r) => !r.cancelled)) return null;
+  const sign = async () => onSettle(await mineCall(n.id, { signedUp: true }), "");
+  return (
+    <div className="flex flex-wrap items-center gap-3 rounded-lg border border-accent-line p-3">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <span className="flex items-center font-medium">
+          {N.you}
+          <RankMark rank="FREELANCER" />
+        </span>
+        <span className="text-sm text-muted">{N.mine.notUp}</span>
+      </div>
+      <button type="button" className={`${buttonClass} max-lg:w-full`} onClick={() => void sign()}>
+        {N.mine.signUp}
+      </button>
+    </div>
+  );
+}
+
 /** The raider's own row, on top, with the In / Out switch one size up (full width under the words on phones). */
 function MyRow({ person, data, onSettle }: { person: NightPerson; data: NightData; onSettle: Settle }) {
   const n = data.night;
   const off = n.kind === "OFF_NIGHT";
-  const yes = off ? person.signedUp : !person.out;
+  const signsUp = off || person.memberId !== null;
+  const yes = signsUp ? person.signedUp : !person.out;
+  const waiting = !off && person.memberId !== null && !person.broughtIn;
   const canChange = !n.started && !n.cancelled && n.raids.some((r) => !r.cancelled);
-  const state = off ? (yes ? N.mine.up : N.mine.notUp) : yes ? N.mine.in : N.mine.out;
+  const state = waiting ? N.mine.bench : off ? (yes ? N.mine.up : N.mine.notUp) : yes ? N.mine.in : N.mine.out;
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-lg border border-accent-line p-3">
       <RoleBadge role={person.role} off={person.offRole} />
@@ -344,7 +387,7 @@ function MyRow({ person, data, onSettle }: { person: NightPerson; data: NightDat
           <span className={`truncate font-medium ${classText(person.wowClass)}`}>{`${nameOf(person)} · ${N.you}`}</span>
           <RankMark rank={rankOf(person.type, person.lead)} />
         </span>
-        <span className={`text-sm ${yes ? "text-green-300" : "text-amber-300"}`}>{state}</span>
+        <span className={`text-sm ${waiting ? "text-sky-300" : yes ? "text-green-300" : "text-amber-300"}`}>{state}</span>
         <RoleLine person={person} />
       </div>
       {canChange && (
@@ -372,14 +415,23 @@ const LEVEL_FILL: Record<BarLevel, string> = {
   low: "[&::-moz-progress-bar]:bg-[#ef4444] [&::-webkit-progress-value]:bg-[#ef4444]",
 };
 
-function Bar({ part, whole, level, off }: { part: number; whole: number; level: BarLevel | null; off: boolean }) {
+const STRIPES =
+  "[&::-moz-progress-bar]:bg-[repeating-linear-gradient(45deg,#0284c7_0_5px,#0b2233_5px_10px)] [&::-webkit-progress-value]:bg-[repeating-linear-gradient(45deg,#0284c7_0_5px,#0b2233_5px_10px)]";
+
+/** How full it is; after that, stripes for how much of the gap the bench could fill. The colour comes only from those in. */
+function Bar({ part, whole, bench, level, off }: { part: number; whole: number; bench: number; level: BarLevel | null; off: boolean }) {
   const fill = level ? LEVEL_FILL[level] : off ? "[&::-moz-progress-bar]:bg-indigo-500 [&::-webkit-progress-value]:bg-indigo-500" : LEVEL_FILL.full;
+  const max = Math.max(whole, 1);
+  const striped = bench !== 0 && part < max;
   return (
-    <progress
-      value={Math.min(part, Math.max(whole, 1))}
-      max={Math.max(whole, 1)}
-      aria-hidden="true"
-      className={`block h-2 w-full overflow-hidden rounded-full bg-zinc-800 [&::-moz-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-zinc-800 [&::-webkit-progress-value]:rounded-full ${fill}`}
-    />
+    // Two bars, one over the other: a page can't set widths in style (the security policy), and a progress bar needs none.
+    <div aria-hidden="true" className="relative h-2 overflow-hidden rounded-full bg-zinc-800">
+      {striped && <progress value={Math.min(part + bench, max)} max={max} className={`absolute inset-0 block size-full bg-transparent [&::-webkit-progress-bar]:bg-transparent ${STRIPES}`} />}
+      <progress
+        value={Math.min(part, max)}
+        max={max}
+        className={`absolute inset-0 block size-full bg-transparent [&::-webkit-progress-bar]:bg-transparent ${striped ? "" : "[&::-moz-progress-bar]:rounded-full [&::-webkit-progress-value]:rounded-full"} ${fill}`}
+      />
+    </div>
   );
 }

@@ -2,8 +2,8 @@ import { classText } from "../components/classColors.js";
 import { RankPill, rankOf } from "../components/RankBadge.js";
 import { AttendanceCard } from "../components/AttendanceCard.js";
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
-import { Link, useSearch } from "@tanstack/react-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
 import { dangerClass, Gate, secondaryClass, type GateControl } from "../App.js";
 import { Chip } from "../components/Chip.js";
 import { OsBadge, ROLE_STYLE, RoleBadge } from "../components/RoleBadge.js";
@@ -13,14 +13,16 @@ import { sendApi } from "../session.js";
 import type { Saving } from "../me/api.js";
 import { text } from "../text.js";
 import { MyNightRow } from "../schedule/MyNights.js";
+import { shortDate } from "../schedule/api.js";
 import { PageHeader } from "../components/PageHeader.js";
-import { changePlaceType, getPlayer, takeOff, type PlayerData, type PlayerSpec as Spec } from "./api.js";
-import { RemoveFromGuild, UndoLine, type LastChange } from "./Manage.js";
+import { changePlaceType, getPlayer, getTeams, playerPath, takeOff, type PlayerData, type PlayerSpec as Spec, type SignUpsData } from "./api.js";
+import { AddForm, RemoveFromGuild, UndoLine, type LastChange } from "./Manage.js";
 
-// The player page (officers): one place on a team, from a roster row. Place
+// The player page (officers): one place on a team, or a Freelancer (on no
+// team), from a roster row. Place
 // (Raider and Trial chips that save at once, with Undo, and a Trial's review
 // date), Coming nights, Character (Main spec and Off-spec), the officer
-// note, and Leave the roster last (Take off, Remove from the guild). The
+// note, Sign-ups for a Freelancer, and Leave the roster last (Take off, Remove from the guild). The
 // server answers only officers, so nothing here is hidden by the page.
 
 const P = text.player;
@@ -40,8 +42,9 @@ export function PlayerPage() {
 }
 
 function Player({ control }: { control: GateControl }) {
-  const { id } = useSearch({ from: "/player" });
-  const player = useQuery({ queryKey: ["player", id ?? ""], queryFn: () => getPlayer(id!), enabled: id !== undefined });
+  const search = useSearch({ from: "/player" });
+  const id = search.id ?? search.member;
+  const player = useQuery({ queryKey: ["player", id ?? ""], queryFn: () => getPlayer(search), enabled: id !== undefined });
   useEffect(() => {
     if (player.data?.status === "signedOut") control.signedOut();
     // Only when the answer changes.
@@ -84,27 +87,26 @@ function Player({ control }: { control: GateControl }) {
         </p>
       </>
     );
-  return <Loaded data={player.data.data} back={back} />;
+  return <Loaded key={id} data={player.data.data} back={back} refetch={() => player.refetch().then(() => undefined)} />;
 }
 
-function Loaded({ data, back }: { data: PlayerData; back: ReactNode }) {
+function Loaded({ data, back, refetch }: { data: PlayerData; back: ReactNode; refetch: Saving }) {
   const [last, setLast] = useState<LastChange | null>(null);
-  const queries = useQueryClient();
+  const navigate = useNavigate();
   const c = data.character;
   const name = c ? `${c.firstName} ${c.lastName}` : data.displayName;
   const place = data.type === "TRIAL" ? M.place.TRIAL : M.place.RAIDER;
-  const refetch = () => queries.invalidateQueries({ queryKey: ["player", data.teamMemberId] });
   return (
     <>
       <PageHeader
         above={back}
-        eyebrow={P.eyebrow(data.team.name, place)}
+        eyebrow={data.team ? P.eyebrow(data.team.name, place) : P.freelancerEyebrow}
         title={name}
         titleClass={classText(data.character?.class)}
         intro={
           <>
             <p className="flex flex-wrap items-center gap-2">
-              <RankPill rank={rankOf(data.type === "TRIAL" ? "TRIAL" : "RAIDER", data.lead)} />
+              <RankPill rank={rankOf(data.type, data.lead)} />
               {c?.main && <span>{text.me.roleSpec(R.className[c.class as keyof typeof R.className], c.main.spec)}</span>}
             </p>
             <UpdatedJustNow guildId={data.guild.id} />
@@ -112,19 +114,32 @@ function Loaded({ data, back }: { data: PlayerData; back: ReactNode }) {
         }
       />
       {last && <UndoLine key={`${last.kind}-${last.at}`} guildId={data.guild.id} change={last} onDone={() => void refetch()} />}
-      {data.ended ? (
-        <p className="text-zinc-300">{P.ended}</p>
+      {data.ended || last?.kind === "removeMember" ? (
+        <div className="flex flex-col items-start gap-2">
+          {data.team && <p className="text-zinc-300">{P.ended}</p>}
+          {data.memberId && data.joinedAt && last?.kind !== "removeMember" && (
+            <Link to={PAGES.player} search={{ member: data.memberId }} className={secondaryClass}>
+              {P.openFreelancer}
+            </Link>
+          )}
+        </div>
       ) : (
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
           <div className="flex min-w-0 flex-col gap-4 lg:flex-[7_1_0%]">
-            <PlaceCard data={data} name={name} onChange={(ch) => (setLast(ch), void refetch())} />
+            {data.team && data.teamMemberId ? (
+              <PlaceCard data={data} team={data.team} placeId={data.teamMemberId} name={name} onChange={(ch) => (setLast(ch), void refetch())} />
+            ) : (
+              <FreelancerCard data={data} onAdded={(id) => void navigate({ to: PAGES.player, search: { id } })} />
+            )}
             <NightsCard data={data} />
           </div>
           <div className="flex min-w-0 flex-col gap-4 lg:flex-[5_1_0%]">
             <CharacterCard data={data} />
             {data.attendance && <AttendanceCard data={data.attendance} zone={data.guild.timezone} />}
+            {data.signUps && <SignUpsCard data={data.signUps} zone={data.guild.timezone} />}
             {data.can.note && <NoteCard data={data} onSaved={refetch} />}
-            <LeaveCard data={data} name={name} onChange={(ch) => (setLast(ch), void refetch())} />
+            {/* Once a Freelancer is removed there's no page of theirs to read again. */}
+            <LeaveCard data={data} name={name} onChange={(ch) => (setLast(ch), data.team && void refetch())} />
           </div>
         </div>
       )}
@@ -132,20 +147,101 @@ function Loaded({ data, back }: { data: PlayerData; back: ReactNode }) {
   );
 }
 
-function PlaceCard({ data, name, onChange }: { data: PlayerData; name: string; onChange: (c: LastChange) => void }) {
+/** On no team: what a Freelancer is, and Add to each team. */
+function FreelancerCard({ data, onAdded }: { data: PlayerData; onAdded: (placeId: string) => void }) {
+  const id = useId();
+  const [open, setOpen] = useState<string>();
+  const teams = useQuery({ queryKey: ["guild", data.guild.id, "teams"], queryFn: () => getTeams(data.guild.id) });
+  const list = teams.data?.status === "ok" ? teams.data.data.teams : [];
+  const team = list.find((t) => t.id === open);
+  return (
+    <section className={card} aria-labelledby={`${id}-h`}>
+      <h3 id={`${id}-h`} className={cardHead}>
+        {P.freelancerPlace}
+      </h3>
+      <p className="py-3 text-sm text-muted">{P.freelancerLine}</p>
+      <div className="flex flex-wrap gap-2">
+        {list.map((t) => (
+          <button key={t.id} type="button" className={secondaryClass} aria-expanded={open === t.id} aria-controls={`${id}-add`} onClick={() => setOpen(open === t.id ? undefined : t.id)}>
+            {P.addTo(t.name)}
+          </button>
+        ))}
+      </div>
+      <div id={`${id}-add`} className={team ? "pt-3" : ""}>
+        {team && (
+          <AddForm key={team.id} guildId={data.guild.id} teamId={team.id} teamName={team.name} fixed={data.personId} close={() => setOpen(undefined)} onChange={(ch) => ch.kind === "add" && onAdded(ch.teamMemberId)} />
+        )}
+      </div>
+    </section>
+  );
+}
+
+const SIGN_UP_SQUARE: Record<SignUpsData["nights"][number]["state"], string> = {
+  THERE: "border-[#1d3d27] bg-[#0f2e1a] text-green-300",
+  NO_SHOW: "border-red-500 bg-[#3a1012] text-red-200",
+  BENCH: "border-[#0c4a6e] bg-[#0b2233] text-sky-300",
+};
+
+/** What they signed up for over the last four lockout weeks, with their no-shows. Never attendance, so there's no percentage. */
+function SignUpsCard({ data, zone }: { data: SignUpsData; zone: string }) {
+  const id = useId();
+  const tiles = [
+    { label: P.signedUp, value: data.signedUp, danger: false },
+    { label: P.noShows, value: data.noShows, danger: data.noShows > 0 },
+  ];
+  return (
+    <section aria-labelledby={`${id}-h`} className="flex flex-col gap-3 rounded-[14px] border border-line bg-surface p-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h3 id={`${id}-h`} className="text-[15px] font-semibold">
+          {P.signUps}
+        </h3>
+        <span className="text-xs font-semibold text-indigo-300">{P.signUpsTag}</span>
+      </div>
+      {data.nights.length === 0 ? (
+        <p className="text-sm text-muted">{P.noSignUps}</p>
+      ) : (
+        <>
+          <dl className="grid grid-cols-3 gap-2">
+            {tiles.map((t) => (
+              <div key={t.label} className={`flex min-w-0 flex-col-reverse gap-0.5 rounded-[10px] border p-2.5 ${t.danger ? "border-red-500 bg-[#3a1012] text-red-200" : "border-line bg-ground"}`}>
+                <dt className="text-xs text-muted">{t.label}</dt>
+                <dd className="text-xl font-bold">{t.value}</dd>
+              </div>
+            ))}
+          </dl>
+          <ol aria-label={P.signUps} className="grid grid-cols-8 gap-1">
+            {data.nights.map((n) => (
+              <li key={n.id} aria-label={text.attendance.square(shortDate(n.startsAt, zone), P.signUpStates[n.state] ?? n.state)} className={`flex flex-col items-center gap-[3px] rounded-lg border py-1.5 ${SIGN_UP_SQUARE[n.state]}`}>
+                <span aria-hidden="true" className="text-[11px] text-muted">
+                  {shortDate(n.startsAt, zone)}
+                </span>
+                <span aria-hidden="true" className="text-[11px] font-bold">
+                  {P.signUpShort[n.state]}
+                </span>
+              </li>
+            ))}
+          </ol>
+          <p className="text-xs text-muted">{P.signUpLegend}</p>
+        </>
+      )}
+    </section>
+  );
+}
+
+function PlaceCard({ data, team, placeId, name, onChange }: { data: PlayerData; team: { name: string }; placeId: string; name: string; onChange: (c: LastChange) => void }) {
   const id = useId();
   const [problem, setProblem] = useState<string>();
   const pick = async (to: "RAIDER" | "TRIAL") => {
     if (to === data.type) return;
     setProblem(undefined);
-    const result = await changePlaceType(data.guild.id, data.teamMemberId, data.version, to);
+    const result = await changePlaceType(data.guild.id, placeId, data.version, to);
     if (result.status === "ok") onChange({ kind: "type", line: P.changed(name, M.place[to]), teamMemberId: result.change.id, version: result.change.version, at: result.change.at });
     else setProblem(result.status === "refused" ? M.refusal(result.refusal.code, result.refusal.team, result.refusal.character) : P.failed);
   };
   return (
     <section className={card} aria-labelledby={`${id}-h`}>
       <h3 id={`${id}-h`} className={cardHead}>
-        {P.placeOn(data.team.name)}
+        {P.placeOn(team.name)}
       </h3>
       <fieldset className="pt-3">
         <legend className="sr-only">{P.placeLegend}</legend>
@@ -232,7 +328,7 @@ function NoteCard({ data, onSaved }: { data: PlayerData; onSaved: Saving }) {
   const [answer, setAnswer] = useState<{ words: string; problem: boolean }>();
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    const sent = await sendApi("PUT", `/api/places/${encodeURIComponent(data.teamMemberId)}/note`, { text: draft });
+    const sent = await sendApi("PUT", `${playerPath(data.teamMemberId ? { id: data.teamMemberId } : { member: data.memberId ?? "" })}/note`, { text: draft });
     if (sent.status !== "ok") return setAnswer({ words: sent.status === "invalid" ? P.noteBad : P.failed, problem: true });
     await onSaved();
     setEditing(false);
@@ -287,6 +383,7 @@ function LeaveCard({ data, name, onChange }: { data: PlayerData; name: string; o
   const [problem, setProblem] = useState<string>();
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (!data.teamMemberId) return;
     const result = await takeOff(data.guild.id, data.teamMemberId, data.version, reason.trim());
     if (result.status === "ok") {
       onChange({ kind: "takeOff", line: M.takenOff(name), teamMemberId: result.change.id, version: result.change.version, at: result.change.at });
@@ -298,14 +395,14 @@ function LeaveCard({ data, name, onChange }: { data: PlayerData; name: string; o
   return (
     <section className={card} aria-labelledby={`${id}-h`}>
       <h3 id={`${id}-h`} className={cardHead}>
-        {P.leave}
+        {data.team ? P.leave : P.leaveGuild}
       </h3>
-      <p className="py-3 text-sm text-muted">{P.leaveLine(data.team.name)}</p>
-      <div>
+      <p className="py-3 text-sm text-muted">{data.team ? P.leaveLine(data.team.name) : P.leaveGuildLine}</p>
+      {data.team && <div>
         <button type="button" className={secondaryClass} aria-expanded={open} aria-controls={`${id}-take`} onClick={() => setOpen(!open)}>
           {P.takeOff(data.team.name)}
         </button>
-      </div>
+      </div>}
       <div id={`${id}-take`}>
         {open && (
           <form className="mt-2 flex flex-col gap-2 rounded-xl border border-line bg-zinc-950 p-3" onSubmit={(e) => void submit(e)} aria-label={M.takeOffButton(name)}>

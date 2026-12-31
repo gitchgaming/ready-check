@@ -75,10 +75,6 @@ export const text = {
   unknownRoleNote: "Deleted, or the bot can't see it. Map a new role in guild setup.",
   editSetup: "Edit setup",
   viewRoster: "View roster",
-  /** Freelancers with no team to sign up for: approved with Decide later, or every chosen team removed. */
-  freelancersWithNoTeam: (n: number) => `${n === 1 ? "1 Freelancer has" : `${n} Freelancers have`} no team to sign up for yet.`,
-  freelancersWithNoTeamDo: "Pick their teams on the Roster page.",
-  freelancersAddTeamFirst: "The guild has no teams yet: add a team first, then pick their teams on the Roster page.",
   // The page for everyone the allowlist doesn't let in yet (D4).
   closedTitle: "Ready Check isn't open yet",
   /** When the server didn't say why. */
@@ -133,7 +129,7 @@ export const text = {
           "Your characters: their names, classes and specs (MS and OS).",
           "Your place in the guild: whether you asked to join, were approved or declined, and which team you're on as a Raider or Trial.",
           "Your note to the officers when you ask to join, and an officer's reason if they decline.",
-          "Which raid nights you called out of, which Optional nights you signed up for, and an officer's attendance marks after a night.",
+          "Which raid nights you called out of or signed up for, whether an officer brought you in, and officers' marks after a night (such as a no-show).",
           "Notes officers write about a character, which only that guild's officers see.",
           "A record of each change: who made it, when, and which records it touched.",
         ],
@@ -142,10 +138,10 @@ export const text = {
         heading: "Who sees it",
         points: [
           "Your guild's officers and guild leaders see everything above for their guild.",
-          "Anyone who can read the schedule channel sees who called out of the next raid night, by character name and class.",
+          "Anyone who can read the schedule channel sees who called out of the next raid night, and which Freelancers signed up for it, by character name (and class).",
           "Raiders never see officers' notes, join requests, decline reasons or attendance marks.",
           "Officers see your Discord name on your join request. Everyone else sees your character's name.",
-          "Each guild chooses whether its raiders can sign in to the website. Where they can, raiders see their team's roster, raid nights and who called out, by character name, class and spec, without changing anyone's but their own.",
+          "Each guild chooses whether its raiders can sign in to the website. Where they can, everyone in the guild sees its rosters, raid nights, and who called out or signed up, by character name, class and spec, without changing anyone's but their own.",
         ],
       },
       {
@@ -194,18 +190,9 @@ export const text = {
     close: "Close",
     placeLabel: "Place",
     place: { RAIDER: "Raider", TRIAL: "Trial", FREE_LANCER: "Freelancer" } as const,
-    teamLabel: "Teams",
-    /** Pick now or Decide later, the same two for every place. Change the words here only. */
-    pickNow: "Pick now",
-    decideLater: "Decide later",
-    /** Over the team boxes under Pick now, so they read as part of it. */
-    whichTeam: "Which team",
-    whichTeams: "Which teams",
-    tbdLine: "Welcome in the guild now. The officers pick a team soon.",
-    freelancerLaterLine: "Welcome in the guild now. They can't sign up for a team until an officer picks their teams.",
-    pickATeam: "Pick a team, or choose Decide later.",
-    anyTeamLine: "Can sign up for any team, including teams added later.",
-    someTeamsLine: (teams: string[] | string) => `Can sign up for ${listNames(teams)} only.`,
+    teamLabel: "Team",
+    pickATeam: "Pick a team.",
+    freelancerLine: "In the guild, on no team. They can sign up for any raid.",
     joinsLine: (team: string, place: string) => `Joins ${team} as a ${place}.`,
     joinsTrialLine: (team: string, review: string) => `Joins ${team} as a Trial, up for review on ${review}.`,
     empty: "No one is waiting",
@@ -216,9 +203,8 @@ export const text = {
     backToList: "Requests",
     decidedMark: "Decided",
     listWants: { EVERY_RAID: "Raider", WHEN_FREE: "Freelancer" } as const,
-    noTeamsLine: "This guild has no teams yet. They can sign up for any team you add.",
-    lastTeam: "At least one team stays selected.",
-    teamsChanged: "The guild's teams changed, so the picks were reset.",
+    noTeamsLine: "This guild has no team yet. Add one in Settings, or approve them as a Freelancer.",
+    teamsChanged: "The guild's teams changed, so the pick was reset.",
     reasonLabel: "Reason",
     reasonHint: "They'll see it.",
     reasonCount: (n: number, max: number) => `${n} of ${max}`,
@@ -226,15 +212,9 @@ export const text = {
     askAgain: { week: "In 7 days", now: "Straight away" } as const,
     deciding: "Saving…",
     ownRequest: "Another officer has to decide your request.",
-    /**
-     * "Maelis Hopeful approved as Trial on Main Raid, review Jan 25. We'll let them know.";
-     * a Freelancer "for any team.", "for Main Raid only." or ". Teams to be decided."; no team, ". Team to be decided."
-     * limit is a Freelancer's chosen teams (null for any, empty for Decide later); the bot's REQ_LIST_TEXT.approved says the same.
-     */
-    approved: (name: string, place: string, team: string | null, review: string | null, ghost: boolean, limit: string[] | null = null) =>
-      `${name} approved as ${place}${
-        place === "Freelancer" ? (limit && limit.length === 0 ? ". Teams to be decided." : ` for ${limit ? `${listNames(limit)} only` : "any team"}.`) : team ? ` on ${team}${review ? `, review ${review}` : ""}.` : ". Team to be decided."
-      }${ghost ? "" : " We'll let them know."}`,
+    /** "Maelis Hopeful approved as Trial on Main Raid, review Jan 25. We'll let them know."; the bot's REQ_LIST_TEXT.approved says the same. */
+    approved: (name: string, place: string, team: string | null, review: string | null, ghost: boolean) =>
+      `${name} approved as ${place}${team ? ` on ${team}${review ? `, review ${review}` : ""}.` : "."}${ghost ? "" : " We'll let them know."}`,
     declined: (name: string, now: boolean, ghost: boolean) =>
       `${name} declined.${now ? " They can ask again straight away." : ""}${ghost ? "" : " We'll let them know."}`,
     /** Every code in core's DECISION_REFUSALS; the bot's REQ_TEXT.refusal says the same. */
@@ -260,17 +240,17 @@ export const text = {
         case "team_removed":
           return "That team was removed. Pick another.";
         case "already_on_team":
-          return "They're already on that team. Pick another, or choose Decide later.";
+          return "They're already on that team. Pick another, or approve them as a Freelancer.";
         case "no_characters":
-          return "They have no characters to place. Approve with Decide later.";
+          return "They have no characters to place. Approve them as a Freelancer.";
         case "freelancer_no_team":
-          return "Freelancers aren't placed on a team. Pick their teams instead.";
+          return "A Freelancer has no team. Pick Raider or Trial to put them on one.";
+        case "team_needed":
+          return "A Raider or Trial needs a team. Pick one, or approve them as a Freelancer.";
         case "main_elsewhere":
-          return `${main ?? "Their main"} is already the main on ${team ?? "another team"}. Approve with Decide later, then place them with another character.`;
+          return `${main ?? "Their main"} is already the main on ${team ?? "another team"}. Approve them as a Freelancer, then add them to the team with another character.`;
         case "bad_reason":
           return "Reason: at most 200 characters, with no hidden characters.";
-        case "feature_off":
-          return "Freelancers aren't switched on. Approve as a Raider or Trial.";
         default:
           return "Something went wrong handling that.";
       }
@@ -280,11 +260,9 @@ export const text = {
     unreachable: "Couldn't reach Ready Check. Try again.",
   },
   /** The rank badges' words (UX's "Rank badges"). */
-  rank: { GUILD_LEADER: "Guild Leader", OFFICER: "Officer", RAIDER: "Raider", TRIAL: "Trial" },
-  // Feature 4, slice 1: Add, Take off, Make and Remove a Freelancer, and Undo, on the roster page.
+  rank: { GUILD_LEADER: "Guild Leader", OFFICER: "Officer", RAIDER: "Raider", TRIAL: "Trial", FREELANCER: "Freelancer" },
+  // Feature 4: Add, Take off, Change type and Remove from the guild.
   manage: {
-    manage: "Manage",
-    manageFor: (name: string) => `Manage ${name}`,
     add: "Add player",
     addHeading: (team: string) => `Add a player to ${team}`,
     personLabel: "Who",
@@ -298,18 +276,11 @@ export const text = {
     mainIs: (character: string) => `Main: ${character}`,
     alsoCharacters: (names: string[] | string) => `Also ${Array.isArray(names) ? names.join(", ") : names}`,
     mainElsewhere: (character: string, team: string) => `${character} is the main on ${team}, so it isn't listed.`,
-    keepFreelancing: "Keep freelancing for other teams",
-    keepFreelancingLine: "On: they stay in every team's Freelancers too.",
     addButton: (name: string) => `Add ${name}`,
     takeOff: "Take off",
     takeOffButton: (name: string) => `Take ${name} off`,
     reasonLabel: "Reason (optional)",
     theyllSeeIt: "They'll see it.",
-    removeFreelancer: "Remove as Freelancer",
-    removeFreelancerLine: (guild: string) => `Ends their Freelancer place for every team in ${guild}.`,
-    makeFreelancer: "Make a player a Freelancer",
-    makeFreelancerButton: (name: string) => `Make ${name} a Freelancer`,
-    noFreelancerCandidates: "Everyone approved is a Freelancer already.",
     saving: "Saving…",
     cancel: "Cancel",
     close: "Close",
@@ -321,8 +292,6 @@ export const text = {
     ago: (minutes: number) => (minutes < 1 ? "just now" : minutes < 60 ? `${minutes} minute${minutes === 1 ? "" : "s"} ago` : `${Math.floor(minutes / 60)} hour${Math.floor(minutes / 60) === 1 ? "" : "s"} ago`),
     added: (name: string, team: string, place: string) => `${name} added to ${team} as a ${place}`,
     takenOff: (name: string) => `${name} taken off`,
-    madeFreelancer: (name: string) => `${name} made a Freelancer`,
-    removedFreelancer: (name: string) => `${name} removed as Freelancer`,
     // Slice 2: Change between Raider and Trial.
     makeType: (name: string, place: string) => `Make ${name} a ${place}`,
     typeLine: (place: string) => (place === "Trial" ? "A new Trial's review date is 4 weeks from today." : "They keep their characters and this place."),
@@ -330,10 +299,7 @@ export const text = {
     // Slice 3: Remove from the guild.
     removeFromGuild: "Remove from guild",
     removeButton: (name: string) => `Remove ${name} from the guild`,
-    removalEnds: (teams: string[], freelancer: boolean) => {
-      const parts = [teams.length ? `their place${teams.length === 1 ? "" : "s"} on ${listAnd(teams)}` : null, freelancer ? "their Freelancer place" : null].filter(Boolean);
-      return parts.length ? `Ends ${listAnd(parts as string[])}.` : "They have no places to end.";
-    },
+    removalEnds: (teams: string[]) => `Ends ${teams.length ? `their place${teams.length === 1 ? "" : "s"} on ${listAnd(teams)} and ` : ""}any sign-ups for coming nights.`,
     removalPending: "Their join request ends too.",
     removalNoUndo: "This can't be undone. They can ask to join again.",
     removed: (name: string, guild: string) => `${name} removed from ${guild}`,
@@ -354,8 +320,6 @@ export const text = {
           return `Can't undo: ${character ?? "their main"} is now the main on ${team ?? "another team"}, and they have no other character to use.`;
         case "no_character":
           return "Can't undo: they have no character left to use.";
-        case "freelancer_again":
-          return "Can't undo: they're a Freelancer again already.";
         case "not_undoable":
           return "That change can't be undone.";
         case "already_on_team":
@@ -365,7 +329,7 @@ export const text = {
         case "place_ended":
           return "They're no longer on this team.";
         case "feature_off":
-          return "Freelancers aren't switched on yet.";
+          return "Alts aren't switched on yet.";
         case "remove_self":
           return "You can't remove yourself.";
         case "remove_owner":
@@ -394,53 +358,19 @@ export const text = {
     firstTeam: "Open the guild's first team",
     empty: (team: string) => `No one on ${team} yet.`,
     noCharacter: "No character yet",
-    /** "34 Raiders · 5 Trials · 8 guild Freelancers", leaving out a group of 0 (feature 3: Freelancers are the guild's). */
+    /** "34 Raiders · 5 Trials · 8 Freelancers", leaving out a group of 0. */
     summary: (raiders: number, trials: number, freelancers: number) =>
       [
         raiders ? `${raiders} ${raiders === 1 ? "Raider" : "Raiders"}` : null,
         trials ? `${trials} ${trials === 1 ? "Trial" : "Trials"}` : null,
-        freelancers ? `${freelancers} guild ${freelancers === 1 ? "Freelancer" : "Freelancers"}` : null,
+        freelancers ? `${freelancers} ${freelancers === 1 ? "Freelancer" : "Freelancers"}` : null,
       ]
         .filter(Boolean)
         .join(" · "),
     teamOption: (name: string, people: number) => `${name} (${people})`,
     group: { RAIDER: "Raiders", TRIAL: "Trials", FREE_LANCER: "Freelancers" } as const,
     trialWeek: (week: number) => `Trial, week ${week}`,
-    freelancer: "Freelancer",
-    /** Feature 3: the guild's Freelancers, last on every team, folded on the site. */
-    freelancersHeading: (n: number) => `Freelancers (${n})`,
-    freelancersLine: "Guild Freelancers who can sign up for this team.",
-    /** Pick now or Decide later: Freelancers who can't sign up for any team yet, on every roster, for officers. */
-    noTeamHeading: (n: number) => `Freelancers with no team yet (${n})`,
-    noTeamLine: "They're in the guild, but can't sign up for a team until you pick their teams.",
-    noTeamAddFirst: "Add a team first, then pick their teams here.",
-    pickTheirTeams: (name: string) => `Pick their teams: ${name}`,
-    pickTeamsButton: "Pick their teams",
-    pickTeamsLegend: "Teams",
-    save: "Save",
-    saving: "Saving…",
-    cancel: "Cancel",
     someone: "Someone",
-    /** "Maelis Hopeful can now sign up for Main Raid only." */
-    teamsPicked: (name: string, teams: string[] | null) => (teams ? `${name} can now sign up for ${listNames(teams)} only.` : `${name} can now sign up for any team.`),
-    pickTeamsRefusal: (code: string): string => {
-      switch (code) {
-        case "stale":
-          return "Someone changed their teams. Here they are now.";
-        case "ended":
-          return "They're no longer a Freelancer here.";
-        case "has_teams":
-          return "They can already sign up for a team. Here they are now.";
-        case "team_removed":
-          return "That team was removed. Pick again.";
-        default:
-          return "Something went wrong handling that.";
-      }
-    },
-    /** "Also Raider on Alt Raid (Healbot Stormborn)" */
-    alsoOn: (place: string, team: string, main: string | null) => `Also ${place} on ${team}${main ? ` (${main})` : ""}`,
-    /** A limited Freelancer's teams: "Freelancer · Main Raid only", "… · Main Raid and Alt Raid only", "… · A, B and C only". */
-    limitedTo: (teams: string[] | string) => `Freelancer · ${listNames(teams)} only`,
     reviewDue: "Review due",
     characterName: (first: string, last: string) => `${first} ${last}`,
     /** "Paladin · Holy · off Protection" */
@@ -461,6 +391,7 @@ export const text = {
       officers: (n: number) => (n === 1 ? "Officer" : "Officers"),
       raiders: (n: number) => (n === 1 ? "Raider" : "Raiders"),
       trials: (n: number) => (n === 1 ? "Trial" : "Trials"),
+      freelancers: (n: number) => (n === 1 ? "Freelancer" : "Freelancers"),
       tanks: (n: number) => (n === 1 ? "Tank" : "Tanks"),
       healers: (n: number) => (n === 1 ? "Healer" : "Healers"),
       damage: (_n: number) => "Damage",
@@ -838,15 +769,14 @@ export const text = {
     channelCleared: "Join requests won't be posted anywhere.",
     autoApprove: "Auto-approve",
     autoApproveOff: "Off: an officer decides each request.",
-    /** Where auto-approve puts people, following the switches: a Freelancer only while they're on; the guild's one team while several teams is off. */
-    autoApproveWhere: (f: { freelancers: boolean; multipleTeams: boolean }) =>
-      `as a Trial${f.multipleTeams ? "" : " on the guild's team"}${f.freelancers ? " or Freelancer" : ""}${f.multipleTeams ? ", with no team" : ""}.`,
-    autoApproveOn: (where: string) => `On: anyone in the server who asks gets in, ${where}`,
+    /** Where auto-approve puts someone asking to be a Raider: the guild's one team while several teams is off. Freelancers always wait for an officer. */
+    autoApproveWhere: (f: { multipleTeams: boolean }) => `${f.multipleTeams ? "with no team until you add them to one" : "as a Trial on the guild's team"}. Freelancers still wait for an officer.`,
+    autoApproveOn: (where: string) => `On: anyone in the server who asks to be a Raider gets in, ${where}`,
     turnOn: "Turn on auto-approve",
     turnOff: "Turn off auto-approve",
     confirmAutoApprove: (where: string) => [
       "Turn on auto-approve?",
-      `Anyone in the server who asks will get in, ${where}`,
+      `Anyone in the server who asks to be a Raider will get in, ${where}`,
     ],
     turnOnAnyway: "Turn it on",
     autoApproveSaved: (on: boolean) => (on ? "Auto-approve is on." : "Auto-approve is off."),
@@ -1211,6 +1141,8 @@ export const text = {
     /** A role's heading on a raid night: "7 in · 1 out", or "7 in" with nobody out. */
     countInOut: (n: number, out: number) => (out === 0 ? `${n} in` : `${n} in · ${out} out`),
     countOut: (n: number) => `${n} called out`,
+    /** Freelancers signed up and waiting: they could still be brought in. */
+    onBench: (n: number) => `+${n} on the bench`,
     countUp: (n: number, of: number) => `${n} signed up of ${of}`,
     soon: (when: string) => `${String(when).charAt(0).toUpperCase()}${String(when).slice(1)}.`,
     raidPlayers: (size: number) => `${size} players`,
@@ -1236,6 +1168,13 @@ export const text = {
     outShort: "Out",
     railFooterOff: "Press Signed up to add someone. They move to their role.",
     nobodyOut: "Nobody has called out.",
+    bench: {
+      title: "Bench",
+      section: (role: string, n: number) => `Bench: ${role}, ${n}`,
+      bringIn: "Bring in",
+      bringInName: (name: string) => `Bring in ${name}`,
+      empty: "Nobody on the bench.",
+    },
     everyoneUp: "Everyone has signed up.",
     roleBar: "Jump to a role",
     roleSection: (role: string, n: number) => `${role}, ${n} in`,
@@ -1257,12 +1196,13 @@ export const text = {
     you: "You",
     states: { in: "In", out: "Out", up: "Signed up", notUp: "Not signed up" },
     markedByYou: "Marked out by you",
-    mine: { in: "You're in", out: "You called out", up: "You're signed up", notUp: "You're not signed up", callOut: "Call out", imIn: "I'm in", signUp: "Sign up", cancelSignUp: "Cancel sign-up", stateLabel: "Your attendance", signUpLabel: "Your sign-up" },
+    mine: { in: "You're in", out: "You called out", up: "You're signed up", notUp: "You're not signed up", bench: "You're signed up, on the bench", callOut: "Call out", imIn: "I'm in", signUp: "Sign up", cancelSignUp: "Cancel sign-up", stateLabel: "Your attendance", signUpLabel: "Your sign-up" },
     /** The toast after a change, in the bot's words: "You're out for Wed, Dec 30." */
     toast: {
       out: (day: string) => `You're out for ${day}.`,
       in: (day: string) => `You're back in for ${day}.`,
       up: (day: string) => `You're signed up for ${day}.`,
+      bench: (day: string) => `You're signed up for ${day}, on the bench.`,
       notUp: (day: string) => `Your sign-up for ${day} is cancelled.`,
     },
     dialog: {
@@ -1286,13 +1226,14 @@ export const text = {
       title: "After the night",
       officersOnly: "Officers only. Raiders never see these marks.",
       intro: "Everyone who was in starts as Was there, so tap only the exceptions. Excused means they told an officer late, and counts like a call-out.",
+      introUp: "Everyone who signed up starts as Was there, so tap only the no-shows. They show on the player's page and never count for attendance.",
       states: { THERE: "Was there", NO_SHOW: "No-show", EXCUSED: "Excused" },
       markLabel: (name: string) => `${name} after the night`,
-      summary: (wereIn: number, there: number, noShows: number, excused: number) => [
+      summary: (wereIn: number, there: number, noShows: number, excused: number | null) => [
         `${wereIn} ${wereIn === 1 ? "was" : "were"} in`,
         `${there} was there`,
         `${noShows} no-show${noShows === 1 ? "" : "s"}`,
-        `${excused} excused`,
+        ...(excused === null ? [] : [`${excused} excused`]),
       ],
       saved: (name: string, mark: string) => `Saved: ${name} is ${mark}.`,
       undo: "Undo",
@@ -1303,6 +1244,8 @@ export const text = {
         switch (code) {
           case "not_started":
             return "That night hasn't started yet, so there's nothing to mark.";
+          case "not_signed_up":
+            return "They're not signed up for that night any more.";
           case "called_out":
             return "They called out of that night, so there's nothing to mark.";
           case "cancelled":
@@ -1370,8 +1313,6 @@ export const text = {
     trialsNamed: (names: string, more: number) => `${names}${more > 0 ? ` and ${more} more` : ""}`,
     callMeOut: "Call me out",
     rosterLink: "Roster",
-    freelancers: (n: number) => (n === 1 ? "1 Freelancer has no team" : `${n} Freelancers have no team`),
-    pickTeams: "Pick teams",
     fix: "Fix",
     warning: {
       no_officer_channel: "No officer channel",
@@ -1463,6 +1404,18 @@ export const text = {
     officersOnly: "Only officers and guild leaders can open a player's page.",
     placeOn: (team: string) => `Place on ${team}`,
     placeLegend: "Place",
+    freelancerEyebrow: "Freelancer",
+    freelancerPlace: "Place",
+    freelancerLine: "In the guild, on no team. They can sign up for any raid.",
+    addTo: (team: string) => `Add to ${team}`,
+    signUps: "Sign-ups",
+    signUpsTag: "Officers only · last 4 lockout weeks",
+    signedUp: "Signed up",
+    noShows: "No-shows",
+    noSignUps: "Nothing signed up for in the last 4 lockout weeks.",
+    signUpStates: { THERE: "Was there", NO_SHOW: "No-show", BENCH: "On the bench" } as Record<string, string>,
+    signUpShort: { THERE: "✓", NO_SHOW: "NS", BENCH: "B" } as Record<string, string>,
+    signUpLegend: "✓ was there · NS no-show · B stayed on the bench. Sign-ups never count for attendance.",
     reviewBy: (date: string) => `Up for review on ${date}. Change it to Raider when they pass.`,
     noReview: "No review date.",
     since: (date: string) => `On the team since ${date}.`,
@@ -1488,9 +1441,12 @@ export const text = {
     noteCleared: "Note cleared",
     noteBad: "That note is too long, or holds characters it can't.",
     leave: "Leave the roster",
-    leaveLine: (team: string) => `Take them off ${team}, or remove them from the guild. Each asks you to confirm and takes an optional reason.`,
+    leaveLine: (team: string) => `Taken off ${team}, they stay in the guild as a Freelancer. Or remove them from the guild. Each asks you to confirm and takes an optional reason.`,
     takeOff: (team: string) => `Take off ${team}`,
+    leaveGuild: "Leave the guild",
+    leaveGuildLine: "Asks you to confirm, and takes an optional reason.",
     ended: "They're no longer on this team.",
+    openFreelancer: "Open their player page",
     failed: "That didn't save. Check your connection and try again.",
   },
   // My character: the person's own characters and nights.
@@ -1529,7 +1485,8 @@ export const text = {
     nightsFor: (team: string) => `Your nights · ${team}`,
     noNights: "No nights coming up.",
     notPlaced: "You're not on a team yet, so there are no nights to show.",
-    states: { in: "In", out: "Called out", up: "Signed up", notUp: "Not signed up" },
+    states: { in: "In", out: "Called out", up: "Signed up", bench: "On the bench", notUp: "Not signed up" },
+    freelancer: "Freelancer, on no team",
     noRaids: "No raids planned",
     offNightOptIn: "Optional",
   },

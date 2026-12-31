@@ -78,10 +78,16 @@ export const ROUTE_ACTIONS: Readonly<Record<string, RouteAction>> = Object.freez
   // The player page (officers): one place, and the officer note on their main.
   "GET /api/places/:teamMemberId/player": "roster.manage",
   "PUT /api/places/:teamMemberId/note": "note.write",
+  // A Freelancer's, by their membership.
+  "GET /api/members/:memberId/player": "roster.manage",
+  "PUT /api/members/:memberId/note": "note.write",
   "GET /api/me": "character.manageOwn",
   "PATCH /api/characters/:characterId": "character.manageOwn",
   "PUT /api/raid-nights/:raidNightId/people/:teamMemberId": "attendance.manage",
   "PUT /api/raid-nights/:raidNightId/marks/:teamMemberId": "attendance.manage",
+  // A Freelancer: signed up or not, brought in from the bench or not, and After the night.
+  "PUT /api/raid-nights/:raidNightId/members/:memberId": "attendance.manage",
+  "PUT /api/raid-nights/:raidNightId/members/:memberId/mark": "attendance.manage",
   "POST /api/dated-raids/:raidId/close": "raid.manage",
   "POST /api/dated-raids/:raidId/reopen": "raid.manage",
   "PUT /api/dated-raids/:raidId/result": "raid.manage",
@@ -92,10 +98,7 @@ export const ROUTE_ACTIONS: Readonly<Record<string, RouteAction>> = Object.freez
   "GET /api/guilds/:guildId/requests": "join.decide",
   "POST /api/requests/:memberId/approve": "join.decide",
   "POST /api/requests/:memberId/decline": "join.decide",
-  // Pick now or Decide later: Freelancers with no team to sign up for, and Pick their teams.
-  "GET /api/guilds/:guildId/freelancers/no-team": "freelancer.manage",
-  "POST /api/freelancers/:guildFreelancerId/teams": "freelancer.manage",
-  // Feature 4, slice 1: Add, Take off, Make and Remove a Freelancer, and Undo.
+  // Feature 4, slice 1: Add, Take off, and Undo.
   "GET /api/teams/:teamId/candidates": "roster.manage",
   "POST /api/teams/:teamId/places": "roster.manage",
   "POST /api/places/:teamMemberId/end": "roster.manage",
@@ -108,11 +111,6 @@ export const ROUTE_ACTIONS: Readonly<Record<string, RouteAction>> = Object.freez
   // Slice 3: Remove from the guild, what it would end first.
   "GET /api/guilds/:guildId/members/:personId/removal": "member.remove",
   "POST /api/guilds/:guildId/members/:personId/remove": "member.remove",
-  "GET /api/guilds/:guildId/freelancers/candidates": "freelancer.manage",
-  "POST /api/guilds/:guildId/freelancers": "freelancer.manage",
-  "POST /api/freelancers/:guildFreelancerId/end": "freelancer.manage",
-  "POST /api/freelancers/:guildFreelancerId/restore": "freelancer.manage",
-  "GET /api/freelancers/:guildFreelancerId/undo": "freelancer.manage",
 });
 
 /**

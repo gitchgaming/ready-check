@@ -12,9 +12,8 @@ import { ROLE_STYLE, RoleBadge, RoleIcon, type SpecRole } from "../components/Ro
 import { RANK_STYLE, RankIcon, RankMark, rankOf, type Rank } from "../components/RankBadge.js";
 import { PageHeader } from "../components/PageHeader.js";
 import { getRequests } from "../requests/api.js";
-import { NoTeamFreelancers } from "./NoTeamFreelancers.js";
-import { AddButton, AddForm, MakeFreelancerPanel, ManageRow, UndoLine, type LastChange } from "./Manage.js";
-import { alsoOnLine, altLine, limitedLine, trialWeek } from "./wording.js";
+import { AddButton, AddForm, UndoLine, type LastChange } from "./Manage.js";
+import { altLine } from "./wording.js";
 
 // E6.1: a team's roster, for officers (roster.view) until E10. The guild and
 // team live in the address bar; live updates refetch through the guild's
@@ -123,14 +122,13 @@ function GuildRoster({ guildId, teamId, control }: { guildId: string; teamId: st
       <>
         {header}
         <p className="text-zinc-300">{T.noTeams}</p>
-        {siteFeatures().freelancers && <NoTeamFreelancers guildId={guildId} hasTeams={false} control={control} />}
         <WaitingList guildId={guildId} />
       </>
     );
   const first = data.teams[0]!;
   const picked = teamId ?? first.id;
   const known = data.teams.some((t) => t.id === picked);
-  // The team's own people; the guild's Freelancers belong to every team (feature 3).
+  // The team's own people; the guild's Freelancers show on every team.
   const people = (c: { raiders: number; trials: number; freelancers: number }) => c.raiders + c.trials;
   // With one team there's no switcher (the spec); several teams get one under the header.
   const showPicker = data.teams.length > 1 || !known;
@@ -145,7 +143,7 @@ function GuildRoster({ guildId, teamId, control }: { guildId: string; teamId: st
   return (
     <>
       {known ? (
-        <TeamRoster key={picked} guildId={guildId} guildName={data.guild.name} teamId={picked} control={control} picker={picker} />
+        <TeamRoster key={picked} guildId={guildId} teamId={picked} control={control} picker={picker} />
       ) : (
         <>
           {header}
@@ -153,7 +151,6 @@ function GuildRoster({ guildId, teamId, control }: { guildId: string; teamId: st
           <TeamGone guildId={guildId} firstTeamId={first.id} />
         </>
       )}
-      {siteFeatures().freelancers && <NoTeamFreelancers guildId={guildId} hasTeams control={control} />}
       {!known && <WaitingList guildId={guildId} />}
     </>
   );
@@ -170,19 +167,20 @@ function TeamGone({ guildId, firstTeamId }: { guildId: string; firstTeamId: stri
   );
 }
 
-type Tile = "everyone" | "leaders" | "officers" | "raiders" | "trials" | "tanks" | "healers" | "damage";
-const TILES: Tile[] = ["everyone", "leaders", "officers", "raiders", "trials", "tanks", "healers", "damage"];
+type Tile = "everyone" | "leaders" | "officers" | "raiders" | "trials" | "freelancers" | "tanks" | "healers" | "damage";
+const TILES: Tile[] = ["everyone", "leaders", "officers", "raiders", "trials", "freelancers", "tanks", "healers", "damage"];
 const TILE_ROLE: Partial<Record<Tile, SpecRole>> = { tanks: "TANK", healers: "HEALER", damage: "DAMAGE" };
-const TILE_RANK: Partial<Record<Tile, Rank>> = { leaders: "GUILD_LEADER", officers: "OFFICER", raiders: "RAIDER", trials: "TRIAL" };
+const TILE_RANK: Partial<Record<Tile, Rank>> = { leaders: "GUILD_LEADER", officers: "OFFICER", raiders: "RAIDER", trials: "TRIAL", freelancers: "FREELANCER" };
 const ROLES: SpecRole[] = ["TANK", "HEALER", "DAMAGE"];
 const roleOf = (p: RosterPlace): SpecRole => mainOf(p)?.mainRole ?? "DAMAGE";
 const TILE_TEST: Record<Tile, (p: RosterPlace) => boolean> = {
   everyone: () => true,
-  leaders: (p) => p.type === "RAIDER" && p.lead === "GUILD_LEADER",
-  officers: (p) => p.type === "RAIDER" && p.lead === "OFFICER",
+  leaders: (p) => p.type !== "TRIAL" && p.lead === "GUILD_LEADER",
+  officers: (p) => p.type !== "TRIAL" && p.lead === "OFFICER",
   // Guild leaders and officers count as Raiders too (rank badges' rule).
   raiders: (p) => p.type === "RAIDER",
   trials: (p) => p.type === "TRIAL",
+  freelancers: (p) => p.type === "FREE_LANCER",
   tanks: (p) => roleOf(p) === "TANK",
   healers: (p) => roleOf(p) === "HEALER",
   damage: (p) => roleOf(p) === "DAMAGE",
@@ -198,7 +196,7 @@ function ReviewChip({ place }: { place: RosterPlace }) {
   );
 }
 
-function TeamRoster({ guildId, guildName, teamId, control, picker }: { guildId: string; guildName: string; teamId: string; control: GateControl; picker: ReactNode }) {
+function TeamRoster({ guildId, teamId, control, picker }: { guildId: string; teamId: string; control: GateControl; picker: ReactNode }) {
   const [adding, setAdding] = useState(false);
   const addPanel = useId();
   const [last, setLast] = useState<LastChange | null>(null);
@@ -214,12 +212,10 @@ function TeamRoster({ guildId, guildName, teamId, control, picker }: { guildId: 
   if (!result) return <>{header}{picker}<Loading /></>;
   if (result.status === "notFound" || (result.status === "closed" && result.reason === "not_allowed")) return <>{header}{picker}<p className="text-zinc-300">{T.teamGone}</p></>;
   if (result.status !== "ok") return <>{header}{picker}{result.status === "unreachable" || result.status === "busy" ? <Unreachable /> : <Loading />}</>;
-  const { team, roster: places, canManage }: RosterData = result.data;
-  const firstNames = places.map((p) => mainOf(p)?.firstName).filter((n): n is string => n !== undefined);
+  // Freelancers are ordinary cards in their role, told apart only by their rank mark (owner, 2026-12-31).
+  const { team, roster: placed, canManage }: RosterData = result.data;
+  const firstNames = placed.map((p) => mainOf(p)?.firstName).filter((n): n is string => n !== undefined);
   const sharedFirstNames = new Set(firstNames.filter((n, i) => firstNames.indexOf(n) !== i));
-  // The team's own places; the guild's Freelancers aren't on it (feature 3) and sit in their fold.
-  const placed = places.filter((p) => !p.freelancer && p.type !== "FREE_LANCER");
-  const freelancers = places.filter((p) => p.freelancer || p.type === "FREE_LANCER");
   const needle = query.trim().toLocaleLowerCase();
   const matches = (p: RosterPlace) => !needle || nameOf(p).toLocaleLowerCase().includes(needle);
   const classOf = (p: RosterPlace): string | null => mainOf(p)?.class ?? null;
@@ -264,7 +260,7 @@ function TeamRoster({ guildId, guildName, teamId, control, picker }: { guildId: 
       {picker}
       <div id={addPanel}>{canManage && adding && <AddForm guildId={guildId} teamId={team.id} teamName={team.name} close={() => setAdding(false)} onChange={setLast} />}</div>
       {last && <UndoLine key={`${last.kind}-${last.at}`} guildId={guildId} change={last} onDone={() => undefined} />}
-      <div role="group" aria-label={T.tiles.label} className="grid grid-cols-4 gap-2 xl:grid-cols-8">
+      <div role="group" aria-label={T.tiles.label} className="grid grid-cols-3 gap-2 lg:grid-cols-5 xl:grid-cols-9">
         {TILES.map((t) => {
           const n = placed.filter(TILE_TEST[t]).length;
           const on = tile === t;
@@ -337,7 +333,7 @@ function TeamRoster({ guildId, guildName, teamId, control, picker }: { guildId: 
                 <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
                   <div className="flex flex-wrap items-baseline gap-x-1.5">
                     <h3 className="text-[15px] font-semibold" aria-live="polite">
-                      {T.panelTitle(tileLabel, team.name)} <span className="font-normal text-muted">{shown.length}</span>
+                      {tile === "freelancers" ? tileLabel : T.panelTitle(tileLabel, team.name)} <span className="font-normal text-muted">{shown.length}</span>
                     </h3>
                     {canManage && <span className="text-[13px] text-muted max-sm:hidden">{`· ${T.pickSomeone}`}</span>}
                   </div>
@@ -382,23 +378,6 @@ function TeamRoster({ guildId, guildName, teamId, control, picker }: { guildId: 
           )}
         </div>
       </div>
-      {siteFeatures().freelancers && freelancers.length > 0 && (
-        // Feature 3: the guild's Freelancers, last and folded, with their count in the heading.
-        <details className="flex flex-col gap-2">
-          <summary id={`group-${team.id}-free`} className="flex min-h-11 cursor-pointer items-center text-lg font-semibold">
-            {T.freelancersHeading(freelancers.length)}
-          </summary>
-          <p className="text-sm text-zinc-300">{T.freelancersLine}</p>
-          {canManage && <MakeFreelancerPanel guildId={guildId} onChange={setLast} />}
-          <ul className="gap-x-8 lg:columns-2" aria-labelledby={`group-${team.id}-free`}>
-            {freelancers.map((place) => (
-              <Place key={place.teamMemberId ?? `f-${place.personId}`} place={place} now={new Date()} sharedFirstNames={sharedFirstNames}>
-                {canManage && <ManageRow guildId={guildId} guildName={guildName} place={place} name={nameOf(place)} onChange={setLast} />}
-              </Place>
-            ))}
-          </ul>
-        </details>
-      )}
     </section>
   );
 }
@@ -457,7 +436,7 @@ function RosterRow({ place, canManage, sharedFirstNames }: { place: RosterPlace;
           <span className={`truncate font-semibold ${classText(main?.class)}`} title={name}>
             {name}
           </span>
-          <RankMark rank={rankOf(place.type as "RAIDER" | "TRIAL", place.lead)} />
+          <RankMark rank={rankOf(place.type, place.lead)} />
         </span>
         <span className="truncate text-[13px] text-muted">{specLine(place)}</span>
         {alts.length > 0 && (
@@ -475,8 +454,8 @@ function RosterRow({ place, canManage, sharedFirstNames }: { place: RosterPlace;
   const card = `flex min-h-14 items-center gap-3 rounded-[10px] border px-3 py-2 ${due ? "border-amber-600" : "border-line"}`;
   return (
     <li>
-      {canManage && place.teamMemberId ? (
-        <Link to={PAGES.player} search={{ id: place.teamMemberId }} className={`${card} hover:bg-zinc-900`}>
+      {canManage && (place.teamMemberId || place.memberId) ? (
+        <Link to={PAGES.player} search={place.teamMemberId ? { id: place.teamMemberId } : { member: place.memberId! }} className={`${card} hover:bg-zinc-900`}>
           {inner}
         </Link>
       ) : (
@@ -493,36 +472,6 @@ const nameOf = (place: RosterPlace) => {
   const main = mainOf(place);
   return main ? T.characterName(main.firstName, main.lastName) : (place.displayName ?? T.someone);
 };
-
-function Place({ place, now, sharedFirstNames, children }: { place: RosterPlace; now: Date; sharedFirstNames: Set<string>; children?: ReactNode }) {
-  const main = mainOf(place);
-  // While alts are switched off, a roster shows mains only (alts from before stay stored).
-  const alts = siteFeatures().alts ? place.characters.filter((c) => c !== main) : [];
-  return (
-    // break-inside-avoid: in two columns (filled left first, A to Z down each), a person never splits.
-    <li className="flex break-inside-avoid flex-col gap-1 border-t border-zinc-800 py-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="font-medium">{nameOf(place)}</span>
-        {place.type === "TRIAL" && <span className="rounded-full border border-sky-400 px-2 py-0.5 text-sm text-sky-200">{trialWeek(place.addedAt, now)}</span>}
-        {place.reviewDue && <span className="rounded-full border border-amber-400 px-2 py-0.5 text-sm text-amber-200">{T.reviewDue}</span>}
-      </div>
-      {main ? <p className="text-sm text-zinc-300">{T.specs(T.className[main.class], main.main, main.off)}</p> : <p className="text-sm text-muted">{T.noCharacter}</p>}
-      {main &&
-        alts.map((alt) => (
-          <p key={alt.id} className="text-sm text-muted">
-            {altLine(alt, main, { className: T.className[alt.class], fullMain: sharedFirstNames.has(main.firstName) })}
-          </p>
-        ))}
-      {place.limitedTo && place.limitedTo.length > 0 && <p className="text-sm text-zinc-300">{limitedLine(place.limitedTo)}</p>}
-      {(place.alsoOn ?? []).map((a) => (
-        <p key={`${a.teamName}-${a.type}`} className="text-sm text-muted">
-          {alsoOnLine(a)}
-        </p>
-      ))}
-      {children}
-    </li>
-  );
-}
 
 /** Beside the roster: how many are waiting to join, with Review requests (only where join.decide passes). */
 function WaitingCard({ guildId }: { guildId: string }) {

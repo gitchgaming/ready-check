@@ -7,7 +7,7 @@ import type { SpecRole, WowClass } from "./generated/prisma/client.js";
 
 // The site's My character page: the person's own characters with their
 // specs, and their next 4 nights on each team they're placed on (night.view),
-// with one button each. Only their own data; attendance history is the
+// or on every team of a guild where they're a Freelancer, with one button each. Only their own data; attendance history is the
 // officers' card. Only teams in the site's listed servers (ALLOWED_SERVER_IDS),
 // so a guild in a server the site doesn't serve never shows.
 
@@ -31,7 +31,7 @@ export interface MyTeamNights {
   teamName: string;
   guildName: string;
   timezone: string;
-  type: "RAIDER" | "TRIAL";
+  type: "RAIDER" | "TRIAL" | "FREE_LANCER";
   /** Their mapped role in the team's guild (Guild Leader over Officer), shown as their rank in place of Raider. */
   lead: "GUILD_LEADER" | "OFFICER" | null;
   nights: PageNight[];
@@ -80,6 +80,26 @@ export async function mePage(
       nights: await comingNightsFor(person.id, place.teamId, place.team.guildId, MY_NIGHTS, now),
       ...(card ? { attendance: card } : {}),
     });
+  }
+  // A Freelancer's: every team of each guild they're in with no place, to sign up for.
+  const free = await prisma.guildMember.findMany({
+    where: { personId: person.id, status: "APPROVED", person: { forgottenAt: null }, guild: { serverId: { in: [...options.allowedServerIds] }, teams: { none: { members: { some: { personId: person.id, endedAt: null } } } } } },
+    orderBy: [{ requestedAt: "asc" }, { id: "asc" }],
+    select: { guild: { select: { id: true, name: true, timezone: true, teams: { where: { removedAt: null }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { id: true, name: true } } } } },
+  });
+  for (const { guild } of free) {
+    for (const team of guild.teams) {
+      if (!(await checkAccess(directory, actor, "night.view", { teamId: team.id }))) continue;
+      teams.push({
+        teamId: team.id,
+        teamName: team.name,
+        guildName: guild.name,
+        timezone: guild.timezone,
+        type: "FREE_LANCER",
+        lead: (await mappedLevels(directory, guild.id))(person.discordId),
+        nights: await comingNightsFor(person.id, team.id, guild.id, MY_NIGHTS, now),
+      });
+    }
   }
   return {
     characters: characters.map((c) => {

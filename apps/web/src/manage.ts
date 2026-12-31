@@ -3,12 +3,11 @@ import { z } from "zod";
 import { prisma } from "@ready-check/core/db.js";
 import { AccessDenied, type Target } from "@ready-check/core/accessControl.js";
 import { addToTeam, changeType, endPlace, removalPreview, removeFromGuild, type RemovalPreview } from "@ready-check/core/teams.js";
-import { addFreelancer, endFreelancer, freelancerCandidates, restoreFreelancer } from "@ready-check/core/freelancers.js";
 import { addCandidates, placeRefusal, restorePlace, undoAdd, undoChangeType, undoCheck, type AddCandidate, type PlaceRefusal } from "@ready-check/core/places.js";
 import { actorFor, guardedRoute, signedIn, siteContext, siteReason } from "./access.js";
 
-// Feature 4, slice 1: Add, Take off, Make a Freelancer, Remove as
-// Freelancer, and their Undos, behind roster.manage and freelancer.manage.
+// Feature 4: Add, Take off, Change type, Remove from the guild and their
+// Undos, behind roster.manage and member.remove.
 // Every rule is core's; the guild comes from the records. Refusals are
 // core's PLACE_REFUSALS codes, worded in text.ts (text.manage.refusal).
 
@@ -23,9 +22,6 @@ type MemberName = { displayName: string; username: string } | null;
 
 export type CandidatesResponse = {
   people: (Omit<AddCandidate, "discordId" | "displayName"> & { member: MemberName })[];
-};
-export type FreelancerCandidatesResponse = {
-  people: { personId: string; member: MemberName; characters: { id: string; firstName: string; lastName: string; class: string }[] }[];
 };
 /** A change's answer: what an Undo button needs (the row's id and version) and when it happened. */
 export type ChangeResponse = { id: string; version: number; at: string };
@@ -93,8 +89,8 @@ export function manageRoutes(app: Hono): void {
     async (c) => {
       const body = await readBody(c);
       if (!body) return c.json({ error: "bad_request" }, 400);
-      const { personId, type, mainId, alsoFreelances } = body;
-      if (typeof personId !== "string" || (mainId !== undefined && typeof mainId !== "string") || (alsoFreelances !== undefined && typeof alsoFreelances !== "boolean")) {
+      const { personId, type, mainId } = body;
+      if (typeof personId !== "string" || (mainId !== undefined && typeof mainId !== "string")) {
         return c.json({ error: "bad_request" }, 400);
       }
       const { directory } = siteContext(c);
@@ -104,7 +100,6 @@ export function manageRoutes(app: Hono): void {
           personId,
           type,
           ...(mainId !== undefined ? { mainId } : {}),
-          ...(alsoFreelances !== undefined ? { alsoFreelances } : {}),
         });
         const answer: ChangeResponse = { id: place.id, version: place.version, at: place.addedAt.toISOString() };
         return c.json(answer);
@@ -235,99 +230,5 @@ export function manageRoutes(app: Hono): void {
       });
     },
     { target: memberTarget },
-  );
-
-  // Guild Freelancers: Make a Freelancer, Remove as Freelancer and its Undo.
-  guardedRoute(
-    app,
-    "GET",
-    "/api/guilds/:guildId/freelancers/candidates",
-    async (c) => {
-      const { directory } = siteContext(c);
-      const guildId = idParam(c, "guildId");
-      return refusing(c, async () => {
-        const people = await freelancerCandidates(directory, actorFor(signedIn(c)), guildId);
-        const serverId = await serverOfGuild(guildId);
-        const body: FreelancerCandidatesResponse = {
-          people: people.map(({ discordId, displayName: _d, ...p }) => ({ ...p, member: directory.memberName(serverId, discordId) ?? null })),
-        };
-        return c.json(body);
-      });
-    },
-    { target: (c) => ({ guildId: idParam(c, "guildId") }) },
-  );
-
-  guardedRoute(
-    app,
-    "POST",
-    "/api/guilds/:guildId/freelancers",
-    async (c) => {
-      const body = await readBody(c);
-      if (!body || typeof body.personId !== "string") return c.json({ error: "bad_request" }, 400);
-      const { directory } = siteContext(c);
-      const personId = body.personId;
-      return refusing(c, async () => {
-        const row = await addFreelancer(directory, actorFor(signedIn(c)), { guildId: idParam(c, "guildId"), personId });
-        const answer: ChangeResponse = { id: row.id, version: row.version, at: row.addedAt.toISOString() };
-        return c.json(answer);
-      });
-    },
-    { target: (c) => ({ guildId: idParam(c, "guildId") }) },
-  );
-
-  const freelancerTarget = (c: Context): Target => ({ guildFreelancerId: idParam(c, "guildFreelancerId") });
-
-  guardedRoute(
-    app,
-    "POST",
-    "/api/freelancers/:guildFreelancerId/end",
-    async (c) => {
-      const body = await readBody(c);
-      if (!body || (body.reason !== undefined && typeof body.reason !== "string")) return c.json({ error: "bad_request" }, 400);
-      const { directory } = siteContext(c);
-      const id = idParam(c, "guildFreelancerId");
-      return refusing(c, async () => {
-        const version = versionOf(body.version);
-        await endFreelancer(directory, actorFor(signedIn(c)), id, { reason: body.reason, ...(version !== null ? { version } : {}) });
-        const row = await prisma.guildFreelancer.findUniqueOrThrow({ where: { id } });
-        const answer: ChangeResponse = { id, version: row.version, at: (row.endedAt ?? new Date()).toISOString() };
-        return c.json(answer);
-      });
-    },
-    { target: freelancerTarget },
-  );
-
-  guardedRoute(
-    app,
-    "POST",
-    "/api/freelancers/:guildFreelancerId/restore",
-    async (c) => {
-      const body = await readBody(c);
-      const version = versionOf(body?.version);
-      if (version === null) return c.json({ error: "bad_request" }, 400);
-      const { directory } = siteContext(c);
-      return refusing(c, async () => {
-        await restoreFreelancer(directory, actorFor(signedIn(c)), idParam(c, "guildFreelancerId"), version);
-        return c.json({ ok: true });
-      });
-    },
-    { target: freelancerTarget },
-  );
-
-  guardedRoute(
-    app,
-    "GET",
-    "/api/freelancers/:guildFreelancerId/undo",
-    async (c) => {
-      const version = versionOf(Number(c.req.query("version")));
-      if (version === null) return c.json({ error: "bad_request" }, 400);
-      const { directory } = siteContext(c);
-      return refusing(c, async () => {
-        const result = await undoCheck(directory, actorFor(signedIn(c)), { kind: "freelancer", guildFreelancerId: idParam(c, "guildFreelancerId"), version });
-        const answer: UndoCheckResponse = result === true ? { ok: true } : { ok: false, refusal: result };
-        return c.json(answer);
-      });
-    },
-    { target: freelancerTarget },
   );
 }

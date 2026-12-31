@@ -38,10 +38,11 @@ export type PageNight = {
   started: boolean;
   ended: boolean;
   raids: PageRaid[];
-  counts: { in: number; out: number; signedUp: number };
+  counts: { in: number; out: number; bench: number; signedUp: number };
   /** Officers only, once a Mandatory night has started. */
   noShows?: number;
-  mine: { out: boolean; signedUp: boolean } | null;
+  /** `freelancer`: they sign up for either kind; `broughtIn`: an officer took them off a Mandatory night's bench. */
+  mine: { out: boolean; signedUp: boolean; freelancer: boolean; broughtIn: boolean } | null;
 };
 
 export type ScheduleData = {
@@ -61,10 +62,14 @@ export type ScheduleWeek = { weekStart: string; nights: PageNight[]; raids: Lock
 export const lockoutGone = (weekStart: string) => new Date(weekStart).getTime() + 7 * 86_400_000 <= Date.now();
 
 export type NightPerson = {
-  teamMemberId: string;
+  /** Their place; null for a Freelancer, whom `memberId` (their membership) names instead. */
+  teamMemberId: string | null;
+  memberId: string | null;
   name: string | null;
   wowClass: string | null;
-  type: "RAIDER" | "TRIAL";
+  type: "RAIDER" | "TRIAL" | "FREE_LANCER";
+  /** A Freelancer brought in to a Mandatory night; false on its bench. */
+  broughtIn: boolean;
   lead: "GUILD_LEADER" | "OFFICER" | null;
   role: SpecRole;
   spec: string | null;
@@ -93,14 +98,17 @@ export type NightData = {
   nights: MoveNight[];
   people: NightPerson[];
   can: { manage: boolean; attendance: boolean; removeOffNight: boolean };
-  /** Officers only, once a raid night has started: After the night's marks by place. */
+  /** Officers only, once a night has started: After the night's marks, by `rowKey`. */
   marks?: Record<string, "NO_SHOW" | "EXCUSED">;
   instances: { code: string; name: string; size: number }[];
 };
 
 export type Mark = "THERE" | "NO_SHOW" | "EXCUSED";
 export type Refresh = () => Promise<void>;
-export const markCall = (nightId: string, teamMemberId: string, mark: Mark): Promise<Sent> => sendApi("PUT", `/api/raid-nights/${nightId}/marks/${teamMemberId}`, { mark });
+/** What a row is known by: a place, or a Freelancer's membership. */
+export const rowKey = (p: Pick<NightPerson, "teamMemberId" | "memberId">): string => p.teamMemberId ?? p.memberId ?? "";
+export const markCall = (nightId: string, p: NightPerson, mark: Mark): Promise<Sent> =>
+  sendApi("PUT", p.teamMemberId ? `/api/raid-nights/${nightId}/marks/${p.teamMemberId}` : `/api/raid-nights/${nightId}/members/${p.memberId}/mark`, { mark });
 
 export type Missing = ApiResult<never> | { status: "notFound" };
 export const getSchedule = (teamId: string) => fetchApiOrMissing<ScheduleData>(`/api/teams/${teamId}/schedule`);
@@ -129,8 +137,11 @@ export const resultCall = (raidId: string, raidNightId: string, bossesDown: numb
 export const moveRaidCall = (raidId: string, to: { toNightId: string } | { newNight: NightWhen }): Promise<Sent> => sendApi("POST", `/api/dated-raids/${raidId}/move`, to);
 export const removeRaidCall = (raidId: string): Promise<Sent> => sendApi("DELETE", `/api/dated-raids/${raidId}`);
 export const mineCall = (nightId: string, state: { out: boolean } | { signedUp: boolean }): Promise<Sent> => sendApi("PUT", `/api/raid-nights/${nightId}/me`, state);
-export const personCall = (nightId: string, teamMemberId: string, state: { out: boolean } | { signedUp: boolean }): Promise<Sent> =>
-  sendApi("PUT", `/api/raid-nights/${nightId}/people/${teamMemberId}`, state);
+/** An officer's change for someone. A Freelancer on a Mandatory night is brought in, or sent back to the bench, instead of called out. */
+export const personCall = (nightId: string, p: NightPerson, state: { out: boolean } | { signedUp: boolean }): Promise<Sent> =>
+  p.teamMemberId
+    ? sendApi("PUT", `/api/raid-nights/${nightId}/people/${p.teamMemberId}`, state)
+    : sendApi("PUT", `/api/raid-nights/${nightId}/members/${p.memberId}`, "out" in state ? { in: !state.out } : state);
 export const updateWeeklyCall = (teamNightId: string, change: { hour?: number; minute?: number; lengthMinutes?: number }): Promise<Sent> =>
   sendApi("PATCH", `/api/nights/${teamNightId}`, change);
 

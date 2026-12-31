@@ -23,7 +23,7 @@ export default defineConfig({
     setupFiles: ["test/databasePerFile.ts"],
     // The three switches are on in tests, as everything was built with them;
     // each switch's own tests turn it off (setFeatures in core's features.ts).
-    env: { FEATURE_FREELANCERS: "1", FEATURE_MULTIPLE_GUILDS: "1", FEATURE_MULTIPLE_TEAMS: "1", FEATURE_ALTS: "1" },
+    env: { FEATURE_MULTIPLE_GUILDS: "1", FEATURE_MULTIPLE_TEAMS: "1", FEATURE_ALTS: "1" },
     coverage: {
       provider: "v8",
       include: ["packages/core/src/**/*.ts", "apps/bot/src/**/*.ts", "apps/web/src/**/*.ts"],

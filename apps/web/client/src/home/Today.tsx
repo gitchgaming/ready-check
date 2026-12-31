@@ -7,7 +7,7 @@ import { RankMark } from "../components/RankBadge.js";
 import { UpdatedJustNow } from "../LiveUpdates.js";
 import { useSetupBanner } from "../SetupBanner.js";
 import { PAGES } from "../pages.js";
-import { siteFeatures, type HomeToday, type HomeWarning, type Person } from "../session.js";
+import { type HomeToday, type HomeWarning, type Person } from "../session.js";
 import { text } from "../text.js";
 import { dayOf, fromNow, type PageNight } from "../schedule/api.js";
 import { MyNightRow, toggleMine } from "../schedule/MyNights.js";
@@ -65,8 +65,8 @@ export function Today({ person, today }: { person: Person; today: HomeToday }) {
         <div className="min-w-0 lg:col-span-7">
           <section className={listCard} aria-label={T.yourNights}>
             <h3 className={listHead}>{T.yourNights}</h3>
-            {!today.onTeam && <p className="px-4 py-3 text-sm text-muted">{T.notOnTeam}</p>}
-            {today.onTeam && !today.mine.length && <p className="px-4 py-3 text-sm text-muted">{T.noYourNights}</p>}
+            {!today.onTeam && !today.freelancer && <p className="px-4 py-3 text-sm text-muted">{T.notOnTeam}</p>}
+            {(today.onTeam || today.freelancer) && !today.mine.length && <p className="px-4 py-3 text-sm text-muted">{T.noYourNights}</p>}
             {today.mine.length !== 0 && (
               <ul className="px-4">
                 {today.mine.map((n) => (
@@ -105,7 +105,8 @@ function NextNight({ today, onToggle, saved }: { today: HomeToday; onToggle: (ni
   const off = night.kind === "OFF_NIGHT";
   const mine = night.mine;
   const canChange = mine !== null && !night.cancelled && !night.started && night.raids.some((r) => !r.cancelled);
-  const action = off ? (mine?.signedUp ? N.mine.cancelSignUp : N.mine.signUp) : mine?.out ? N.mine.imIn : T.callMeOut;
+  const signsUp = off || mine?.freelancer;
+  const action = signsUp ? (mine?.signedUp ? N.mine.cancelSignUp : N.mine.signUp) : mine?.out ? N.mine.imIn : T.callMeOut;
   const stats = off ? [[T.statUp, night.counts.signedUp]] : [[T.statIn, night.counts.in], [T.statOut, night.counts.out]];
   return (
     <section className={card} aria-labelledby={`${id}-h`}>
@@ -163,11 +164,10 @@ function NextNight({ today, onToggle, saved }: { today: HomeToday; onToggle: (ni
 
 function NeedsYou({ guildId, needs }: { guildId: string; needs: NonNullable<HomeToday["needs"]> }) {
   const id = useId();
-  const freelancers = siteFeatures().freelancers ? needs.freelancersWithNoTeam : 0;
   // While the setup banner is up, it says what No officer channel would (UX).
   const banner = useSetupBanner(guildId);
   const warnings = banner ? needs.warnings.filter((w) => w !== "no_officer_channel") : needs.warnings;
-  const nothing = needs.waiting === 0 && needs.trialsDue === 0 && freelancers === 0 && warnings.length === 0;
+  const nothing = needs.waiting === 0 && needs.trialsDue === 0 && warnings.length === 0;
   return (
     <section className={listCard} aria-labelledby={`${id}-h`}>
       <h3 id={`${id}-h`} className={listHead}>
@@ -193,13 +193,6 @@ function NeedsYou({ guildId, needs }: { guildId: string; needs: NonNullable<Home
             >
               <Link to={PAGES.roster} search={{ guild: guildId }} className={needButton}>
                 {T.rosterLink}
-              </Link>
-            </Need>
-          )}
-          {freelancers > 0 && (
-            <Need title={T.freelancers(freelancers)}>
-              <Link to={PAGES.roster} search={{ guild: guildId }} className={needButton}>
-                {T.pickTeams}
               </Link>
             </Need>
           )}

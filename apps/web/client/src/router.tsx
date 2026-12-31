@@ -36,7 +36,7 @@ export type RosterSearch = { guild?: string; team?: string };
 export type RequestsSearch = { guild?: string; pick?: string };
 export type ScheduleSearch = { guild?: string; team?: string; tab?: "weekly" | "past"; view?: "calendar" };
 export type NightSearch = { id?: string };
-export type PlayerSearch = { id?: string };
+export type PlayerSearch = { id?: string; member?: string };
 const isId = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v);
 
 const routeTree = root.addChildren([
@@ -102,8 +102,8 @@ const routeTree = root.addChildren([
     getParentRoute: () => root,
     path: PAGES.player,
     component: PlayerPage,
-    // A place on a team (its TeamMember id); anything else is dropped.
-    validateSearch: (search: Record<string, unknown>): PlayerSearch => (isId(search.id) ? { id: search.id } : {}),
+    // A place on a team (its TeamMember id), or a Freelancer's membership; anything else is dropped.
+    validateSearch: (search: Record<string, unknown>): PlayerSearch => (isId(search.id) ? { id: search.id } : isId(search.member) ? { member: search.member } : {}),
   }),
   createRoute({ getParentRoute: () => root, path: PAGES.me, component: MePage }),
   createRoute({

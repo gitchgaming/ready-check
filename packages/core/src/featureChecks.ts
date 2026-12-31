@@ -9,12 +9,8 @@ import { FEATURE_VARIABLES, features, featureOn } from "./features.js";
  */
 export async function featureLines(): Promise<{ info: string; warnings: string[] }> {
   const f = features();
-  const info = `Switches: Freelancers ${f.freelancers ? "on" : "off"}, several guilds ${f.multipleGuilds ? "on" : "off"}, several teams ${f.multipleTeams ? "on" : "off"}, alts ${f.alts ? "on" : "off"}.`;
+  const info = `Switches: several guilds ${f.multipleGuilds ? "on" : "off"}, several teams ${f.multipleTeams ? "on" : "off"}, alts ${f.alts ? "on" : "off"}.`;
   const warnings: string[] = [];
-  if (!f.freelancers) {
-    const n = await prisma.guildFreelancer.count({ where: { endedAt: null } });
-    if (n) warnings.push(`${FEATURE_VARIABLES.freelancers} is off, but ${n} active Freelancer place(s) exist. They're left as they are and hidden; no new ones can be made.`);
-  }
   if (!f.multipleGuilds) {
     const servers = await prisma.guild.groupBy({ by: ["serverId"], _count: { _all: true } });
     const n = servers.filter((s) => s._count._all > 1).length;

@@ -2,6 +2,7 @@ import { featureOn } from "./features.js";
 import { prisma } from "./db.js";
 import { ghostsAllowed, isGhostId } from "./ghostSwitch.js";
 import { viewingAs } from "./viewAsScope.js";
+import { freelancerWhere } from "./nightRoster.js";
 
 // Who may do what in the Forever model (C2): one set of rules for the bot,
 // the site and the agent. Anything not explicitly allowed here is refused.
@@ -108,8 +109,6 @@ export const ACTION_RULES = {
   "join.decide": { atLeast: "OFFICER" },
   "roster.manage": { atLeast: "OFFICER" },
   "member.remove": { atLeast: "OFFICER" },
-  // Feature 3: adding, ending and restoring a guild Freelancer place.
-  "freelancer.manage": { atLeast: "OFFICER" },
   "team.manage": { atLeast: "OFFICER" },
   // Removing a team ends every place on it at once (E2): removing, its preview and restoring.
   "team.remove": { atLeast: "OFFICER" },
@@ -167,11 +166,10 @@ export interface Target {
   memberId?: string;
   teamMemberId?: string;
   rosterCharacterId?: string;
-  /** A GuildFreelancer row (feature 3). */
-  guildFreelancerId?: string;
   /**
    * A character counts for a guild only while it's on one of the guild's
-   * rosters or its owner's request to join the guild is pending.
+   * rosters, its owner's request to join the guild is pending, or its owner
+   * is a Freelancer there (approved, on no team).
    */
   characterId?: string;
   personId?: string;
@@ -192,8 +190,6 @@ export const AGENT_REFUSED: readonly Action[] = [
   // Social decisions with a person on the other end, and hard to undo (E2).
   "member.remove",
   "team.remove",
-  // Who freelances for the whole guild (feature 3).
-  "freelancer.manage",
   // Who's on a team, and Undo of it, stays with a person (feature 4).
   "roster.manage",
   // Calling out of a night, or coming back in, is a person's own choice (piece 6),
@@ -568,10 +564,6 @@ async function resolveGuild(target: Target): Promise<string | undefined | { refu
     found.push({ guildId: row?.team.guildId, refusal: "team-member-not-in-guild" });
     if (row && target.teamId !== undefined && row.teamId !== target.teamId) return { refusal: "team-member-not-in-team" };
   }
-  if (target.guildFreelancerId !== undefined) {
-    const row = await prisma.guildFreelancer.findUnique({ where: { id: target.guildFreelancerId } });
-    found.push({ guildId: row?.guildId, refusal: "guild-freelancer-not-in-guild" });
-  }
   if (target.rosterCharacterId !== undefined) {
     const row = await prisma.rosterCharacter.findUnique({
       where: { id: target.rosterCharacterId },
@@ -596,10 +588,10 @@ async function resolveGuild(target: Target): Promise<string | undefined | { refu
     const onRoster = await prisma.rosterCharacter.findFirst({
       where: { characterId: character.id, endedAt: null, teamMember: { team: { guildId } } },
     });
-    const pending = await prisma.guildMember.findFirst({
-      where: { guildId, personId: character.personId, status: "PENDING" },
+    const unplaced = await prisma.guildMember.findFirst({
+      where: { guildId, personId: character.personId, OR: [{ status: "PENDING" }, freelancerWhere(guildId)] },
     });
-    if (!onRoster && !pending) return { refusal: "character-not-in-guild" };
+    if (!onRoster && !unplaced) return { refusal: "character-not-in-guild" };
   }
   return guildId;
 }

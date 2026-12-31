@@ -16,7 +16,7 @@ import {
 } from "@ready-check/core/raidNights.js";
 import { moveRaid, moveRaidToNewNight } from "@ready-check/core/raidMoves.js";
 import { closeRaid, reopenRaid, setRaidResult } from "@ready-check/core/raidResults.js";
-import { AttendanceRefused, setAttendance, setAttendanceFor, setSignUp, setSignUpFor } from "@ready-check/core/callOuts.js";
+import { AttendanceRefused, setAttendance, setAttendanceFor, setBroughtIn, setSignUp, setSignUpFor } from "@ready-check/core/callOuts.js";
 import { NightNotFound } from "@ready-check/core/nightRoster.js";
 import { MarkRefused, setNightMark } from "@ready-check/core/nightMarks.js";
 import { nightPage, pastLockouts, schedulePage } from "@ready-check/core/schedulePage.js";
@@ -53,6 +53,10 @@ const targets = {
   person: async (c: Context): Promise<Target> => {
     const row = await prisma.raidNight.findUnique({ where: { id: idParam(c, "raidNightId") }, select: { teamId: true, guildId: true } });
     return { guildId: row?.guildId ?? NIL_UUID, teamId: row?.teamId ?? NIL_UUID, teamMemberId: idParam(c, "teamMemberId") };
+  },
+  member: async (c: Context): Promise<Target> => {
+    const row = await prisma.raidNight.findUnique({ where: { id: idParam(c, "raidNightId") }, select: { teamId: true, guildId: true } });
+    return { guildId: row?.guildId ?? NIL_UUID, teamId: row?.teamId ?? NIL_UUID, memberId: idParam(c, "memberId") };
   },
   raid: async (c: Context): Promise<Target> => {
     const row = await prisma.raid.findUnique({ where: { id: idParam(c, "raidId") }, select: { teamId: true, guildId: true } });
@@ -170,6 +174,23 @@ export function scheduleRoutes(app: Hono): void {
     else return c.json({ error: "bad_request" }, 400);
     return ok(c);
   }), { target: targets.person });
+
+  // A Freelancer, by their membership: signed up or not, and brought in from the bench or sent back to it.
+  guardedRoute(app, "PUT", "/api/raid-nights/:raidNightId/members/:memberId", withBody(async (c, b) => {
+    const { directory, actor } = ctx(c);
+    const raidNightId = idParam(c, "raidNightId");
+    const memberId = idParam(c, "memberId");
+    if (typeof b.in === "boolean") await setBroughtIn(directory, actor, { raidNightId, memberId, in: b.in });
+    else if (typeof b.signedUp === "boolean") await setSignUpFor(directory, actor, { raidNightId, memberId, on: b.signedUp });
+    else return c.json({ error: "bad_request" }, 400);
+    return ok(c);
+  }), { target: targets.member });
+
+  guardedRoute(app, "PUT", "/api/raid-nights/:raidNightId/members/:memberId/mark", withBody(async (c, b) => {
+    const { directory, actor } = ctx(c);
+    const r = await setNightMark(directory, actor, { raidNightId: idParam(c, "raidNightId"), memberId: idParam(c, "memberId"), mark: b.mark });
+    return c.json({ ok: true, mark: r.mark, before: r.before });
+  }), { target: targets.member });
 
   // After the night (officers): one mark per tap; the answer names the mark before, for Undo.
   guardedRoute(app, "PUT", "/api/raid-nights/:raidNightId/marks/:teamMemberId", withBody(async (c, b) => {

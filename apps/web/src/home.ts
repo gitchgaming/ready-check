@@ -1,7 +1,7 @@
-import { featureOn } from "@ready-check/core/features.js";
 import type { Hono } from "hono";
 import { checkAccess, mappedLevels } from "@ready-check/core/accessControl.js";
 import { prisma } from "@ready-check/core/db.js";
+import { freelancerCheck } from "@ready-check/core/nightRoster.js";
 import { comingNightsFor, type PageNight } from "@ready-check/core/schedulePage.js";
 import { actorFor, guardedRoute, signedIn, siteContext, type SignedIn } from "./access.js";
 import type { SiteDirectory } from "./directory.js";
@@ -22,11 +22,13 @@ export type HomeToday = {
   team: { id: string; name: string } | null;
   timezone: string;
   onTeam: boolean;
+  /** In the guild with no team: their nights are ones to sign up for. */
+  freelancer: boolean;
   /** Their own rank badge beside the greeting: a mapped role's, else their place's type (owner, 2026-12-30: ranks wherever a name shows). */
-  rank: "GUILD_LEADER" | "OFFICER" | "RAIDER" | "TRIAL" | null;
+  rank: "GUILD_LEADER" | "OFFICER" | "RAIDER" | "TRIAL" | "FREELANCER" | null;
   next: PageNight | null;
   mine: PageNight[];
-  needs: { waiting: number; oldestWaitingSince: Date | null; trialsDue: number; trialsDueNames: string[]; freelancersWithNoTeam: number; warnings: HomeWarning[] } | null;
+  needs: { waiting: number; oldestWaitingSince: Date | null; trialsDue: number; trialsDueNames: string[]; warnings: HomeWarning[] } | null;
 };
 
 export type HomeRole = { id: string; name: string | null };
@@ -40,9 +42,7 @@ export type HomeGuild = {
   canViewRoster: boolean;
   /** E6.3: whether they can decide this guild's join requests (join.decide). */
   canDecide: boolean;
-  /** The team limit: limited Freelancers left with no live chosen team, who show on no roster (a count, never names); 0 without roster.view. */
-  freelancersWithNoTeam: number;
-  /** Whether the guild has a live team, so the warning says to pick their teams or to add a team first. */
+  /** Whether the guild has a live team: setup isn't finished without one. */
   hasTeams: boolean;
 };
 
@@ -91,17 +91,8 @@ export function homeRoutes(app: Hono): void {
           // The roster routes' own check (E6.1).
           canViewRoster,
           canDecide: await checkAccess(directory, actor, "join.decide", { guildId: guild.id }),
-          freelancersWithNoTeam: 0,
-          hasTeams: true,
+          hasTeams: (await prisma.team.count({ where: { guildId: guild.id, removedAt: null } })) > 0,
         });
-        const shown = guilds.at(-1)!;
-        // Freelancers with no team to sign up for (decided later, or every chosen team removed), for those who can pick their teams.
-        if (shown.canViewRoster && (await checkAccess(directory, actor, "freelancer.manage", { guildId: guild.id }))) {
-          shown.freelancersWithNoTeam = await prisma.guildFreelancer.count({
-            where: { guildId: guild.id, endedAt: null, limited: true, person: { forgottenAt: null }, teams: { none: { endedAt: null, team: { removedAt: null } } } },
-          });
-          shown.hasTeams = (await prisma.team.count({ where: { guildId: guild.id, removedAt: null } })) > 0;
-        }
       }
     }
     const today = await homeToday(directory, found, servers);
@@ -109,10 +100,10 @@ export function homeRoutes(app: Hono): void {
   });
 }
 
-function rankFor(lead: "GUILD_LEADER" | "OFFICER" | null | undefined, type: string | undefined): HomeToday["rank"] {
+function rankFor(lead: "GUILD_LEADER" | "OFFICER" | null | undefined, type: string | undefined, freelancer: boolean): HomeToday["rank"] {
   if (type === "TRIAL") return "TRIAL";
   if (lead) return lead;
-  return type === "RAIDER" ? "RAIDER" : null;
+  return type === "RAIDER" ? "RAIDER" : freelancer ? "FREELANCER" : null;
 }
 
 async function homeToday(directory: SiteDirectory, found: SignedIn, servers: string[]): Promise<HomeToday | null> {
@@ -142,6 +133,7 @@ async function homeToday(directory: SiteDirectory, found: SignedIn, servers: str
   const seen = team && (await checkAccess(directory, actor, "night.view", { teamId: team.id }));
   const nights = team && seen ? await comingNightsFor(found.person.id, team.id, guild.id, 4, now) : [];
   const officer = await checkAccess(directory, actor, "raid.view", { guildId: guild.id });
+  const freelancer = (await freelancerCheck(prisma, guild.id, [found.person.id]))(found.person.id);
   let needs: HomeToday["needs"] = null;
   if (officer) {
     const decide = await checkAccess(directory, actor, "join.decide", { guildId: guild.id });
@@ -174,11 +166,6 @@ async function homeToday(directory: SiteDirectory, found: SignedIn, servers: str
       oldestWaitingSince: oldest?.requestedAt ?? null,
       trialsDue: due.length,
       trialsDueNames: due.flatMap((t) => t.characters.slice(0, 1).map((c) => `${c.character.firstName} ${c.character.lastName}`)),
-      freelancersWithNoTeam: featureOn("freelancers") && (await checkAccess(directory, actor, "freelancer.manage", { guildId: guild.id }))
-        ? await prisma.guildFreelancer.count({
-            where: { guildId: guild.id, endedAt: null, limited: true, person: { forgottenAt: null }, teams: { none: { endedAt: null, team: { removedAt: null } } } },
-          })
-        : 0,
       warnings,
     };
   }
@@ -187,9 +174,10 @@ async function homeToday(directory: SiteDirectory, found: SignedIn, servers: str
     team: team ? { id: team.id, name: team.name } : null,
     timezone: guild.timezone,
     onTeam: place !== null,
-    rank: rankFor((await mappedLevels(directory, guild.id))(found.discordId), place?.type),
-    next: nights[0] ? { ...nights[0], mine: place ? nights[0].mine : null } : null,
-    mine: place ? nights : [],
+    freelancer,
+    rank: rankFor((await mappedLevels(directory, guild.id))(found.discordId), place?.type, freelancer),
+    next: nights[0] ? { ...nights[0], mine: place || freelancer ? nights[0].mine : null } : null,
+    mine: place || freelancer ? nights : [],
     needs,
   };
 }

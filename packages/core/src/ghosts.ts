@@ -13,7 +13,7 @@ import type { Person, TeamMemberType, WowClass } from "./generated/prisma/client
 import { SPECS } from "./specs.js";
 import { characterNameKey, claimNamesInGuild, cleanCharacterName, lockPersonCharacters } from "./characters.js";
 import { endComingSignUpsInTx } from "./callOuts.js";
-import { startFreelancerInTx } from "./freelancers.js";
+import { freelancerWhere } from "./nightRoster.js";
 import { PENDING_PER_GUILD, TooManyRequests, requestToJoin } from "./joins.js";
 
 // Ghost test raiders (C6): pretend players, only ever on staging, so views can
@@ -157,9 +157,9 @@ const pick = <T>(list: readonly T[], i: number) => list[i % list.length];
 
 /** The plans for a preset's default pool, in order. */
 function presetPlans(preset: GhostPreset): GhostPlan[] {
-  // The switches decide: no alts while alts are off, and Trials in place of Freelancers while Freelancers are off.
+  // No alts while alts are switched off.
   const raider = (main: CharacterPlan, type: TeamMemberType = "RAIDER", alts: CharacterPlan[] = []): GhostPlan => ({
-    type: type === "FREE_LANCER" && !featureOn("freelancers") ? "TRIAL" : type,
+    type,
     main,
     alts: featureOn("alts") ? alts : [],
   });
@@ -183,7 +183,6 @@ function presetPlans(preset: GhostPreset): GhostPlan[] {
         raider(pick([...TANKS, ...HEALERS], i), "RAIDER", i % 3 === 0 ? [pick(DAMAGE, i), pick(HEALERS, i + 1)] : [pick(DAMAGE, i)]),
       );
     case "trialsFreelancers":
-      // With Freelancers off, every one is a Trial.
       return mix(1, 3, 8).map((main, i) => raider(main, i % 2 === 0 ? "TRIAL" : "FREE_LANCER"));
   }
 }
@@ -337,11 +336,8 @@ export async function addGhosts(
         }
         // An approved member's names are claimed in the guild, as anyone's are.
         await claimNamesInGuild(tx, person.id, input.guildId);
-        if (plan.type === "FREE_LANCER") {
-          // Feature 3: a Freelancer belongs to the guild, not the team.
-          await lockPersonCharacters(tx, person.id);
-          await startFreelancerInTx(tx, input.guildId, person.id, by, now);
-        } else {
+        // A Freelancer has no team.
+        if (plan.type !== "FREE_LANCER") {
           // Placed through E2's own checks (approved member, live characters, one main).
           await placeGhostInTx(
             tx,
@@ -430,11 +426,6 @@ async function forgetGhosts(actor: Actor, input: { guildId: string; teamId?: str
         data: { endedAt: now },
       });
       await tx.teamMember.updateMany({ where: { ...mine, endedAt: null }, data: { endedAt: now, endedById: actingPerson(actor), endReason: "REMOVED_FROM_GUILD", version: { increment: 1 } } });
-      await tx.guildFreelancerTeam.updateMany({
-        where: { freelancer: { ...mine, endedAt: null }, endedAt: null },
-        data: { endedAt: now, endedById: actingPerson(actor), endReason: "FREELANCER_ENDED" },
-      });
-      await tx.guildFreelancer.updateMany({ where: { ...mine, endedAt: null }, data: { endedAt: now, endedById: actingPerson(actor), endReason: "FORGOTTEN", version: { increment: 1 } } });
       await tx.guildMember.updateMany({ where: { ...mine, leftAt: null }, data: { status: "LEFT", leftAt: now, version: { increment: 1 } } });
       // Gone from every guild, so their names are free everywhere.
       await tx.characterNameClaim.deleteMany({ where: { character: { personId: { in: ids }, person: { isTest: true } } } });
@@ -477,10 +468,11 @@ export async function listGhosts(guildId: string) {
     },
     orderBy: [{ team: { name: "asc" } }, { addedAt: "asc" }],
   });
-  // Feature 3: guild Freelancers, listed after, with their characters oldest first.
-  const freelancers = await prisma.guildFreelancer.findMany({
-    where: { guildId, endedAt: null, person: { isTest: true, forgottenAt: null } },
-    orderBy: { addedAt: "asc" },
+  // Freelancers, listed after, with their characters oldest first.
+  const free = freelancerWhere(guildId);
+  const freelancers = await prisma.guildMember.findMany({
+    where: { ...free, person: { ...free.person, isTest: true } },
+    orderBy: [{ decidedAt: "asc" }, { id: "asc" }],
     select: {
       person: {
         select: {
@@ -689,8 +681,7 @@ export async function ghostsAskToJoin(
       await requestToJoin(withGhosts(directory, env), { kind: "person", person }, {
         guildId: input.guildId,
         fromServerId: input.serverId,
-        // While Freelancers are switched off, every ghost asks as a Raider.
-        commitment: i % 3 === 2 && featureOn("freelancers") ? "WHEN_FREE" : "EVERY_RAID",
+        commitment: i % 3 === 2 ? "WHEN_FREE" : "EVERY_RAID",
         note: i % 2 === 0 ? GHOST_NOTES[(i / 2) % GHOST_NOTES.length] : undefined,
         character: { ...name, wowClass: plan.wowClass, main: plan.mainSpec, off: plan.offSpec },
       });

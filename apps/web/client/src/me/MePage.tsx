@@ -68,6 +68,8 @@ function Me({ control }: { control: GateControl }) {
   const shown = siteFeatures().alts ? data.characters : mains.length ? mains : data.characters.slice(0, 1);
   // Officers only: the server sends a team's card only to them.
   const several = data.teams.length > 1;
+  // On no team in any of their guilds: a Freelancer's nights are ones to sign up for.
+  const free = data.teams.length !== 0 && data.teams.every((t) => t.type === "FREE_LANCER");
   const cards = data.teams.flatMap((t) => (t.attendance ? [{ teamId: t.teamId, data: t.attendance, zone: t.timezone, heading: several ? text.attendance.headingFor(t.teamName) : undefined }] : []));
   return (
     <>
@@ -82,8 +84,8 @@ function Me({ control }: { control: GateControl }) {
                 key={c.id}
                 character={c}
                 specs={data.specs[c.class] ?? []}
-                place={c.onRoster && c.isMain && data.teams[0] ? M.onTeam(data.teams.map((t) => t.teamName).join(" · ")) : c.id === shown[0]?.id && data.teams.length === 0 ? M.noTeam : null}
-                rank={c.onRoster && c.isMain && data.teams[0] ? rankOf(data.teams[0].type, data.teams[0].lead) : null}
+                place={free && c.id === shown[0]?.id ? M.freelancer : c.onRoster && c.isMain && data.teams[0] ? M.onTeam(data.teams.map((t) => t.teamName).join(" · ")) : c.id === shown[0]?.id && data.teams.length === 0 ? M.noTeam : null}
+                rank={(free ? c.id === shown[0]?.id : c.onRoster && c.isMain) && data.teams[0] ? rankOf(data.teams[0].type, data.teams[0].lead) : null}
                 onSaved={refetch}
                 setToast={setToast}
                 saved={toast?.quiet === c.id ? toast : undefined}

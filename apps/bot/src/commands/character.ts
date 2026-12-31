@@ -111,15 +111,12 @@ async function loadMine(personId: string, serverId: string | null, characterId?:
   if (!inGuild) return { guild, member, character: undefined, place: null as string | null };
   const mainId = places.find((p) => p.characters.length)?.characters[0]?.characterId;
   const character = (characterId ? live.find((c) => c.id === characterId) : undefined) ?? live.find((c) => c.id === mainId) ?? live[0];
-  const freelancer = await prisma.guildFreelancer.findFirst({ where: { guildId: guild.id, personId, endedAt: null }, select: { id: true } });
   const place =
     member.status === "PENDING"
       ? CHAR_TEXT.waiting
       : places[0]
         ? CHAR_TEXT.placeOn(TYPE_WORD[places[0].type], places[0].team.name)
-        : freelancer
-          ? CHAR_TEXT.freelancer
-          : null;
+        : CHAR_TEXT.freelancer;
   return { guild, member, character, place };
 }
 

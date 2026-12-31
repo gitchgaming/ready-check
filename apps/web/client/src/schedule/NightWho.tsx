@@ -1,10 +1,10 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { RankMark, rankOf } from "../components/RankBadge.js";
+import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { RankGlyph, RankMark, rankOf } from "../components/RankBadge.js";
 import { Menu, type MenuItem } from "../components/Menu.js";
 import { ROLE_STYLE, RoleBadge } from "../components/RoleBadge.js";
 import { classText } from "../components/classColors.js";
 import { text } from "../text.js";
-import { addRaidCall, clockOf, localDate, localTime, mineCall, personCall, resultCall, shortDate, zoneName, type NightData, type NightPerson, type PageRaid, type Settle, type SpecRole } from "./api.js";
+import { addRaidCall, clockOf, localDate, localTime, mineCall, personCall, resultCall, rowKey, shortDate, zoneName, type NightData, type NightPerson, type PageRaid, type Settle, type SpecRole } from "./api.js";
 import { RaidButtons, RaidName, raidSub, ResultTag, type RaidControls } from "./Lockout.js";
 import { RaidTile, raidLabel, raidTitle, sizeTile, Tag } from "./parts.js";
 
@@ -40,7 +40,7 @@ export const matches = (p: NightPerson, q: string) => !q.trim() || fold(nameOf(p
 
 /** The owner's order within a role: those with an off-spec first, then class, then name. */
 export function byRoleOrder(a: NightPerson, b: NightPerson): number {
-  return Number(!a.offRole) - Number(!b.offRole) || (a.wowClass ?? "~").localeCompare(b.wowClass ?? "~") || nameOf(a).localeCompare(nameOf(b)) || a.teamMemberId.localeCompare(b.teamMemberId);
+  return Number(!a.offRole) - Number(!b.offRole) || (a.wowClass ?? "~").localeCompare(b.wowClass ?? "~") || nameOf(a).localeCompare(nameOf(b)) || rowKey(a).localeCompare(rowKey(b));
 }
 
 /** The name with what's typed highlighted (the first match). */
@@ -67,7 +67,9 @@ const specClass = (p: NightPerson) => [p.spec, p.wowClass ? (N.classes[p.wowClas
  */
 export function StateSwitch({ person, data, onSettle, mine = false }: { person: NightPerson; data: NightData; onSettle: Settle; mine?: boolean }) {
   const name = useId();
-  const off = data.night.kind === "OFF_NIGHT";
+  // An Optional night's switch, and a Freelancer's own on any night, is a sign-up; an officer's for a
+  // Freelancer brought in to a Mandatory one is In or Out like anyone's (Out sends them back to the bench).
+  const off = data.night.kind === "OFF_NIGHT" || (mine && person.memberId !== null);
   const yes = off ? person.signedUp : !person.out;
   const options = off
     ? [
@@ -94,7 +96,7 @@ export function StateSwitch({ person, data, onSettle, mine = false }: { person: 
             onChange={() => {
               const change = off ? { signedUp: o.value } : { out: !o.value };
               // No toast: a mis-tap is put right in place (UX, option B).
-              void (mine ? mineCall(data.night.id, change) : personCall(data.night.id, person.teamMemberId, change)).then((r) => onSettle(r, ""));
+              void (mine ? mineCall(data.night.id, change) : personCall(data.night.id, person, change)).then((r) => onSettle(r, ""));
             }}
           />
           {o.label}
@@ -192,7 +194,7 @@ export function SearchBox({ q, setQ, shown, of, wide }: { q: string; setQ: (q: s
 
 /** Asks the role sections to show someone's row: unfold their role, scroll to it and ring it for 2 s. */
 const SHOW_ROW = "rc-night-show-row";
-const rowId = (p: NightPerson) => `night-row-${p.teamMemberId}`;
+const rowId = (p: NightPerson) => `night-row-${rowKey(p)}`;
 
 /** One name in Called out: a plain button to their row on a raid night, the row itself on an off-night. */
 function OutRow({ person: p, data, expects, onSettle, q }: { person: NightPerson; data: NightData; expects: boolean; onSettle: Settle; q: string }) {
@@ -206,7 +208,7 @@ function OutRow({ person: p, data, expects, onSettle, q }: { person: NightPerson
     <li>
       <button
         type="button"
-        onClick={() => window.dispatchEvent(new CustomEvent(SHOW_ROW, { detail: p.teamMemberId }))}
+        onClick={() => window.dispatchEvent(new CustomEvent(SHOW_ROW, { detail: rowKey(p) }))}
         className="flex min-h-11 w-full items-center gap-2 rounded-lg bg-[#1c1407] px-2.5 text-left hover:bg-[#2a1d0a]"
       >
         <span className={`min-w-0 flex-1 truncate text-sm font-semibold ${classText(p.wowClass)}`}>
@@ -223,7 +225,7 @@ function OutRow({ person: p, data, expects, onSettle, q }: { person: NightPerson
  * Who called out (or hasn't signed up): a card, always open. On a raid night it's a plain
  * list (option B): each name goes to their row, which stays in its role (owner, 2026-12-30).
  */
-export function CalledOutCard({ people, data, expects, onSettle, q }: { people: NightPerson[]; data: NightData; expects: boolean; onSettle: Settle; q: string }) {
+export function CalledOutCard({ people, data, expects, onSettle, q, across = false }: { people: NightPerson[]; data: NightData; expects: boolean; onSettle: Settle; q: string; /** Names side by side, where the bench takes the rail's room. */ across?: boolean }) {
   const off = data.night.kind === "OFF_NIGHT";
   const shown = people.filter((p) => matches(p, q)).sort((a, b) => ROLES.indexOf(a.role) - ROLES.indexOf(b.role) || byRoleOrder(a, b));
   let list: ReactNode;
@@ -231,9 +233,9 @@ export function CalledOutCard({ people, data, expects, onSettle, q }: { people: 
   else if (shown.length === 0) list = <p className="px-4 pb-3.5 text-sm text-muted">{N.noMatch}</p>;
   else
     list = (
-      <ul className="flex flex-col gap-1 px-2 pb-2">
+      <ul className={`gap-1 px-2 pb-2 ${across ? "grid grid-cols-3 min-[1440px]:grid-cols-4" : "flex flex-col"}`}>
         {shown.map((p) => (
-          <OutRow key={p.teamMemberId} person={p} data={data} expects={expects} onSettle={onSettle} q={q} />
+          <OutRow key={rowKey(p)} person={p} data={data} expects={expects} onSettle={onSettle} q={q} />
         ))}
       </ul>
     );
@@ -248,6 +250,48 @@ export function CalledOutCard({ people, data, expects, onSettle, q }: { people: 
       {list}
       {footer}
     </section>
+  );
+}
+
+const BENCH_SIDE = "border-l border-[#0c4a6e] bg-[#0b2233]";
+
+/** A Freelancer waiting on the bench: who they are, and Bring in for officers (they become an ordinary row in their role). */
+function BenchRow({ person: p, data, onSettle, q }: { person: NightPerson; data: NightData; onSettle: Settle; q: string }) {
+  const [busy, setBusy] = useState(false);
+  const bringIn = async () => {
+    setBusy(true);
+    await onSettle(await personCall(data.night.id, p, { out: false }), "");
+    setBusy(false);
+  };
+  return (
+    <li className="flex min-h-[52px] items-center gap-2 rounded-[10px] border border-dashed border-[#0284c7] bg-[#0c4a6e]/20 px-2.5 py-1.5">
+      <span className="origin-left scale-[0.82]">
+        <RoleBadge role={p.role} off={p.offRole} />
+      </span>
+      <span className="-ml-1.5 flex min-w-0 flex-1 flex-col">
+        <span className="flex min-w-0 items-center">
+          <span title={nameOf(p)} className={`truncate text-sm font-semibold ${classText(p.wowClass)}`}>
+            <Highlight words={nameOf(p)} q={q} />
+          </span>
+          <RankMark rank={rankOf(p.type, p.lead)} />
+          {p.me && <span className="ml-1.5 shrink-0 rounded-full border border-indigo-400/60 px-1.5 text-[11px] leading-4 font-semibold text-indigo-200">{N.you}</span>}
+        </span>
+        <span className="truncate text-xs text-muted" title={specClass(p)}>
+          {specClass(p)}
+        </span>
+      </span>
+      {data.can.attendance && !data.night.cancelled && (
+        <button
+          type="button"
+          disabled={busy}
+          aria-label={N.bench.bringInName(nameOf(p))}
+          onClick={() => void bringIn()}
+          className="inline-flex h-9 shrink-0 items-center rounded-[10px] border border-[#0284c7] bg-[#0b2233] px-2.5 text-[13px] font-semibold text-sky-50 hover:bg-[#0c4a6e] pointer-coarse:h-11"
+        >
+          {N.bench.bringIn}
+        </button>
+      )}
+    </li>
   );
 }
 
@@ -275,6 +319,7 @@ export function RoleSections({
   cells,
   foldable,
   before,
+  bench,
 }: {
   people: NightPerson[];
   data: NightData;
@@ -285,11 +330,14 @@ export function RoleSections({
   foldable: boolean;
   /** What sits between the role bar and the first role on phones (nothing elsewhere). */
   before?: ReactNode;
+  /** A Mandatory night's signed-up Freelancers who aren't in: down the side lined up with the roles, or under each role that has any. */
+  bench?: { people: NightPerson[]; side: boolean } | undefined;
 }) {
   const [folded, setFolded] = useState<SpecRole[]>(() => (foldable ? readFolded(data.teamId) : []));
   const [current, setCurrent] = useState<SpecRole>("TANK");
   const off = data.night.kind === "OFF_NIGHT";
   const isIn = (p: NightPerson) => (off ? p.signedUp : !p.out);
+  const side = bench?.side === true;
   const heads = useRef<Partial<Record<SpecRole, HTMLElement | null>>>({});
   const id = useId();
   const setFold = (role: SpecRole, closed: boolean) => {
@@ -311,7 +359,7 @@ export function RoleSections({
     const show = (e: Event) => {
       const id = (e as CustomEvent<string>).detail;
       const { people: all, folded: closed, setFold: unfold } = latest.current;
-      const person = all.find((p) => p.teamMemberId === id);
+      const person = all.find((p) => rowKey(p) === id);
       if (!person) return;
       if (closed.includes(person.role)) unfold(person.role, false);
       setRing((r) => ({ id, n: (r?.n ?? 0) + 1 }));
@@ -374,7 +422,17 @@ export function RoleSections({
         </nav>
       )}
       {before}
-      <div className="flex flex-col rounded-[14px] border border-line bg-surface">
+      <div className={`rounded-[14px] border border-line bg-surface ${side ? "grid grid-cols-[minmax(0,1fr)_304px] overflow-hidden min-[1440px]:grid-cols-[minmax(0,1fr)_312px]" : "flex flex-col"}`}>
+        {side && (
+          <>
+            <h3 className="px-4 pt-3.5 pb-1 text-base font-bold">{data.teamName}</h3>
+            <h3 className={`flex items-center gap-2 px-4 pt-3.5 pb-1 text-base font-bold text-[#7dd3fc] ${BENCH_SIDE}`}>
+              <RankGlyph rank="FREELANCER" size={16} />
+              {N.bench.title}
+              <span className="text-[13px] font-normal text-muted">{bench?.people.length}</span>
+            </h3>
+          </>
+        )}
         {ROLES.map((role) => {
           const all = people.filter((p) => p.role === role).sort(byRoleOrder);
           const inCount = all.filter(isIn).length;
@@ -388,8 +446,18 @@ export function RoleSections({
               <span className={`h-px grow opacity-30 ${ROLE_STYLE[role].line}`} aria-hidden="true" />
             </>
           );
+          const waiting = (bench?.people ?? []).filter((p) => p.role === role).sort(byRoleOrder);
+          const benchShown = waiting.filter((p) => matches(p, q));
+          const benchList = (
+            <ul className="flex flex-col gap-2">
+              {benchShown.map((p) => (
+                <BenchRow key={rowKey(p)} person={p} data={data} onSettle={onSettle} q={q} />
+              ))}
+            </ul>
+          );
           return (
-            <section key={role} aria-label={off ? N.roleSection(N.group[role], inCount) : N.roleSectionOut(N.group[role], inCount, outCount)} data-role={role} ref={(el) => void (heads.current[role] = el)} className="scroll-mt-28">
+            <Fragment key={role}>
+            <section aria-label={off ? N.roleSection(N.group[role], inCount) : N.roleSectionOut(N.group[role], inCount, outCount)} data-role={role} ref={(el) => void (heads.current[role] = el)} className="scroll-mt-28">
               {foldable ? (
                 <h4>
                   <button
@@ -416,18 +484,44 @@ export function RoleSections({
                     <ul className={grid}>
                       {shown.map((p) => (
                         <li
-                          key={p.teamMemberId}
+                          key={rowKey(p)}
                           id={rowId(p)}
-                          className={`scroll-mt-28 ${cells === 1 ? "border-t border-line py-1 first:border-t-0" : "rounded-[10px] border border-line px-2.5 py-1"} ${isIn(p) ? "" : "bg-[#1c1407]"} ${ringed === p.teamMemberId ? "rounded-[10px] ring-2 ring-indigo-400" : ""}`}
+                          className={`scroll-mt-28 ${cells === 1 ? "border-t border-line py-1 first:border-t-0" : "rounded-[10px] border border-line px-2.5 py-1"} ${isIn(p) ? "" : "bg-[#1c1407]"} ${ringed === rowKey(p) ? "rounded-[10px] ring-2 ring-indigo-400" : ""}`}
                         >
                           <PersonLine person={p} data={data} expects={expects} onSettle={onSettle} q={q} out={!isIn(p)} />
                         </li>
                       ))}
                     </ul>
                   )}
+                  {!side && benchShown.length !== 0 && (
+                    <section aria-label={N.bench.section(N.group[role], waiting.length)} className="mt-2 flex flex-col gap-2 rounded-xl border border-[#0c4a6e] bg-[#0b2233] p-2.5">
+                      <h5 className="flex items-center gap-2 text-sm font-bold text-[#7dd3fc]">
+                        <RankGlyph rank="FREELANCER" size={16} />
+                        {N.bench.title}
+                        <span className="text-[13px] font-normal text-muted">{waiting.length}</span>
+                      </h5>
+                      {benchList}
+                    </section>
+                  )}
                 </div>
               )}
             </section>
+            {side && (
+              <div className={`px-4 pb-3 ${BENCH_SIDE}`}>
+                {waiting.length !== 0 && (
+                  <section aria-label={N.bench.section(N.group[role], waiting.length)}>
+                    <h4 className="flex items-center gap-2 pt-3 pb-2">
+                      <span className={`text-xs font-bold tracking-[0.05em] uppercase ${ROLE_STYLE[role].words}`}>{N.group[role]}</span>
+                      <span className="text-xs text-muted">{waiting.length}</span>
+                      <span className={`h-px grow opacity-30 ${ROLE_STYLE[role].line}`} aria-hidden="true" />
+                    </h4>
+                    {benchShown.length === 0 ? <p className="text-sm text-muted">{N.noMatch}</p> : benchList}
+                  </section>
+                )}
+                {role === "TANK" && bench?.people.length === 0 && <p className="pt-3 text-sm text-muted">{N.bench.empty}</p>}
+              </div>
+            )}
+            </Fragment>
           );
         })}
       </div>

@@ -456,18 +456,6 @@ function GuildCard({ guild }: { guild: HomeGuild }) {
       <p className="text-sm text-muted">{guild.serverName ? text.serverLabel(guild.serverName) : text.unknownServer}</p>
       <RoleList title={text.leaderRoles} roles={guild.leaderRoles} />
       <RoleList title={text.officerRoles} roles={guild.officerRoles} />
-      {siteFeatures().freelancers && (guild.freelancersWithNoTeam ?? 0) > 0 && (
-        <p className="text-sm text-amber-200">
-          {text.freelancersWithNoTeam(guild.freelancersWithNoTeam!)}{" "}
-          {guild.hasTeams === false ? (
-            text.freelancersAddTeamFirst
-          ) : (
-            <Link to={PAGES.roster} search={{ guild: guild.id }} className="text-indigo-300 underline">
-              {text.freelancersWithNoTeamDo}
-            </Link>
-          )}
-        </p>
-      )}
       {unfinished && <p className="text-sm text-zinc-300">{text.setupUnfinished}</p>}
       <div className="flex flex-wrap gap-2">
         {unfinished && (

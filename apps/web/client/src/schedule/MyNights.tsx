@@ -7,7 +7,8 @@ import { dayOf, mineCall, type PageNight } from "./api.js";
 import { Range, Tag, raidsSummary } from "./parts.js";
 
 // Someone's own coming nights as rows, each with their state: In or Called
-// out on a raid night, Signed up or not on an off-night raid. My character's
+// out on a Mandatory night, Signed up or not on an Optional one (a Freelancer
+// signs up for either, and waits on the bench of a Mandatory one). My character's
 // "Your nights" adds one button to change it; Home's "Your next nights" only
 // shows the state (calling out is on the Next night card).
 
@@ -19,23 +20,27 @@ export type Toggled = { words: string; undo: Saving };
 
 /** Flips their state on a night; answers the toast's words and how to put it back, or null when it was refused. */
 export async function toggleMine(night: PageNight, zone: string) {
+  // An Optional night, or a Freelancer's any night, is signed up for; the team's own call out of a Mandatory one.
   const off = night.kind === "OFF_NIGHT";
-  const before = off ? { signedUp: night.mine?.signedUp ?? false } : { out: night.mine?.out ?? false };
-  const after = off ? { signedUp: !before.signedUp } : { out: !before.out };
+  const signsUp = off || night.mine?.freelancer === true;
+  const before = signsUp ? { signedUp: night.mine?.signedUp ?? false } : { out: night.mine?.out ?? false };
+  const after = signsUp ? { signedUp: !before.signedUp } : { out: !before.out };
   const sent = await mineCall(night.id, after);
   if (sent.status !== "ok") return null;
   const day = dayOf(night.startsAt, zone, "short");
-  const words = off ? (after.signedUp ? N.toast.up(day) : N.toast.notUp(day)) : after.out ? N.toast.out(day) : N.toast.in(day);
+  const words = signsUp ? (after.signedUp ? (off ? N.toast.up : N.toast.bench)(day) : N.toast.notUp(day)) : after.out ? N.toast.out(day) : N.toast.in(day);
   const done: Toggled = { words, undo: async () => void (await mineCall(night.id, before)) };
   return done;
 }
 
 export function MyNightRow({ night, zone, onToggle }: { night: PageNight; zone: string; onToggle?: (night: PageNight) => void }) {
   const off = night.kind === "OFF_NIGHT";
-  const mine = night.mine ?? { out: false, signedUp: false };
-  const state = off ? (mine.signedUp ? M.states.up : M.states.notUp) : mine.out ? M.states.out : M.states.in;
-  const tone = off ? (mine.signedUp ? "text-indigo-300" : "text-muted") : mine.out ? "text-amber-300" : "text-green-300";
-  const action = off ? (mine.signedUp ? N.mine.cancelSignUp : N.mine.signUp) : mine.out ? N.mine.imIn : N.mine.callOut;
+  const mine = night.mine ?? { out: false, signedUp: false, freelancer: false, broughtIn: false };
+  const signsUp = off || mine.freelancer;
+  const upWords = off ? M.states.up : mine.broughtIn ? M.states.in : M.states.bench;
+  const state = signsUp ? (mine.signedUp ? upWords : M.states.notUp) : mine.out ? M.states.out : M.states.in;
+  const tone = signsUp ? (mine.signedUp ? (off ? "text-indigo-300" : mine.broughtIn ? "text-green-300" : "text-sky-300") : "text-muted") : mine.out ? "text-amber-300" : "text-green-300";
+  const action = signsUp ? (mine.signedUp ? N.mine.cancelSignUp : N.mine.signUp) : mine.out ? N.mine.imIn : N.mine.callOut;
   const canChange = !night.cancelled && !night.started && night.raids.some((r) => !r.cancelled);
   return (
     <li className="flex items-center gap-3 border-t border-line py-2.5 first:border-t-0">

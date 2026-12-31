@@ -119,7 +119,6 @@ async function candidateRows(guildId: string, personId?: string): Promise<ViewAs
             orderBy: [{ team: { createdAt: "asc" } }, { id: "asc" }],
             select: { type: true, team: { select: { name: true } }, characters: { where: { endedAt: null, isMain: true }, select: { character: { select: { firstName: true, lastName: true, class: true } } } } },
           },
-          freelancerIn: { where: { guildId, endedAt: null }, select: { id: true } },
         },
       },
     },
@@ -127,7 +126,7 @@ async function candidateRows(guildId: string, personId?: string): Promise<ViewAs
   const list = members.map((m): ViewAsCandidate => {
     const place = m.person.teamMembers[0];
     const main = place?.characters[0]?.character ?? m.person.characters[0];
-    let rank: ViewAsRank = m.status === "PENDING" ? "PENDING" : m.status === "APPROVED" ? (place ? (place.type === "TRIAL" ? "TRIAL" : "RAIDER") : m.person.freelancerIn.length ? "FREELANCER" : "RAIDER") : "VISITOR";
+    let rank: ViewAsRank = m.status === "PENDING" ? "PENDING" : m.status === "APPROVED" ? (place ? (place.type === "TRIAL" ? "TRIAL" : "RAIDER") : "FREELANCER") : "VISITOR";
     if (m.testOfficer && officers) rank = "OFFICER";
     return { personId: m.person.id, name: main ? `${main.firstName} ${main.lastName}` : m.person.displayName, wowClass: main?.class ?? null, rank, team: place?.team.name ?? null };
   });

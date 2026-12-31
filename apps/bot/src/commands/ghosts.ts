@@ -44,9 +44,6 @@ const PRESET_LABELS: Record<GhostPreset, string> = {
   trialsFreelancers: "Trials and Freelancers",
 };
 
-/** The preset's name as the switches have it: Trials only while Freelancers are off. */
-const presetLabel = (p: GhostPreset) => (p === "trialsFreelancers" && !featureOn("freelancers") ? "Trials" : PRESET_LABELS[p]);
-
 export const data = new SlashCommandBuilder()
   .setName("ghosts")
   .setDescription("Staging only: pretend raiders for testing")
@@ -66,7 +63,7 @@ export const data = new SlashCommandBuilder()
           .setName("preset")
           .setDescription("Which kind of pool")
           .setRequired(true)
-          .addChoices(...shownGhostPresets().map((p) => ({ name: presetLabel(p), value: p }))),
+          .addChoices(...shownGhostPresets().map((p) => ({ name: PRESET_LABELS[p], value: p }))),
       )
       .addIntegerOption((o) =>
         o.setName("count").setDescription(`How many (the preset's size if left out)`).setMinValue(1).setMaxValue(GHOST_BATCH_LIMIT),
@@ -124,7 +121,8 @@ export function setupReply(done: { guildName: string; teamName: string; madeGuil
 /** What /ghosts seed did (E5): the counts, where the requests went, and the way back. */
 export function seedReply(result: SeedResult, officerChannelId: string | null): string {
   const guild = `**${escapeName(result.guildName)}**`;
-  if (result.already) return `${guild} already has the test people. Nothing new to add.`;
+  const signUps = result.signedUp ? ` Freelancers signed up for the next nights: ${result.signedUp} sign-up${result.signedUp === 1 ? "" : "s"}.` : "";
+  if (result.already) return `${guild} already has the test people.${signUps || " Nothing new to add."}`;
   const requests =
     result.pending === 0
       ? ""
@@ -133,12 +131,11 @@ export function seedReply(result: SeedResult, officerChannelId: string | null): 
         : ` ${result.pending} join request${result.pending === 1 ? " is" : "s are"} waiting; set an officer channel on the site to get them posted.`;
   return (
     `👻 Added ${result.added} test people to ${guild}: ${[
-      // With the switches off, everyone's on the guild's one team and nobody freelances.
+      // With several teams off, everyone's on the guild's one team.
       featureOn("multipleTeams") ? `${result.mainRaid} on Main Raid, ${result.altRaid} on Alt Raid` : `${result.mainRaid} on the team`,
-      ...(featureOn("freelancers") ? [`${result.freelancers} guild Freelancers`] : []),
-      `${result.noTeam} with no team`,
+      `${result.freelancers} Freelancers`,
     ].join(", ")}.` +
-    `${requests} \`/ghosts remove\` takes it all away.`
+    `${signUps}${requests} \`/ghosts remove\` takes it all away.`
   );
 }
 
@@ -280,7 +277,7 @@ export async function execute(interaction: ChatInputCommandInteraction, client: 
         count: interaction.options.getInteger("count") ?? undefined,
         seed: interaction.options.getString("seed") ?? undefined,
       });
-      return void (await reply(interaction, `👻 Added ${people.length} ghost raiders to **${escapeName(team.name)}** (${presetLabel(preset)}).`));
+      return void (await reply(interaction, `👻 Added ${people.length} ghost raiders to **${escapeName(team.name)}** (${PRESET_LABELS[preset]}).`));
     }
 
     if (sub === "list") {

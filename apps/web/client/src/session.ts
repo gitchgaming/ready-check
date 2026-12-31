@@ -8,9 +8,9 @@ export type ClosedReason = "not_open" | "starting" | "not_allowed";
 /** Why it's closed to them (about themselves only), for the words: see the closed page in text.ts. */
 export type ClosedWhy = "raiders_off" | "waiting" | "not_member" | "no_server";
 /** The plan's switches, as the server was started with them (all off until it says). */
-export type Features = { freelancers: boolean; multipleGuilds: boolean; multipleTeams: boolean; alts: boolean; raidersOnSite: boolean };
+export type Features = { multipleGuilds: boolean; multipleTeams: boolean; alts: boolean; raidersOnSite: boolean };
 
-let shown: Features = { freelancers: false, multipleGuilds: false, multipleTeams: false, alts: false, raidersOnSite: false };
+let shown: Features = { multipleGuilds: false, multipleTeams: false, alts: false, raidersOnSite: false };
 /** The switches from the last open session: pages hide what's switched off. */
 export const siteFeatures = (): Features => shown;
 
@@ -68,7 +68,7 @@ export async function fetchSession(): Promise<SessionState> {
     why?: ClosedWhy;
   };
   if (!body.signedIn || !body.person) return { status: "signedOut", ended: body.ended === true };
-  if (body.access === "open") shown = { freelancers: body.features?.freelancers === true, multipleGuilds: body.features?.multipleGuilds === true, multipleTeams: body.features?.multipleTeams === true, alts: body.features?.alts === true, raidersOnSite: body.features?.raidersOnSite === true };
+  if (body.access === "open") shown = { multipleGuilds: body.features?.multipleGuilds === true, multipleTeams: body.features?.multipleTeams === true, alts: body.features?.alts === true, raidersOnSite: body.features?.raidersOnSite === true };
   const viewAs: ViewAsState = { viewing: body.viewing ?? null, canViewAs: body.canViewAs === true, me: body.me ?? body.person };
   if (body.access === "open") return { status: "open", person: body.person, pages: body.pages ?? ["home"], waiting: body.waiting ?? 0, pill: body.pill ?? null, setup: body.setup ?? null, viewAs };
   return {
@@ -92,8 +92,7 @@ export type HomeGuild = {
   canViewRoster: boolean;
   /** E6.3: whether this person can decide this guild's join requests (join.decide). */
   canDecide: boolean;
-  /** Limited Freelancers left with no live chosen team (a count). */
-  freelancersWithNoTeam?: number;
+  /** False while setup hasn't added a team. */
   hasTeams?: boolean;
 };
 export type HomeWarning = "no_officer_channel" | "officer_channel_perms" | "join_post_hidden" | "join_post_perms" | "schedule_post_perms";
@@ -103,10 +102,12 @@ export type HomeToday = {
   team: { id: string; name: string } | null;
   timezone: string;
   onTeam: boolean;
-  rank: "GUILD_LEADER" | "OFFICER" | "RAIDER" | "TRIAL" | null;
+  /** In the guild with no team: their nights are ones to sign up for. */
+  freelancer: boolean;
+  rank: "GUILD_LEADER" | "OFFICER" | "RAIDER" | "TRIAL" | "FREELANCER" | null;
   next: PageNight | null;
   mine: PageNight[];
-  needs: { waiting: number; oldestWaitingSince: string | null; trialsDue: number; trialsDueNames: string[]; freelancersWithNoTeam: number; warnings: HomeWarning[] } | null;
+  needs: { waiting: number; oldestWaitingSince: string | null; trialsDue: number; trialsDueNames: string[]; warnings: HomeWarning[] } | null;
 };
 export type HomeData = {
   guilds: HomeGuild[];
