@@ -139,6 +139,22 @@ const states = (guild: string): State[] => [
     before: async ({ request, baseURL }) => void (await discord(request, baseURL, { op: "lockoutUnderWay" })),
   },
   {
+    name: "officer schedule, past",
+    who: "officer",
+    path: `/schedule?guild=${guild}&tab=past`,
+    ready: "2 nights · 0/5 cleared",
+    smallTargetsFine: true,
+    before: async ({ request, baseURL }) => void (await discord(request, baseURL, { op: "lockoutUnderWay" })),
+  },
+  {
+    name: "officer schedule, weekly raids",
+    who: "officer",
+    path: `/schedule?guild=${guild}&tab=weekly`,
+    ready: "Last before reset",
+    smallTargetsFine: true,
+    before: async ({ request, baseURL }) => void (await discord(request, baseURL, { op: "lockoutUnderWay" })),
+  },
+  {
     name: "officer night, results",
     who: "officer",
     path: `/schedule?guild=${guild}`,

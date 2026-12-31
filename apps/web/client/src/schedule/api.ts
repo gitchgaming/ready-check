@@ -39,6 +39,8 @@ export type PageNight = {
   ended: boolean;
   raids: PageRaid[];
   counts: { in: number; out: number; signedUp: number };
+  /** Officers only, once a Mandatory night has started. */
+  noShows?: number;
   mine: { out: boolean; signedUp: boolean } | null;
 };
 
@@ -54,6 +56,9 @@ export type ScheduleData = {
   weeks: ScheduleWeek[];
 };
 export type ScheduleWeek = { weekStart: string; nights: PageNight[]; raids: LockoutRaid[] };
+
+/** Whether a lockout has ended: seven days on from its start. */
+export const lockoutGone = (weekStart: string) => new Date(weekStart).getTime() + 7 * 86_400_000 <= Date.now();
 
 export type NightPerson = {
   teamMemberId: string;
@@ -71,6 +76,8 @@ export type NightPerson = {
   signedUp: boolean;
   signedUpAt: string | null;
   me: boolean;
+  /** They've left the team since this night. */
+  left: boolean;
 };
 
 export type NightData = {
@@ -95,6 +102,9 @@ export const markCall = (nightId: string, teamMemberId: string, mark: Mark): Pro
 
 export type Missing = ApiResult<never> | { status: "notFound" };
 export const getSchedule = (teamId: string) => fetchApiOrMissing<ScheduleData>(`/api/teams/${teamId}/schedule`);
+export type PastLockouts = { weeks: ScheduleWeek[]; older: number };
+/** The lockouts before this one, newest first, from before `before`. */
+export const getPast = (teamId: string, before?: string) => fetchApiOrMissing<PastLockouts>(`/api/teams/${teamId}/past${before ? `?before=${encodeURIComponent(before)}` : ""}`);
 export const getNight = (nightId: string) => fetchApiOrMissing<NightData>(`/api/raid-nights/${nightId}`);
 
 export type NewRaid = { kind: NightKind; date: string; hour: number; minute: number; lengthMinutes: number; instance: string; title?: string };
@@ -104,6 +114,8 @@ export type Sent = ChangeResult<unknown>;
 export type UndoCall = () => Promise<unknown>;
 export type Settle = (sent: Sent, done: string, undo?: UndoCall) => Promise<void>;
 
+/** A weekly raid's usual night, from the next lockout on. */
+export const moveWeeklyRaidCall = (raidId: string, toTeamNightId: string): Promise<Sent> => sendApi("POST", `/api/raids/${raidId}/move`, { toTeamNightId });
 export const addRaidCall = (teamId: string, raid: NewRaid): Promise<Sent> => sendApi("POST", `/api/teams/${teamId}/raids`, raid);
 export type NightWhen = { date: string; hour: number; minute: number; lengthMinutes: number; kind: NightKind };
 export const moveNightCall = (nightId: string, to: NightWhen): Promise<Sent> =>

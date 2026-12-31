@@ -134,6 +134,16 @@ export function useRaidControls({ nights, weekDays, zone, manage, canRemove, set
   return { moves, more, dialog };
 }
 
+/** "Move ▾", read out with the raid's name. */
+export function MoveTrigger({ label }: { label: string }) {
+  return (
+    <>
+      <span aria-hidden="true">{M.button}</span>
+      <span className="sr-only">{label}</span>
+    </>
+  );
+}
+
 /** Move and ⋯ side by side. */
 export function RaidButtons({ raid, controls }: { raid: LiveRaid; controls: RaidControls }) {
   return (
@@ -141,7 +151,7 @@ export function RaidButtons({ raid, controls }: { raid: LiveRaid; controls: Raid
       <Menu
         label={M.label(raidLabel(raid))}
         items={controls.moves(raid)}
-        trigger={M.button}
+        trigger={<MoveTrigger label={M.label(raidLabel(raid))} />}
         triggerClass="inline-flex min-h-11 items-center rounded-[9px] border border-line-strong px-3 text-sm whitespace-nowrap hover:bg-zinc-800"
       />
       <Menu label={S.raidMenu(raidLabel(raid))} items={controls.more(raid)} />
@@ -271,6 +281,38 @@ export function LockoutRaids({ week, zone, phone }: { week: ScheduleWeek; zone: 
         {cleared}
       </div>
       {list}
+    </section>
+  );
+}
+
+/** A past lockout: its dates, how each raid went, and its nights when they're shown. */
+export function PastLockout({ week, zone, open, onTurn, children }: { week: ScheduleWeek; zone: string; open: boolean; onTurn: () => void; children: ReactNode }) {
+  const P = S.past;
+  const dates = lockoutDates(week.weekStart, zone);
+  const tone = { muted: "text-muted", warn: "text-amber-300", done: "text-green-300" };
+  return (
+    <section aria-label={dates} className="flex flex-col gap-3 rounded-[18px] border border-line bg-[#0f0f12] p-3 sm:p-4">
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex min-w-0 flex-col">
+          <h3 className="text-[17px] font-bold">{dates}</h3>
+          <span className="text-[13px] text-muted">{P.summary(week.nights.length, week.raids.filter((r) => r.state === "CLEARED").length, week.raids.length)}</span>
+        </div>
+        <button type="button" aria-expanded={open} aria-label={open ? P.hideLabel(dates) : P.showLabel(dates)} className={`${secondaryClass} min-h-11 shrink-0 px-3 text-sm`} onClick={onTurn}>
+          {open ? P.hide : P.show}
+        </button>
+      </div>
+      <ul className="flex flex-wrap gap-2">
+        {week.raids.map((r) => (
+          <li key={r.id} className="flex items-center gap-2 rounded-full border border-line bg-surface py-1 pr-3 pl-1 text-[13px]">
+            <span aria-hidden="true" className={`inline-flex size-[22px] shrink-0 items-center justify-center rounded-full text-[10px] font-bold ${sizeTile(r.size)}`}>
+              {r.size}
+            </span>
+            <RaidName raid={r} />
+            <span className={tone[STATE_TONE[r.state]]}>{`· ${stateWords(r)}`}</span>
+          </li>
+        ))}
+      </ul>
+      {open && children}
     </section>
   );
 }

@@ -105,7 +105,7 @@ Vite 8 with Tailwind 4, in the bot's own process.
   timezone can't keep a coming night at its local time.
   `raids.ts` is the setup wizard's raid steps: a team's weekly nights
   (`GET|POST /api/teams/:teamId/nights`, `DELETE /api/nights/:id`) and
-  their raids (`POST /api/nights/:id/raids`, `PATCH|DELETE /api/raids/:id`,
+  their raids (`POST /api/nights/:id/raids`, `PATCH|DELETE /api/raids/:id`, `…/move`,
   the PATCH setting a title), behind `raid.view` and `raid.manage`, with
   core's `RaidRefused` codes. `/setup` is only the wizard (`setup/Wizard.tsx`
   draws its own frame through `Gate bare`: top bar with the server chip,
@@ -571,6 +571,16 @@ Vite 8 with Tailwind 4, in the bot's own process.
   replaces the raids on a started night's page, each pick saving at once. An
   Optional night is measured against its raids' sizes added up. The site says
   Mandatory and Optional, never "off-night raid".
+  **Past** (`pastLockouts`, `GET /api/teams/:teamId/past?before=`) is the
+  lockouts before this one that had a night, 4 at a time back to the team's
+  first; results there can still be corrected. A started night counts and lists
+  who was on the team when it began (`countedPlaces` with a moment,
+  `countedAt`), those gone since marked Left since; no-shows go to officers only.
+  **Usual nights** (`moveWeeklyRaid`, `POST /api/raids/:id/move`): a weekly
+  raid moves to another weekly night from the next lockout on, and the dated
+  raids already made follow, except one an officer put elsewhere. Each `Raid`
+  keeps its own lockout's usual night (`Raid.teamNightId`, rule
+  `raid_usual_night`), so earlier ones never read as moved.
 - **Raid sizes' colours** (owner decision): 40 gold `#a16207`, 20 cyan
   `#0e7490`, 10 slate `#475569`, white text, the size always written on
   the tile (`sizeTile` in `client/src/schedule/parts.tsx`, used by every

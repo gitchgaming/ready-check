@@ -2,13 +2,13 @@ import { DateTime } from "luxon";
 import { prisma } from "./db.js";
 import { authorize, checkAccess, actingPerson, mappedLevels, type Actor, type MemberDirectory } from "./accessControl.js";
 import { TeamRemoved } from "./teams.js";
-import { countedPlaces, NightNotFound, type RosterPerson } from "./nightRoster.js";
+import { countedAt, countedPlaces, NightNotFound } from "./nightRoster.js";
 import { endsAt, inLockoutOrder, weekStartOf, WEEKS_AHEAD } from "./raidNights.js";
 import { marksOf } from "./nightMarks.js";
 import { weeklyNumbers } from "./raidNumbers.js";
 import { nameRaid, readLockouts, type LockoutRaid, type PageRaid, type WeeklyPageRaid } from "./lockoutRaids.js";
 import { INSTANCE_CODES, RAID_INSTANCES } from "./raidInstances.js";
-import type { NightKind, SpecRole } from "./generated/prisma/client.js";
+import type { Guild, NightKind, SpecRole, Team } from "./generated/prisma/client.js";
 
 // The site's Schedule and Night pages (night.view: the team's own people
 // and officers). Both read everything a page shows in one answer, with the
@@ -35,6 +35,8 @@ export interface PageNight {
   raids: PageRaid[];
   /** Raid nights: who's in and out. Off-night raids: who signed up. */
   counts: { in: number; out: number; signedUp: number };
+  /** Officers only (attendance.manage), on a Mandatory night that has started: how many were marked No-show. */
+  noShows?: number;
   /** The viewer's own state, when they're a Raider or Trial on the team. */
   mine: { out: boolean; signedUp: boolean } | null;
 }
@@ -135,7 +137,7 @@ export async function schedulePage(directory: MemberDirectory, actor: Actor, tea
   // Each reset on its own, so a clock change between two never shifts the later ones.
   const weekStarts = Array.from({ length: WEEKS_AHEAD }, (_, i) => weekStartOf(team.guild, new Date(from.getTime() + (i * 7 + 1) * 86_400_000)));
   const person = actingPerson(actor);
-  const [weekly, nights, people, place, manage, removeOffNight, lockouts] = await Promise.all([
+  const [weekly, place, manage, removeOffNight] = await Promise.all([
     prisma.teamNight
       .findMany({
         where: { teamId, removedAt: null },
@@ -143,18 +145,10 @@ export async function schedulePage(directory: MemberDirectory, actor: Actor, tea
         include: { raids: { where: { removedAt: null }, orderBy: [{ size: "desc" }, { instance: "asc" }, { createdAt: "asc" }, { id: "asc" }] } },
       })
       .then((w) => inLockoutOrder(w, team.guild.resetWeekday)),
-    prisma.raidNight.findMany({
-      where: { teamId, removedAt: null, weekStart: { in: weekStarts } },
-      orderBy: [{ startsAt: "asc" }, { id: "asc" }],
-      include: NIGHT_INCLUDE,
-    }),
-    countedPlaces(teamId, team.guildId),
     person ? prisma.teamMember.findFirst({ where: { teamId, personId: person.id, endedAt: null, type: { in: ["RAIDER", "TRIAL"] } }, select: { id: true } }) : null,
     checkAccess(directory, actor, "raid.manage", { teamId }),
     checkAccess(directory, actor, "raid.removeOneOff", { teamId }),
-    readLockouts(teamId, team.guild, weekStarts, now),
   ]);
-  const counted = new Set(people.map((p) => p.teamMemberId));
   const numbers = weeklyNumbers(weekly);
   return {
     teamId,
@@ -172,12 +166,70 @@ export async function schedulePage(directory: MemberDirectory, actor: Actor, tea
       lengthMinutes: w.lengthMinutes,
       raids: w.raids.map((r) => nameRaid({ ...r, number: numbers.get(r.id) ?? null })),
     })),
-    weeks: weekStarts.map((weekStart) => ({
-      weekStart,
-      nights: nights.filter((n) => n.weekStart.getTime() === weekStart.getTime()).map((n) => pageNight(n, lockouts.on(n), counted, place?.id ?? null, now)),
-      raids: lockouts.inWeek(weekStart),
-    })),
+    weeks: await readWeeks(directory, actor, team, weekStarts, place?.id ?? null, now),
   };
+}
+
+/** Lockouts as the pages draw them: each one's nights and raids. */
+async function readWeeks(directory: MemberDirectory, actor: Actor, team: Team & { guild: Guild }, weekStarts: Date[], placeId: string | null, now: Date): Promise<ScheduleWeek[]> {
+  const teamId = team.id;
+  const [nights, people, then, lockouts, attendance] = await Promise.all([
+    prisma.raidNight.findMany({
+      where: { teamId, removedAt: null, weekStart: { in: weekStarts } },
+      orderBy: [{ startsAt: "asc" }, { id: "asc" }],
+      include: NIGHT_INCLUDE,
+    }),
+    countedPlaces(teamId, team.guildId),
+    countedAt(teamId),
+    readLockouts(teamId, team.guild, weekStarts, now),
+    checkAccess(directory, actor, "attendance.manage", { teamId }),
+  ]);
+  const counted = new Set(people.map((p) => p.teamMemberId));
+  const started = nights.filter((n) => n.kind === "MANDATORY" && !n.cancelledAt && n.startsAt <= now).map((n) => n.id);
+  const marks = attendance && started.length ? await prisma.nightMark.groupBy({ by: ["raidNightId"], where: { raidNightId: { in: started }, mark: "NO_SHOW" }, _count: true }) : [];
+  const noShows = new Map(marks.map((m) => [m.raidNightId, m._count]));
+  return weekStarts.map((weekStart) => ({
+    weekStart,
+    nights: nights
+      .filter((n) => n.weekStart.getTime() === weekStart.getTime())
+      .map((n) => ({
+        ...pageNight(n, lockouts.on(n), n.startsAt <= now ? then(n.startsAt) : counted, placeId, now),
+        ...(attendance && started.includes(n.id) ? { noShows: noShows.get(n.id) ?? 0 } : {}),
+      })),
+    raids: lockouts.inWeek(weekStart),
+  }));
+}
+
+/** How many earlier lockouts Past shows at a time. */
+export const PAST_WEEKS = 4;
+
+export interface PastLockouts {
+  weeks: ScheduleWeek[];
+  /** How many older ones the next page would add (at most PAST_WEEKS); 0 at the team's first night. */
+  older: number;
+}
+
+/** The lockouts before this one that had a night, newest first, a few at a time (night.view). `before` is the last page's oldest. */
+export async function pastLockouts(directory: MemberDirectory, actor: Actor, input: { teamId: unknown; before?: unknown }): Promise<PastLockouts> {
+  const teamId = asUuid(input.teamId);
+  await authorize(directory, actor, "night.view", { teamId });
+  const team = await prisma.team.findUniqueOrThrow({ where: { id: teamId }, include: { guild: true } });
+  if (team.removedAt) throw new TeamRemoved();
+  const now = new Date();
+  const current = weekStartOf(team.guild, now);
+  const asked = typeof input.before === "string" ? new Date(input.before) : current;
+  const before = Number.isNaN(asked.getTime()) || asked > current ? current : asked;
+  const found = await prisma.raidNight.findMany({
+    where: { teamId, removedAt: null, weekStart: { lt: before } },
+    distinct: ["weekStart"],
+    orderBy: { weekStart: "desc" },
+    select: { weekStart: true },
+    take: PAST_WEEKS * 2,
+  });
+  const person = actingPerson(actor);
+  const place = person ? await prisma.teamMember.findFirst({ where: { teamId, personId: person.id, endedAt: null, type: { in: ["RAIDER", "TRIAL"] } }, select: { id: true } }) : null;
+  const weeks = found.slice(0, PAST_WEEKS).map((n) => n.weekStart);
+  return { weeks: await readWeeks(directory, actor, team, weeks, place?.id ?? null, now), older: Math.max(0, found.length - PAST_WEEKS) };
 }
 
 export interface NightPerson {
@@ -201,6 +253,8 @@ export interface NightPerson {
   signedUp: boolean;
   signedUpAt: Date | null;
   me: boolean;
+  /** On a night that has started: they've left the team since, so their answer can't change. */
+  left: boolean;
 }
 
 export interface NightPage {
@@ -253,7 +307,7 @@ export async function nightPage(directory: MemberDirectory, actor: Actor, input:
   }
   const now = new Date();
   const [people, place, manage, attendance, removeOffNight, nights, lockouts] = await Promise.all([
-    countedPlaces(night.teamId, night.guildId),
+    countedPlaces(night.teamId, night.guildId, night.startsAt <= now ? night.startsAt : undefined),
     person ? prisma.teamMember.findFirst({ where: { teamId: night.teamId, personId: person.id, endedAt: null, type: { in: ["RAIDER", "TRIAL"] } }, select: { id: true } }) : null,
     checkAccess(directory, actor, "raid.manage", { teamId: night.teamId }),
     checkAccess(directory, actor, "attendance.manage", { teamId: night.teamId }),
@@ -270,7 +324,7 @@ export async function nightPage(directory: MemberDirectory, actor: Actor, input:
   const counted = new Set(people.map((p) => p.teamMemberId));
   const levels = await mappedLevels(directory, night.guildId);
   const shaped: NightPerson[] = people
-    .map((p: RosterPerson) => ({
+    .map((p) => ({
       teamMemberId: p.teamMemberId,
       name: p.name,
       wowClass: p.wowClass,
@@ -286,6 +340,7 @@ export async function nightPage(directory: MemberDirectory, actor: Actor, input:
       signedUp: upAt.has(p.teamMemberId),
       signedUpAt: upAt.get(p.teamMemberId) ?? null,
       me: place?.id === p.teamMemberId,
+      left: p.left,
     }))
     .sort((a, b) => ROLE_ORDER[a.role] - ROLE_ORDER[b.role] || (a.name ?? "\uffff").localeCompare(b.name ?? "\uffff") || a.teamMemberId.localeCompare(b.teamMemberId));
   const tz = night.team.guild.timezone;

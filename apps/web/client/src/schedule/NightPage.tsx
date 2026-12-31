@@ -11,7 +11,7 @@ import { text } from "../text.js";
 import {
   dayOf,
   fromNow,
-  getNight,
+  getNight, lockoutGone,
   mineCall,
   nightStateCall,
   refusedCode,
@@ -256,7 +256,7 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
       <PageHeader
         id="night-title"
         above={
-          <Link to={PAGES.schedule} search={{ guild: data.guildId, team: data.teamId }} className="inline-flex min-h-8 items-center self-start pointer-coarse:min-h-11 text-sm text-indigo-300 hover:underline">
+          <Link to={PAGES.schedule} search={{ guild: data.guildId, team: data.teamId, ...(lockoutGone(data.weekStart) ? { tab: "past" as const } : {}) }} className="inline-flex min-h-8 items-center self-start pointer-coarse:min-h-11 text-sm text-indigo-300 hover:underline">
             {N.backLink}
           </Link>
         }

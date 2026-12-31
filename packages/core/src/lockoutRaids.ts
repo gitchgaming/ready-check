@@ -76,7 +76,7 @@ export const nameRaid = (raid: { id: string; instance: string; size: number; tit
 const RAID_INCLUDE = {
   night: true,
   runs: { include: { night: { select: { startsAt: true } } } },
-  weekly: { select: { teamNightId: true, night: { select: { weekday: true } } } },
+  usual: { select: { weekday: true } },
 } as const;
 type RaidRow = Prisma.RaidGetPayload<{ include: typeof RAID_INCLUDE }>;
 type Night = { id: string; startsAt: Date; cancelledAt: Date | null; teamNightId: string | null };
@@ -108,7 +108,7 @@ export async function readLockouts(teamId: string, clock: Parameters<typeof week
     // (it was full, or came back since), and neither has one that sat its night out.
     const passed = started && !over && (raid.satOutNightId === raid.raidNightId || ((stopped === "NOT_FINISHED" || stopped === "NO_KILLS") && mandatoryLeft.has(raid.weekStart.getTime())));
     const earlier = lastRun(raid.runs.filter((r) => r.raidNightId !== at.id && r.night.startsAt < at.startsAt));
-    const moved = raid.weekly && raid.weekly.teamNightId !== at.teamNightId ? usualNight.get(`${raid.weekly.teamNightId}|${raid.weekStart.getTime()}`) : undefined;
+    const moved = raid.teamNightId && raid.teamNightId !== at.teamNightId ? usualNight.get(`${raid.teamNightId}|${raid.weekStart.getTime()}`) : undefined;
     return {
       ...nameRaid(raid),
       weekly: raid.teamRaidId !== null,
@@ -150,7 +150,7 @@ export async function readLockouts(teamId: string, clock: Parameters<typeof week
           const result = resultOf(filled);
           return {
             ...live(raid, raid.night),
-            usual: raid.weekly?.night.weekday ?? null,
+            usual: raid.usual?.weekday ?? null,
             down: filled?.bossesDown ?? null,
             state: raid.cancelledAt ? "CANCELLED" : result === "CLEARED" ? result : raid.closedAt ? "CLOSED" : ran ? result : "NOT_STARTED",
           };

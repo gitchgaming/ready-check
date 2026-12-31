@@ -137,7 +137,7 @@ export async function addTestPeople(): Promise<string[]> {
  * Main Raid halfway through its lockout, whatever today is: last night's
  * Onyxia's Lair and two Hyjal Summits are over with nothing filled in, and two
  * Barrow Deeps are the night after tomorrow. The guild's reset moves to three
- * days ago so both stay in one lockout.
+ * days ago so both stay in one lockout. Two lockouts before it had the same.
  */
 export async function lockoutUnderWay(directory: MemberDirectory): Promise<void> {
   const leader = await prisma.person.findUniqueOrThrow({ where: { discordId: PEOPLE.leader.discordId } });
@@ -149,5 +149,5 @@ export async function lockoutUnderWay(directory: MemberDirectory): Promise<void>
     const night = await addWeeklyNight(directory, actor, { teamId: team.id, weekday: day.weekday, hour: 20, minute: 0 });
     for (const instance of raids) await addWeeklyRaid(directory, actor, { teamNightId: night.id, instance });
   }
-  await syncTeam(team.id, now.minus({ days: 2 }).toJSDate());
+  await syncTeam(team.id, now.minus({ days: 16 }).toJSDate());
 }

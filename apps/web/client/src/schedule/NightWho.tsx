@@ -131,7 +131,8 @@ export function PersonLine({ person, data, expects, onSettle, q, out }: { person
           {specClass(person)}
         </span>
       </div>
-      {data.can.attendance && expects && <StateSwitch person={person} data={data} onSettle={onSettle} />}
+      {person.left && <span className="text-xs text-muted">{N.left}</span>}
+      {!person.left && data.can.attendance && expects && <StateSwitch person={person} data={data} onSettle={onSettle} />}
     </div>
   );
 }

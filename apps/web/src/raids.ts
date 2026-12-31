@@ -9,6 +9,7 @@ import {
   addWeeklyRaid,
   RaidRefused,
   removeWeeklyNight,
+  moveWeeklyRaid,
   removeWeeklyRaid,
   setWeeklyRaidTitle,
   weeklyNights,
@@ -134,6 +135,21 @@ export function raidRoutes(app: Hono): void {
       if (!body || !("title" in body)) return c.json({ error: "bad_request" }, 400);
       const { directory, actor } = ctx(c);
       await setWeeklyRaidTitle(directory, actor, { teamRaidId: idParam(c, "teamRaidId"), title: body.title });
+      return c.json({ ok: true });
+    }),
+    { target: targets.raid },
+  );
+
+  // Its usual night, from the next lockout on.
+  guardedRoute(
+    app,
+    "POST",
+    "/api/raids/:teamRaidId/move",
+    run(async (c) => {
+      const body = await bodyOf(c);
+      if (!body) return c.json({ error: "bad_request" }, 400);
+      const { directory, actor } = ctx(c);
+      await moveWeeklyRaid(directory, actor, { teamRaidId: idParam(c, "teamRaidId"), toTeamNightId: body.toTeamNightId });
       return c.json({ ok: true });
     }),
     { target: targets.raid },

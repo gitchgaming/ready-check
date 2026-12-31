@@ -31,7 +31,7 @@ export async function numberLockouts(tx: Tx, team: { id: string; guild: { resetW
   const [raids, started] = await Promise.all([
     tx.raid.findMany({
       where: { teamId: team.id, weekStart: { in: weeks } },
-      select: { id: true, instance: true, title: true, number: true, weekStart: true, createdAt: true, removedAt: true, weekly: { select: { id: true, createdAt: true, night: { select: { weekday: true, hour: true, minute: true } } } } },
+      select: { id: true, instance: true, title: true, number: true, weekStart: true, createdAt: true, removedAt: true, weekly: { select: { id: true, createdAt: true } }, usual: { select: { weekday: true, hour: true, minute: true } } },
     }),
     tx.raidNight.findMany({ where: { teamId: team.id, weekStart: { in: weeks }, removedAt: null, startsAt: { lte: now } }, select: { weekStart: true } }),
   ]);
@@ -47,8 +47,8 @@ export async function numberLockouts(tx: Tx, team: { id: string; guild: { resetW
     const counted = group
       .filter((r) => !r.removedAt && !r.title)
       .sort((a, b) => {
-        if (!a.weekly || !b.weekly) return Number(!a.weekly) - Number(!b.weekly) || a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id);
-        const [x, y] = [a.weekly.night, b.weekly.night];
+        if (!a.weekly || !b.weekly || !a.usual || !b.usual) return Number(!a.weekly) - Number(!b.weekly) || a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id);
+        const [x, y] = [a.usual, b.usual];
         return day(x.weekday) - day(y.weekday) || x.hour - y.hour || x.minute - y.minute || a.weekly.createdAt.getTime() - b.weekly.createdAt.getTime() || a.weekly.id.localeCompare(b.weekly.id);
       });
     if (settled.has(group[0]!.weekStart.getTime())) {

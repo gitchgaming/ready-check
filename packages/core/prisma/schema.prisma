@@ -659,6 +659,7 @@ model TeamNight {
   team   Team        @relation(fields: [teamId, guildId], references: [id, guildId], onDelete: Cascade)
   raids  TeamRaid[]
   nights RaidNight[]
+  usualRaids Raid[]
 
   @@unique([teamId, weekday, hour, minute], map: "team_night_live_key", where: raw("\"removedAt\" IS NULL"))
   @@unique([id, teamId])
@@ -754,6 +755,10 @@ model Raid {
   teamId        String             @db.Uuid
   raidNightId   String             @db.Uuid
   teamRaidId    String?            @db.Uuid
+  // Its usual night in this lockout, copied from its weekly raid: that one may
+  // move to another night from the next lockout on. Rule raid_usual_night: set
+  // exactly when teamRaidId is.
+  teamNightId   String?            @db.Uuid
   instance      String
   size          Int
   // Copied from its weekly raid when made, and kept in step while it hasn't started.
@@ -783,6 +788,7 @@ model Raid {
   night  RaidNight @relation("raidNight", fields: [raidNightId, teamId], references: [id, teamId], onDelete: Cascade)
   week   RaidNight @relation("raidWeek", fields: [raidNightId, weekStart], references: [id, weekStart], onDelete: Cascade)
   weekly TeamRaid? @relation(fields: [teamRaidId, teamId], references: [id, teamId], onDelete: Cascade)
+  usual  TeamNight? @relation(fields: [teamNightId, teamId], references: [id, teamId], onDelete: Cascade)
   runs       RaidRun[] @relation("runRaid")
   runsInWeek RaidRun[] @relation("runRaidWeek")
 

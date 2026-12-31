@@ -298,6 +298,47 @@ export async function removeWeeklyRaid(directory: MemberDirectory, actor: Actor,
   });
 }
 
+/**
+ * Moves a weekly raid to another of the team's weekly nights, from the next
+ * lockout on: this one stays as it's planned. The raids already made for the
+ * later lockouts follow, except one an officer put on another night by hand.
+ */
+export async function moveWeeklyRaid(directory: MemberDirectory, actor: Actor, input: { teamRaidId: unknown; toTeamNightId: unknown }): Promise<TeamRaid> {
+  const id = asUuid(input.teamRaidId);
+  const toId = asUuid(input.toTeamNightId);
+  const teamId = await teamOf("teamRaid", id);
+  await authorize(directory, actor, "raid.manage", { teamId });
+  return audited(actor, async (tx) => {
+    const team = await lockTeamForRaids(tx, teamId);
+    const weekly = await tx.teamRaid.findUniqueOrThrow({ where: { id } });
+    const to = await tx.teamNight.findUnique({ where: { id: toId }, select: { teamId: true, removedAt: true, _count: { select: { raids: { where: { removedAt: null } } } } } });
+    if (weekly.removedAt || !to || to.removedAt || to.teamId !== teamId) throw new RaidRefused("not_found");
+    if (weekly.teamNightId === toId) throw new NothingToChange(weekly);
+    if (to._count.raids >= RAIDS_PER_NIGHT_MAX) throw new RaidRefused("too_many_raids");
+    const now = new Date();
+    const later = await tx.raid.findMany({
+      where: { teamRaidId: id, removedAt: null, weekStart: { gt: weekStartOf(team.guild, now) } },
+      select: { id: true, raidNightId: true, weekStart: true, night: { select: { teamNightId: true } } },
+    });
+    const nights = await tx.raidNight.findMany({
+      where: { teamNightId: toId, removedAt: null, weekStart: { in: later.map((r) => r.weekStart) } },
+      select: { id: true, weekStart: true, _count: { select: { raids: { where: { removedAt: null } } } } },
+    });
+    await lockNights(tx, [...later.map((r) => r.raidNightId), ...nights.map((n) => n.id)]);
+    for (const raid of later) {
+      const night = raid.night.teamNightId === weekly.teamNightId ? nights.find((n) => n.weekStart.getTime() === raid.weekStart.getTime()) : undefined;
+      if (night && night._count.raids >= RAIDS_PER_NIGHT_MAX) throw new RaidRefused("too_many_raids");
+      await tx.raid.update({ where: { id: raid.id }, data: { teamNightId: toId, ...(night ? { raidNightId: night.id } : {}), version: { increment: 1 } } });
+    }
+    const saved = await tx.teamRaid.update({ where: { id }, data: { teamNightId: toId, version: { increment: 1 } } });
+    await numberLockouts(tx, team, later.map((r) => r.weekStart), now);
+    return {
+      result: saved,
+      entry: { action: "raid.weeklyRaid.move", guildId: team.guildId, teamId, targetIds: [id, toId], change: { before: { teamNightId: weekly.teamNightId }, after: { teamNightId: toId } } },
+    };
+  });
+}
+
 // ---------------------------------------------------------------- one-offs
 
 export async function addOneOffNight(
@@ -534,7 +575,7 @@ export async function teamSchedule(directory: MemberDirectory, actor: Actor, tea
       where: { teamId, removedAt: null, weekStart: { gte: from, lt: until } },
       orderBy: [{ startsAt: "asc" }, { id: "asc" }],
       // Biggest raid first, then by instance code, so both doors list them the same way.
-      include: { raids: { where: { removedAt: null }, orderBy: RAID_ORDER, include: { weekly: { select: { teamNightId: true } } } } },
+      include: { raids: { where: { removedAt: null }, orderBy: RAID_ORDER } },
     }),
   ]);
   const byWeek = new Map<number, WeekNight[]>();
@@ -553,7 +594,7 @@ export async function teamSchedule(directory: MemberDirectory, actor: Actor, tea
         title: r.title,
         weekly: r.teamRaidId !== null,
         cancelled: raidOff(r, n) || n.cancelledAt !== null,
-        moved: r.weekly !== null && r.weekly.teamNightId !== n.teamNightId,
+        moved: r.teamNightId !== null && r.teamNightId !== n.teamNightId,
       })),
     });
   }
@@ -622,7 +663,7 @@ export async function syncTeam(teamId: string, now = new Date()): Promise<{ nigh
       data: nights.flatMap((n) =>
         weekly
           .find((w) => w.id === n.teamNightId)!
-          .raids.map((r) => ({ guildId: team.guildId, teamId, raidNightId: n.id, teamRaidId: r.id, instance: r.instance, size: r.size, title: r.title, weekStart: n.weekStart })),
+          .raids.map((r) => ({ guildId: team.guildId, teamId, raidNightId: n.id, teamRaidId: r.id, teamNightId: r.teamNightId, instance: r.instance, size: r.size, title: r.title, weekStart: n.weekStart })),
       ),
       skipDuplicates: true,
     });

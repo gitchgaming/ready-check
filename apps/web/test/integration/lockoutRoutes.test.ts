@@ -25,7 +25,8 @@ beforeEach(async () => {
   vi.unstubAllEnvs();
   await lockoutUnderWay(world.directory());
   const teamId = (await prisma.team.findFirstOrThrow({ where: { guildId: seeded.guildIds.main, name: "Main Raid" } })).id;
-  [past, next] = (await prisma.raidNight.findMany({ where: { teamId }, orderBy: { startsAt: "asc" }, take: 2, select: { id: true } })) as [{ id: string }, { id: string }];
+  past = await prisma.raidNight.findFirstOrThrow({ where: { teamId, startsAt: { lt: new Date() } }, orderBy: { startsAt: "desc" } });
+  next = await prisma.raidNight.findFirstOrThrow({ where: { teamId, startsAt: { gt: new Date() } }, orderBy: { startsAt: "asc" } });
   hyjal = await prisma.raid.findFirstOrThrow({ where: { raidNightId: past.id, instance: "HYJAL" } });
   barrow = await prisma.raid.findFirstOrThrow({ where: { raidNightId: next.id } });
   raider = (await prisma.teamMember.findFirstOrThrow({ where: { teamId, type: "RAIDER", endedAt: null, person: { discordId: { startsWith: "92000000000000" } } } })).personId;
@@ -95,4 +96,27 @@ it("a Raider reads the results and changes nothing", async () => {
     ["PATCH", `/api/raid-nights/${next.id}`, { kind: "OFF_NIGHT" }],
   ] as const) expect((await call(method, path, body, raider))[0], path).toBe(403);
   expect(await prisma.raid.findMany({ orderBy: { id: "asc" } })).toEqual(before);
+});
+
+it("Past: pages back by lockout, and only officers hear about no-shows", async () => {
+  const teamId = (await prisma.raidNight.findUniqueOrThrow({ where: { id: past.id } })).teamId;
+  const read = async (personId: string) => {
+    const site = createSite({ directory: world.directory(), allowedServerIds: [...ALLOWED_SERVER_IDS], logError: () => {} });
+    const res = await site.request(`/api/teams/${teamId}/past`, { headers: { cookie: `__Host-rc_session=${(await createSession(personId)).token}` } });
+    expect(res.status).toBe(200);
+    return res.text();
+  };
+  const officers = await read(seeded.personIds.officer);
+  expect(JSON.parse(officers)).toMatchObject({ weeks: [{ nights: [{ noShows: 0 }, { noShows: 0 }] }, {}], older: 0 });
+  expect(await read(raider)).not.toContain("noShows");
+  expect((await call("GET", `/api/teams/${teamId}/schedule`, undefined, raider))[0]).toBe(200);
+});
+
+it("moves a weekly raid's usual night, officers only", async () => {
+  const weekly = await prisma.teamRaid.findFirstOrThrow({ where: { instance: "ONY", team: { name: "Main Raid" } } });
+  const to = await prisma.teamNight.findFirstOrThrow({ where: { teamId: weekly.teamId, id: { not: weekly.teamNightId }, removedAt: null } });
+  expect((await call("POST", `/api/raids/${weekly.id}/move`, { toTeamNightId: to.id }, raider))[0]).toBe(403);
+  expect((await call("POST", `/api/raids/${weekly.id}/move`, { toTeamNightId: "nope" }))[0]).toBeGreaterThanOrEqual(400);
+  expect(await call("POST", `/api/raids/${weekly.id}/move`, { toTeamNightId: to.id })).toEqual([200, null]);
+  expect((await prisma.teamRaid.findUniqueOrThrow({ where: { id: weekly.id } })).teamNightId).toBe(to.id);
 });

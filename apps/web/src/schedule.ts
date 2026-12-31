@@ -19,7 +19,7 @@ import { closeRaid, reopenRaid, setRaidResult } from "@ready-check/core/raidResu
 import { AttendanceRefused, setAttendance, setAttendanceFor, setSignUp, setSignUpFor } from "@ready-check/core/callOuts.js";
 import { NightNotFound } from "@ready-check/core/nightRoster.js";
 import { MarkRefused, setNightMark } from "@ready-check/core/nightMarks.js";
-import { nightPage, schedulePage } from "@ready-check/core/schedulePage.js";
+import { nightPage, pastLockouts, schedulePage } from "@ready-check/core/schedulePage.js";
 import { actorFor, guardedRoute, signedIn, siteContext, siteReason } from "./access.js";
 
 // The Schedule and Night pages: a team's coming weeks and weekly nights,
@@ -97,6 +97,12 @@ export function scheduleRoutes(app: Hono): void {
     const { directory, actor } = ctx(c);
     const answer: SchedulePageResponse = await schedulePage(directory, actor, idParam(c, "teamId"));
     return c.json(answer);
+  }), { target: targets.team });
+
+  // The lockouts before this one, a few at a time (?before= the oldest shown).
+  guardedRoute(app, "GET", "/api/teams/:teamId/past", run(async (c) => {
+    const { directory, actor } = ctx(c);
+    return c.json(await pastLockouts(directory, actor, { teamId: idParam(c, "teamId"), before: c.req.query("before") }));
   }), { target: targets.team });
 
   guardedRoute(app, "POST", "/api/teams/:teamId/raids", withBody(async (c, b) => {

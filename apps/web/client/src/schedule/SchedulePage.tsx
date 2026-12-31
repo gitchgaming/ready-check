@@ -1,6 +1,6 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { buttonClass, ghostClass, Gate, secondaryClass, type GateControl } from "../App.js";
 import { Menu, type MenuItem } from "../components/Menu.js";
 import { PageHeader, PlusIcon } from "../components/PageHeader.js";
@@ -14,7 +14,9 @@ import {
   clockAt,
   clockOf,
   dayOf,
+  getPast,
   getSchedule,
+  moveWeeklyRaidCall,
   LENGTHS,
   localDate,
   nightStateCall,
@@ -37,13 +39,13 @@ import {
 import { AddRaidDialog, type AddStart } from "./AddRaid.js";
 import { CalendarWeeks, Legend } from "./Calendar.js";
 import { ChangeNightDialog, weekDaysOf } from "./Changes.js";
-import { LockoutBox, LockoutRaids, moveNights, NoNightYet, RaidName, raidSub, ResultTag, useRaidControls, type RaidControls } from "./Lockout.js";
+import { LockoutBox, LockoutRaids, moveNights, MoveTrigger, NoNightYet, PastLockout, RaidName, raidSub, ResultTag, useRaidControls, type RaidControls } from "./Lockout.js";
 import { useMedia } from "./NightWho.js";
 import { PeopleCount, RaidTile, Range, Tag, ToastLine, raidLabel, raidTitle, useToast, type Toast } from "./parts.js";
 
 // The Schedule page: a team's coming lockouts (each a box with its raids'
-// list, its nights, and the raids with no night yet) and its weekly raid
-// nights, with Add raid as the one primary action. Mandatory nights count for
+// list, its nights, and the raids with no night yet), its weekly raid nights,
+// and the lockouts gone by. Add raid is the one primary action. Mandatory nights count for
 // attendance; Optional ones are sign-ups and never do. The guild, team, tab
 // and view live in the address bar; live updates refetch under the guild's
 // key, so what's open stays put.
@@ -151,6 +153,7 @@ function GuildSchedule({ guildId, control }: { guildId: string; control: GateCon
 
 type Open =
   | { kind: "add"; start: AddStart }
+  | { kind: "weekly" }
   | { kind: "change"; night: PageNight; weekStart: string };
 
 function TeamSchedule({ guildId, teamId, control }: { guildId: string; teamId: string; control: GateControl }) {
@@ -211,18 +214,24 @@ function TeamSchedule({ guildId, teamId, control }: { guildId: string; teamId: s
           </>
         }
         actions={
-          data.can.manage && (
+          data.can.manage &&
+          tab !== "past" &&
+          (tab === "weekly" ? (
+            <button type="button" className={`${secondaryClass} whitespace-nowrap`} onClick={() => setOpen({ kind: "weekly" })}>
+              {S.weekly.addNight}
+            </button>
+          ) : (
             <button type="button" className={`${buttonClass} gap-2`} onClick={() => setOpen({ kind: "add", start: {} })}>
               <PlusIcon />
               {S.addRaid}
             </button>
-          )
+          ))
         }
       />
 
       <div className="flex flex-col gap-3 border-b border-line sm:flex-row sm:items-end sm:justify-between">
         <div role="tablist" aria-label={S.tabs.label} id={tablist} className="flex gap-1 overflow-x-auto">
-          {(["coming", "weekly"] as const).map((t) => (
+          {(["coming", "weekly", "past"] as const).map((t) => (
             <button
               key={t}
               type="button"
@@ -230,10 +239,13 @@ function TeamSchedule({ guildId, teamId, control }: { guildId: string; teamId: s
               id={`${tablist}-${t}`}
               aria-selected={tab === t}
               aria-controls={`${tablist}-${t}-panel`}
-              onClick={() => void navigate({ search: { ...search, tab: t === "coming" ? undefined : t } })}
+              onClick={() => {
+                setOpen(undefined);
+                void navigate({ search: { ...search, tab: t === "coming" ? undefined : t } });
+              }}
               className={`min-h-11 whitespace-nowrap border-b-2 px-3.5 ${tab === t ? "border-indigo-400 font-semibold text-zinc-50" : "border-transparent font-medium text-muted hover:text-zinc-100"}`}
             >
-              {t === "coming" ? S.tabs.coming : S.tabs.weekly}
+              {S.tabs[t]}
             </button>
           ))}
         </div>
@@ -267,8 +279,10 @@ function TeamSchedule({ guildId, teamId, control }: { guildId: string; teamId: s
           ) : (
             <ComingWeeks data={data} onOpen={setOpen} onSettle={settle} />
           )
+        ) : tab === "weekly" ? (
+          <Weekly data={data} adding={open?.kind === "weekly"} onAdded={() => setOpen(undefined)} onSettle={settle} />
         ) : (
-          <Weekly data={data} onSettle={settle} />
+          <PastWeeks guildId={guildId} data={data} onOpen={setOpen} onSettle={settle} />
         )}
       </div>
 
@@ -332,6 +346,36 @@ function Lockout({ data, week, current, phone, onOpen, onSettle }: { data: Sched
   );
 }
 
+/** The lockouts gone by, newest first and a few at a time: each one's raids and how they went, its nights on Show nights. */
+function PastWeeks({ guildId, data, onOpen, onSettle }: { guildId: string; data: ScheduleData; onOpen: (o: Open) => void; onSettle: Settle }) {
+  const past = useInfiniteQuery({
+    queryKey: ["guild", guildId, "schedule", data.teamId, "past"],
+    queryFn: ({ pageParam }) => getPast(data.teamId, pageParam),
+    initialPageParam: "",
+    getNextPageParam: (page) => (page.status === "ok" && page.data.older > 0 ? page.data.weeks.at(-1)?.weekStart : undefined),
+  });
+  const [turned, setTurned] = useState<string[]>([]);
+  if (!past.data) return <Loading />;
+  const weeks = past.data.pages.flatMap((p) => (p.status === "ok" ? p.data.weeks : []));
+  const last = past.data.pages.at(-1);
+  const older = last?.status === "ok" ? last.data.older : 0;
+  if (weeks.length === 0) return <p className="text-muted">{last?.status === "ok" ? S.past.none : text.unreachable}</p>;
+  return (
+    <>
+      {weeks.map((week, i) => (
+        <PastLockout key={week.weekStart} week={week} zone={data.timezone} open={(i === 0) !== turned.includes(week.weekStart)} onTurn={() => setTurned((t) => (t.includes(week.weekStart) ? t.filter((w) => w !== week.weekStart) : [...t, week.weekStart]))}>
+          <Lockout data={data} week={week} current={false} phone={false} onOpen={onOpen} onSettle={onSettle} />
+        </PastLockout>
+      ))}
+      {older > 0 && (
+        <button type="button" className={`${secondaryClass} self-center`} disabled={past.isFetchingNextPage} onClick={() => void past.fetchNextPage()}>
+          {S.past.older(older)}
+        </button>
+      )}
+    </>
+  );
+}
+
 const cardButton = "inline-flex min-h-11 shrink-0 items-center rounded-lg px-3 text-sm whitespace-nowrap hover:bg-zinc-800";
 
 function NightCard({
@@ -382,6 +426,7 @@ function NightCard({
             <p className="flex flex-wrap items-center gap-x-1.5 text-[13px] text-muted">
               {on && <PeopleCount night={night} />}
               {on && night.counts.out > 0 && <span>{`· ${S.calledOut(night.counts.out)}`}</span>}
+              {on && night.noShows !== undefined && night.noShows > 0 && <span>{`· ${S.past.noShows(night.noShows)}`}</span>}
               {moved && <span>{on ? `· ${moved}` : moved}</span>}
             </p>
           )}
@@ -437,43 +482,25 @@ function RaidRow({ raid, night, zone, items }: { raid: PageRaid; night: PageNigh
   );
 }
 
-function Weekly({ data, onSettle }: { data: ScheduleData; onSettle: Settle }) {
+function Weekly({ data, adding, onAdded, onSettle }: { data: ScheduleData; adding: boolean; onAdded: () => void; onSettle: Settle }) {
   const zone = data.timezone;
-  const zoneShortName = zoneName(zone);
-  const days = text.wizard.days;
-  const coming = data.weeks.flatMap((w) => w.nights).find((n) => n.weekly && !n.started);
   const firstWeek = data.weeks[0]?.weekStart;
-  const reset = firstWeek ? `${weekdayOf(firstWeek, zone)} ${clockOf(firstWeek, zone)} ${zoneShortName}` : "";
-  const [adding, setAdding] = useState(false);
   return (
     <>
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <p className="max-w-[620px] text-sm text-muted">{coming ? S.weekly.intro(new Intl.DateTimeFormat("en-US", { timeZone: zone, weekday: "short", month: "short", day: "numeric" }).format(new Date(coming.startsAt))) : S.weekly.introNone}</p>
-        {data.can.manage && (
-          <button type="button" className={`${secondaryClass} whitespace-nowrap`} onClick={() => setAdding(true)}>
-            {S.weekly.addNight}
-          </button>
-        )}
-      </div>
-      {adding && <AddWeeklyNight data={data} onDone={(r) => void onSettle(r, S.done.saved).then(() => setAdding(false))} onCancel={() => setAdding(false)} />}
+      {adding && <AddWeeklyNight data={data} onDone={(r) => void onSettle(r, S.done.saved).then(onAdded)} onCancel={onAdded} />}
       {data.weekly.length === 0 ? (
         <p className="text-muted">{S.weekly.none}</p>
       ) : (
-        <ul className="flex flex-col gap-3">
-          {/* In lockout-week order, Tuesday first, as the spec lists them. */}
-          {[...data.weekly].sort((a, b) => ((a.weekday + 5) % 7) - ((b.weekday + 5) % 7) || a.hour * 60 + a.minute - (b.hour * 60 + b.minute)).map((w) => (
+        // In lockout order, as core lists them: from the reset's day on.
+        <ul className="grid items-start gap-4 lg:grid-cols-2">
+          {data.weekly.map((w, i) => (
             <li key={w.id}>
-              <WeeklyCard data={data} night={w} day={days[w.weekday - 1] ?? ""} onSettle={onSettle} />
+              <WeeklyCard data={data} night={w} nth={i + 1} onSettle={onSettle} />
             </li>
           ))}
         </ul>
       )}
-      <p className="flex flex-wrap gap-x-4 gap-y-2 rounded-xl border border-line bg-[#0f0f12] px-4 py-3 text-[13px] text-muted">
-        <span>
-          {S.weekly.footerReset} <strong className="font-semibold text-zinc-200">{reset}</strong>.
-        </span>
-        <span>{S.weekly.footerOff}</span>
-      </p>
+      {firstWeek && <p className="rounded-xl border border-line bg-[#0f0f12] px-4 py-3 text-[13px] text-muted">{S.weekly.reset(`${weekdayOf(firstWeek, zone)} ${clockOf(firstWeek, zone)} ${zoneName(zone)}`)}</p>}
     </>
   );
 }
@@ -543,66 +570,84 @@ function Field({ id, label, children }: { id: string; label: string; children: R
   );
 }
 
-const smallButton = "inline-flex min-h-10 shrink-0 items-center rounded-[9px] border border-line-strong px-3 text-sm whitespace-nowrap hover:bg-zinc-800";
-const inlineSelect = "min-h-10 rounded-[9px] border border-line-strong bg-ground px-2.5 text-sm text-zinc-100";
+const smallButton = "inline-flex min-h-10 pointer-coarse:min-h-11 shrink-0 items-center rounded-[9px] border border-line-strong px-3 text-sm whitespace-nowrap hover:bg-zinc-800";
+const inlineSelect = "min-h-10 pointer-coarse:min-h-11 rounded-[9px] border border-line-strong bg-ground px-2.5 text-sm text-zinc-100";
 
-/** The spec's weekly night: "Every Wednesday" with Starts at and Lasts on its header row, then its raids with Edit and Remove. */
-function WeeklyCard({ data, night, day, onSettle }: { data: ScheduleData; night: ScheduleData["weekly"][number]; day: string; onSettle: Settle }) {
+type WeeklyNight = ScheduleData["weekly"][number];
+
+/** One weekly night: when it is in the lockout, then its raids, each with Move to another night and its options. */
+function WeeklyCard({ data, night, nth, onSettle }: { data: ScheduleData; night: WeeklyNight; nth: number; onSettle: Settle }) {
   const zoneShortName = zoneName(data.timezone);
-  const timeIndex = START_TIMES.findIndex((t) => t.hour === night.hour && t.minute === night.minute);
-  const range = `${rangeAt(night.hour, night.minute, night.lengthMinutes)} ${zoneShortName}`;
-  const [adding, setAdding] = useState(false);
-  const [editing, setEditing] = useState<string>();
-  const items: MenuItem[] = data.can.manage ? [{ label: S.weekly.remove, danger: true, onPick: () => void removeWeeklyNightCall(night.id).then((r) => onSettle(r, S.done.removed)) }] : [];
   const W = S.weekly;
+  const day = text.wizard.days[night.weekday - 1] ?? "";
+  // Two nights on one weekday are told apart by their time.
+  const nameOf = (n: WeeklyNight) => {
+    const name = text.wizard.days[n.weekday - 1] ?? "";
+    return data.weekly.filter((o) => o.weekday === n.weekday).length > 1 ? `${name} · ${clockAt(n.hour, n.minute)}` : name;
+  };
+  const short = (n: WeeklyNight) => (text.wizard.days[n.weekday - 1] ?? "").slice(0, 3);
+  const others = data.weekly.filter((n) => n.id !== night.id);
+  const timeIndex = START_TIMES.findIndex((t) => t.hour === night.hour && t.minute === night.minute);
+  const [adding, setAdding] = useState(false);
+  const [retiming, setRetiming] = useState(false);
+  const [editing, setEditing] = useState<string>();
+  const items: MenuItem[] = data.can.manage
+    ? [
+        { label: W.edit, onPick: () => setRetiming(true) },
+        { label: W.remove, danger: true, onPick: () => void removeWeeklyNightCall(night.id).then((r) => onSettle(r, S.done.removed)) },
+      ]
+    : [];
+  const move = (raid: NamedRaid, to: WeeklyNight) => void moveWeeklyRaidCall(raid.id, to.id).then((r) => onSettle(r, S.done.weeklyMoved(text.wizard.days[to.weekday - 1] ?? "")));
   return (
-    <article aria-label={W.every(day)} className="overflow-hidden rounded-[14px] border border-line bg-surface">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 border-b border-line px-4 py-3.5">
+    <article aria-label={W.every(day)} className="rounded-[14px] border border-line bg-surface">
+      <div className="flex items-center gap-2 py-2.5 pr-2 pl-4">
         <div className="flex min-w-0 grow flex-col">
           <h3 className="text-base font-semibold">{W.every(day)}</h3>
-          <p className="text-[13px] text-muted">
-            <span className="whitespace-nowrap">{range}</span>
-            {` · ${W.raidCount(night.raids.length)}`}
-          </p>
+          <p className="text-[13px] whitespace-nowrap text-muted">{`${rangeAt(night.hour, night.minute, night.lengthMinutes)} ${zoneShortName}`}</p>
         </div>
-        {data.can.manage && (
-          <>
-            <label className="flex items-center gap-2 text-[13px] text-muted">
-              {W.startsAt}
-              <select
-                className={inlineSelect}
-                value={timeIndex === -1 ? "" : timeIndex}
-                onChange={(e) => {
-                  const t = START_TIMES[Number(e.target.value)]!;
-                  void updateWeeklyCall(night.id, { hour: t.hour, minute: t.minute }).then((r) => onSettle(r, S.done.saved));
-                }}
-              >
-                {START_TIMES.map((t, i) => (
-                  <option key={i} value={i}>
-                    {clockAt(t.hour, t.minute)}
-                  </option>
-                ))}
-              </select>
-              {zoneShortName}
-            </label>
-            <label className="flex items-center gap-2 text-[13px] text-muted">
-              {W.lengthLabel}
-              <select className={inlineSelect} value={night.lengthMinutes} onChange={(e) => void updateWeeklyCall(night.id, { lengthMinutes: Number(e.target.value) }).then((r) => onSettle(r, S.done.saved))}>
-                {LENGTHS.map((m) => (
-                  <option key={m} value={m}>
-                    {S.length(m)}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </>
-        )}
+        <Tag tone="muted">{W.nth(nth, data.weekly.length)}</Tag>
         <Menu label={S.nightMenu(W.every(day))} items={items} />
       </div>
-      {night.raids.length !== 0 && (
+      {retiming && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 border-t border-line px-4 py-2.5">
+          <label className="flex items-center gap-2 text-[13px] text-muted">
+            {W.startsAt}
+            <select
+              className={inlineSelect}
+              value={timeIndex === -1 ? "" : timeIndex}
+              onChange={(e) => {
+                const t = START_TIMES[Number(e.target.value)]!;
+                void updateWeeklyCall(night.id, { hour: t.hour, minute: t.minute }).then((r) => onSettle(r, S.done.saved));
+              }}
+            >
+              {START_TIMES.map((t, i) => (
+                <option key={i} value={i}>
+                  {clockAt(t.hour, t.minute)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex items-center gap-2 text-[13px] text-muted">
+            {W.lengthLabel}
+            <select className={inlineSelect} value={night.lengthMinutes} onChange={(e) => void updateWeeklyCall(night.id, { lengthMinutes: Number(e.target.value) }).then((r) => onSettle(r, S.done.saved))}>
+              {LENGTHS.map((m) => (
+                <option key={m} value={m}>
+                  {S.length(m)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button type="button" className={smallButton} onClick={() => setRetiming(false)}>
+            {W.done}
+          </button>
+        </div>
+      )}
+      {night.raids.length === 0 ? (
+        <p className="border-t border-line px-4 py-3 text-sm text-muted">{W.noRaids}</p>
+      ) : (
         <ul>
           {night.raids.map((raid) => (
-            <li key={raid.id} className="flex flex-wrap items-center gap-3 border-t border-line px-4 py-2.5 first:border-t-0">
+            <li key={raid.id} className="flex items-center gap-3 border-t border-line py-2 pr-2 pl-4">
               <RaidTile raid={raid} />
               {editing === raid.id ? (
                 <TitleForm
@@ -621,17 +666,25 @@ function WeeklyCard({ data, night, day, onSettle }: { data: ScheduleData; night:
                   </span>
                   {data.can.manage && (
                     <>
-                      <button type="button" className={smallButton} aria-label={W.editLabel(raidLabel(raid), day)} onClick={() => setEditing(raid.id)}>
-                        {W.edit}
-                      </button>
-                      <button
-                        type="button"
-                        className={`${smallButton} text-red-300`}
-                        aria-label={W.removeLabel(raidLabel(raid), day)}
-                        onClick={() => void removeWeeklyRaidCall(raid.id).then((r) => onSettle(r, S.done.removed))}
-                      >
-                        {W.removeRaid}
-                      </button>
+                      {others.length === 1 ? (
+                        <button type="button" className={smallButton} aria-label={W.moveToLabel(raidLabel(raid), short(others[0]!))} onClick={() => move(raid, others[0]!)}>
+                          {W.move(short(others[0]!))}
+                        </button>
+                      ) : (
+                        <Menu
+                          label={W.moveLabel(raidLabel(raid), day)}
+                          trigger={<MoveTrigger label={W.moveLabel(raidLabel(raid), day)} />}
+                          triggerClass={smallButton}
+                          items={others.length === 0 ? [] : data.weekly.map((n) => ({ label: nameOf(n), disabled: n.id === night.id, sub: n.id === night.id ? S.move.here : undefined, onPick: () => move(raid, n) }))}
+                        />
+                      )}
+                      <Menu
+                        label={W.raidMenu(raidLabel(raid), day)}
+                        items={[
+                          { label: W.editTitle, onPick: () => setEditing(raid.id) },
+                          { label: W.removeRaid, danger: true, onPick: () => void removeWeeklyRaidCall(raid.id).then((r) => onSettle(r, S.done.removed)) },
+                        ]}
+                      />
                     </>
                   )}
                 </>
@@ -641,7 +694,7 @@ function WeeklyCard({ data, night, day, onSettle }: { data: ScheduleData; night:
         </ul>
       )}
       {data.can.manage && (
-        <div className="flex flex-wrap gap-2 border-t border-line px-4 pt-2.5 pb-3.5">
+        <div className="flex flex-wrap gap-2 border-t border-line px-4 py-2.5">
           {adding ? (
             <>
               {data.instances.map((i) => (
@@ -660,8 +713,8 @@ function WeeklyCard({ data, night, day, onSettle }: { data: ScheduleData; night:
               </button>
             </>
           ) : (
-            <button type="button" className={`${smallButton} border-dashed text-indigo-200`} onClick={() => setAdding(true)}>
-              {W.addRaid(day)}
+            <button type="button" className={`${smallButton} border-dashed text-indigo-200`} aria-label={W.addRaidLabel(day)} onClick={() => setAdding(true)}>
+              {W.addRaid}
             </button>
           )}
         </div>

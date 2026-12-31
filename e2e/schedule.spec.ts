@@ -23,11 +23,12 @@ test("an officer adds a raid night and an Optional one, then opens the night", a
   const card = page.getByRole("article", { name: "Every Wednesday" });
   await expect(card).toBeVisible();
   await expect(card.getByText(/8:00–11:00 PM/)).toBeVisible();
-  await card.getByRole("button", { name: "+ Add a raid to every Wednesday" }).click();
+  await card.getByRole("button", { name: "Add a raid to every Wednesday" }).click();
   await card.getByRole("button", { name: "Add Onyxia's Lair, 40 players, to every Wednesday" }).click();
   await expect(card.getByRole("listitem").filter({ hasText: "Onyxia's Lair (40)" })).toBeVisible();
   // Edit gives the weekly raid a title.
-  await card.getByRole("button", { name: "Edit Onyxia's Lair (40) on every Wednesday" }).click();
+  await card.getByRole("button", { name: "Options for Onyxia's Lair (40) on every Wednesday" }).click();
+  await page.getByRole("menuitem", { name: "Edit title" }).click();
   await card.getByLabel("Title (optional)").fill("Main group");
   await card.getByRole("button", { name: "Save" }).click();
   await expect(card.getByText("Main group: Onyxia's Lair")).toBeVisible();
@@ -215,7 +216,7 @@ test("a lockout under way: results move raids on, and a cancelled night's raids 
   await page.getByRole("menuitem", { name: "Cancel night" }).click();
   const waiting = lockout.getByRole("article", { name: "No night yet" });
   await expect(waiting.getByRole("listitem")).toHaveCount(3);
-  await waiting.getByRole("button", { name: "Move ▾" }).first().click();
+  await waiting.getByRole("button", { name: /^Move .+ to another night$/ }).first().click();
   await expect(page.getByRole("menuitem", { name: /Cancelled$/ })).toHaveAttribute("aria-disabled", "true");
   await shots(page, "no-night");
   await page.getByRole("menuitem", { name: /^\+ New night this lockout/ }).click();
@@ -239,4 +240,49 @@ test("a lockout under way: results move raids on, and a cancelled night's raids 
   await expect(lockout.getByRole("button", { name: /^(Options for|Move|Night options)/ })).toHaveCount(0);
   await lockout.getByRole("link", { name: /(PM|AM)/ }).first().click();
   await expect(page.getByRole("region", { name: "Results" }).getByRole("combobox")).toHaveCount(0);
+});
+
+test("past lockouts, and moving a raid's usual night", async ({ page, request, baseURL }) => {
+  const { guildIds } = await reset(request, baseURL!);
+  await discord(request, baseURL!, { op: "lockoutUnderWay" });
+  await signInAs(page, "officer", `/schedule?guild=${guildIds.main}`);
+  await page.getByRole("tab", { name: "Past" }).click();
+  const lockouts = page.getByRole("tabpanel", { name: "Past" }).getByRole("region");
+  await expect(lockouts).toHaveCount(2);
+  const [last, first] = [lockouts.nth(0), lockouts.nth(1)];
+  await expect(last.getByText("2 nights · 0/5 cleared")).toBeVisible();
+  await expect(last.getByRole("article")).toHaveCount(2);
+  await expect(first.getByRole("article")).toHaveCount(0);
+  await first.getByRole("button", { name: /^Show nights, / }).click();
+  await expect(first.getByRole("article")).toHaveCount(2);
+  await first.getByRole("button", { name: /^Hide nights, / }).click();
+
+  // Officers can still fill in a result, and Back returns to Past.
+  await last.getByRole("link", { name: /^Results for / }).first().click();
+  await page.getByRole("combobox", { name: "Bosses down in Hyjal Summit 1 (20)" }).selectOption("13");
+  await expect(page.getByRole("region", { name: "Results" }).getByText("Cleared")).toBeVisible();
+  await page.getByRole("link", { name: "← Back to schedule" }).click();
+  await expect(last.getByText("2 nights · 1/5 cleared")).toBeVisible();
+  await shots(page, "past");
+
+  // Weekly: with two nights a raid moves in one tap, from the next lockout on.
+  await page.getByRole("tab", { name: "Weekly" }).click();
+  const cards = page.getByRole("tabpanel", { name: "Weekly" }).getByRole("article");
+  await expect(cards.nth(1).getByText("Last before reset")).toBeVisible();
+  await shots(page, "weekly-two");
+  await cards.nth(0).getByRole("button", { name: /^Move to \w{3}: Onyxia's Lair \(40\)$/ }).click();
+  await expect(page.getByText(/^On .+days from the next lockout$/)).toBeVisible();
+  await expect(cards.nth(1).getByText("Onyxia's Lair")).toBeVisible();
+  // With three, Move lists them, the raid's own marked.
+  await page.getByRole("button", { name: "+ Add a raid night" }).click();
+  await page.getByLabel(/^Starts at/).selectOption({ label: "6:00 PM" });
+  await page.getByRole("button", { name: "Add a night", exact: true }).click();
+  await expect(cards).toHaveCount(3);
+  await expect(page.getByText("No raids yet. Move one here or add one.")).toBeVisible();
+  await page.getByRole("button", { name: /^Move Onyxia's Lair \(40\) from every / }).click();
+  await expect(page.getByRole("menuitem", { name: /Here now$/ })).toHaveAttribute("aria-disabled", "true");
+  await shots(page, "weekly-move");
+  await page.keyboard.press("Escape");
+  await page.getByRole("tab", { name: "Coming weeks" }).click();
+  await expect(page.getByRole("region", { name: /^This lockout · / }).getByRole("article").filter({ hasText: "Onyxia's Lair" }).getByText("Ended")).toBeVisible();
 });

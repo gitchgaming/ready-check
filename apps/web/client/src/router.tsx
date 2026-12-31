@@ -34,7 +34,7 @@ export type SettingsSearch = { guild?: string };
 export type SetupSearch = { guild?: string; step?: WizardStep; team?: string; from?: "settings" };
 export type RosterSearch = { guild?: string; team?: string };
 export type RequestsSearch = { guild?: string; pick?: string };
-export type ScheduleSearch = { guild?: string; team?: string; tab?: "weekly"; view?: "calendar" };
+export type ScheduleSearch = { guild?: string; team?: string; tab?: "weekly" | "past"; view?: "calendar" };
 export type NightSearch = { id?: string };
 export type PlayerSearch = { id?: string };
 const isId = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v);
@@ -88,7 +88,7 @@ const routeTree = root.addChildren([
     validateSearch: (search: Record<string, unknown>): ScheduleSearch => ({
       ...(isId(search.guild) ? { guild: search.guild } : {}),
       ...(isId(search.team) ? { team: search.team } : {}),
-      ...(search.tab === "weekly" ? { tab: "weekly" as const } : {}),
+      ...(search.tab === "weekly" || search.tab === "past" ? { tab: search.tab as "weekly" | "past" } : {}),
       ...(search.view === "calendar" ? { view: "calendar" as const } : {}),
     }),
   }),
