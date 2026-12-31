@@ -79,6 +79,7 @@ describe("Past", () => {
     expect(second.older).toBe(0);
     // Junk, or a time still to come, starts at the newest.
     expect((await past("nope")).weeks).toHaveLength(4);
+    for (const junk of ["-271821-04-20T00:00:00Z", "-010000-01-01T00:00:00Z", "+275760-09-13T00:00:00Z"]) expect((await past(junk)).weeks).toHaveLength(4);
     expect((await past("2030-01-01T00:00:00Z")).weeks[0]!.weekStart).toEqual(first.weeks[0]!.weekStart);
   });
 
@@ -117,6 +118,24 @@ describe("Past", () => {
     // Taken off and added back: a new place, so the old one's answer is fixed, but they haven't left.
     await makeTeamMember(team, await prisma.person.findUniqueOrThrow({ where: { id: left.personId } }));
     expect((await nightPage(directory, officer, { raidNightId: night.id })).people.find((p) => p.teamMemberId === left.id)).toMatchObject({ left: false, placeEnded: true });
+  });
+
+  it("leaves out a forgotten person, and a place whose Add was undone", async () => {
+    const [night] = (await nights(wed)) as [RaidNight];
+    const old = new Date("2026-12-01T00:00:00Z");
+    const stayed = await place("41", old);
+    const gone = await place("42", old);
+    const undone = await place("43", old, new Date(night.startsAt.getTime() + 3600_000));
+    await prisma.teamMember.update({ where: { id: undone.id }, data: { endReason: "ADD_UNDONE" } });
+    // Ended with no reason on record: they were still there that night.
+    const noReason = await place("44", old, new Date(night.startsAt.getTime() + WEEK));
+    await prisma.teamMember.update({ where: { id: noReason.id }, data: { endReason: null } });
+    for (const p of [gone, undone]) await prisma.nightMark.create({ data: { guildId: guild.id, teamId: team.id, raidNightId: night.id, teamMemberId: p.id, personId: p.personId, mark: "NO_SHOW" } });
+    await prisma.person.update({ where: { id: gone.personId }, data: { forgottenAt: NOW } });
+    after(2);
+    expect((await past()).weeks.at(-1)!.nights.find((n) => n.id === night.id)).toMatchObject({ counts: { in: 2, out: 0 }, noShows: 0 });
+    const page = await nightPage(directory, officer, { raidNightId: night.id });
+    expect(page.people.map((p) => p.teamMemberId).sort()).toEqual([stayed.id, noReason.id].sort());
   });
 
   it("needs night.view", async () => {

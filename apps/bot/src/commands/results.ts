@@ -40,6 +40,7 @@ export const RESULTS_PAGE = 8;
 export const RESULTS_TEXT = {
   title: (dates: string) => `**Results · this lockout (${dates})**`,
   none: "No raids have started this lockout.",
+  earlier: "Earlier lockouts are on the site, under Past.",
   raid: (name: string, day: string) => `-# ${name} · ${day}`,
   bosses: (down: number, of: number) => `${down}/${of} bosses`,
   cleared: "Cleared",
@@ -144,7 +145,8 @@ async function draw(interaction: Interaction, actor: Actor, at: { teamId?: strin
   const { weekStart, timezone, results } = await lockoutResults(directoryOf(interaction), actor, team.id);
   const pages = Math.max(1, Math.ceil(results.length / RESULTS_PAGE));
   const page = Math.min(at.page ?? 0, pages - 1);
-  const message = box(...(at.said ? [at.said, ""] : []), RESULTS_TEXT.title(lockoutDates(weekStart, timezone)), ...(results.length ? [] : [RESULTS_TEXT.none]));
+  const site = frontPage();
+  const message = box(...(at.said ? [at.said, ""] : []), RESULTS_TEXT.title(lockoutDates(weekStart, timezone)), ...(results.length ? [] : [RESULTS_TEXT.none, ...(site ? [RESULTS_TEXT.earlier] : [])]));
   if (teams.length > 1)
     message.addActionRowComponents(
       new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
@@ -157,7 +159,6 @@ async function draw(interaction: Interaction, actor: Actor, at: { teamId?: strin
   const turn = (to: number, label: string) => new ButtonBuilder().setCustomId(`${RESULTS_PREFIX}page:${team.id}:${to}`).setLabel(label).setStyle(ButtonStyle.Secondary);
   if (page > 0) foot.addComponents(turn(page - 1, RESULTS_TEXT.back));
   if (page < pages - 1) foot.addComponents(turn(page + 1, RESULTS_TEXT.next));
-  const site = frontPage();
   if (site) foot.addComponents(new ButtonBuilder().setURL(`${site}schedule?guild=${team.guildId}&team=${team.id}`).setLabel(RESULTS_TEXT.more).setStyle(ButtonStyle.Link));
   if (foot.components.length) message.addActionRowComponents(foot);
   return { components: [message], flags: MessageFlags.IsComponentsV2 as const, allowedMentions: NO_PINGS };

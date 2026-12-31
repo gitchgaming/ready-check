@@ -27,7 +27,7 @@ import {
 import { ChangeNightDialog } from "./Changes.js";
 import { AfterNightDialog } from "./AfterNight.js";
 import { useRaidControls } from "./Lockout.js";
-import { Range, Tag, ToastLine, useToast, wantedOn } from "./parts.js";
+import { NightWhen, Tag, ToastLine, useToast, wantedOn } from "./parts.js";
 import { RoleBadge } from "../components/RoleBadge.js";
 import { classText } from "../components/classColors.js";
 import { CalledOutCard, RaidList, RaidStrip, Results, RoleSections, SearchBox, StateSwitch, matches, nameOf, useMedia } from "./NightWho.js";
@@ -263,7 +263,7 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
         eyebrow={N.eyebrow(data.teamName)}
         title={
           <span className={n.cancelled ? "text-muted line-through" : ""}>
-            {title} · <Range startsAt={n.startsAt} endsAt={n.endsAt} zone={zone} />
+            <NightWhen startsAt={n.startsAt} endsAt={n.endsAt} zone={zone} />
           </span>
         }
         intro={

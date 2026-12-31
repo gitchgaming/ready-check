@@ -49,11 +49,11 @@ export function lockoutDates(weekStart: string, zone: string): string {
 export const lockoutTitle = (which: number, weekStart: string, zone: string) => L.title(which, lockoutDates(weekStart, zone));
 export const lockoutReset = (weekStart: string, zone: string) => L.resets(`${weekdayOf(weekStart, zone)} ${clockOf(weekStart, zone)} ${zoneName(zone)}`);
 
-/** A raid's players and bosses, or how far it is and where it came from. */
-export function raidSub(raid: PageRaid, zone: string): string {
+/** A raid's players and bosses, or how far it is and where it came from (`narrow`: "From Wed", to fit a phone's row). */
+export function raidSub(raid: PageRaid, zone: string, narrow = false): string {
   if (raid.cancelled) return raid.closed ? R.closed : raid.controls === null ? R.didntRun : raid.controls === "CANCELLED" ? R.cancelled : raid.now ? "" : L.noNight;
   if (!raid.here) return raid.now ? L.movedTo(weekdayOf(raid.now.startsAt, zone)) : L.noNight;
-  const from = raid.movedFrom ? S.movedFrom(weekdayOf(raid.movedFrom, zone)) : "";
+  const from = !raid.movedFrom ? "" : narrow ? S.fromShort(weekdayOf(raid.movedFrom, zone, "short")) : S.movedFrom(weekdayOf(raid.movedFrom, zone));
   const far = raid.before !== null && raid.bosses !== null ? R.bosses(raid.before, raid.bosses) : from ? "" : R.size(raid.size, raid.bosses);
   return [from, far].filter(Boolean).join(" · ");
 }

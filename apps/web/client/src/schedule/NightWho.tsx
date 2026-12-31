@@ -4,7 +4,7 @@ import { Menu, type MenuItem } from "../components/Menu.js";
 import { ROLE_STYLE, RoleBadge } from "../components/RoleBadge.js";
 import { classText } from "../components/classColors.js";
 import { text } from "../text.js";
-import { addRaidCall, clockOf, localDate, localTime, mineCall, personCall, resultCall, shortDate, zoneName, type NightData, type NightPerson, type Settle, type SpecRole } from "./api.js";
+import { addRaidCall, clockOf, localDate, localTime, mineCall, personCall, resultCall, shortDate, zoneName, type NightData, type NightPerson, type PageRaid, type Settle, type SpecRole } from "./api.js";
 import { RaidButtons, RaidName, raidSub, ResultTag, type RaidControls } from "./Lockout.js";
 import { RaidTile, raidLabel, raidTitle, sizeTile } from "./parts.js";
 
@@ -563,6 +563,12 @@ export function Results({ data, settle, controls }: { data: NightData; settle: S
   const R = S.result;
   const manage = data.can.manage;
   const { picked, pick: save } = useResultPicks(n.id, settle);
+  const narrow = !useMedia("(min-width: 640px)");
+  // On a phone the bosses are right below, in the dropdown's "/ 13 bosses".
+  const sub = (raid: PageRaid) => {
+    if (raid.cancelled || (raid.here && (raid.movedFrom || raid.before !== null))) return raidSub(raid, zone, narrow);
+    return R.size(raid.size, narrow && manage && raid.result !== null ? null : raid.bosses);
+  };
   return (
     <section aria-labelledby="results-title" className="flex flex-col gap-3 rounded-[14px] border border-accent-line bg-[#131230] p-3.5 sm:p-4">
       <h3 id="results-title" className="text-lg font-bold">
@@ -582,7 +588,7 @@ export function Results({ data, settle, controls }: { data: NightData; settle: S
                 <RaidTile raid={raid} quiet={raid.cancelled} />
                 <span className="flex min-w-0 flex-col">
                   <RaidName raid={raid} className={raid.cancelled ? "text-muted line-through" : ""} />
-                  <span className="text-[13px] text-muted">{raid.here || raid.cancelled ? raidSub(raid, zone) : R.size(raid.size, raid.bosses)}</span>
+                  <span className="text-[13px] text-muted">{sub(raid)}</span>
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2 max-sm:order-1 max-sm:col-span-2">

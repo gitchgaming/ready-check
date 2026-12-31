@@ -41,7 +41,7 @@ import { CalendarWeeks, Legend } from "./Calendar.js";
 import { ChangeNightDialog, weekDaysOf } from "./Changes.js";
 import { LockoutBox, LockoutRaids, moveNights, MoveTrigger, NoNightYet, PastLockout, RaidName, raidSub, ResultTag, useRaidControls, type RaidControls } from "./Lockout.js";
 import { useMedia } from "./NightWho.js";
-import { PeopleCount, RaidTile, Range, Tag, ToastLine, raidLabel, raidTitle, useToast, type Toast } from "./parts.js";
+import { PeopleCount, NightWhen, RaidTile, Tag, ToastLine, raidLabel, raidTitle, useToast, type Toast } from "./parts.js";
 
 // The Schedule page: a team's coming lockouts (each a box with its raids'
 // list, its nights, and the raids with no night yet), its weekly raid nights,
@@ -419,7 +419,7 @@ function NightCard({
         <div className="flex min-w-0 flex-1 flex-col">
           <Link to={PAGES.night} search={{ id: night.id }} className={`flex min-h-7 items-center font-semibold pointer-coarse:min-h-11 hover:text-indigo-200 ${night.cancelled ? "text-muted line-through" : night.ended ? "text-muted" : ""}`}>
             <span>
-              {when} · <Range startsAt={night.startsAt} endsAt={night.endsAt} zone={zone} />
+              <NightWhen startsAt={night.startsAt} endsAt={night.endsAt} zone={zone} />
             </span>
           </Link>
           {(on || moved) && (
@@ -469,12 +469,13 @@ const isComing = (night: PageNight) => !night.ended && !night.cancelled;
 
 function RaidRow({ raid, night, zone, items }: { raid: PageRaid; night: PageNight; zone: string; items: MenuItem[] }) {
   const quiet = raid.cancelled || night.ended;
+  const narrow = !useMedia("(min-width: 640px)");
   return (
     <li className="flex items-center gap-3">
       <RaidTile raid={raid} quiet={quiet} />
       <div className="flex min-w-0 flex-1 flex-col">
         <RaidName raid={raid} className={`${quiet ? "text-muted" : ""} ${raid.cancelled ? "line-through" : ""}`} />
-        <span className="text-[13px] text-muted">{raidSub(raid, zone)}</span>
+        <span className="text-[13px] text-muted">{raidSub(raid, zone, narrow)}</span>
       </div>
       <ResultTag raid={raid} zone={zone} />
       <Menu label={S.raidMenu(raidLabel(raid))} items={items} />

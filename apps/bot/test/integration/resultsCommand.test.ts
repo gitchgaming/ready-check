@@ -83,7 +83,7 @@ afterEach(() => {
 describe("/results", () => {
   it("answers privately, and says so while no raid has started", async () => {
     const reply = await results();
-    expect(payloadText(reply)).toBe(`**Results · this lockout (Jan 5 – 11)**\n${RESULTS_TEXT.none}`);
+    expect(payloadText(reply)).toBe(`**Results · this lockout (Jan 5 – 11)**\n${RESULTS_TEXT.none}\n${RESULTS_TEXT.earlier}`);
     expect((reply as { flags: number }).flags & 64).toBe(64);
     expect(JSON.stringify(reply)).toContain(`https://example.test/schedule?guild=${guild.id}&team=${team.id}`);
   });
@@ -221,6 +221,6 @@ describe("the schedule post in a lockout under way", () => {
     for (const instance of ["HYJAL", "BARROW"]) await addRaid(directory, officer, { teamId: team.id, date: "2027-01-09", hour: 20, minute: 0, instance, kind: "OFF_NIGHT" });
     expect(await post()).toMatch(/-# \*\*OPTIONAL\*\*\n\*\*<t:\d+:F>\*\*\n-# 👥 \*\*0\/30\*\* · Hyjal Summit \(20\) · Barrow Deeps \(10\)/);
     vi.setSystemTime(THURSDAY);
-    expect(await post()).toMatch(/· \*\*Optional\*\* · Hyjal Summit 2 \(20\) · Barrow Deeps 4 \(10\)\n👥 \*\*0\/30\*\* signed up/);
+    expect(await post()).toMatch(/· \*\*Optional\*\* · Hyjal Summit 2 \(20\) · Barrow Deeps 4 \(10\)\n👥 \*\*0\/30\*\*(\n|$)/);
   });
 });

@@ -197,7 +197,7 @@ test("a lockout under way: results move raids on, and a cancelled night's raids 
   // The lockout says where it all is.
   const coming = lockout.getByRole("article").filter({ hasText: "Barrow Deeps 1" });
   const moved = coming.getByRole("listitem").filter({ hasText: "Hyjal Summit 2" });
-  await expect(moved.getByText(/^Moved from .+ · 12\/13 bosses$/)).toBeVisible();
+  await expect(moved.getByText(phone ? /^From \w{3} · 12\/13 bosses$/ : /^Moved from .+ · 12\/13 bosses$/)).toBeVisible();
   await expect(ended.getByText(/^Moved to /)).toBeVisible();
   if (phone) await lockout.getByText("This lockout's raids").click();
   await expect(lockout.getByText("2/5 cleared")).toBeVisible();

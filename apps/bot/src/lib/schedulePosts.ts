@@ -59,7 +59,6 @@ export const POST_TEXT = {
   started: "-# This night has started. Call-outs are closed.",
   comingUp: "-# **COMING UP**",
   ends: (at: string) => `Ends ${at}`,
-  signedUp: "signed up",
   offNights: "-# **OPTIONAL**",
   further: "**Your nights, with your status**\nCall out, come back in or sign up, just for you.",
   footer: (team: string) => `-# Everyone on ${escapeName(team)} is in unless they call out. Times show in your own timezone.`,
@@ -288,7 +287,7 @@ function drawFitted(s: SchedulePostState, people: RosterPerson[], now: Date, sit
     head.push(sub.filter(Boolean).join(" · "));
     if (!n.cancelled) head.push(...raids.lines);
     const expects = nightExpectsPeople(n);
-    if (n.kind === "OFF_NIGHT") head.push(...(expects ? [`${POST_TEXT.count(n.signedUp, spots(n))} ${POST_TEXT.signedUp}`] : []));
+    if (n.kind === "OFF_NIGHT") head.push(...(expects ? [POST_TEXT.count(n.signedUp, spots(n))] : []));
     else if (expects) {
       const total = people.length;
       const out = n.outIds.length;

@@ -1025,6 +1025,8 @@ export const text = {
     offNightTag: "Optional",
     cancelledTag: "Cancelled",
     movedFrom: (day: string) => `Moved from ${day}`,
+    /** On a phone's raid row, with the short day: "From Wed". */
+    fromShort: (day: string) => `From ${day}`,
     started: "Started",
     ended: "Ended",
     results: "Results",

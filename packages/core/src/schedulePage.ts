@@ -187,22 +187,26 @@ async function readWeeks(directory: MemberDirectory, actor: Actor, team: Team & 
   ]);
   const counted = new Set(people.map((p) => p.teamMemberId));
   const started = nights.filter((n) => n.kind === "MANDATORY" && !n.cancelledAt && n.startsAt <= now).map((n) => n.id);
-  const marks = attendance && started.length ? await prisma.nightMark.groupBy({ by: ["raidNightId"], where: { raidNightId: { in: started }, mark: "NO_SHOW" }, _count: true }) : [];
-  const noShows = new Map(marks.map((m) => [m.raidNightId, m._count]));
+  const marks = attendance && started.length ? await prisma.nightMark.findMany({ where: { raidNightId: { in: started }, mark: "NO_SHOW" }, select: { raidNightId: true, teamMemberId: true } }) : [];
   return weekStarts.map((weekStart) => ({
     weekStart,
     nights: nights
       .filter((n) => n.weekStart.getTime() === weekStart.getTime())
-      .map((n) => ({
-        ...pageNight(n, lockouts.on(n), n.startsAt <= now ? then(n.startsAt) : counted, placeId, now),
-        ...(attendance && started.includes(n.id) ? { noShows: noShows.get(n.id) ?? 0 } : {}),
-      })),
+      .map((n) => {
+        const who = n.startsAt <= now ? then(n.startsAt) : counted;
+        return {
+          ...pageNight(n, lockouts.on(n), who, placeId, now),
+          ...(attendance && started.includes(n.id) ? { noShows: marks.filter((m) => m.raidNightId === n.id && who.has(m.teamMemberId)).length } : {}),
+        };
+      }),
     raids: lockouts.inWeek(weekStart),
   }));
 }
 
 /** How many earlier lockouts Past shows at a time. */
 export const PAST_WEEKS = 4;
+/** Before any team here; Postgres can't hold every date a page may send. */
+const OLDEST = new Date(0);
 
 export interface PastLockouts {
   weeks: ScheduleWeek[];
@@ -219,7 +223,8 @@ export async function pastLockouts(directory: MemberDirectory, actor: Actor, inp
   const now = new Date();
   const current = weekStartOf(team.guild, now);
   const asked = typeof input.before === "string" ? new Date(input.before) : current;
-  const before = Number.isNaN(asked.getTime()) || asked > current ? current : asked;
+  // Junk, a time still to come, or a year Postgres can't hold starts at the newest.
+  const before = asked >= OLDEST && asked <= current ? asked : current;
   const found = await prisma.raidNight.findMany({
     where: { teamId, removedAt: null, weekStart: { lt: before } },
     distinct: ["weekStart"],

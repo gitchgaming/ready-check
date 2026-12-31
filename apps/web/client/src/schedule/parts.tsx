@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { useAutoClose } from "../components/Saved.js";
 import { text } from "../text.js";
-import { rangeOf, zoneName, type PageNight, type PageRaid } from "./api.js";
+import { dayOf, rangeOf, zoneName, type PageNight, type PageRaid } from "./api.js";
 
 // Pieces the Schedule and Night pages share: raid tiles, a night's time
 // range (never split across lines), tags and the toast.
@@ -28,6 +28,19 @@ export function RaidTile({ raid, small = false, quiet = false }: { raid: Pick<Pa
 /** "8:00–11:00 PM CT", kept on one line. */
 export function Range({ startsAt, endsAt, zone, withZone = true }: { startsAt: string; endsAt: string; zone: string; withZone?: boolean }) {
   return <span className="whitespace-nowrap">{`${rangeOf(startsAt, endsAt, zone)}${withZone ? ` ${zoneName(zone)}` : ""}`}</span>;
+}
+
+/** A night's heading, "Wednesday, Dec 30 · 8:00–11:00 PM CST"; on a phone the time has its own line, with no dot left hanging. */
+export function NightWhen({ startsAt, endsAt, zone }: { startsAt: string; endsAt: string; zone: string }) {
+  return (
+    <>
+      {dayOf(startsAt, zone)}
+      <span className="max-sm:hidden"> · </span>
+      <span className="max-sm:block">
+        <Range startsAt={startsAt} endsAt={endsAt} zone={zone} />
+      </span>
+    </>
+  );
 }
 
 export function Tag({ tone, children }: { tone: "off" | "muted" | "warn" | "done"; children: ReactNode }) {

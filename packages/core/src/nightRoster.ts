@@ -2,7 +2,7 @@ import { prisma } from "./db.js";
 import { authorize, type Actor, type MemberDirectory } from "./accessControl.js";
 import { RAID_ORDER } from "./raidInstances.js";
 import { raidOff } from "./raidState.js";
-import type { SpecRole, TeamMemberType, WowClass } from "./generated/prisma/client.js";
+import type { Prisma, SpecRole, TeamMemberType, WowClass } from "./generated/prisma/client.js";
 
 // Piece 6: what a team's own people (and officers) can see of its nights:
 // the team's schedule (/schedule) and one night's roster, who's in by class
@@ -51,8 +51,11 @@ export interface NightRoster {
 
 const byName = (a: RosterPerson, b: RosterPerson) => (a.name ?? "\uffff").localeCompare(b.name ?? "\uffff") || a.teamMemberId.localeCompare(b.teamMemberId);
 
+/** Every place but one whose Add was undone, which never counts for a night gone by. */
+const NOT_UNDONE = { OR: [{ endReason: null }, { endReason: { not: "ADD_UNDONE" } }] } satisfies Prisma.TeamMemberWhereInput;
+
 /** Places that counted at a moment gone by: begun by then, and not ended yet. */
-const placeAt = (at: Date) => ({ addedAt: { lte: at }, OR: [{ endedAt: null }, { endedAt: { gt: at } }] });
+const placeAt = (at: Date) => ({ addedAt: { lte: at }, AND: [{ OR: [{ endedAt: null }, { endedAt: { gt: at } }] }, NOT_UNDONE] });
 
 /**
  * The team's Raiders and Trials who count (approved, not forgotten, active
@@ -92,7 +95,7 @@ export async function countedPlaces(teamId: string, guildId: string, at?: Date):
 
 /** Who counted on each of a team's started nights, as place ids: countedPlaces with `at`, for many nights at once. */
 export async function countedAt(teamId: string): Promise<(at: Date) => Set<string>> {
-  const places = await prisma.teamMember.findMany({ where: { teamId, type: { in: ["RAIDER", "TRIAL"] }, person: { forgottenAt: null } }, select: { id: true, addedAt: true, endedAt: true } });
+  const places = await prisma.teamMember.findMany({ where: { teamId, type: { in: ["RAIDER", "TRIAL"] }, person: { forgottenAt: null }, ...NOT_UNDONE }, select: { id: true, addedAt: true, endedAt: true } });
   return (at) => new Set(places.filter((p) => p.addedAt <= at && (!p.endedAt || p.endedAt > at)).map((p) => p.id));
 }
 

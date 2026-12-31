@@ -173,8 +173,8 @@ export function dayOf(iso: string, zone: string, weekday: "long" | "short" = "lo
 }
 
 /** "Wednesday". */
-export function weekdayOf(iso: string, zone: string): string {
-  return new Intl.DateTimeFormat("en-US", { timeZone: zone, weekday: "long" }).format(new Date(iso));
+export function weekdayOf(iso: string, zone: string, weekday: "long" | "short" = "long"): string {
+  return new Intl.DateTimeFormat("en-US", { timeZone: zone, weekday }).format(new Date(iso));
 }
 
 /** "Dec 29". */
