@@ -109,7 +109,7 @@ function pageNight(n: NightRow, raids: PageRaid[], counted: Set<string>, placeId
 
 /** A place's coming nights (not yet ended), soonest first, with their own state on each. */
 export async function comingNightsFor(place: { id: string; teamId: string }, guildId: string, take: number, now = new Date()): Promise<PageNight[]> {
-  const [nights, people, guild] = await Promise.all([
+  const [nights, people, then, guild] = await Promise.all([
     prisma.raidNight.findMany({
       // Started nights stay until they end at most 12 hours later.
       where: { teamId: place.teamId, removedAt: null, startsAt: { gt: new Date(now.getTime() - 12 * 3600_000) } },
@@ -118,12 +118,13 @@ export async function comingNightsFor(place: { id: string; teamId: string }, gui
       include: NIGHT_INCLUDE,
     }),
     countedPlaces(place.teamId, guildId),
+    countedAt(place.teamId),
     prisma.guild.findUniqueOrThrow({ where: { id: guildId } }),
   ]);
   const counted = new Set(people.map((p) => p.teamMemberId));
   const coming = nights.filter((n) => endsAt(n) > now).slice(0, take);
   const lockouts = await readLockouts(place.teamId, guild, coming.map((n) => n.weekStart), now);
-  return coming.map((n) => pageNight(n, lockouts.on(n), counted, place.id, now));
+  return coming.map((n) => pageNight(n, lockouts.on(n), n.startsAt <= now ? then(n.startsAt) : counted, place.id, now));
 }
 
 /** The team's Schedule page: its weekly nights and the coming lockout weeks (this one first). */
@@ -253,8 +254,10 @@ export interface NightPerson {
   signedUp: boolean;
   signedUpAt: Date | null;
   me: boolean;
-  /** On a night that has started: they've left the team since, so their answer can't change. */
+  /** On a night that has started: they've left the team since. */
   left: boolean;
+  /** Their place then has ended, so its answer can't change (they may be back on a new one). */
+  placeEnded: boolean;
 }
 
 export interface NightPage {
@@ -341,6 +344,7 @@ export async function nightPage(directory: MemberDirectory, actor: Actor, input:
       signedUpAt: upAt.get(p.teamMemberId) ?? null,
       me: place?.id === p.teamMemberId,
       left: p.left,
+      placeEnded: p.placeEnded,
     }))
     .sort((a, b) => ROLE_ORDER[a.role] - ROLE_ORDER[b.role] || (a.name ?? "\uffff").localeCompare(b.name ?? "\uffff") || a.teamMemberId.localeCompare(b.teamMemberId));
   const tz = night.team.guild.timezone;

@@ -679,6 +679,9 @@ model TeamRaid {
   // An officer's name for it ("Main group"); null shows the raid's own name,
   // numbered when a night has two of it ("Barrow Deeps 1"). Rule raid_title.
   title       String?
+  // The first lockout its night is from, once it has moved to another; null
+  // while it's on the night it was added to. The sync makes none earlier.
+  nightFrom   DateTime?
   createdAt   DateTime  @default(now())
   removedAt   DateTime?
   version     Int       @default(1)

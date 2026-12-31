@@ -78,6 +78,8 @@ export type NightPerson = {
   me: boolean;
   /** They've left the team since this night. */
   left: boolean;
+  /** Their place then has ended, so its answer can't change. */
+  placeEnded: boolean;
 };
 
 export type NightData = {

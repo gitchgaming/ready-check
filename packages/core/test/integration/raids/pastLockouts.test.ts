@@ -6,7 +6,7 @@ import { AccessDenied, type Actor } from "@ready-check/core/accessControl.js";
 import { addRaid, addWeeklyNight, addWeeklyRaid, cancelNight, moveWeeklyRaid, raidRefusal, removeWeeklyNight, removeWeeklyRaid, syncTeam } from "@ready-check/core/raidNights.js";
 import { moveRaid } from "@ready-check/core/raidMoves.js";
 import { setRaidResult } from "@ready-check/core/raidResults.js";
-import { nightPage, pastLockouts, schedulePage } from "@ready-check/core/schedulePage.js";
+import { comingNightsFor, nightPage, pastLockouts, schedulePage } from "@ready-check/core/schedulePage.js";
 import type { Guild, Person, RaidNight, Team, TeamNight, TeamRaid } from "@ready-check/core/generated/prisma/client.js";
 import { makeForeverTeam, makeGuild, makeGuildMember, makeGuildRole, makePerson, makeTeamMember, resetForever } from "../../../../../test/forever.js";
 import { FakeDirectory } from "../access/directory.js";
@@ -110,6 +110,13 @@ describe("Past", () => {
     // The coming nights count today's team.
     const coming = (await schedulePage(directory, officer, team.id)).weeks.flatMap((w) => w.nights).filter((n) => !n.started);
     expect(coming.length === 0 || coming.every((n) => n.counts.in === 2 && n.noShows === undefined)).toBe(true);
+    // Home counts a night that's still on the same way.
+    vi.setSystemTime(new Date(night.startsAt.getTime() + 3600_000));
+    await prisma.teamMember.update({ where: { id: left.id }, data: { endedAt: new Date(night.startsAt.getTime() + 60_000) } });
+    expect((await comingNightsFor({ id: stayed.id, teamId: team.id }, guild.id, 1))[0]).toMatchObject({ id: night.id, counts: { in: 2, out: 0 } });
+    // Taken off and added back: a new place, so the old one's answer is fixed, but they haven't left.
+    await makeTeamMember(team, await prisma.person.findUniqueOrThrow({ where: { id: left.personId } }));
+    expect((await nightPage(directory, officer, { raidNightId: night.id })).people.find((p) => p.teamMemberId === left.id)).toMatchObject({ left: false, placeEnded: true });
   });
 
   it("needs night.view", async () => {
@@ -178,6 +185,33 @@ describe("moving a raid's usual night", () => {
     expect((await raids(hyjal)).map((r) => r.night.teamNightId)).toEqual([wed.id, mon.id, mon.id, mon.id]);
     await removeWeeklyRaid(directory, officer, hyjal.id);
     expect(await raids(hyjal)).toEqual([]);
+  });
+
+  it("never adds one to this lockout, for a raid added after its night", async () => {
+    vi.setSystemTime(new Date("2027-01-08T16:00:00Z")); // Friday, Wednesday's night gone
+    const late = await addWeeklyRaid(directory, officer, { teamNightId: wed.id, instance: "BARROW" });
+    await move(late);
+    await syncTeam(team.id);
+    expect((await raids(late)).map((r) => [r.weekStart.toISOString().slice(0, 10), r.night.teamNightId])).toEqual(["2027-01-12", "2027-01-19", "2027-01-26"].map((w) => [w, mon.id]));
+  });
+
+  it("removing the new night leaves this lockout's raid, waiting or moved onto it", async () => {
+    const [night] = await nights(wed);
+    const [raid] = await raids(hyjal);
+    await move();
+    await cancelNight(directory, officer, night!.id);
+    await removeWeeklyNight(directory, officer, mon.id);
+    expect((await raids(hyjal)).map((r) => r.id)).toEqual([raid!.id]);
+  });
+
+  it("removing the new night keeps it too once this lockout's raid was moved there by hand", async () => {
+    const [raid] = await raids(hyjal);
+    const [monday] = await nights(mon);
+    await move();
+    await moveRaid(directory, officer, { raidId: raid!.id, toNightId: monday!.id });
+    await removeWeeklyNight(directory, officer, mon.id);
+    expect((await raids(hyjal)).map((r) => [r.id, r.raidNightId])).toEqual([[raid!.id, monday!.id]]);
+    expect((await prisma.raidNight.findUniqueOrThrow({ where: { id: monday!.id } })).removedAt).toBeNull();
   });
 
   it("refuses a full night, a removed one, another team's, and anyone who isn't an officer; the same night is nothing", async () => {

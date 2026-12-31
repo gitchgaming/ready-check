@@ -60,14 +60,14 @@ const placeAt = (at: Date) => ({ addedAt: { lte: at }, OR: [{ endedAt: null }, {
  * place), with their mains. With `at`, those who counted then, for a night
  * that has started: people who left since are in it, and new ones aren't.
  */
-export async function countedPlaces(teamId: string, guildId: string, at?: Date): Promise<(RosterPerson & { left: boolean })[]> {
+export async function countedPlaces(teamId: string, guildId: string, at?: Date): Promise<(RosterPerson & { left: boolean; placeEnded: boolean })[]> {
   const places = await prisma.teamMember.findMany({
     where: {
       teamId,
       type: { in: ["RAIDER", "TRIAL"] },
       ...(at ? { ...placeAt(at), person: { forgottenAt: null } } : { endedAt: null, person: { forgottenAt: null, guildMembers: { some: { guildId, status: "APPROVED" } } } }),
     },
-    include: { person: { select: { discordId: true } }, characters: { where: { isMain: true }, orderBy: { addedAt: "desc" }, include: { character: { include: { specs: true } } } } },
+    include: { person: { select: { discordId: true, teamMembers: { where: { teamId, endedAt: null }, select: { id: true } } } }, characters: { where: { isMain: true }, orderBy: { addedAt: "desc" }, include: { character: { include: { specs: true } } } } },
   });
   return places.map((p) => {
     // Then: the main that covered the moment, or the one they left with. Now: the active one.
@@ -84,7 +84,9 @@ export async function countedPlaces(teamId: string, guildId: string, at?: Date):
       offRole: off?.role ?? null,
       offSpec: off?.spec ?? null,
       discordId: p.person.discordId,
-      left: p.endedAt !== null,
+      // Someone taken off and added back has a new place, so they haven't left.
+      left: p.endedAt !== null && p.person.teamMembers.length === 0,
+      placeEnded: p.endedAt !== null,
     };
   });
 }

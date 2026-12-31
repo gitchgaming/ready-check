@@ -1,6 +1,11 @@
 -- Lockout planning, step 4: a weekly raid can move to another usual night, from
 -- the next lockout on. Each dated raid keeps the usual night its own lockout
 -- was planned with, so earlier ones never read as moved.
+-- TeamRaid.nightFrom is the lockout its night is from, so the sync never makes
+-- one on it earlier.
+-- AlterTable
+ALTER TABLE "TeamRaid" ADD COLUMN     "nightFrom" TIMESTAMP(3);
+
 -- AlterTable
 ALTER TABLE "Raid" ADD COLUMN     "teamNightId" UUID;
 
