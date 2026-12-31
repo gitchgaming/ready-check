@@ -12,9 +12,12 @@ import {
   addWeeklyNight,
   addWeeklyRaid,
   cancelNight,
+  cancelRaid,
   moveNight,
   raidRefusal,
   removeOneOffNight,
+  removeOneOffRaid,
+  removeWeeklyRaid,
   restoreNight,
   schedulePostState,
   setNightKind,
@@ -233,6 +236,33 @@ describe("cancelled and removed nights", () => {
     vi.setSystemTime(new Date("2027-01-11T16:00:00Z")); // past the removed night: it never ran there
     await move(hyjal, mon);
     expect(await prisma.raidRun.findMany({ select: { raidNightId: true } })).toEqual([{ raidNightId: wed.id }]);
+  });
+
+  it("a night stays when its last raid is removed or moved off", async () => {
+    await kind(mon, "OFF_NIGHT");
+    await move(ony, wed);
+    const extra = await addOneOffRaid(directory, as(officer), { raidNightId: mon.id, instance: "BARROW" });
+    await removeOneOffRaid(directory, as(officer), extra.id);
+    await move(ony, mon);
+    expect(await nightOf(ony)).toBe(mon.id);
+  });
+
+  it("removing a weekly raid takes the one waiting on a cancelled night, even past its time, but no older one", async () => {
+    await cancelNight(directory, as(officer), wed.id);
+    const old = await prisma.raid.count({ where: { teamRaidId: hyjal.teamRaidId, removedAt: null } });
+    vi.setSystemTime(THURSDAY);
+    await removeWeeklyRaid(directory, as(officer), hyjal.teamRaidId);
+    expect(old).toBeGreaterThan(0);
+    expect(await prisma.raid.count({ where: { teamRaidId: hyjal.teamRaidId, removedAt: null } })).toBe(0);
+    await cancelNight(directory, as(officer), mon.id);
+    vi.setSystemTime(NEXT_WEEK);
+    await removeWeeklyRaid(directory, as(officer), ony.teamRaidId);
+    expect(await prisma.raid.findMany({ where: { teamRaidId: ony.teamRaidId, removedAt: null }, select: { id: true } })).toEqual([{ id: ony.id }]);
+  });
+
+  it("refuses to move a cancelled raid", async () => {
+    await cancelRaid(directory, as(officer), hyjal.id);
+    expect(await refused(move(hyjal, mon))).toBe("raid_cancelled");
   });
 
   it("an Optional night stays in its lockout while it holds a raid that belongs there", async () => {

@@ -17,6 +17,7 @@ async function movable(tx: Tx, id: string, clock: Parameters<typeof lockoutOver>
   const raid = await tx.raid.findUniqueOrThrow({ where: { id }, include: PLACED_INCLUDE });
   if (raid.removedAt) throw new RaidRefused("not_found");
   if (lockoutOver(clock, raid, now)) throw new RaidRefused("lockout_over");
+  if (raid.cancelledAt) throw new RaidRefused("raid_cancelled");
   if (raid.closedAt) throw new RaidRefused("raid_closed");
   if (raid.runs.some((r) => resultOf(r) === "CLEARED")) throw new RaidRefused("raid_cleared");
   return raid;

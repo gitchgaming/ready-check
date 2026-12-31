@@ -218,6 +218,9 @@ export async function addWeeklyNight(
   return night;
 }
 
+/** This lockout's and later raids on a cancelled or removed night: they wait for one (No night yet), even once its time has passed. */
+const waitingIn = (clock: GuildClock, now: Date) => ({ weekStart: { gte: weekStartOf(clock, now) }, night: { OR: [{ cancelledAt: { not: null } }, { removedAt: { not: null } }] } });
+
 /** Removes a weekly night, its weekly raids, and the dated nights it made that haven't started. Started ones stay as history. */
 export async function removeWeeklyNight(directory: MemberDirectory, actor: Actor, teamNightId: unknown): Promise<{ nights: number }> {
   const id = asUuid(teamNightId);
@@ -232,8 +235,8 @@ export async function removeWeeklyNight(directory: MemberDirectory, actor: Actor
     await lockNights(tx, future.map((n) => n.id));
     // A raid that already ran this lockout, or moved here from another weekly night, stays, and so does its night.
     const onThem = await tx.raid.findMany({
-      where: { raidNightId: { in: future.map((n) => n.id) }, removedAt: null },
-      select: { id: true, raidNightId: true, weekly: { select: { teamNightId: true } }, _count: { select: { runs: true } } },
+      where: { removedAt: null, OR: [{ raidNightId: { in: future.map((n) => n.id) } }, { weekly: { teamNightId: id }, ...waitingIn(team.guild, now) }] },
+      select: { id: true, raidNightId: true, weekStart: true, weekly: { select: { teamNightId: true } }, _count: { select: { runs: true } } },
     });
     const stays = onThem.filter((r) => r._count.runs > 0 || (r.weekly !== null && r.weekly.teamNightId !== id));
     const keptNights = new Set(stays.map((r) => r.raidNightId));
@@ -243,7 +246,7 @@ export async function removeWeeklyNight(directory: MemberDirectory, actor: Actor
     await tx.raidNight.updateMany({ where: { id: { in: ids } }, data: { removedAt: now, removedReason: "WEEKLY_REMOVED", version: { increment: 1 } } });
     const weeklyRaids = await tx.teamRaid.updateMany({ where: { teamNightId: id, removedAt: null }, data: { removedAt: now, version: { increment: 1 } } });
     await tx.teamNight.update({ where: { id }, data: { removedAt: now, version: { increment: 1 } } });
-    await numberLockouts(tx, team, future.map((n) => n.weekStart), now);
+    await numberLockouts(tx, team, [...future, ...onThem].map((n) => n.weekStart), now);
     return {
       result: { nights: ids.length },
       entry: { action: "raid.weeklyNight.remove", guildId: team.guildId, teamId, targetIds: [id, ...ids], change: { nights: ids.length, weeklyRaids: weeklyRaids.count } },
@@ -283,7 +286,7 @@ export async function removeWeeklyRaid(directory: MemberDirectory, actor: Actor,
     const weekly = await tx.teamRaid.findUniqueOrThrow({ where: { id } });
     if (weekly.removedAt) throw new NothingToChange({ raids: 0 });
     const now = new Date();
-    const future = await tx.raid.findMany({ where: { teamRaidId: id, removedAt: null, runs: { none: {} }, night: { startsAt: { gt: now } } }, select: { id: true, raidNightId: true, weekStart: true } });
+    const future = await tx.raid.findMany({ where: { teamRaidId: id, removedAt: null, runs: { none: {} }, OR: [{ night: { startsAt: { gt: now } } }, waitingIn(team.guild, now)] }, select: { id: true, raidNightId: true, weekStart: true } });
     await lockNights(tx, future.map((r) => r.raidNightId));
     await tx.raid.updateMany({ where: { id: { in: future.map((r) => r.id) } }, data: { removedAt: now, removedReason: "WEEKLY_REMOVED", version: { increment: 1 } } });
     await tx.teamRaid.update({ where: { id }, data: { removedAt: now, version: { increment: 1 } } });
@@ -416,10 +419,8 @@ export async function removeOneOffRaid(directory: MemberDirectory, actor: Actor,
     if ((await tx.raidRun.count({ where: { raidId: id } })) > 0) throw new RaidRefused("has_result");
     await tx.raid.update({ where: { id }, data: { removedAt: new Date(), removedReason: "REMOVED", version: { increment: 1 } } });
     await numberLockouts(tx, team, [raid.weekStart]);
-    // An off-night raid's night goes with its last raid: an off-night with nothing on it isn't a night.
-    const left = raid.night.kind === "OFF_NIGHT" ? await tx.raid.count({ where: { raidNightId: raid.raidNightId, removedAt: null } }) : 1;
-    if (left === 0) await tx.raidNight.update({ where: { id: raid.raidNightId }, data: { removedAt: new Date(), removedReason: "REMOVED", version: { increment: 1 } } });
-    return { result: undefined, entry: { action: "raid.remove", guildId: team.guildId, teamId, targetIds: [id, raid.raidNightId], ...(left === 0 ? { change: { after: { nightRemoved: true } } } : {}) } };
+    // Its night stays, even empty: officers remove a night themselves.
+    return { result: undefined, entry: { action: "raid.remove", guildId: team.guildId, teamId, targetIds: [id, raid.raidNightId] } };
   });
 }
 
