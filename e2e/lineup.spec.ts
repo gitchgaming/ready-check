@@ -734,16 +734,22 @@ test("on a phone Publish is fully on screen at every width, and pressing it publ
 
 test("on a phone nothing covers Undo, Save draft or Publish as the page scrolls (UX)", async ({ page, request, baseURL }) => {
   test.skip(!isPhone(page), "The phone's bottom bar.");
+  test.setTimeout(120_000);
   const { guildIds } = await reset(request, baseURL!);
   await signInAs(page, "officer");
   const { night } = await lineupNight(page, guildIds.main);
-  await page.setViewportSize({ width: 390, height: 844 });
+  // With a raid locked in, as its heading then holds the most (QA review 7: 360 × 740 and 390 × 664 too).
+  const sheet = (await apiGet(page, `/api/raid-nights/${night}/lineup`)).body as { raids: { id: string; instance: string }[] };
+  const barrowId = sheet.raids.find((r) => r.instance === "BARROW")!.id;
+  expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: 0, order: sheet.raids.map((r) => r.id), spots: [], finalOn: [barrowId] })).toBe(200);
+  for (const [w, h] of [[390, 844], [360, 740], [390, 664], [320, 568]] as const) {
+  await page.setViewportSize({ width: w, height: h });
   await page.goto(`/lineup?night=${night}`);
   await page.getByRole("tab", { name: /^Barrow/ }).click();
   await expect(page.getByRole("heading", { name: /^Barrow.* · Group 1$/ })).toBeVisible();
   const height = await page.evaluate(() => (globalThis as unknown as { document: { documentElement: { scrollHeight: number } } }).document.documentElement.scrollHeight);
-  for (let y = 0; y <= height; y += 150) {
-    await page.mouse.wheel(0, 150);
+  for (let y = 0; y <= height; y += 40) {
+    await page.mouse.wheel(0, 40);
     await page.waitForTimeout(50);
     for (const name of ["Undo", "Save draft", "Publish"]) {
       const button = page.getByRole("button", { name, exact: true });
@@ -755,9 +761,10 @@ test("on a phone nothing covers Undo, Save draft or Publish as the page scrolls 
           const hit = doc.elementFromPoint(p.x, p.y) as { closest?: (s: string) => unknown } | null;
           return hit === el || (hit?.closest?.("button") ?? null) === el;
         }, { x: box.x + box.width / 2, y: at });
-        expect(top, `${name} at scroll ${y}`).toBe(true);
+        expect(top, `${name} at ${w} × ${h}, scroll ${y}`).toBe(true);
       }
     }
+  }
   }
 });
 

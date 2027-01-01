@@ -55,6 +55,8 @@ export type SheetData = {
   final: string[];
   finalBy: Record<string, RaidStamp>;
   postAt: string;
+  /** Where each raid's Discord post stands (the Discord post's own answer); null where there's none to say. */
+  discord?: { blocker: string | null; raids: { raidId: string; state: "draft" | "waiting" | "due" | "up"; final: boolean; early: boolean }[] } | null;
   raidersSee: boolean;
   waiting: number;
 };

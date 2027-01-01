@@ -467,7 +467,9 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
         setHistory((h) => h.map((step) => ({ ...step, sheet: back(step.sheet) })));
         setData((d) => ({ ...d, final: next.final, finalBy: next.finalBy, raidStatus: next.raidStatus }));
         setPick(null);
-        setBanner({ tone: "problem", words: T.refusal.final(listNames((answer.raidIds ?? []).map(raidName))), ...(next.version !== version ? { theirs: true, over: next.version } : {}) });
+        // After "Save mine over it" they've chosen theirs over the newer save, so the next save goes over it too (QA review 7).
+        if (over !== undefined) setVersion(next.version);
+        setBanner({ tone: "problem", words: T.refusal.final(listNames((answer.raidIds ?? []).map(raidName))), ...(over === undefined && next.version !== version ? { theirs: true, over: next.version } : {}) });
       } else setBanner({ tone: "problem", words: T.refusal.other });
       return false;
     }
@@ -570,7 +572,10 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
   }
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
 
-  const stateWords = saving ? T.state.saving : dirty ? T.state.unsaved : lineupState === "PUBLISHED" ? T.state.published : lineupState === "PUBLISHED_DRAFT" ? T.state.newer : lineupState === "DRAFT" ? T.state.saved : T.state.nothing;
+  // Some raids published and none changed since reads "1/4 published", not "newer draft" (QA review 7).
+  const raidIds = data.raids.map((r) => r.id);
+  const partly = lineupState === "PUBLISHED_DRAFT" && raidIds.every((id) => data.raidStatus[id] !== "CHANGED");
+  const stateWords = saving ? T.state.saving : dirty ? T.state.unsaved : lineupState === "PUBLISHED" ? T.state.published : partly ? T.cardPublished(raidIds.filter((id) => data.raidStatus[id] === "PUBLISHED").length, raidIds.length) : lineupState === "PUBLISHED_DRAFT" ? T.state.newer : lineupState === "DRAFT" ? T.state.saved : T.state.nothing;
   const stateTone = dirty ? "bg-[#3d331a] text-[#ffe08a]" : lineupState === "PUBLISHED" ? "bg-[#1f3a2c] text-[#b7f0cf]" : "bg-zinc-800 text-zinc-300";
   const published = lineupState === "PUBLISHED" || lineupState === "PUBLISHED_DRAFT";
   const inCount = data.people.filter((p) => p.state === "IN").length;
@@ -814,7 +819,7 @@ function LockedLines(props: Shared & { raid: LineupRaid }) {
   if (!gone.length) return null;
   return (
     <p role="note" className="rounded-lg border border-[#6b5518] bg-[#2a2210] px-2 py-1 text-[13px] text-[#ffe08a]">
-      {T.lockedGap(listNames(gone.map((p) => p.name ?? T.noName)), raid.name)}
+      {gone.every((p) => p.state === "OUT") ? T.lockedGap(listNames(gone.map((p) => p.name ?? T.noName)), raid.name) : T.lockedGapGone(listNames(gone.map((p) => p.name ?? T.noName)), raid.name)}
     </p>
   );
 }
@@ -826,6 +831,8 @@ function RaidControls(props: Shared & { raid: LineupRaid }) {
   const isLocked = data.final.includes(raid.id);
   const stamp = data.finalBy[raid.id];
   const upToDate = status === "PUBLISHED";
+  const post = data.discord?.raids.find((r) => r.raidId === raid.id)?.state;
+  const posted = !data.discord || post === "up" || post === "due";
   const off = props.busy || data.night.cancelled;
   return (
     <span className="flex items-center gap-1.5" data-raid-controls={raid.id}>
@@ -844,7 +851,10 @@ function RaidControls(props: Shared & { raid: LineupRaid }) {
         small={!props.phone}
         label={T.raidMenu(raid.name)}
         items={[
-          { label: T.publishRaid, sub: upToDate ? T.publishRaidNone : T.publishRaidSub, disabled: off || upToDate, onPick: () => props.raidAction(raid.id, "publish") },
+          // Published as it stands but not up in Discord (a failed post, or Publish night's waiting for its time): Post now (QA F3).
+          upToDate && !posted
+            ? { label: T.postRaidNow, sub: T.postRaidNowSub, disabled: off, onPick: () => props.raidAction(raid.id, "publish") }
+            : { label: T.publishRaid, sub: upToDate ? T.publishRaidNone : T.publishRaidSub, disabled: off || upToDate, onPick: () => props.raidAction(raid.id, "publish") },
           isLocked
             ? { label: T.unlock, sub: T.unlockSub, disabled: off, onPick: () => props.raidAction(raid.id, "unlock") }
             : { label: T.lockIn, sub: T.lockInSub, disabled: off, onPick: () => props.raidAction(raid.id, "lock") },
