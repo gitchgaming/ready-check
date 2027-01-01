@@ -251,8 +251,9 @@ describe("what raiders see", () => {
     expect(summary.toFill).toBeNull();
     expect(summary.mine).toEqual([
       { card: "Hyjal Summit", raidId: h1!.id, raid: h1!.name, group: 2, os: null, state: "placed" },
-      { card: "Barrow Deeps", raidId: null, raid: null, group: null, os: null, state: "no_lineup" },
     ]);
+    // Barrow was published with nobody on it: nothing to view, no line.
+    expect(summary.publishedRaidIds).toEqual([h1!.id]);
   });
 
   it("shows a spot whose person called out as open, and counts it for officers", async () => {

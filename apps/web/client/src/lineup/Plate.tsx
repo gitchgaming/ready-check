@@ -81,7 +81,7 @@ export function PlateBody({ person: p, spec, stale, onSpec, large = false, clash
         {stale && p.state !== "IN" ? T.plateState[p.state] : clash ? T.plateClash : specLine}
       </span>
       {extra}
-      <span className="ml-auto inline-flex shrink-0 items-center gap-[3px]">
+      <span className="relative z-[1] ml-auto inline-flex shrink-0 items-center gap-[3px]">
         <Badge role={p.role} on={!os} os={false} large={large} label={T.msBadge(p.spec ?? T.noSpec, T.roleWord[p.role], !os)} onPick={onSpec ? () => onSpec("MAIN") : undefined} />
         <span className={`text-[11px] ${p.offRole ? "text-zinc-600" : "invisible"}`} aria-hidden="true">
           /

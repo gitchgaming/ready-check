@@ -86,6 +86,8 @@ button {
    tinted by the role it plays; with Class colors on, by its class instead
    (22% of the class colour, its edge 42%). Each class sets --cc, as pages
    can't set a style of their own (the security policy). */
+/* The grey default first, so a class on the same plate wins. */
+.plate { --cc: #52525b; }
 .cc-WARRIOR { --cc: #c69b6d; }
 .cc-PALADIN { --cc: #f48cba; }
 .cc-HUNTER { --cc: #aad372; }
@@ -95,7 +97,6 @@ button {
 .cc-MAGE { --cc: #3fc7eb; }
 .cc-WARLOCK { --cc: #8788ee; }
 .cc-DRUID { --cc: #ff7c0a; }
-.plate { --cc: #52525b; }
 .plate.t-TANK { background: #2a1719; border-color: #45201f; }
 .plate.t-HEALER { background: #14261b; border-color: #1d3d27; }
 .plate.t-DAMAGE { background: #151d2e; border-color: #1f2c48; }

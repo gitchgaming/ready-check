@@ -30,27 +30,42 @@ export function LineupLines({ data }: { data: NightData }) {
           </span>
         )}
       </div>
-      {l.mine && (
+      {l.mine && l.mine.length > 0 && (
         <div className="flex flex-col gap-0.5 rounded-[10px] border border-[#3f7a4f] bg-[#14251a] px-3 py-2.5 text-[13px]">
           <span className="font-semibold">{T.yours}</span>
-          {l.mine.map((m) => (
-            <span key={m.card}>{m.state === "placed" ? T.placed(m.card, m.raid!, m.group!, m.os) : m.state === "not_placed" ? T.notPlaced(m.card) : T.noLineup(m.card)}</span>
-          ))}
+          {/* Each line opens that raid's lineup, so a raider needs no row of buttons. */}
+          {l.mine.map((m) => <MineLine key={m.card} line={m} night={data.night.id} />)}
         </div>
       )}
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         {officer && (
           <Link to={PAGES.lineup} search={{ night: data.night.id }} className={`${link} border-accent bg-accent text-white hover:bg-indigo-500`}>
             {T.open}
           </Link>
         )}
-        {raids.map((r) => (
-          <Link key={r.id} to={PAGES.lineup} search={{ night: data.night.id, raid: r.id }} className={link}>
-            {T.view(r.name)}
-          </Link>
-        ))}
+        {(officer || !l.mine?.some((m) => m.state === "placed")) && raids.length > 0 && (
+          <>
+            <span className="text-[13px] text-muted">{T.viewLabel}</span>
+            {raids.map((r) => (
+              <Link key={r.id} to={PAGES.lineup} search={{ night: data.night.id, raid: r.id }} className={link} aria-label={T.view(r.name)}>
+                {r.name}
+              </Link>
+            ))}
+          </>
+        )}
       </div>
       {!officer && raids.length === 0 && <p className="text-[13px] text-muted">{T.none}</p>}
     </section>
+  );
+}
+
+type Mine = NonNullable<NightData["lineup"]["mine"]>[number];
+
+function MineLine({ line: m, night }: { line: Mine; night: string }) {
+  if (m.state !== "placed") return <span className="flex min-h-11 items-center">{m.state === "not_placed" ? T.notPlaced(m.card) : T.noLineup(m.card)}</span>;
+  return (
+    <Link to={PAGES.lineup} search={{ night, raid: m.raidId! }} className="flex min-h-11 items-center underline decoration-[#3f7a4f] underline-offset-4 hover:decoration-current">
+      {T.placed(m.raid!, m.group!, m.os)}
+    </Link>
   );
 }

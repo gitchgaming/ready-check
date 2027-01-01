@@ -6,6 +6,12 @@
 import { expect, test, type Page } from "@playwright/test";
 import { apiGet, reset, signInAs, signInAsMember } from "./helpers.js";
 
+// The page's own globals, inside page.evaluate (the tests compile without the DOM's types).
+type Styled = { backgroundColor: string };
+declare const getComputedStyle: (el: unknown) => Styled;
+declare const document: { documentElement: { scrollHeight: number } };
+declare const window: { innerHeight: number };
+
 const send = (page: Page, path: string, method: string, body: unknown) =>
   page.evaluate(
     async ([p, m, b]) => (await fetch(p!, { method: m!, headers: { "Content-Type": "application/json" }, body: b! })).status,
@@ -42,7 +48,7 @@ test("an officer opens the lineup from the Night page, places people, saves a dr
     await add.first().click();
     await add.first().click();
     await expect(page.getByText("3 open")).toBeVisible();
-    await expect(page.getByRole("button", { name: new RegExp(`^${first.split(" ")[0]}`) }).first()).toBeVisible();
+    await expect(page.getByRole("button", { name: new RegExp(`^Select ${first.split(" ")[0]}`) }).first()).toBeVisible();
   } else {
     await page.getByRole("button", { name: /^Hyjal Summit/ }).click();
     const bench = page.getByRole("region", { name: /^Bench for/ });
@@ -59,12 +65,15 @@ test("an officer opens the lineup from the Night page, places people, saves a dr
     await page.mouse.move(box.x + 20, box.y + 10, { steps: 8 });
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 4 });
     await page.mouse.up();
+    // dnd-kit swallows clicks for 50 ms after a drop; a person is never that quick.
+    await page.waitForTimeout(100);
     await expect(page.getByText("2/20").first()).toBeVisible();
   }
   await expect(page.getByText("Unsaved changes")).toBeVisible();
-  await expect(page.getByText(/^Last change: /)).toBeVisible();
+  if (!isPhone(page)) await expect(page.getByText(/^Last change: /)).toBeVisible();
   await page.getByRole("button", { name: "Save draft" }).click();
-  await expect(page.getByText("Draft saved", { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByRole("status").filter({ hasText: /^Draft saved$/ })).toBeVisible();
   await page.reload();
   await expect(page.getByText("Draft saved", { exact: true })).toBeVisible();
   if (!isPhone(page)) await expect(page.getByRole("button", { name: /^Hyjal Summit/ })).toContainText("2/40 placed");
@@ -94,6 +103,95 @@ test("Undo takes back each change, by button and by Ctrl+Z, and MS or OS switche
   }
 });
 
+test("on a phone, a selected person swaps with a Bench tap or moves to a group tile, and a grey badge adds them on OS", async ({ page, request, baseURL }) => {
+  test.skip(!isPhone(page), "The phone's own flow.");
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  const { night } = await lineupNight(page, guildIds.main);
+  await page.goto(`/lineup?night=${night}`);
+  await page.getByRole("tab", { name: /^Hyjal/ }).click();
+  const add = page.getByRole("button", { name: /^Add to group 1: / });
+  const name = (await add.first().getAttribute("aria-label"))!.replace("Add to group 1: ", "");
+  await add.first().click();
+  await expect(page.getByText("4 open")).toBeVisible();
+  // Selected, a Bench tap puts someone in for them.
+  await page.getByRole("button", { name: `Select ${name}` }).click();
+  const swap = page.getByRole("button", { name: /^In for / });
+  const other = (await swap.first().getAttribute("aria-label"))!.replace(/^In for [^:]+: /, "");
+  await swap.first().click();
+  await expect(page.getByRole("button", { name: `Select ${other}` })).toBeVisible();
+  await expect(page.getByRole("button", { name: `Select ${name}` })).toHaveCount(0);
+  await expect(page.getByText("4 open")).toBeVisible();
+  // Selected, a group tile moves them there.
+  await page.getByRole("button", { name: `Select ${other}` }).click();
+  await page.getByRole("group", { name: /group/i }).getByRole("button", { name: /^Group 2/ }).click();
+  await expect(page.getByRole("button", { name: `Select ${other}` })).toBeVisible();
+  await expect(page.getByText("4 open")).toBeVisible();
+  await page.getByRole("button", { name: /^Group 1/ }).click();
+  await expect(page.getByText("5 open")).toBeVisible();
+  // A grey OS badge on the Bench adds them playing their OS.
+  const os = page.getByRole("button", { name: /^Play .+ instead$/ });
+  if (await os.count()) {
+    await os.first().click();
+    await expect(page.getByText("4 open")).toBeVisible();
+    await expect(page.getByRole("button", { name: /^OS · .+ · playing$/ }).first()).toBeVisible();
+  }
+});
+
+test("leaving by a link with unsaved changes asks: Stay keeps them, Save draft and leave saves them", async ({ page, request, baseURL }) => {
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  const { night } = await lineupNight(page, guildIds.main);
+  await page.goto(`/lineup?night=${night}`);
+  if (isPhone(page)) await page.getByRole("button", { name: /^Add to group 1: / }).first().click();
+  else {
+    await page.getByRole("region", { name: /^Bench for/ }).getByRole("button", { pressed: false }).nth(4).click();
+    await page.getByRole("button", { name: /^Place / }).first().click();
+  }
+  await expect(page.getByText("Unsaved changes")).toBeVisible();
+  await page.getByRole("link", { name: "Back to the night" }).click();
+  const dialog = page.getByRole("alertdialog", { name: "Leave with unsaved changes?" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Stay" }).click();
+  await expect(page).toHaveURL(/\/lineup\?/);
+  await expect(page.getByText("Unsaved changes")).toBeVisible();
+  await page.getByRole("link", { name: "Back to the night" }).click();
+  await dialog.getByRole("button", { name: "Save draft and leave" }).click();
+  await expect(page).toHaveURL(/\/night\?/);
+  const sheet = (await apiGet(page, `/api/raid-nights/${night}/lineup`)).body as { state: string; spots: unknown[] };
+  expect(sheet.state).toBe("DRAFT");
+  expect(sheet.spots).toHaveLength(1);
+});
+
+test("each class has its own stripe, and Class colors tints plates by class", async ({ page, request, baseURL }) => {
+  test.skip(isPhone(page), "The same styles at both sizes.");
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  const { night } = await lineupNight(page, guildIds.main);
+  await page.goto(`/lineup?night=${night}`);
+  await expect(page.getByRole("region", { name: /^Bench for/ }).getByRole("button", { pressed: false }).first()).toBeVisible();
+  const stripes = await page.getByRole("region", { name: /^Bench for/ }).locator(".plate-bar").evaluateAll((bars) => [...new Set(bars.map((b) => getComputedStyle(b).backgroundColor))]);
+  expect(stripes.length).toBeGreaterThan(3);
+  expect(stripes).not.toContain("rgb(82, 82, 91)");
+  await page.getByRole("button", { name: "Class colors" }).click();
+  const tints = () => page.getByRole("region", { name: /^Bench for/ }).locator(".plate").evaluateAll((plates) => new Set(plates.map((p) => getComputedStyle(p).backgroundColor)).size);
+  await expect.poll(tints).toBeGreaterThan(3);
+});
+
+test("on a desktop the page itself never scrolls: the Bench and the raids scroll in their own panes", async ({ page, request, baseURL }) => {
+  test.skip(isPhone(page), "A phone scrolls the page.");
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  const { night } = await lineupNight(page, guildIds.main);
+  for (const size of [{ width: 1024, height: 768 }, { width: 1280, height: 800 }, { width: 1440, height: 900 }, { width: 1920, height: 1080 }]) {
+    await page.setViewportSize(size);
+    await page.goto(`/lineup?night=${night}`);
+    await expect(page.getByRole("region", { name: /^Bench for/ })).toBeVisible();
+    const extra = await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight);
+    expect(extra, `${size.width}x${size.height}`).toBeLessThanOrEqual(1);
+  }
+});
+
 test("published, a raider sees their line and the raid's lineup, never a newer draft", async ({ page, request, baseURL }) => {
   const { guildIds } = await reset(request, baseURL!);
   await signInAs(page, "officer");
@@ -108,7 +206,10 @@ test("published, a raider sees their line and the raid's lineup, never a newer d
   await signInAsMember(page, `/night?id=${night}`);
   await expect(page.getByText("Your lineup")).toBeVisible();
   await expect(page.getByRole("link", { name: "Open lineup" })).toHaveCount(0);
-  await page.getByRole("link", { name: /^View Onyxia's Lair lineup$/ }).click();
+  // Raids published empty offer nothing to view.
+  await expect(page.getByRole("link", { name: /Barrow|Hyjal/ })).toHaveCount(0);
+  // Their own line opens the raid, or View when they aren't on it.
+  await page.getByRole("link", { name: /^(View Onyxia's Lair lineup|Onyxia's Lair: group \d)/ }).first().click();
   await expect(page.getByRole("heading", { level: 2, name: /^Onyxia's Lair \(40\)/ })).toBeVisible();
   await expect(page.getByText(/^Published /)).toBeVisible();
   expect((await apiGet(page, `/api/raid-nights/${night}/lineup`)).status).toBe(403);

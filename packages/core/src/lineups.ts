@@ -642,8 +642,10 @@ export async function nightLineupSummary(raidNightId: string, viewerPersonId: st
   const night = await loadNight(prisma, raidNightId);
   if (!night?.lineup) return { publishedRaidIds: [], state: officer ? "NEW" : null, toFill: officer ? 0 : null, mine: null };
   const raids = sheetRaids(night);
-  const publishedIds = night.lineup.publishedAt ? raids.filter((r) => night.lineup!.publishedOrder.includes(r.id)).map((r) => r.id) : [];
+  let publishedIds = night.lineup.publishedAt ? raids.filter((r) => night.lineup!.publishedOrder.includes(r.id)).map((r) => r.id) : [];
   const spots = publishedIds.length ? await prisma.lineupSpot.findMany({ where: { raidNightId, raidId: { in: publishedIds }, published: true } }) : [];
+  // A raid published with nobody on it has no lineup to view.
+  publishedIds = publishedIds.filter((id) => spots.some((s) => s.raidId === id));
   const viewerIn = viewerPersonId ? [viewerPersonId] : [];
   const { byPerson } = await nightPeople(night, [...new Set([...spots.map((s) => s.personId), ...viewerIn])], now);
   const toFill = officer ? spots.filter((s) => byPerson.get(s.personId)?.state !== "IN").length : null;

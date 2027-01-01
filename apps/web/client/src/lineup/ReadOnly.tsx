@@ -92,17 +92,10 @@ function Board({ data, nightId }: { data: PublishedData; nightId: string }) {
           <strong>{T.readOnly.you}</strong> · {T.where(data.raid.name, me.group)}
         </p>
       )}
-      <div className="flex flex-col gap-0.5 rounded-[14px] border border-line bg-surface p-3">
-        <strong className="text-base">
-          {data.card.name}
-          {T.cardRaids(data.card.raids)}
-        </strong>
-        <span className="text-[13px] text-muted">{T.supply(data.supply)}</span>
-      </div>
       <section aria-label={data.raid.label} className="flex flex-col gap-2 rounded-[14px] border border-line bg-surface p-2.5">
       <div className="flex flex-wrap items-center justify-between gap-1.5">
         <h3 className="text-[15px] font-bold">{data.raid.label}</h3>
-        <span className={`rounded-full px-2 py-0.5 text-xs ${placed >= data.raid.size ? "bg-[#1f3a2c] text-[#b7f0cf]" : "bg-[#3d331a] text-[#ffe08a]"}`}>{placed >= data.raid.size ? T.full : T.of(placed, data.raid.size)}</span>
+        <span className={`rounded-full px-2 py-0.5 text-xs ${placed >= data.raid.size ? "bg-[#1f3a2c] text-[#b7f0cf]" : "bg-[#3d331a] text-[#ffe08a]"}`}>{T.of(placed, data.raid.size)}</span>
       </div>
       <div className="flex flex-wrap gap-1.5">
         {(["TANK", "HEALER", "DAMAGE"] as const).map((r) => (
