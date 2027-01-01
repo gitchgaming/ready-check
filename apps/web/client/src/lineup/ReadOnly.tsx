@@ -9,6 +9,8 @@ import { clockOf, dayOf, shortDate, zoneName } from "../schedule/api.js";
 import { getPublished, type LineupPerson, type PublishedData } from "./api.js";
 import { PlateBody, plateClass } from "./Plate.js";
 import { ColorsButton } from "./LineupPage.js";
+import { GroupBuffs, RaidBuffs } from "./Buffs.js";
+import { groupBuffs, raidBuffs, type Played, type WowClass } from "./buffList.js";
 
 // One raid's published lineup, read-only (the canvas's read-only boards):
 // what raiders see, and what Discord's Full lineup button will open. Never
@@ -61,6 +63,11 @@ function Board({ data, nightId }: { data: PublishedData; nightId: string }) {
   const zone = data.timezone;
   const when = `${shortDate(data.publishedAt, zone)}, ${clockOf(data.publishedAt, zone)} ${zoneName(zone)}`;
   const me = data.spots.find((s) => s.person?.me);
+  const played: Played[] = data.spots.flatMap((s) => (s.person ? [{ name: s.person.name?.split(" ")[0] ?? "", wowClass: s.person.wowClass as WowClass | null, spec: (s.person.spec_ === "OFF" ? s.person.offSpec : s.person.spec) ?? "", group: s.group }] : []));
+  const raidWide = raidBuffs(played);
+  const counts = { TANK: 0, HEALER: 0, DAMAGE: 0 };
+  for (const s of data.spots) if (s.person) counts[s.person.spec_ === "OFF" && s.person.offRole ? s.person.offRole : s.person.role]++;
+  const placed = played.length;
   return (
     <div className={`flex flex-col gap-3 ${classColors ? "class-plates" : ""}`}>
       <div className="flex flex-wrap items-end justify-between gap-2.5">
@@ -85,8 +92,26 @@ function Board({ data, nightId }: { data: PublishedData; nightId: string }) {
           <strong>{T.readOnly.you}</strong> · {T.where(data.raid.name, me.group)}
         </p>
       )}
-      <p className="text-[13px] text-muted">{T.supply(data.supply)}</p>
-      <div className="grid gap-1.5 [grid-template-columns:repeat(auto-fill,minmax(260px,340px))]">
+      <div className="flex flex-col gap-0.5 rounded-[14px] border border-line bg-surface p-3">
+        <strong className="text-base">
+          {data.card.name}
+          {T.cardRaids(data.card.raids)}
+        </strong>
+        <span className="text-[13px] text-muted">{T.supply(data.supply)}</span>
+      </div>
+      <section aria-label={data.raid.label} className="flex flex-col gap-2 rounded-[14px] border border-line bg-surface p-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-1.5">
+        <h3 className="text-[15px] font-bold">{data.raid.label}</h3>
+        <span className={`rounded-full px-2 py-0.5 text-xs ${placed >= data.raid.size ? "bg-[#1f3a2c] text-[#b7f0cf]" : "bg-[#3d331a] text-[#ffe08a]"}`}>{placed >= data.raid.size ? T.full : T.of(placed, data.raid.size)}</span>
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        {(["TANK", "HEALER", "DAMAGE"] as const).map((r) => (
+          <span key={r} className={`rounded-full px-2 py-0.5 text-xs ${r === "TANK" ? "bg-[#3b1414] text-[#fca5a5]" : r === "HEALER" ? "bg-[#0f2e1a] text-[#86efac]" : "bg-[#10223f] text-[#93c5fd]"}`}>
+            {T.roleCount[r](counts[r])}
+          </span>
+        ))}
+      </div>
+      <div className="grid gap-1.5 [grid-template-columns:repeat(auto-fill,minmax(220px,1fr))]">
         {Array.from({ length: data.raid.groups }, (_, g) => (
           <div key={g} className="flex min-w-0 flex-col gap-[3px] rounded-lg border border-line bg-bar p-[5px]">
             <h3 className="mb-px text-[10px] font-semibold tracking-[0.06em] text-zinc-400 uppercase">{T.group(g + 1)}</h3>
@@ -105,9 +130,12 @@ function Board({ data, nightId }: { data: PublishedData; nightId: string }) {
                 </div>
               );
             })}
+            <GroupBuffs buffs={groupBuffs(played.filter((p) => p.group === g + 1))} open={false} />
           </div>
         ))}
       </div>
+      <RaidBuffs missing={raidWide.missing} present={raidWide.present} placed={placed} open={false} />
+      </section>
     </div>
   );
 }

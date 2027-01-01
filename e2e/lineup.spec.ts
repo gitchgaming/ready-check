@@ -109,7 +109,7 @@ test("published, a raider sees their line and the raid's lineup, never a newer d
   await expect(page.getByText("Your lineup")).toBeVisible();
   await expect(page.getByRole("link", { name: "Open lineup" })).toHaveCount(0);
   await page.getByRole("link", { name: /^View Onyxia's Lair lineup$/ }).click();
-  await expect(page.getByRole("heading", { name: /^Onyxia's Lair \(40\)/ })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: /^Onyxia's Lair \(40\)/ })).toBeVisible();
   await expect(page.getByText(/^Published /)).toBeVisible();
   expect((await apiGet(page, `/api/raid-nights/${night}/lineup`)).status).toBe(403);
 });
@@ -122,11 +122,15 @@ test("someone else's save since is refused, keeps this sheet, and See theirs sho
   await page.goto(`/lineup?night=${night}`);
   const sheet = (await apiGet(page, `/api/raid-nights/${night}/lineup`)).body as { raids: { id: string; instance: string }[]; people: { key: string }[] };
   const ony = sheet.raids.find((r) => r.instance === "ONY")!;
-  // Another officer's save lands first.
-  expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: 0, order: [], spots: [{ raidId: ony.id, group: 1, slot: 1, key: sheet.people[0]!.key, spec: "MAIN" }], publish: false })).toBe(200);
+  // This officer changes the sheet first, so the other save can't be taken in quietly.
   const bench = page.getByRole("region", { name: /^Bench for/ });
   await bench.getByRole("button", { pressed: false }).nth(6).click();
   await page.getByRole("button", { name: /^Place / }).nth(3).click();
+  await expect(page.getByText("Unsaved changes")).toBeVisible();
+  // Another officer's save lands: the live update says so and keeps this sheet.
+  expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: 0, order: [], spots: [{ raidId: ony.id, group: 1, slot: 1, key: sheet.people[0]!.key, spec: "MAIN" }], publish: false })).toBe(200);
+  await expect(page.getByRole("status").filter({ hasText: "saved a newer version" })).toBeVisible();
+  // Saving anyway is refused, since the sheet was opened before theirs.
   await page.getByRole("button", { name: "Save draft" }).click();
   await expect(page.getByRole("alert")).toContainText("since you opened it");
   await expect(page.getByText("Unsaved changes")).toBeVisible();
@@ -180,6 +184,12 @@ test("screenshots for review", async ({ page, request, baseURL }) => {
       await page.getByRole("button", { name: "Role colors" }).click();
     }
   }
+  // The read-only lineup everyone sees once it's published.
+  expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: 1, order: [], spots, publish: true })).toBe(200);
+  await page.setViewportSize(isPhone(page) ? { width: 390, height: 844 } : { width: 1440, height: 900 });
+  await page.goto(`/lineup?night=${night}&raid=${h1!.id}`);
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: `${SHOTS}/${isPhone(page) ? "phone-390" : "desktop-1440"}-readonly.png`, fullPage: true });
   if (!isPhone(page)) {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(`/night?id=${night}`);

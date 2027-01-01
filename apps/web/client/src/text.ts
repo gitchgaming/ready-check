@@ -1696,6 +1696,7 @@ export const text = {
     plate: (name: string, spec: string, role: string) => `${name}, ${spec} (${role})`,
     plateOs: "playing OS",
     plateClash: "Twice on this card: take one out",
+    classes: { DRUID: "Druid", HUNTER: "Hunter", MAGE: "Mage", PALADIN: "Paladin", PRIEST: "Priest", ROGUE: "Rogue", SHAMAN: "Shaman", WARLOCK: "Warlock", WARRIOR: "Warrior" } as Record<string, string>,
     plateState: { OUT: "Called out", GONE: "Not in tonight", FORGOTTEN: "Someone who left" },
     msBadge: (spec: string, role: string, on: boolean) => (on ? `MS · ${spec} (${role}) · playing` : `Play ${spec} (${role}) instead`),
     osBadge: (spec: string, role: string, on: boolean) => (on ? `OS · ${spec} (${role}) · playing` : `Play ${spec} (${role}) instead`),
