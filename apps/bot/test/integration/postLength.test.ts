@@ -93,6 +93,13 @@ describe("the schedule post's length", () => {
     expect(payloadText(optional)).toMatch(/👥 \*\*40\/\d+\*\* {3}<:tank_\S+> Tanks 14 {3}<:healer_\S+> Healers 13 {3}<:dps_\S+> Damage 13\n/);
     expect(payloadText(optional)).toMatch(/\n<:tank_\S+> Abcdefghijkl0, .+\n<:healer_\S+> .+\n<:dps_\S+> /);
     expect(componentCount(optional)).toBeLessThanOrEqual(40);
+    // Once it starts, it's sign-ups that close.
+    const begun = drawSchedulePost({ ...state, next: { ...night(0, "OFF_NIGHT"), signedUp: 40, upIds: people.map((p) => p.teamMemberId), outIds: [] } }, people, new Date(startsAt.getTime() + 60_000));
+    expect(payloadText(begun)).toContain("This night has started. Sign-ups are closed.");
+    // One text too long for discord.js by itself (60 people sharing a long first name) is shortened, not thrown.
+    const same = Array.from({ length: 60 }, (_, i) => ({ ...people[i % 40]!, teamMemberId: id(500 + i), name: `Abcdefghijkl Mnopqrst${String.fromCharCode(97 + (i % 26))}wxz` }));
+    const long = drawSchedulePost({ ...state, next: { ...night(0, "OFF_NIGHT"), signedUp: 60, upIds: same.map((p) => p.teamMemberId), outIds: [] } }, same);
+    expect(postTextLength(long)).toBeLessThanOrEqual(POST_TEXT_MAX);
     // A Freelancer who signed up is listed with the team.
     const guested = drawSchedulePost({ ...state, next: { ...night(0, "OFF_NIGHT"), signedUp: 1, upFreelancers: [guests[0]!.personId], outIds: [] } }, people, new Date(), "https://example.test/", guests);
     expect(payloadText(guested)).toMatch(/👥 \*\*1\/\d+\*\* {3}<:\w+_\S+> (Tanks|Healers|Damage) 1\n/);

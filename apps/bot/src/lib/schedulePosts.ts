@@ -62,7 +62,7 @@ export const POST_TEXT = {
   /** Freelancers who signed up and haven't been brought in. */
   bench: (n: number, names: string[]) => `**+${n} on the bench**${names.length ? `: ${names.join(", ")}` : ""}`,
   andMore: (n: number) => `and ${n} more`,
-  started: "-# This night has started. Call-outs are closed.",
+  started: (optional: boolean) => `-# This night has started. ${optional ? "Sign-ups" : "Call-outs"} are closed.`,
   comingUp: "-# **COMING UP**",
   ends: (at: string) => `Ends ${at}`,
   offNights: "-# **OPTIONAL**",
@@ -330,12 +330,16 @@ export function postTextLength(p: PostPayload): number {
  * count as in, and the rest are on the bench. Every time a Discord timestamp; names are characters' names, never Discord's; nothing pings.
  */
 export function drawSchedulePost(s: SchedulePostState, people: RosterPerson[], now = new Date(), site = frontPage(), guests: NightFreelancer[] = []): PostPayload {
-  let drawn: PostPayload | undefined;
-  for (const fit of FITS) {
-    drawn = drawFitted(s, people, now, site, fit, guests);
-    if (postTextLength(drawn) <= POST_TEXT_MAX) return drawn;
+  const draw = (fit: Fit) => drawFitted(s, people, now, site, fit, guests);
+  for (const fit of FITS.slice(0, -1)) {
+    try {
+      const drawn = draw(fit);
+      if (postTextLength(drawn) <= POST_TEXT_MAX) return drawn;
+    } catch {
+      // discord.js refuses one text over the limit by itself: too long, so the next fit. Anything else throws again below.
+    }
   }
-  return drawn!;
+  return draw(FITS.at(-1)!);
 }
 
 function drawFitted(s: SchedulePostState, people: RosterPerson[], now: Date, site: string | null | undefined, fit: Fit, guests: NightFreelancer[]): PostPayload {
@@ -375,7 +379,7 @@ function drawFitted(s: SchedulePostState, people: RosterPerson[], now: Date, sit
     // The names sit between two dividers, apart from the night above and the rest below.
     const rest = signedUp.length ? [] : head;
     if (s.cleared.length) rest.push(s.cleared.length <= CLEARED_NAMED ? POST_TEXT.thisLockout(untitled(s.cleared, fit.nextTitles).map((r) => escapeName(raidNames([r])[0]!.name))) : POST_TEXT.thisLockoutCount(s.cleared.length));
-    if (started) rest.push(POST_TEXT.started);
+    if (started) rest.push(POST_TEXT.started(n.kind === "OFF_NIGHT"));
     box.addTextDisplayComponents(text(head.join("\n")));
     if (signedUp.length) box.addSeparatorComponents(line()).addTextDisplayComponents(text(signedUp.join("\n")));
     if (signedUp.length && rest.length) box.addSeparatorComponents(line()).addTextDisplayComponents(text(rest.join("\n")));
