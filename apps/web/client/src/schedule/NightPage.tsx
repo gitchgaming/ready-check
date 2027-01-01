@@ -27,7 +27,7 @@ import {
 import { ChangeNightDialog } from "./Changes.js";
 import { TakeAttendanceDialog } from "./TakeAttendance.js";
 import { useRaidControls } from "./Lockout.js";
-import { NightWhen, Tag, ToastLine, useToast, wantedOn } from "./parts.js";
+import { barLevel, type BarLevel, LEVEL_FILL, NightWhen, Tag, ToastLine, useToast, wantedOn } from "./parts.js";
 import { RoleBadge } from "../components/RoleBadge.js";
 import { classText } from "../components/classColors.js";
 import { CalledOutCard, RaidList, RaidStrip, Results, RoleSections, SearchBox, StateSwitch, matches, nameOf, useMedia } from "./NightWho.js";
@@ -104,10 +104,12 @@ function LiveNight({ id, raid, guildId, control }: { id: string; raid: string | 
   const result = night.data;
   const refresh = () => queries.invalidateQueries({ queryKey: key });
   // A change's toast; a cancel's comes with Undo, which restores it.
-  const settle = async (sent: Sent, done: string, undo?: UndoCall) => {
+  const settle = async (sent: Sent, done: string, undo?: UndoCall, brief = false) => {
     const code = refusedCode(sent);
     // A switch shows what it saved, so it sends no words and gets no toast, only a refusal (option B).
+    // An earlier refusal goes, as it no longer holds; a toast with an Undo stays.
     if (!code && done === "") {
+      setToast((t) => (t?.tone === "problem" ? undefined : t));
       await refresh();
       return;
     }
@@ -118,7 +120,7 @@ function LiveNight({ id, raid, guildId, control }: { id: string; raid: string | 
             words: done,
             tone: "done",
             // A state switched back easily: only a brief "Saved ✓" (UX, Night D).
-            ...(done === S.done.saved && !undo ? { brief: true } : {}),
+            ...(brief || (done === S.done.saved && !undo) ? { brief: true } : {}),
             ...(undo
               ? {
                   undo: () => {
@@ -414,20 +416,7 @@ function MyRow({ person, data, onSettle, rail }: { person: NightPerson; data: Ni
   );
 }
 
-// The Who's coming bar's rule (owner, 2026-12-30). Fixed for now, named so they can become
-// officers' settings later (docs/future-features.md).
-/** Yellow from this share of the target (30 of 40); red below it. */
-const NEAR_SHARE = 0.75;
-type BarLevel = "full" | "near" | "low";
-function barLevel(n: number, target: number): BarLevel {
-  return n >= target ? "full" : n >= Math.ceil(target * NEAR_SHARE) ? "near" : "low";
-}
 const LEVEL_TEXT: Record<BarLevel, string> = { full: "text-[#4ade80]", near: "text-[#facc15]", low: "text-[#f87171]" };
-const LEVEL_FILL: Record<BarLevel, string> = {
-  full: "[&::-moz-progress-bar]:bg-[#22c55e] [&::-webkit-progress-value]:bg-[#22c55e]",
-  near: "[&::-moz-progress-bar]:bg-[#facc15] [&::-webkit-progress-value]:bg-[#facc15]",
-  low: "[&::-moz-progress-bar]:bg-[#ef4444] [&::-webkit-progress-value]:bg-[#ef4444]",
-};
 
 const STRIPES =
   "[&::-moz-progress-bar]:bg-[repeating-linear-gradient(45deg,#0284c7_0_5px,#0b2233_5px_10px)] [&::-webkit-progress-value]:bg-[repeating-linear-gradient(45deg,#0284c7_0_5px,#0b2233_5px_10px)]";

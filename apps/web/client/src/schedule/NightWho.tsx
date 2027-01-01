@@ -6,7 +6,7 @@ import { classText } from "../components/classColors.js";
 import { text } from "../text.js";
 import { addRaidCall, clockOf, localDate, localTime, mineCall, personCall, refusedCode, resultCall, rowKey, shortDate, zoneName, type NightData, type NightPerson, type PageRaid, type Sent, type Settle, type SpecRole } from "./api.js";
 import { BossCount, RaidButtons, RaidName, RaidSub, ResultTag, type RaidControls } from "./Lockout.js";
-import { RaidTile, raidLabel, raidTitle, sizeTile, Tag, TOAST_UNDO } from "./parts.js";
+import { RaidTile, raidLabel, raidTitle, sizeTile, Tag } from "./parts.js";
 
 // The Night page's option D (owner and UX, 2026-12-30; the MVP canvas's
 // "Night page on wide screens" boards): the raids along the top, who called
@@ -67,7 +67,7 @@ export const specClass = (p: NightPerson) => [p.spec, p.wowClass ? (N.classes[p.
  * your own card's, one size up (56 × 40, 44 px tall filling the bar on phones), sent as your own.
  */
 export function StateSwitch({ person, data, onSettle, mine = false, fill = false }: { person: NightPerson; data: NightData; onSettle: Settle; mine?: boolean; /** Yours, in the narrow rail: as wide as the card, as on phones. */ fill?: boolean }) {
-  // An Optional night's switch, and a Freelancer's own on any night, is a sign-up.
+  // Your own on an Optional night, and a Freelancer's own on any night, is a sign-up; other people's are SignUpButton.
   const off = data.night.kind === "OFF_NIGHT" || (mine && person.memberId !== null);
   const yes = off ? person.signedUp : !person.out;
   // No toast: a mis-tap is put right in place (UX, option B).
@@ -75,7 +75,7 @@ export function StateSwitch({ person, data, onSettle, mine = false, fill = false
     const change = off ? { signedUp: value } : { out: !value };
     void (mine ? mineCall(data.night.id, change) : personCall(data.night.id, person, change)).then((r) => onSettle(r, ""));
   };
-  const legend = mine ? (off ? N.mine.signUpLabel : N.mine.stateLabel) : off ? N.signUpLabel(nameOf(person)) : N.stateLabel(nameOf(person));
+  const legend = mine ? (off ? N.mine.signUpLabel : N.mine.stateLabel) : N.stateLabel(nameOf(person));
   return <TwoWaySwitch legend={legend} signUp={off} yes={yes} onPick={pick} mine={mine} fill={fill} />;
 }
 
@@ -148,11 +148,13 @@ export function PersonLine({ person, data, expects, onSettle, q, out }: { person
   );
 }
 
-/** What an officer changes on a row: a Freelancer's one button (they move, or leave), or anyone else's switch. */
+/**
+ * What an officer changes on a row: one button saying what it does where pressing it moves the person, and the
+ * In / Out switch only where they stay put, a Mandatory night's Raiders and Trials (owner, 2027-01-01).
+ */
 function PersonControl(row: { person: NightPerson; data: NightData; onSettle: Settle }) {
-  const { memberId, broughtIn } = row.person;
-  if (memberId && row.data.night.kind === "OFF_NIGHT") return <RemoveButton {...row} />;
-  if (broughtIn) return <MoveButton {...row} to="bench" />;
+  if (row.data.night.kind === "OFF_NIGHT") return <SignUpButton {...row} />;
+  if (row.person.broughtIn) return <MoveButton {...row} to="bench" />;
   return <StateSwitch {...row} />;
 }
 
@@ -217,7 +219,7 @@ const rowId = (p: NightPerson) => `night-row-${rowKey(p)}`;
 function OutRow({ person: p, data, expects, onSettle, q }: { person: NightPerson; data: NightData; expects: boolean; onSettle: Settle; q: string }) {
   if (data.night.kind === "OFF_NIGHT")
     return (
-      <li className="rounded-lg bg-zinc-900 px-2.5 py-1">
+      <li className={`rounded-lg bg-zinc-900 px-2.5 py-1 ${p.memberId ? BENCH_EDGE : "border border-transparent"}`}>
         <PersonLine person={p} data={data} expects={expects} onSettle={onSettle} q={q} out />
       </li>
     );
@@ -244,7 +246,8 @@ function OutRow({ person: p, data, expects, onSettle, q }: { person: NightPerson
  */
 export function CalledOutCard({ people, data, expects, onSettle, q, cells = 1 }: { people: NightPerson[]; data: NightData; expects: boolean; onSettle: Settle; q: string; cells?: 1 | 2 | 3 | 4 }) {
   const off = data.night.kind === "OFF_NIGHT";
-  const shown = people.filter((p) => matches(p, q)).sort((a, b) => ROLES.indexOf(a.role) - ROLES.indexOf(b.role) || byRoleOrder(a, b));
+  // Freelancers come after everyone on the team (owner, 2027-01-01).
+  const shown = people.filter((p) => matches(p, q)).sort((a, b) => Number(a.memberId !== null) - Number(b.memberId !== null) || ROLES.indexOf(a.role) - ROLES.indexOf(b.role) || byRoleOrder(a, b));
   let list: ReactNode;
   if (people.length === 0) list = <p className="px-4 pb-3.5 text-sm text-muted">{off ? N.everyoneUp : N.nobodyOut}</p>;
   else if (shown.length === 0) list = <p className="px-4 pb-3.5 text-sm text-muted">{N.noMatch}</p>;
@@ -256,8 +259,6 @@ export function CalledOutCard({ people, data, expects, onSettle, q, cells = 1 }:
         ))}
       </ul>
     );
-  const hasOut = people.length !== 0;
-  const footer = off && hasOut && data.can.attendance && expects ? <p className="border-t border-line px-4 py-2.5 text-xs text-muted">{N.railFooterOff}</p> : null;
   return (
     <section aria-labelledby="out-title" className="flex flex-col rounded-[14px] border border-line bg-surface">
       <h3 id="out-title" className="flex items-baseline justify-between gap-2 px-4 pt-3.5 pb-2 text-base font-bold">
@@ -265,7 +266,6 @@ export function CalledOutCard({ people, data, expects, onSettle, q, cells = 1 }:
         <span className={`text-[13px] font-semibold ${off ? "text-muted" : "text-amber-300"}`}>{people.length}</span>
       </h3>
       {list}
-      {footer}
     </section>
   );
 }
@@ -320,30 +320,28 @@ function MoveButton({ person: p, data, onSettle, to }: { person: NightPerson; da
 }
 
 /**
- * An Optional night has no bench, so a Freelancer taken off it leaves the page: one Remove button,
- * with an Undo, since there's no row left to put them back from. By keyboard, focus goes to that Undo,
- * and from it to their new row's button.
+ * An Optional night's row moves between its role and Not signed up, so each list has one button (owner, 2027-01-01):
+ * Remove, or Sign up. Each undoes the other, and focus follows them to it. A short message names them, as their new
+ * row may be far off screen and the next person's button is now under the finger.
  */
-function RemoveButton({ person: p, data, onSettle }: { person: NightPerson; data: NightData; onSettle: Settle }) {
+function SignUpButton({ person: p, data, onSettle }: { person: NightPerson; data: NightData; onSettle: Settle }) {
   const [busy, setBusy] = useState(false);
   const button = useFocusOnArrival(rowKey(p));
-  const undo = () => moved(p, personCall(data.night.id, p, { signedUp: true }));
-  const remove = async (byKeyboard: boolean) => {
+  const press = async () => {
     setBusy(true);
-    await onSettle(await personCall(data.night.id, p, { signedUp: false }), N.signUpRemoved(nameOf(p)), undo);
+    await onSettle(await moved(p, personCall(data.night.id, p, { signedUp: !p.signedUp })), (p.signedUp ? N.signUpRemoved : N.signUpAdded)(nameOf(p)), undefined, true);
     setBusy(false);
-    if (byKeyboard) requestAnimationFrame(() => document.getElementById(TOAST_UNDO)?.focus({ preventScroll: true }));
   };
   return (
     <button
       ref={button}
       type="button"
       disabled={busy}
-      aria-label={N.removeSignUpName(nameOf(p))}
-      onClick={(e) => void remove(e.detail === 0)}
-      className="inline-flex h-9 shrink-0 items-center rounded-[10px] border border-line-strong px-2.5 text-[13px] font-semibold text-zinc-100 hover:bg-zinc-800 pointer-coarse:h-11"
+      aria-label={(p.signedUp ? N.removeSignUpName : N.addSignUpName)(nameOf(p))}
+      onClick={() => void press()}
+      className="inline-flex h-9 min-w-[76px] shrink-0 items-center justify-center rounded-[10px] border border-line-strong px-2.5 text-[13px] font-semibold text-zinc-100 hover:bg-zinc-800 pointer-coarse:h-11"
     >
-      {N.removeSignUp}
+      {p.signedUp ? N.removeSignUp : N.addSignUp}
     </button>
   );
 }
@@ -371,13 +369,13 @@ function BenchRow({ person: p, data, onSettle, q }: { person: NightPerson; data:
   );
 }
 
-/** A Freelancer's dashed edge: on the bench, and kept once they're brought in (owner, 2027-01-01). */
+/** A Freelancer's dashed edge: on the bench, once they're brought in, and on an Optional night (owner, 2027-01-01). */
 const BENCH_EDGE = "border border-dashed border-[#0284c7]";
 
-/** One person's box: a card in columns, a ruled line on phones, and a dashed card at either for a brought-in Freelancer. */
-function rowBox(list: boolean, broughtIn: boolean): string {
-  if (!list) return `rounded-[10px] px-2.5 py-1 ${broughtIn ? BENCH_EDGE : "border border-line"}`;
-  return broughtIn ? `-mx-2 my-1 rounded-[10px] px-2 py-1 ${BENCH_EDGE}` : "border-t border-line py-1 first:border-t-0";
+/** One person's box: a card in columns, a ruled line on phones, and a dashed card at either for a Freelancer. */
+function rowBox(list: boolean, freelancer: boolean): string {
+  if (!list) return `rounded-[10px] px-2.5 py-1 ${freelancer ? BENCH_EDGE : "border border-line"}`;
+  return freelancer ? `-mx-2 my-1 rounded-[10px] px-2 py-1 ${BENCH_EDGE}` : "border-t border-line py-1 first:border-t-0";
 }
 
 const foldKey = (teamId: string) => `rc-night-fold:${teamId}`;
@@ -573,7 +571,7 @@ export function RoleSections({
                         <li
                           key={rowKey(p)}
                           id={rowId(p)}
-                          className={`scroll-mt-28 ${rowBox(cells === 1, p.broughtIn && !off)} ${isIn(p) ? "" : "bg-[#1c1407]"} ${ringed === rowKey(p) ? "rounded-[10px] ring-2 ring-indigo-400" : ""}`}
+                          className={`scroll-mt-28 ${rowBox(cells === 1, p.memberId !== null)} ${isIn(p) ? "" : "bg-[#1c1407]"} ${ringed === rowKey(p) ? "rounded-[10px] ring-2 ring-indigo-400" : ""}`}
                         >
                           <PersonLine person={p} data={data} expects={expects} onSettle={onSettle} q={q} out={!isIn(p)} />
                         </li>

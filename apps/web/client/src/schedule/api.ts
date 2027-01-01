@@ -97,7 +97,7 @@ export type NightData = {
   weekDays: string[];
   nights: MoveNight[];
   people: NightPerson[];
-  /** You, when you're a Freelancer who hasn't signed up (so you're not in `people`). */
+  /** You, when you're a Freelancer who hasn't signed up for a Mandatory night (so you're not in `people`). */
   notUp: { name: string | null; wowClass: string | null } | null;
   can: { manage: boolean; attendance: boolean; removeOffNight: boolean };
   /** Officers only, once a night has started: attendance marks, by `rowKey`. */
@@ -124,7 +124,8 @@ export type Sent = ChangeResult<unknown>;
 /** Says how a change went (a toast), then refetches. */
 /** What an Undo calls: the change that puts it back. */
 export type UndoCall = () => Promise<Sent>;
-export type Settle = (sent: Sent, done: string, undo?: UndoCall) => Promise<void>;
+/** brief: the small message that hides by itself after 3 s. */
+export type Settle = (sent: Sent, done: string, undo?: UndoCall, brief?: boolean) => Promise<void>;
 
 /** A weekly raid's usual night, from the next lockout on. */
 export const moveWeeklyRaidCall = (raidId: string, toTeamNightId: string): Promise<Sent> => sendApi("POST", `/api/raids/${raidId}/move`, { toTeamNightId });

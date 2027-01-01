@@ -133,7 +133,7 @@ export async function setNightMark(directory: MemberDirectory, actor: Actor, inp
   });
 }
 
-/** Ends someone's mark on a night when they're called out of it or taken off it (the bench refuses someone marked), so a mark never hides behind one. */
+/** Ends someone's mark on a night when they're called out of it (taking a sign-up off, or benching, refuses someone marked), so a mark never hides behind one. */
 export async function clearMarkInTx(tx: Tx, raidNightId: string, personId: string): Promise<void> {
   await tx.nightMark.deleteMany({ where: { raidNightId, personId } });
 }

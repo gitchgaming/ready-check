@@ -246,7 +246,7 @@ type El = {
 };
 type Dom = {
   document: { querySelectorAll(selector: string): Iterable<El>; activeElement: El | null; body: El };
-  getComputedStyle(el: El, part?: string): { visibility: string; display: string; outlineStyle: string; outlineWidth: string; boxShadow: string; position: string; width: string; height: string };
+  getComputedStyle(el: El, part?: string): { visibility: string; display: string; outlineStyle: string; outlineWidth: string; boxShadow: string; content: string; position: string; width: string; height: string };
 };
 
 /** Controls a finger taps: links, buttons, inputs, options. Inline links inside running text are WCAG 2.5.8's exception. */
@@ -262,7 +262,7 @@ async function smallTargets(page: Page): Promise<string[]> {
       if (own.width === 0 && own.height === 0) continue;
       // A link that covers its row is tapped on its `::after`, so that's measured.
       const cover = getComputedStyle(el, "::after");
-      const r = el.tagName === "A" && cover.position === "absolute" ? { width: parseFloat(cover.width), height: parseFloat(cover.height) } : own;
+      const r = el.tagName === "A" && cover.content !== "none" && cover.position === "absolute" ? { width: parseFloat(cover.width), height: parseFloat(cover.height) } : own;
       const style = getComputedStyle(el);
       if (style.visibility === "hidden" || style.display === "none") continue;
       if (el.tagName === "A" && el.closest("p") && style.display === "inline") continue;
@@ -284,7 +284,8 @@ async function invisibleFocus(page: Page): Promise<string[]> {
       const el = document.activeElement;
       if (!el || el === document.body) return null;
       // A link that covers its row draws its ring on `::after`, round the whole row.
-      const ring = [getComputedStyle(el), getComputedStyle(el, "::after")].some(
+      const after = getComputedStyle(el, "::after");
+      const ring = [getComputedStyle(el), ...(after.content === "none" ? [] : [after])].some(
         (s) => (s.outlineStyle !== "none" && parseFloat(s.outlineWidth) > 0) || (s.boxShadow && s.boxShadow !== "none"),
       );
       const key = el.id || el.outerHTML.slice(0, 120);

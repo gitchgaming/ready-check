@@ -357,12 +357,14 @@ test("an officer opens a raid's result by pressing the raid", async ({ page, req
   const [done, blank] = phone ? ["11/13 bosses", "–/13 bosses"] : ["11/13", "–/13"];
   if (phone) await lockout.getByText("This lockout's raids").click();
   await counted("Hyjal Summit 2", done);
+  if (phone) await expect(row("Hyjal Summit 2").getByText(/^11\/13 bosses · to \w{3}$/)).toBeVisible();
   await expect(row("Hyjal Summit 2").getByText("Open", { exact: true })).toBeVisible();
   await counted("Hyjal Summit 1", blank);
   await expect(row("Hyjal Summit 1").getByText("Not filled in", { exact: true })).toBeVisible();
   await lockout.getByRole("article").getByRole("button", { name: /^Options for Hyjal Summit 2/ }).first().click();
   await page.getByRole("menuitem", { name: "Close for this lockout" }).click();
   await expect(row("Hyjal Summit 2").getByText("Closed", { exact: true })).toBeVisible();
+  await expect(page.getByText("Closed Hyjal Summit 2", { exact: true }).first()).toBeVisible();
   await counted("Hyjal Summit 2", done);
   const card = ended.getByRole("listitem").filter({ hasText: "Hyjal Summit 2" });
   await expect(card.getByText("11/13 bosses")).toBeVisible();
@@ -378,6 +380,8 @@ test("an officer opens a raid's result by pressing the raid", async ({ page, req
   const calendar = page.locator("[data-calendar]");
   if (phone) await calendar.getByRole("radio", { name: /Onyxia's Lair/ }).first().check({ force: true });
   const box = calendar.getByRole("link", { name: link("Onyxia's Lair") }).filter({ visible: true }).first();
+  // Its bar is the Night page's: yellow a few short of 40.
+  if (!phone) await expect(calendar.locator("progress").filter({ visible: true }).first()).toHaveClass(/facc15/);
   await shots(page, "result-calendar");
   await box.click();
   await expect(page.getByRole("combobox", { name: "Bosses down in Onyxia's Lair (40)" })).toBeFocused();

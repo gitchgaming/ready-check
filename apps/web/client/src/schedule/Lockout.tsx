@@ -167,8 +167,8 @@ export function useRaidControls({ nights, weekDays, zone, manage, canRemove, set
       : [];
     return [
       ...nightsToo,
-      ...(raid.controls === "OPEN" ? [{ label: S.menu.close, onPick: state(raid, "close", S.done.closed) }] : []),
-      ...(raid.controls === "CLOSED" ? [{ label: S.menu.reopen, onPick: state(raid, "reopen", S.done.reopened) }] : []),
+      ...(raid.controls === "OPEN" ? [{ label: S.menu.close, onPick: state(raid, "close", S.done.closed(raidTitle(raid))) }] : []),
+      ...(raid.controls === "CLOSED" ? [{ label: S.menu.reopen, onPick: state(raid, "reopen", S.done.reopened(raidTitle(raid))) }] : []),
       ...(raid.controls === "CANCELLED" ? [{ label: S.menu.restoreRaid, onPick: state(raid, "restore", S.done.restored) }] : []),
       ...(raid.removable && canRemove ? [{ label: S.menu.removeOneOff, danger: true, onPick: () => void removeRaidCall(raid.id).then((r) => settle(r, S.done.removed)) }] : []),
     ];
@@ -326,11 +326,11 @@ export function LockoutRaids({ week, zone, phone, manage }: { week: ScheduleWeek
   const raids = week.raids;
   if (raids.length === 0) return null;
   const short = (iso: string) => new Intl.DateTimeFormat("en-US", { timeZone: zone, weekday: "short" }).format(new Date(iso));
-  const where = (r: LockoutRaid) => {
+  const where = (r: LockoutRaid, brief = false) => {
     if (r.state === "CLEARED" && r.now) return L.done(short(r.now.startsAt));
     if (r.controls !== "OPEN") return "";
     if (!r.now) return L.noNight;
-    return r.movedFrom ? L.movedTo(short(r.now.startsAt)) : short(r.now.startsAt);
+    return r.movedFrom ? (brief ? L.toDay : L.movedTo)(short(r.now.startsAt)) : short(r.now.startsAt);
   };
   const opens = raids.map((r) => latestResult(week, r.id, manage));
   const down = raids.map((r) => downSoFar(week, r));
@@ -349,7 +349,7 @@ export function LockoutRaids({ week, zone, phone, manage }: { week: ScheduleWeek
             <span className="text-[13px] text-muted @min-[680px]:hidden">
               {down[i] !== undefined && <BossCount down={down[i]} of={r.bosses} />}
               {down[i] !== undefined && r.bosses !== null && where(r) && " · "}
-              {where(r)}
+              {where(r, down[i] !== undefined)}
             </span>
           </span>
           <span className="hidden w-24 shrink-0 text-[13px] text-muted @min-[800px]:block">{r.usual ? L.usually(text.wizard.days[r.usual - 1]!.slice(0, 3)) : ""}</span>

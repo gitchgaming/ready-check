@@ -82,16 +82,12 @@ export function raidsSummary(raids: Pick<PageRaid, "kind" | "cancelled">[]): str
 export const raidLabel = (r: Pick<PageRaid, "name" | "kind" | "title" | "size">) => `${raidTitle(r)} (${r.size})`;
 
 /** quiet: no toast, only the words for screen readers; the page shows "Saved ✓" by the heading this names (UX's Undo rule). */
-/** brief: a small "Saved ✓" at the content's bottom left that hides by itself after 3 s, with no Close (UX, Night D). */
+/** brief: a small "Saved ✓", or the words where a row moved out of sight (UX, 2027-01-01), at the content's bottom left that hides by itself after 3 s, with no Close (UX, Night D). */
 export type Toast = { words: string; tone: "done" | "problem"; undo?: () => void; quiet?: string; brief?: boolean };
 
-export function useToast(): [Toast | undefined, (t: Toast | undefined) => void] {
-  const [toast, setToast] = useState<Toast>();
-  return [toast, setToast];
+export function useToast() {
+  return useState<Toast>();
 }
-
-/** The Undo button's id, for a change that takes its own button away to move focus to. */
-export const TOAST_UNDO = "toast-undo";
 
 export function ToastLine({ toast, onClose }: { toast: Toast | undefined; onClose: () => void }) {
   const hold = useAutoClose(toast && !toast.quiet ? toast : undefined, onClose, toast?.brief ? 3000 : 8000);
@@ -102,8 +98,8 @@ export function ToastLine({ toast, onClose }: { toast: Toast | undefined; onClos
         role="status"
         className="pointer-events-none fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] left-4 z-30 rounded-full border border-line-strong bg-zinc-900 px-3 py-1.5 text-sm text-green-300 shadow-lg lg:bottom-6 lg:left-[calc(15.5rem+2.5rem)]"
       >
-        <span aria-hidden="true">{text.setup.savedMark}</span>
-        <span className="sr-only">{toast.words}</span>
+        {toast.words === S.done.saved && <span aria-hidden="true">{text.setup.savedMark}</span>}
+        <span className={toast.words === S.done.saved ? "sr-only" : ""}>{toast.words}</span>
       </p>
     );
   // A quiet problem is said under its control (InlineProblem), which is the alert.
@@ -125,7 +121,7 @@ export function ToastLine({ toast, onClose }: { toast: Toast | undefined; onClos
       >
         <span className="grow">{toast.words}</span>
         {toast.undo && (
-          <button id={TOAST_UNDO} type="button" onClick={toast.undo} className="min-h-11 rounded-md px-3 font-semibold text-indigo-200 hover:bg-zinc-800">
+          <button type="button" onClick={toast.undo} className="min-h-11 rounded-md px-3 font-semibold text-indigo-200 hover:bg-zinc-800">
             {S.undo}
           </button>
         )}
@@ -136,3 +132,17 @@ export function ToastLine({ toast, onClose }: { toast: Toast | undefined; onClos
     </>
   );
 }
+
+// How full a night's bar is, on the Night page and the calendar (owner, 2026-12-30). Fixed for now, named so they can become
+// officers' settings later (docs/future-features.md).
+/** Yellow from this share of the target (30 of 40); red below it. */
+const NEAR_SHARE = 0.75;
+export type BarLevel = "full" | "near" | "low";
+export function barLevel(n: number, target: number): BarLevel {
+  return n >= target ? "full" : n >= Math.ceil(target * NEAR_SHARE) ? "near" : "low";
+}
+export const LEVEL_FILL: Record<BarLevel, string> = {
+  full: "[&::-moz-progress-bar]:bg-[#22c55e] [&::-webkit-progress-value]:bg-[#22c55e]",
+  near: "[&::-moz-progress-bar]:bg-[#facc15] [&::-webkit-progress-value]:bg-[#facc15]",
+  low: "[&::-moz-progress-bar]:bg-[#ef4444] [&::-webkit-progress-value]:bg-[#ef4444]",
+};

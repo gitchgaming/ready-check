@@ -2,7 +2,7 @@ import { DateTime } from "luxon";
 import { prisma } from "./db.js";
 import { authorize, checkAccess, actingPerson, mappedLevels, type Actor, type MemberDirectory } from "./accessControl.js";
 import { TeamRemoved } from "./teams.js";
-import { countedAt, countedPlaces, countsOf, freelancerCheck, freelancerPeople, NightNotFound, whosIn } from "./nightRoster.js";
+import { countedAt, countedPlaces, countsOf, freelancerCheck, freelancerPeople, guildFreelancers, NightNotFound, whosIn } from "./nightRoster.js";
 import { endsAt, nightOver, inLockoutOrder, weekStartOf, WEEKS_AHEAD } from "./raidNights.js";
 import { marksOf } from "./nightMarks.js";
 import { weeklyNumbers } from "./raidNumbers.js";
@@ -318,7 +318,7 @@ export interface NightPage {
   /** The raids that can be added (Add a raid on the Night page). */
   instances: { code: string; name: string; size: number }[];
   people: NightPerson[];
-  /** The viewer's own name and class, when they're a Freelancer who hasn't signed up (so isn't in `people`). */
+  /** The viewer's own name and class, when they're a Freelancer who hasn't signed up on a Mandatory night (so isn't in `people`). */
   notUp: { name: string | null; wowClass: string | null } | null;
   can: { manage: boolean; attendance: boolean; removeOffNight: boolean };
   /** Officers only (attendance.manage), once a night has started: attendance marks, by place or, for a Freelancer, membership. Never sent to a Raider. */
@@ -378,7 +378,9 @@ export async function nightPage(directory: MemberDirectory, actor: Actor, input:
   const upOf = new Map(night.signUps.map((u) => [u.personId, u]));
   const counted = new Map(people.map((p) => [p.teamMemberId, p.personId]));
   const who = whosIn(night, counted, (personId) => free(personId, started ? night.startsAt : undefined));
-  const freelancers = await freelancerPeople(night.guildId, [...who.broughtIn, ...who.bench, ...who.freelancers]);
+  // An Optional night lists every Freelancer, as anyone may sign up (owner, 2027-01-01); a Mandatory one only those who did.
+  const everyFreelancer = optional ? await guildFreelancers(night.guildId, started ? night.startsAt : undefined) : [];
+  const freelancers = await freelancerPeople(night.guildId, [...new Set([...who.broughtIn, ...who.bench, ...who.freelancers, ...everyFreelancer])]);
   const [self] = viewer && !viewer.placeId && !freelancers.some((p) => p.personId === viewer.personId) ? await freelancerPeople(night.guildId, [viewer.personId]) : [];
   const levels = await mappedLevels(directory, night.guildId);
   const shaped: NightPerson[] = [...people.map((p) => ({ ...p, memberId: null })), ...freelancers.map((p) => ({ ...p, teamMemberId: null, placeEnded: p.left }))]

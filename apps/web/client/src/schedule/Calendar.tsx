@@ -6,7 +6,7 @@ import { text } from "../text.js";
 import { dateLabel, localDate, weekdayOf, type PageNight, type PageRaid, type ScheduleData, type ScheduleWeek, type Settle } from "./api.js";
 import { weekDaysOf } from "./Changes.js";
 import { lockoutReset, lockoutTitle, moveNights, NoNightYet, ResultLink, resultNight, resultRow, subFrom, useRaidControls } from "./Lockout.js";
-import { PeopleCount, Range, raidTitle, sizeTile, Tag, wantedOn } from "./parts.js";
+import { barLevel, LEVEL_FILL, PeopleCount, Range, raidTitle, sizeTile, Tag, wantedOn } from "./parts.js";
 
 // The Schedule's calendar: each lockout week as a row of its 7 days,
 // Tuesday to Monday. From 1024 px a day with raids is a wide column (never
@@ -215,12 +215,13 @@ function NightBlock({ data, night }: { data: ScheduleData; night: PageNight }) {
 function CountBar({ night }: { night: PageNight }) {
   const off = night.kind === "OFF_NIGHT";
   const whole = wantedOn(night);
+  const people = off ? night.counts.signedUp : night.counts.in;
   return (
     <progress
-      value={Math.min(off ? night.counts.signedUp : night.counts.in, whole)}
+      value={Math.min(people, whole)}
       max={Math.max(whole, 1)}
       aria-hidden="true"
-      className={`h-1.5 w-full overflow-hidden rounded-full bg-zinc-800 [&::-webkit-progress-bar]:bg-zinc-800 ${off ? "[&::-moz-progress-bar]:bg-indigo-500 [&::-webkit-progress-value]:bg-indigo-500" : "[&::-moz-progress-bar]:bg-green-500 [&::-webkit-progress-value]:bg-green-500"}`}
+      className={`h-1.5 w-full overflow-hidden rounded-full bg-zinc-800 [&::-webkit-progress-bar]:bg-zinc-800 ${off ? "[&::-moz-progress-bar]:bg-indigo-500 [&::-webkit-progress-value]:bg-indigo-500" : LEVEL_FILL[barLevel(people, whole)]}`}
     />
   );
 }
