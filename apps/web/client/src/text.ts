@@ -1109,6 +1109,8 @@ export const text = {
           return "That night is cancelled.";
         case "no_raids":
           return "That night has no raids planned, so nobody is expected.";
+        case "marked_no_show":
+          return "They're marked No-show. Change that to Was there in Take attendance, then bench them.";
         case "busy":
           return "That's a lot of changes at once. Wait a moment and try again.";
         case "unreachable":

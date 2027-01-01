@@ -294,9 +294,11 @@ describe("no-shows", () => {
     expect(await mark(wed, { memberId: finnMember.id }, "EXCUSED")).toBe("only_no_show");
     expect(await mark(wed, { memberId: finnMember.id }, "NO_SHOW")).toBe("passed");
     expect((await page(wed)).marks).toEqual({ [finnMember.id]: "NO_SHOW" });
-    // Back to the bench clears it.
-    await bring(false);
-    expect(await prisma.nightMark.count()).toBe(0);
+    // The bench never loses a No-show: it's refused until the officer changes it.
+    expect(await refused(bring(false))).toBe("marked_no_show");
+    expect((await page(wed)).marks).toEqual({ [finnMember.id]: "NO_SHOW" });
+    expect(await mark(wed, { memberId: finnMember.id }, "THERE")).toBe("passed");
+    expect(await refused(bring(false))).toBe("passed");
   });
 
   it("leaves a night that started before they joined as it was: their new place can't be marked or called out of it", async () => {

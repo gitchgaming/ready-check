@@ -123,7 +123,7 @@ export type NewRaid = { kind: NightKind; date: string; hour: number; minute: num
 export type Sent = ChangeResult<unknown>;
 /** Says how a change went (a toast), then refetches. */
 /** What an Undo calls: the change that puts it back. */
-export type UndoCall = () => Promise<unknown>;
+export type UndoCall = () => Promise<Sent>;
 export type Settle = (sent: Sent, done: string, undo?: UndoCall) => Promise<void>;
 
 /** A weekly raid's usual night, from the next lockout on. */

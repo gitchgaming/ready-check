@@ -4,7 +4,7 @@ import { Menu, type MenuItem } from "../components/Menu.js";
 import { ROLE_STYLE, RoleBadge } from "../components/RoleBadge.js";
 import { classText } from "../components/classColors.js";
 import { text } from "../text.js";
-import { addRaidCall, clockOf, localDate, localTime, mineCall, personCall, resultCall, rowKey, shortDate, zoneName, type NightData, type NightPerson, type PageRaid, type Settle, type SpecRole } from "./api.js";
+import { addRaidCall, clockOf, localDate, localTime, mineCall, personCall, refusedCode, resultCall, rowKey, shortDate, zoneName, type NightData, type NightPerson, type PageRaid, type Sent, type Settle, type SpecRole } from "./api.js";
 import { RaidButtons, RaidName, RaidSub, ResultTag, type RaidControls } from "./Lockout.js";
 import { RaidTile, raidLabel, raidTitle, sizeTile, Tag, TOAST_UNDO } from "./parts.js";
 
@@ -273,23 +273,41 @@ export function CalledOutCard({ people, data, expects, onSettle, q, cells = 1 }:
 /** Its own fixed width, so nothing in it reflows while the column opens or closes around it. */
 const BENCH_SIDE = "w-[304px] border-l border-[#0c4a6e] bg-[#0b2233] min-[1440px]:w-[312px]";
 
+/** Who a button just moved, until the row they move to appears: whichever refresh brings it, this page's or a live update's. */
+let arriving: string | undefined;
+async function moved(p: NightPerson, call: Promise<Sent>) {
+  arriving = rowKey(p);
+  const sent = await call;
+  if (refusedCode(sent)) arriving = undefined;
+  return sent;
+}
+
+/** Focus follows a person to their new row's button, unless it has gone elsewhere meanwhile. */
+function useFocusOnArrival(key: string) {
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (arriving !== key) return;
+    arriving = undefined;
+    if (document.activeElement === document.body) button.current?.focus({ preventScroll: true });
+  }, [key]);
+  return button;
+}
+
 /**
  * A Freelancer moves between the bench and the roles, so one button says where to (owner, 2027-01-01): Bring in
  * from the bench, and Bench back to it. Each undoes the other, and focus follows them to the other one.
  */
 function MoveButton({ person: p, data, onSettle, to }: { person: NightPerson; data: NightData; onSettle: Settle; to: "in" | "bench" }) {
   const [busy, setBusy] = useState(false);
+  const button = useFocusOnArrival(rowKey(p));
   const move = async () => {
     setBusy(true);
-    await onSettle(await personCall(data.night.id, p, { out: to === "bench" }), "");
+    await onSettle(await moved(p, personCall(data.night.id, p, { out: to === "bench" })), "");
     setBusy(false);
-    requestAnimationFrame(() => {
-      if (document.activeElement === document.body) document.getElementById(`night-move-${rowKey(p)}`)?.focus({ preventScroll: true });
-    });
   };
   return (
     <button
-      id={`night-move-${rowKey(p)}`}
+      ref={button}
       type="button"
       disabled={busy}
       aria-label={(to === "in" ? N.bench.bringInName : N.bench.benchName)(nameOf(p))}
@@ -303,18 +321,22 @@ function MoveButton({ person: p, data, onSettle, to }: { person: NightPerson; da
 
 /**
  * An Optional night has no bench, so a Freelancer taken off it leaves the page: one Remove button,
- * with an Undo, since there's no row left to put them back from. By keyboard, focus goes to that Undo.
+ * with an Undo, since there's no row left to put them back from. By keyboard, focus goes to that Undo,
+ * and from it to their new row's button.
  */
 function RemoveButton({ person: p, data, onSettle }: { person: NightPerson; data: NightData; onSettle: Settle }) {
   const [busy, setBusy] = useState(false);
+  const button = useFocusOnArrival(rowKey(p));
+  const undo = () => moved(p, personCall(data.night.id, p, { signedUp: true }));
   const remove = async (byKeyboard: boolean) => {
     setBusy(true);
-    await onSettle(await personCall(data.night.id, p, { signedUp: false }), N.signUpRemoved(nameOf(p)), () => personCall(data.night.id, p, { signedUp: true }));
+    await onSettle(await personCall(data.night.id, p, { signedUp: false }), N.signUpRemoved(nameOf(p)), undo);
     setBusy(false);
     if (byKeyboard) requestAnimationFrame(() => document.getElementById(TOAST_UNDO)?.focus({ preventScroll: true }));
   };
   return (
     <button
+      ref={button}
       type="button"
       disabled={busy}
       aria-label={N.removeSignUpName(nameOf(p))}
