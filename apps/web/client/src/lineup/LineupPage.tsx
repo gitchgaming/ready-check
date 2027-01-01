@@ -561,7 +561,7 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
             {stateChip}
             {buttons}
           </div>
-          {!data.night.cancelled && <PublishHint data={data} published={published} when={when(data.publishedAt)} />}
+          {!data.night.cancelled && <PublishHint data={data} published={published} when={when(data.publishedAt)} postWhen={when(data.postAt)} />}
         </div>
       )}
     </div>
@@ -618,27 +618,35 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
           <div className="flex items-center gap-2 [&>button]:min-h-11 [&>button]:grow">{buttons}</div>
         </div>
       )}
-      {!desktop && !data.night.cancelled && <PublishHint data={data} published={published} when={when(data.publishedAt)} />}
+      {!desktop && !data.night.cancelled && <PublishHint data={data} published={published} when={when(data.publishedAt)} postWhen={when(data.postAt)} />}
     </div>
     </BuffFocusContext.Provider>
   );
 }
 
-function PublishHint({ data, published, when }: { data: SheetData; published: boolean; when: string | null }) {
+/**
+ * By Publish night, always: whether raiders can see it on the site (at once, once published) and when
+ * it posts in Discord (POST_BEFORE_MS before the night, or at once if that has passed; never a draft).
+ */
+function PublishHint({ data, published, when, postWhen }: { data: SheetData; published: boolean; when: string | null; postWhen: string | null }) {
+  const posted = Date.parse(data.postAt) <= Date.now();
   return (
-    <p className="text-right text-[13px] text-muted max-lg:text-left" role="note">
-      {published && when ? `${T.publishedBy(data.publishedBy, when)} ` : ""}
-      {data.raidersSee ? (
-        T.publishHintOn
-      ) : (
-        <>
-          {T.publishHintOff}{" "}
-          <Link to={PAGES.settings} search={{ guild: data.guildId }} className="text-indigo-300 underline">
-            {T.publishHintSettings}
-          </Link>
-        </>
-      )}
-    </p>
+    <div className="flex flex-col text-right text-[13px] text-muted max-lg:text-left" role="note">
+      <p>
+        {published && when ? `${T.publishedBy(data.publishedBy, when)} ` : ""}
+        {data.raidersSee ? (
+          published ? T.siteNow : T.publishHintOn
+        ) : (
+          <>
+            {T.publishHintOff}{" "}
+            <Link to={PAGES.settings} search={{ guild: data.guildId }} className="text-indigo-300 underline">
+              {T.publishHintSettings}
+            </Link>
+          </>
+        )}
+      </p>
+      <p data-discord-hint>{published ? (posted ? T.discordPosted : T.discordAt(postWhen ?? "")) : posted ? T.discordSoon : T.discordWhen(postWhen ?? "")}</p>
+    </div>
   );
 }
 

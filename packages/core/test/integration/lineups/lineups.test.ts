@@ -9,7 +9,7 @@ import { moveRaid } from "@ready-check/core/raidMoves.js";
 import { cancelNight, cancelRaid, restoreNight } from "@ready-check/core/raidNights.js";
 import { closeRaid, reopenRaid, setRaidResult } from "@ready-check/core/raidResults.js";
 import { setNightMark } from "@ready-check/core/nightMarks.js";
-import { lineupCards, lineupSheet, LineupRefused, nightLineupSummary, publishedRaid, saveLineup, type LineupRaid, type SheetSpot } from "@ready-check/core/lineups.js";
+import { lineupCards, lineupSheet, LineupRefused, POST_BEFORE_MS, nightLineupSummary, publishedRaid, saveLineup, type LineupRaid, type SheetSpot } from "@ready-check/core/lineups.js";
 import { endPlace } from "@ready-check/core/teams.js";
 import type { Guild, GuildMember, Person, RaidNight, Team, TeamMember } from "@ready-check/core/generated/prisma/client.js";
 import { makeCharacter, makeForeverTeam, makeGuild, makeGuildMember, makeGuildRole, makePerson, makeRosterCharacter, makeSpec, makeTeamMember, resetForever } from "../../../../../test/forever.js";
@@ -237,7 +237,9 @@ describe("what raiders see", () => {
   });
   afterEach(async () => (await import("@ready-check/core/features.js")).setFeatures());
 
-  it("sees only what's published, never the draft", async () => {
+  it("sees only what's published, never the draft, even more than a day before the night's Discord post (the owner)", async () => {
+    // Raiders see a published lineup on the site at once; only the Discord post waits for POST_BEFORE_MS.
+    expect(wed.startsAt.getTime() - Date.now()).toBeGreaterThan(POST_BEFORE_MS);
     const [h1] = await hyjal();
     const me = raiders[1]!.person;
     await save([spot(h1!.id, 0)]);
