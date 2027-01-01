@@ -5,7 +5,7 @@ import { ROLE_STYLE, RoleBadge } from "../components/RoleBadge.js";
 import { classText } from "../components/classColors.js";
 import { text } from "../text.js";
 import { addRaidCall, clockOf, localDate, localTime, mineCall, personCall, refusedCode, resultCall, rowKey, shortDate, zoneName, type NightData, type NightPerson, type PageRaid, type Sent, type Settle, type SpecRole } from "./api.js";
-import { RaidButtons, RaidName, RaidSub, ResultTag, type RaidControls } from "./Lockout.js";
+import { BossCount, RaidButtons, RaidName, RaidSub, ResultTag, type RaidControls } from "./Lockout.js";
 import { RaidTile, raidLabel, raidTitle, sizeTile, Tag, TOAST_UNDO } from "./parts.js";
 
 // The Night page's option D (owner and UX, 2026-12-30; the MVP canvas's
@@ -736,34 +736,52 @@ function useResultPicks(nightId: string, settle: Settle) {
 
 /**
  * Once the night has started: how each raid went. Officers pick the bosses
- * down, and each pick saves; everyone on the team sees the result.
+ * down, and each pick saves; everyone on the team sees the result. `at` is
+ * the raid pressed on the Schedule page: shown, ringed for 2 s and its
+ * dropdown focused, then `onAt`.
  */
-export function Results({ data, settle, controls }: { data: NightData; settle: Settle; controls: RaidControls }) {
+export function Results({ data, settle, controls, at, onAt }: { data: NightData; settle: Settle; controls: RaidControls; at: string | undefined; onAt: () => void }) {
   const n = data.night;
   const zone = data.timezone;
   const R = S.result;
   const manage = data.can.manage;
   const { picked, pick: save } = useResultPicks(n.id, settle);
-  const narrow = !useMedia("(min-width: 640px)");
-  // On a phone the bosses are right below, in the dropdown's "/ 13 bosses".
+  const list = useRef<HTMLUListElement>(null);
+  const [ringed, setRinged] = useState<string>();
+  useEffect(() => {
+    if (!at) return;
+    const row = list.current?.querySelector<HTMLElement>(`[data-raid="${at}"]`);
+    row?.scrollIntoView({ block: "center" });
+    row?.querySelector("select")?.focus({ preventScroll: true });
+    if (row) setRinged(at);
+    onAt();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [at]);
+  useEffect(() => {
+    if (!ringed) return;
+    const timer = setTimeout(() => setRinged(undefined), 2000);
+    return () => clearTimeout(timer);
+  }, [ringed]);
+  // Once it has started the bosses are beside it, in the count or the dropdown's "/ 13 bosses".
   const sub = (raid: PageRaid) => {
     if (raid.cancelled || (raid.here && (raid.movedFrom || raid.before !== null))) return <RaidSub raid={raid} zone={zone} />;
-    return R.size(raid.size, narrow && manage && raid.result !== null ? null : raid.bosses);
+    return R.size(raid.size, raid.result === null ? raid.bosses : null);
   };
   return (
     <section aria-labelledby="results-title" className="flex flex-col gap-3 rounded-[14px] border border-accent-line bg-[#131230] p-3.5 sm:p-4">
       <h3 id="results-title" className="text-lg font-bold">
         {R.heading}
       </h3>
-      <ul className="flex flex-col gap-2">
+      <ul ref={list} className="flex flex-col gap-2">
         {n.raids.map((raid) => {
           const pick = manage && raid.result !== null && raid.bosses !== null;
           const floor = raid.before ?? 0;
           return (
             <li
               key={raid.id}
+              data-raid={raid.id}
               aria-label={raidLabel(raid)}
-              className={`grid grid-cols-[1fr_auto] items-center gap-x-3.5 gap-y-2.5 rounded-xl border bg-surface px-3 py-2.5 sm:grid-cols-[230px_1fr_auto] ${pick && raid.result === "NOT_FILLED_IN" ? "border-amber-700" : "border-line"}`}
+              className={`${ringed === raid.id ? "ring-2 ring-indigo-400" : ""} grid grid-cols-[1fr_auto] items-center gap-x-3.5 gap-y-2.5 rounded-xl border bg-surface px-3 py-2.5 sm:grid-cols-[230px_1fr_auto] ${pick && raid.result === "NOT_FILLED_IN" ? "border-amber-700" : "border-line"}`}
             >
               <div className="flex min-w-0 items-center gap-3">
                 <RaidTile raid={raid} quiet={raid.cancelled} />
@@ -791,8 +809,8 @@ export function Results({ data, settle, controls }: { data: NightData; settle: S
                     {R.ofBosses(raid.bosses!)}
                   </span>
                 )}
-                {!pick && raid.result === "NOT_FINISHED" && <span className="text-sm text-zinc-300">{R.bosses(raid.down ?? 0, raid.bosses ?? 0)}</span>}
-                <ResultTag raid={raid} zone={zone} where />
+                {!pick && raid.result !== null && <BossCount down={raid.down} of={raid.bosses} className="text-sm" />}
+                <ResultTag raid={raid} zone={zone} />
                 {raid.closed && !raid.cancelled && raid.result !== "CLEARED" && <span className="text-[13px] text-muted">{R.closed}</span>}
               </div>
               <RaidButtons raid={raid} controls={controls} />

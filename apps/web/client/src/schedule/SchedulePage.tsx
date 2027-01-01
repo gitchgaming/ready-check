@@ -39,7 +39,7 @@ import {
 import { AddRaidDialog, type AddStart } from "./AddRaid.js";
 import { CalendarWeeks, Legend } from "./Calendar.js";
 import { ChangeNightDialog, weekDaysOf } from "./Changes.js";
-import { LockoutBox, LockoutRaids, moveNights, MoveTrigger, NoNightYet, PastLockout, RaidName, RaidSub, ResultTag, useRaidControls, type RaidControls } from "./Lockout.js";
+import { LockoutBox, LockoutRaids, moveNights, MoveTrigger, NightResult, NoNightYet, PastLockout, Opens, RaidName, RaidSub, ResultLink, resultNight, resultRow, useRaidControls, type RaidControls, type ResultNight } from "./Lockout.js";
 import { useMedia } from "./NightWho.js";
 import { PeopleCount, NightWhen, RaidTile, Tag, ToastLine, raidLabel, raidTitle, useToast, type Toast } from "./parts.js";
 
@@ -348,7 +348,7 @@ function Lockout({ data, week, current, phone, onOpen, onSettle }: { data: Sched
       .map((night) => <NightCard key={night.id} data={data} night={night} weekStart={week.weekStart} last={last === night && !night.ended} controls={controls} onOpen={onOpen} onSettle={onSettle} />);
   return (
     <>
-      {current && <LockoutRaids week={week} zone={zone} phone={phone} />}
+      {current && <LockoutRaids week={week} zone={zone} phone={phone} manage={data.can.manage} />}
       {card(week.nights.filter((n) => n.started))}
       <NoNightYet raids={week.raids} controls={controls} />
       {card(week.nights.filter((n) => !n.started))}
@@ -375,7 +375,7 @@ function PastWeeks({ guildId, data, onOpen, onSettle }: { guildId: string; data:
   return (
     <>
       {weeks.map((week, i) => (
-        <PastLockout key={week.weekStart} week={week} zone={data.timezone} open={(i === 0) !== turned.includes(week.weekStart)} onTurn={() => setTurned((t) => (t.includes(week.weekStart) ? t.filter((w) => w !== week.weekStart) : [...t, week.weekStart]))}>
+        <PastLockout key={week.weekStart} week={week} zone={data.timezone} manage={data.can.manage} open={(i === 0) !== turned.includes(week.weekStart)} onTurn={() => setTurned((t) => (t.includes(week.weekStart) ? t.filter((w) => w !== week.weekStart) : [...t, week.weekStart]))}>
           <Lockout data={data} week={week} current={false} phone={false} onOpen={onOpen} onSettle={onSettle} />
         </PastLockout>
       ))}
@@ -468,7 +468,7 @@ function NightCard({
         ) : (
           <ul className="flex flex-col gap-1.5 pt-2 pr-2 pb-2.5 pl-4">
             {night.raids.map((raid) => (
-              <RaidRow key={raid.id} raid={raid} night={night} zone={zone} items={night.started ? [] : controls.more(raid, true)} />
+              <RaidRow key={raid.id} raid={raid} night={night} zone={zone} result={resultNight(raid, night, data.can.manage)} items={night.started ? [] : controls.more(raid, true)} />
             ))}
           </ul>
         ))}
@@ -479,16 +479,20 @@ function NightCard({
 /** A night that's on or still to come. */
 const isComing = (night: PageNight) => !night.ended && !night.cancelled;
 
-function RaidRow({ raid, night, zone, items }: { raid: PageRaid; night: PageNight; zone: string; items: MenuItem[] }) {
+/** `result`: the night an officer's press anywhere on the row opens, at this raid's result. */
+function RaidRow({ raid, night, zone, items, result }: { raid: PageRaid; night: PageNight; zone: string; items: MenuItem[]; result: ResultNight | undefined }) {
   const quiet = raid.cancelled || night.ended;
   return (
-    <li className="flex items-center gap-3">
+    <li className={`flex items-center gap-3 ${result ? `-ml-2 rounded-lg py-0.5 pl-2 ${resultRow}` : ""}`}>
       <RaidTile raid={raid} quiet={quiet} />
       <div className="flex min-w-0 flex-1 flex-col">
-        <RaidName raid={raid} className={`${quiet ? "text-muted" : ""} ${raid.cancelled ? "line-through" : ""}`} />
+        <ResultLink raid={raid} night={result} zone={zone}>
+          <RaidName raid={raid} className={`${quiet ? "text-muted group-hover/raid:text-indigo-200" : ""} ${raid.cancelled ? "line-through" : ""}`} />
+        </ResultLink>
         <span className="text-[13px] text-muted"><RaidSub raid={raid} zone={zone} /></span>
       </div>
-      <ResultTag raid={raid} zone={zone} />
+      <NightResult raid={raid} />
+      {result && <Opens />}
       <Menu label={S.raidMenu(raidLabel(raid))} items={items} />
     </li>
   );

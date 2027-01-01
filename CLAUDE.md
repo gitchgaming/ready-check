@@ -577,6 +577,13 @@ Vite 8 with Tailwind 4, in the bot's own process.
   replaces the raids on a started night's page, each pick saving at once. An
   Optional night is measured against its raids' sizes added up. Both doors say
   Mandatory and Optional, never "off-night raid".
+  The boss count always shows (`BossCount`: green once cleared, amber part done,
+  grey with none down, "–/13" for a night never filled in), and the status is
+  apart from it: This lockout's raids has a column each for the count, Cleared,
+  Open, Closed or Not filled in, and the day, or the count under the name where they don't
+  fit (owner, 2027-01-01). An officer's press anywhere on a raid that has run (night card,
+  this lockout's list, calendar, Past's pills) opens its latest result (`ResultLink`,
+  `/night?id=&raid=`), and Back keeps the scroll position (`keepPlace.ts`).
   **Past** (`pastLockouts`, `GET /api/teams/:teamId/past?before=`) is the
   lockouts before this one that had a night, 4 at a time back to the team's
   first; results there can still be corrected. A started night counts and lists

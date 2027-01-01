@@ -42,7 +42,7 @@ export const RESULTS_TEXT = {
   none: "No raids have started this lockout.",
   earlier: "Earlier lockouts are on the site, under Past.",
   raid: (name: string, day: string) => `-# ${name} · ${day}`,
-  bosses: (down: number, of: number) => `${down}/${of} bosses`,
+  bosses: (down: number, of: number) => `${down}/${of} boss${of === 1 ? "" : "es"}`,
   cleared: "Cleared",
   noKills: "No kills",
   notFilledIn: "Not filled in",

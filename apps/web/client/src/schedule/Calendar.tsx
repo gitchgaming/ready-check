@@ -5,7 +5,7 @@ import { PAGES } from "../pages.js";
 import { text } from "../text.js";
 import { dateLabel, localDate, weekdayOf, type PageNight, type PageRaid, type ScheduleData, type ScheduleWeek, type Settle } from "./api.js";
 import { weekDaysOf } from "./Changes.js";
-import { lockoutReset, lockoutTitle, moveNights, NoNightYet, subFrom, useRaidControls } from "./Lockout.js";
+import { lockoutReset, lockoutTitle, moveNights, NoNightYet, ResultLink, resultNight, resultRow, subFrom, useRaidControls } from "./Lockout.js";
 import { PeopleCount, Range, raidTitle, sizeTile, Tag, wantedOn } from "./parts.js";
 
 // The Schedule's calendar: each lockout week as a row of its 7 days,
@@ -177,23 +177,28 @@ function NightBlock({ data, night }: { data: ScheduleData; night: PageNight }) {
           <Tag tone="muted">{S.cancelledTag}</Tag>
         </span>
       )}
-      {night.raids.map((r) => (
+      {night.raids.map((r) => {
+        const result = resultNight(r, night, data.can.manage);
+        return (
         <div
           key={r.id}
-          className={`flex min-w-0 items-center gap-1.5 rounded-[7px] border py-1 pr-1.5 pl-0.5 ${off ? "border-accent-line bg-[#262262]" : "border-line-strong bg-zinc-800"}`}
+          className={`${result ? resultRow : ""} flex min-w-0 items-center gap-1.5 rounded-[7px] border py-1 pr-1.5 pl-0.5 ${off ? "border-accent-line bg-[#262262]" : "border-line-strong bg-zinc-800"}`}
         >
           <span aria-hidden="true" className={`inline-flex size-[22px] shrink-0 items-center justify-center rounded-md text-[10px] font-bold ${sizeTile(r.size, r.cancelled)}`}>
             {r.size}
           </span>
           <span className="flex min-w-0 flex-col">
             <span className={`truncate text-xs ${r.cancelled ? "text-zinc-400 line-through" : ""}`}>
-              {raidTitle(r)}
-              <span className="sr-only"> ({r.size})</span>
+              <ResultLink raid={r} night={result} zone={data.timezone}>
+                {raidTitle(r)}
+                <span className="sr-only"> ({r.size})</span>
+              </ResultLink>
             </span>
             <FromMark raid={r} zone={data.timezone} />
           </span>
         </div>
-      ))}
+        );
+      })}
       {expects && (
         <>
           <CountBar night={night} />

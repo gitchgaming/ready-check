@@ -924,13 +924,20 @@ export const text = {
     },
     // A raid's bosses and how it went.
     result: {
-      bosses: (down: number, of: number) => `${down}/${of} bosses`,
+      // Null is a night never filled in.
+      count: (down: number | null, of: number) => `${down ?? "–"}/${of}`,
+      bosses: (down: number | null, of: number) => `${down ?? "–"}/${of} boss${of === 1 ? "" : "es"}`,
+      bossesRead: (down: number, of: number) => `${down} of ${of} boss${of === 1 ? "" : "es"}`,
+      bossesBlank: (of: number) => `bosses not filled in, ${of} in all`,
       ofBosses: (of: number) => `/ ${of} boss${of === 1 ? "" : "es"}`,
       size: (players: number, bosses: number | null) => (bosses === null ? `${players} players` : `${players} players · ${bosses} boss${bosses === 1 ? "" : "es"}`),
       heading: "Results",
       pick: (raid: string) => `Bosses down in ${raid}`,
       blank: "–",
       cleared: "Cleared",
+      open: "Open",
+      // After "13/13 bosses" where no Cleared tag is, for screen readers.
+      clearedToo: ", cleared",
       noKills: "No kills",
       notFilledIn: "Not filled in",
       notFinished: "Not finished",
@@ -967,6 +974,7 @@ export const text = {
     ended: "Ended",
     results: "Results",
     resultsFor: (when: string) => `Results for ${when}`,
+    changeResult: (raid: string, result: string, when: string) => `${raid}, ${result}, change the result for ${when}`,
     signedUp: (n: number) => `${n} signed up`,
     restore: "Restore",
     noRaids: "No raids planned, so nobody is expected.",

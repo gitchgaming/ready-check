@@ -186,7 +186,7 @@ test("a lockout under way: results move raids on, and a cancelled night's raids 
   const lockout = page.getByRole("region", { name: /^This lockout · / });
   const ended = lockout.getByRole("article").filter({ hasText: "Onyxia's Lair" });
   await expect(ended.getByText("Ended")).toBeVisible();
-  await expect(ended.getByText("Not filled in")).toHaveCount(3);
+  await expect(ended.getByText("Not filled in", { exact: true })).toHaveCount(3);
 
   // Results: each pick saves, and what's left goes to the next night.
   await ended.getByRole("link", { name: /^Results for / }).click();
@@ -313,6 +313,110 @@ test("a lockout under way: results move raids on, and a cancelled night's raids 
   await shots(page, "raider-home");
   await page.goto("/settings");
   await expect(page.getByText("Only officers can change settings.")).toBeVisible();
+});
+
+test("an officer opens a raid's result by pressing the raid", async ({ page, request, baseURL }) => {
+  const { guildIds } = await reset(request, baseURL!);
+  await discord(request, baseURL!, { op: "lockoutUnderWay" });
+  const phone = test.info().project.name === "phone";
+  await signInAs(page, "officer", `/schedule?guild=${guildIds.main}`);
+  const lockout = page.getByRole("region", { name: /^This lockout · / });
+  const ended = lockout.getByRole("article").filter({ hasText: "Onyxia's Lair" });
+  const link = (raid: string) => new RegExp(`^${raid} \\(\\d+\\), .+, change the result for \\w+, `);
+  const hyjal = page.getByRole("combobox", { name: "Bosses down in Hyjal Summit 2 (20)" });
+  const back = async () => {
+    await page.goBack();
+    await expect(ended).toBeVisible();
+  };
+
+  // The badge is part of the row: pressing it opens the night at that raid, ready to pick.
+  const badge = ended.getByRole("listitem").filter({ hasText: "Hyjal Summit 2" }).getByText("Not filled in", { exact: true });
+  // Clear of a phone's tab bar; forced, as the link lies over the badge.
+  await badge.evaluate((el) => (el as unknown as { scrollIntoView(o: object): void }).scrollIntoView({ block: "center" }));
+  await badge.click({ force: true });
+  await expect(hyjal).toBeFocused();
+  await expect(hyjal).toBeInViewport();
+  await shots(page, "result-opened");
+  await expect(page).not.toHaveURL(/raid=/);
+  await hyjal.selectOption("11");
+  await expect(page.getByText(/^Not finished · to /)).toBeVisible();
+
+  // Back is the same page; the lockout's own list opens it too, though the raid is on a later night now.
+  await back();
+  if (phone) await lockout.getByText("This lockout's raids").click();
+  const list = phone ? lockout.getByRole("group").first() : lockout.getByRole("region", { name: "This lockout's raids" });
+  await shots(page, "result-links");
+  await list.getByRole("link", { name: link("Hyjal Summit 2") }).click();
+  await expect(hyjal).toBeFocused();
+  await expect(hyjal).toHaveValue("11");
+  await back();
+
+  // The count always shows, with where the raid stands beside it; closing it keeps the count.
+  const row = (raid: string) => list.getByRole("listitem").filter({ hasText: raid });
+  const counted = (raid: string, count: string) => expect(row(raid).getByText(count, { exact: true }).filter({ visible: true })).toBeVisible();
+  const [done, blank] = phone ? ["11/13 bosses", "–/13 bosses"] : ["11/13", "–/13"];
+  if (phone) await lockout.getByText("This lockout's raids").click();
+  await counted("Hyjal Summit 2", done);
+  await expect(row("Hyjal Summit 2").getByText("Open", { exact: true })).toBeVisible();
+  await counted("Hyjal Summit 1", blank);
+  await expect(row("Hyjal Summit 1").getByText("Not filled in", { exact: true })).toBeVisible();
+  await lockout.getByRole("article").getByRole("button", { name: /^Options for Hyjal Summit 2/ }).first().click();
+  await page.getByRole("menuitem", { name: "Close for this lockout" }).click();
+  await expect(row("Hyjal Summit 2").getByText("Closed", { exact: true })).toBeVisible();
+  await counted("Hyjal Summit 2", done);
+  const card = ended.getByRole("listitem").filter({ hasText: "Hyjal Summit 2" });
+  await expect(card.getByText("11/13 bosses")).toBeVisible();
+  await expect(card.getByText("Closed", { exact: true })).toBeVisible();
+  await shots(page, "result-closed");
+
+  // A raid still to come has no result to open.
+  await expect(page.getByRole("link", { name: link("Barrow Deeps 1") })).toHaveCount(0);
+  await expect(lockout.getByRole("link", { name: link("Hyjal Summit 2") }).filter({ visible: true })).toHaveCount(2);
+
+  // The calendar's box, and Back keeps the calendar.
+  await page.getByRole("button", { name: "Calendar" }).click();
+  const calendar = page.locator("[data-calendar]");
+  if (phone) await calendar.getByRole("radio", { name: /Onyxia's Lair/ }).first().check({ force: true });
+  const box = calendar.getByRole("link", { name: link("Onyxia's Lair") }).filter({ visible: true }).first();
+  await shots(page, "result-calendar");
+  await box.click();
+  await expect(page.getByRole("combobox", { name: "Bosses down in Onyxia's Lair (40)" })).toBeFocused();
+  await page.goBack();
+  await expect(calendar).toBeVisible();
+
+  // Past: its pills, by keyboard.
+  await page.getByRole("tab", { name: "Past" }).click();
+  const pill = page.getByRole("tabpanel", { name: "Past" }).getByRole("region").nth(1).getByRole("link", { name: link("Hyjal Summit 1") });
+  await pill.focus();
+  await shots(page, "result-past");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("combobox", { name: "Bosses down in Hyjal Summit 1 (20)" })).toBeFocused();
+  await page.goBack();
+  await expect(page.getByRole("tab", { name: "Past" })).toHaveAttribute("aria-selected", "true");
+
+  // A cleared raid's pill keeps its count, and says it's cleared to a screen reader.
+  await page.getByRole("tabpanel", { name: "Past" }).getByRole("region").nth(1).getByRole("link", { name: link("Onyxia's Lair") }).click();
+  await page.getByRole("combobox", { name: "Bosses down in Onyxia's Lair (40)" }).selectOption("1");
+  await expect(page.getByRole("region", { name: "Results" }).getByText("Cleared", { exact: true })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("link", { name: /^Onyxia's Lair \(40\), 1\/1 boss, cleared, change the result for / })).toBeVisible();
+
+  // Back keeps the place on the page.
+  const lowest = page.getByRole("tabpanel", { name: "Past" }).getByRole("link", { name: link("Barrow Deeps 2") }).last();
+  await lowest.evaluate((el) => (el as unknown as { scrollIntoView(o: object): void }).scrollIntoView({ block: "center" }));
+  const at = await page.evaluate("scrollY");
+  expect(at).toBeGreaterThan(0);
+  await lowest.click();
+  await expect(page.getByRole("combobox", { name: "Bosses down in Barrow Deeps 2 (10)" })).toBeFocused();
+  await page.goBack();
+  await expect.poll(() => page.evaluate("scrollY")).toBe(at);
+
+  // A raider's raids are only words.
+  await page.evaluate((id) => fetch(`/api/guilds/${id}/raider-sign-in`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ on: true }) }), guildIds.main);
+  await page.context().clearCookies();
+  await signInAsMember(page, "/schedule");
+  await expect(ended.getByText("11/13 bosses")).toBeVisible();
+  await expect(page.getByRole("link", { name: /change the result/ })).toHaveCount(0);
 });
 
 test("past lockouts, and moving a raid's usual night", async ({ page, request, baseURL }) => {

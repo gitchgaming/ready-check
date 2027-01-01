@@ -1,6 +1,8 @@
 import { useState, type ReactNode } from "react";
+import { Link } from "@tanstack/react-router";
 import { secondaryClass } from "../App.js";
 import { Menu, type MenuItem } from "../components/Menu.js";
+import { PAGES } from "../pages.js";
 import { text } from "../text.js";
 import {
   clockOf,
@@ -68,19 +70,55 @@ export function RaidSub({ raid, zone }: { raid: PageRaid; zone: string }) {
 export const subFrom = (raid: PageRaid, zone: string): string => (raid.movedFrom ? (raid.before ? S.continuedFrom : S.movedFrom)(weekdayOf(raid.movedFrom, zone)) : "");
 
 function subWords(raid: PageRaid, zone: string): string {
-  if (raid.cancelled) return raid.closed ? R.closed : raid.controls === null ? R.didntRun : raid.controls === "CANCELLED" ? R.cancelled : raid.now ? "" : L.noNight;
-  if (!raid.here) return raid.now ? L.movedTo(weekdayOf(raid.now.startsAt, zone, "short")) : raid.closed ? R.closed : L.noNight;
-  if (raid.before !== null && raid.bosses !== null) return R.bosses(raid.before, raid.bosses);
-  return raid.movedFrom ? "" : R.size(raid.size, raid.bosses);
+  const before = raid.before !== null && raid.bosses !== null ? R.bosses(raid.before, raid.bosses) : "";
+  if (raid.cancelled) {
+    const why = raid.closed ? R.closed : raid.controls === null ? R.didntRun : raid.controls === "CANCELLED" ? R.cancelled : raid.now ? "" : L.noNight;
+    return [raid.before ? before : "", why].filter(Boolean).join(" · ");
+  }
+  if (!raid.here && raid.now) return L.movedTo(weekdayOf(raid.now.startsAt, zone, "short"));
+  if (!raid.here && !raid.closed) return L.noNight;
+  if (before) return before;
+  return raid.here && raid.movedFrom ? "" : R.size(raid.size, raid.result === null ? raid.bosses : null); // its count has them
 }
 
-/** How a raid went on a night, as a word: "Cleared", "12/13 bosses". With `where`, also where it goes: "Not finished · to Mon". */
-export function ResultTag({ raid, zone, where = false }: { raid: PageRaid; zone: string; where?: boolean }) {
+/** Bosses down out of all of them: green once cleared, amber part done, grey with none down or not filled in ("–/13"). */
+const countTone = (down: number | null, of: number) => (!down ? "text-muted" : down >= of ? "text-green-300" : "text-amber-300");
+
+/** "11/13 bosses". `bare`: only "11/13", beside a bar that explains it. */
+export function BossCount({ down, of, bare = false, className = "" }: { down: number | null; of: number | null; bare?: boolean; className?: string }) {
+  if (of === null) return null;
+  const read = down === null ? R.bossesBlank(of) : bare ? R.bossesRead(down, of) : undefined;
+  const shown = bare ? R.count(down, of) : R.bosses(down, of);
+  return (
+    <span className={`whitespace-nowrap tabular-nums ${countTone(down, of)} ${className}`}>
+      {read === undefined ? shown : <span aria-hidden="true">{shown}</span>}
+      {read !== undefined && <span className="sr-only">{read}</span>}
+    </span>
+  );
+}
+
+/** How a raid went, on its night's card: always the count, and a status only where it adds something. */
+export function NightResult({ raid }: { raid: PageRaid }) {
+  if (raid.result === null) return null;
+  const status =
+    raid.result === "CLEARED" ? ({ tone: "done", words: R.cleared } as const)
+    : raid.closed ? ({ tone: "muted", words: R.closed } as const)
+    : raid.result === "NOT_FILLED_IN" ? ({ tone: "warn", words: R.notFilledIn } as const)
+    : undefined;
+  return (
+    <span className="flex shrink-0 flex-col items-end gap-1 text-[13px] font-medium sm:flex-row sm:items-center sm:gap-2.5">
+      <BossCount down={raid.down} of={raid.bosses} />
+      {status && <Tag tone={status.tone}>{status.words}</Tag>}
+    </span>
+  );
+}
+
+/** How a raid went, beside its count in the Night page's Results, and where it goes: "Not finished · to Mon". */
+export function ResultTag({ raid, zone }: { raid: PageRaid; zone: string }) {
   if (raid.result === null) return null;
   if (raid.result === "CLEARED") return <Tag tone="done">{R.cleared}</Tag>;
-  if (raid.result === "NOT_FILLED_IN") return <Tag tone={where ? "warn" : "muted"}>{R.notFilledIn}</Tag>;
+  if (raid.result === "NOT_FILLED_IN") return <Tag tone="warn">{R.notFilledIn}</Tag>;
   const none = raid.result === "NO_KILLS";
-  if (!where) return <Tag tone={none ? "muted" : "warn"}>{none ? R.noKills : R.bosses(raid.down ?? 0, raid.bosses ?? 0)}</Tag>;
   const day = raid.now && !raid.here ? weekdayOf(raid.now.startsAt, zone, "short") : undefined;
   const waits = raid.now === null && raid.controls === "OPEN";
   const words = none ? (day ? R.noKillsTo(day) : waits ? R.noKillsNoNight : R.noKills) : day ? R.notFinishedTo(day) : waits ? R.notFinishedNoNight : R.notFinished;
@@ -216,28 +254,75 @@ export function RaidName({ raid, className = "" }: { raid: LiveRaid; className?:
   );
 }
 
-const STATE_TONE: Record<LockoutRaid["state"], "muted" | "warn" | "done"> = { CLEARED: "done", NOT_FINISHED: "warn", NO_KILLS: "muted", NOT_FILLED_IN: "muted", NOT_STARTED: "muted", CLOSED: "muted", CANCELLED: "muted" };
+/** The night an officer's press on a raid opens: one that has started, with a result to fill in. */
+export type ResultNight = { id: string; startsAt: string; words: string };
+export const resultNight = (raid: PageRaid, night: PageNight, manage: boolean): ResultNight | undefined =>
+  manage && night.started && raid.result !== null ? { id: night.id, startsAt: night.startsAt, words: resultRead(raid) } : undefined;
+
+/** The latest night a raid ran on in its lockout, as /results fills in. */
+function latestResult(week: ScheduleWeek, raidId: string, manage: boolean): ResultNight | undefined {
+  return week.nights.flatMap((n) => n.raids.flatMap((r) => (r.id === raidId ? (resultNight(r, n, manage) ?? []) : []))).at(-1);
+}
+
+/** For a row whose raid opens its result: the whole row is the link, so all of it lights up. */
+export const resultRow = "group/raid relative hover:bg-zinc-800/70 pointer-coarse:min-h-11";
+
+/** A raid's name as the link to its result on that night's page, covering the nearest `resultRow` (`round` is its corners); just the name when there's none to open. */
+export function ResultLink({ raid, night, zone, round = "after:rounded-lg", children }: { raid: LiveRaid; night: ResultNight | undefined; zone: string; round?: string; children: ReactNode }) {
+  if (!night) return <>{children}</>;
+  return (
+    <Link
+      to={PAGES.night}
+      search={{ id: night.id, raid: raid.id }}
+      aria-label={S.changeResult(raidLabel(raid), night.words, dayOf(night.startsAt, zone))}
+      className={`min-w-0 ${round} group-hover/raid:text-indigo-200 after:absolute after:-inset-px focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-indigo-400`}
+    >
+      {children}
+    </Link>
+  );
+}
+
+/** Says a row opens something, where there's no hover to. */
+export function Opens() {
+  return (
+    <span aria-hidden="true" className="w-3 shrink-0 text-center text-lg leading-none text-muted group-hover/raid:text-indigo-200">
+      ›
+    </span>
+  );
+}
+
+/** Said in a raid's link: "13/13 bosses, cleared". */
+function resultRead(raid: PageRaid): string {
+  if (raid.result === "NOT_FILLED_IN") return R.notFilledIn;
+  return `${R.bosses(raid.down, raid.bosses ?? 0)}${raid.result === "CLEARED" ? R.clearedToo : ""}`;
+}
+
+const STATE_TONE: Record<LockoutRaid["state"], "muted" | "warn" | "done"> = { CLEARED: "done", NOT_FINISHED: "muted", NO_KILLS: "muted", NOT_FILLED_IN: "warn", NOT_STARTED: "muted", CLOSED: "muted", CANCELLED: "muted" };
+/** Where a raid stands this lockout; its bosses are always beside it (owner, 2027-01-01). */
 function stateWords(raid: LockoutRaid): string {
   switch (raid.state) {
     case "CLEARED":
       return R.cleared;
-    case "NOT_FINISHED":
-      return R.bosses(raid.down ?? 0, raid.bosses ?? 0);
-    case "NO_KILLS":
-      return R.noKills;
-    case "NOT_FILLED_IN":
-      return R.notFilledIn;
     case "CLOSED":
       return R.closed;
     case "CANCELLED":
       return R.cancelled;
+    case "NOT_FILLED_IN":
+      return R.notFilledIn;
     default:
-      return R.notStarted;
+      return R.open;
   }
 }
 
-/** This lockout's raids: each one's usual night, how far it is, and where it is now. On phones it folds. */
-export function LockoutRaids({ week, zone, phone }: { week: ScheduleWeek; zone: string; phone: boolean }) {
+/** Bosses down so far; null where a night it ran on was never filled in, undefined for a cancelled raid with none down. */
+function downSoFar(week: ScheduleWeek, raid: LockoutRaid): number | null | undefined {
+  if (raid.down !== null) return raid.down;
+  if (raid.state === "CANCELLED") return undefined;
+  return week.nights.some((n) => n.raids.some((r) => r.id === raid.id && r.result === "NOT_FILLED_IN")) ? null : 0;
+}
+
+/** This lockout's raids: each one's usual night, how far it is, and where it is now. An officer's press on one that has run opens its latest night's result. On phones it folds. */
+export function LockoutRaids({ week, zone, phone, manage }: { week: ScheduleWeek; zone: string; phone: boolean; manage: boolean }) {
   const raids = week.raids;
   if (raids.length === 0) return null;
   const short = (iso: string) => new Intl.DateTimeFormat("en-US", { timeZone: zone, weekday: "short" }).format(new Date(iso));
@@ -247,32 +332,41 @@ export function LockoutRaids({ week, zone, phone }: { week: ScheduleWeek; zone: 
     if (!r.now) return L.noNight;
     return r.movedFrom ? L.movedTo(short(r.now.startsAt)) : short(r.now.startsAt);
   };
+  const opens = raids.map((r) => latestResult(week, r.id, manage));
+  const down = raids.map((r) => downSoFar(week, r));
+  // The columns show where they fit without cutting names; else the count and day go under the name.
   const list = (
-    <ul>
-      {raids.map((r) => (
-        <li key={r.id} className="flex items-center gap-3 border-t border-line py-1.5 text-sm first:border-t-0">
+    <ul className="@container">
+      {raids.map((r, i) => (
+        <li key={r.id} className={`-mx-2 flex items-center gap-3 border-t border-line px-2 py-1.5 text-sm first:border-t-0 ${opens[i] ? resultRow : ""}`}>
           <span aria-hidden="true" className={`inline-flex size-[26px] shrink-0 items-center justify-center rounded-md text-[10px] font-bold ${sizeTile(r.size)}`}>
             {r.size}
           </span>
           <span className="flex min-w-0 grow flex-col">
-            <RaidName raid={r} />
-            {phone && <span className="text-xs text-muted">{where(r)}</span>}
+            <ResultLink raid={r} night={opens[i]} zone={zone}>
+              <RaidName raid={r} />
+            </ResultLink>
+            <span className="text-[13px] text-muted @min-[680px]:hidden">
+              {down[i] !== undefined && <BossCount down={down[i]} of={r.bosses} />}
+              {down[i] !== undefined && r.bosses !== null && where(r) && " · "}
+              {where(r)}
+            </span>
           </span>
-          {!phone && (
-            <>
-              <span className="w-28 shrink-0 text-[13px] text-muted max-lg:hidden">{r.usual ? L.usually(text.wizard.days[r.usual - 1]!.slice(0, 3)) : ""}</span>
-              <progress
-                value={r.state === "CLEARED" ? 1 : (r.down ?? 0)}
-                max={r.state === "CLEARED" ? 1 : (r.bosses ?? 1)}
-                aria-hidden="true"
-                className={`h-1.5 w-28 shrink-0 overflow-hidden rounded-full bg-zinc-700 [&::-webkit-progress-bar]:bg-zinc-700 ${r.state === "CLEARED" ? "[&::-moz-progress-bar]:bg-green-600 [&::-webkit-progress-value]:bg-green-600" : "[&::-moz-progress-bar]:bg-amber-600 [&::-webkit-progress-value]:bg-amber-600"}`}
-              />
-            </>
-          )}
-          <span className="shrink-0 sm:w-28">
+          <span className="hidden w-24 shrink-0 text-[13px] text-muted @min-[800px]:block">{r.usual ? L.usually(text.wizard.days[r.usual - 1]!.slice(0, 3)) : ""}</span>
+          <progress
+            value={r.state === "CLEARED" ? 1 : (r.down ?? 0)}
+            max={r.state === "CLEARED" ? 1 : (r.bosses ?? 1)}
+            aria-hidden="true"
+            className={`hidden h-1.5 w-28 shrink-0 overflow-hidden rounded-full bg-zinc-700 @min-[680px]:block [&::-webkit-progress-bar]:bg-zinc-700 ${r.state === "CLEARED" ? "[&::-moz-progress-bar]:bg-green-600 [&::-webkit-progress-value]:bg-green-600" : "[&::-moz-progress-bar]:bg-amber-600 [&::-webkit-progress-value]:bg-amber-600"}`}
+          />
+          <span className="hidden w-11 shrink-0 text-right text-[13px] font-medium @min-[680px]:block">{down[i] !== undefined && <BossCount down={down[i]} of={r.bosses} bare />}</span>
+          <span className="shrink-0 @min-[680px]:w-24">
             <Tag tone={STATE_TONE[r.state]}>{stateWords(r)}</Tag>
           </span>
-          {!phone && <span className={`w-28 shrink-0 text-[13px] ${r.movedFrom || !r.now ? "text-indigo-200" : "text-muted"}`}>{where(r)}</span>}
+          <span className={`hidden w-24 shrink-0 text-[13px] @min-[680px]:block ${r.movedFrom || !r.now ? "text-indigo-200" : "text-muted"}`}>{where(r)}</span>
+          {/* Kept in every row once one has it, so the columns stay lined up. */}
+          {opens[i] && <Opens />}
+          {!opens[i] && opens.some(Boolean) && <span className="w-3 shrink-0" />}
         </li>
       ))}
     </ul>
@@ -304,11 +398,10 @@ export function LockoutRaids({ week, zone, phone }: { week: ScheduleWeek; zone: 
   );
 }
 
-/** A past lockout: its dates, how each raid went, and its nights when they're shown. */
-export function PastLockout({ week, zone, open, onTurn, children }: { week: ScheduleWeek; zone: string; open: boolean; onTurn: () => void; children: ReactNode }) {
+/** A past lockout: its dates, how each raid went, and its nights when they're shown. An officer's press on a raid opens its result. */
+export function PastLockout({ week, zone, manage, open, onTurn, children }: { week: ScheduleWeek; zone: string; manage: boolean; open: boolean; onTurn: () => void; children: ReactNode }) {
   const P = S.past;
   const dates = lockoutDates(week.weekStart, zone);
-  const tone = { muted: "text-muted", warn: "text-amber-300", done: "text-green-300" };
   return (
     <section aria-label={dates} className="flex flex-col gap-3 rounded-[18px] border border-line bg-[#0f0f12] p-3 sm:p-4">
       <div className="flex items-center justify-between gap-3">
@@ -321,15 +414,29 @@ export function PastLockout({ week, zone, open, onTurn, children }: { week: Sche
         </button>
       </div>
       <ul className="flex flex-wrap gap-2">
-        {week.raids.map((r) => (
-          <li key={r.id} className="flex items-center gap-2 rounded-full border border-line bg-surface py-1 pr-3 pl-1 text-[13px]">
+        {week.raids.map((r) => {
+          const night = latestResult(week, r.id, manage);
+          const down = downSoFar(week, r);
+          const words = r.state === "NOT_STARTED" ? R.notStarted : r.state === "CLEARED" || stateWords(r) === R.open ? "" : stateWords(r);
+          return (
+          <li key={r.id} className={`flex items-center gap-2 rounded-full border border-line bg-surface py-1 pr-3 pl-1 text-[13px] ${night ? `${resultRow} hover:border-zinc-500` : ""}`}>
             <span aria-hidden="true" className={`inline-flex size-[22px] shrink-0 items-center justify-center rounded-full text-[10px] font-bold ${sizeTile(r.size)}`}>
               {r.size}
             </span>
-            <RaidName raid={r} />
-            <span className={tone[STATE_TONE[r.state]]}>{`· ${stateWords(r)}`}</span>
+            <ResultLink raid={r} night={night} zone={zone} round="after:rounded-full">
+              <RaidName raid={r} />
+            </ResultLink>
+            {down !== undefined && r.bosses !== null && (
+              <span className="text-muted">
+                {"· "}
+                <BossCount down={down} of={r.bosses} />
+                {r.state === "CLEARED" && <span className="sr-only">{R.clearedToo}</span>}
+              </span>
+            )}
+            {words && <span className={r.state === "NOT_FILLED_IN" ? "text-amber-300" : "text-muted"}>· {words}</span>}
           </li>
-        ))}
+          );
+        })}
       </ul>
       {open && children}
     </section>

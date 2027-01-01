@@ -1,5 +1,6 @@
 import { Link, Navigate, Outlet, createRootRoute, createRoute, createRouter, useParams } from "@tanstack/react-router";
 import { Home, Layout, SignInFailed, secondaryClass } from "./App.js";
+import { keepPlace } from "./keepPlace.js";
 import { PAGES } from "./pages.js";
 import { RequestsPage } from "./requests/RequestsPage.js";
 import { RosterPage } from "./roster/RosterPage.js";
@@ -35,7 +36,8 @@ export type SetupSearch = { guild?: string; step?: WizardStep; team?: string; fr
 export type RosterSearch = { guild?: string; team?: string };
 export type RequestsSearch = { guild?: string; pick?: string };
 export type ScheduleSearch = { guild?: string; team?: string; tab?: "weekly" | "past"; view?: "calendar" };
-export type NightSearch = { id?: string };
+/** `raid`: whose result to open at, from a raid pressed on the Schedule page. */
+export type NightSearch = { id?: string; raid?: string };
 export type PlayerSearch = { id?: string; member?: string };
 const isId = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v);
 
@@ -96,7 +98,7 @@ const routeTree = root.addChildren([
     getParentRoute: () => root,
     path: PAGES.night,
     component: NightPage,
-    validateSearch: (search: Record<string, unknown>): NightSearch => (isId(search.id) ? { id: search.id } : {}),
+    validateSearch: (search: Record<string, unknown>): NightSearch => (isId(search.id) ? { id: search.id, ...(isId(search.raid) ? { raid: search.raid } : {}) } : {}),
   }),
   createRoute({
     getParentRoute: () => root,
@@ -116,7 +118,13 @@ const routeTree = root.addChildren([
   createRoute({ getParentRoute: () => root, path: PAGES.privacy, component: PrivacyPage }),
 ]);
 
-export const router = createRouter({ routeTree, defaultNotFoundComponent: NotFound });
+export const router = createRouter({
+  routeTree,
+  // With keepPlace, Back returns to where the page was, as officers fix several results in a row.
+  scrollRestoration: true,
+  defaultNotFoundComponent: NotFound,
+});
+keepPlace(router);
 
 declare module "@tanstack/react-router" {
   interface Register {

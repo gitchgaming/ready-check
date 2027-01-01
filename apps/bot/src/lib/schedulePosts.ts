@@ -51,7 +51,7 @@ export const POST_TEXT = {
   raidMovedFrom: (weekday: string) => `moved from ${weekday}`,
   /** One with bosses down (owner, 2026-12-31). */
   raidContdFrom: (weekday: string) => `cont'd from ${weekday}`,
-  bosses: (down: number, of: number) => `${down}/${of} bosses`,
+  bosses: (down: number, of: number) => `${down}/${of} boss${of === 1 ? "" : "es"}`,
   thisLockout: (names: string[]) => `**This lockout:** ${names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)!}` : names[0]!} cleared.`,
   thisLockoutCount: (n: number) => `**This lockout:** ${n} other raids cleared.`,
   calledOutCount: (n: number) => `${n} called out`,

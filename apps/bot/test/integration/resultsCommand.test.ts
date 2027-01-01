@@ -95,7 +95,7 @@ describe("/results", () => {
     expect(payloadText(first)).toContain("-# Onyxia's Lair · Wed");
     expect(menuOf(first, hyjal).options.map((o) => o.label)).toEqual(["13/13 bosses · Cleared", ...Array.from({ length: 12 }, (_, i) => `${12 - i}/13 bosses`), "0/13 bosses · No kills"]);
     const cleared = await pick(menuOf(first, ony).id, "1");
-    expect(chosen(menuOf(cleared, ony))).toBe("1/1 bosses · Cleared");
+    expect(chosen(menuOf(cleared, ony))).toBe("1/1 boss · Cleared");
     const moved = await pick(menuOf(cleared, hyjal).id, "12");
     expect(chosen(menuOf(moved, hyjal))).toBe("12/13 bosses · moves to Mon");
     // Its dropdown is still Wednesday's, so a slip is put right there.
@@ -207,7 +207,7 @@ describe("the schedule post in a lockout under way", () => {
     await pick(menuOf(await results(), ony).id, "1");
     await pick(menuOf(await results(), hyjal).id, "12");
     // Wednesday still runs: how each went, and Monday already has Hyjal.
-    expect(await post()).toContain("\nOnyxia's Lair (40) · 1/1 bosses\nHyjal Summit (20) · 12/13 bosses\n");
+    expect(await post()).toContain("\nOnyxia's Lair (40) · 1/1 boss\nHyjal Summit (20) · 12/13 bosses\n");
     expect(await post()).toContain("\n-# 👥 **1/40** · Barrow Deeps (10) ×3\n-# ↪ Hyjal Summit (20) · cont'd from Wed · 12/13 bosses");
     // With none down there's nothing to continue.
     await pick(menuOf(await results(), hyjal).id, "0");
