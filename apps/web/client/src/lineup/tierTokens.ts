@@ -18,7 +18,8 @@ export const TOKEN_GROUPS: readonly TokenGroup[] = ["HARBINGER", "SENTINEL", "WA
 
 export const GROUP_CLASSES: Record<TokenGroup, readonly WowClass[]> = {
   HARBINGER: ["WARRIOR", "SHAMAN", "WARLOCK"],
-  SENTINEL: ["PALADIN", "ROGUE", "PRIEST"],
+  // Rogue between Paladin and Priest, so their yellow and white never touch in the stripe (the owner).
+  SENTINEL: ["ROGUE", "PALADIN", "PRIEST"],
   WARDEN: ["HUNTER", "MAGE", "DRUID"],
 };
 
@@ -39,19 +40,16 @@ export function groupOf(wowClass: string | null | undefined): TokenGroup | null 
   return TOKEN_GROUPS.find((g) => (GROUP_CLASSES[g] as readonly string[]).includes(wowClass)) ?? null;
 }
 
-export type TokenCount = { group: TokenGroup; count: number; byClass: { wowClass: WowClass; count: number }[]; most: boolean };
+export type TokenCount = { group: TokenGroup; count: number; byClass: { wowClass: WowClass; count: number }[] };
 
 /**
  * Each group's count among the classes given (one per person placed in the
- * raid and in it), with its classes' own counts for the hover. `most` marks
- * the biggest group, ties included, and nothing when nobody's counted.
+ * raid and in it), with its classes' own counts. The owner chose no "most
+ * contested" mark: the counts say it.
  */
 export function tokenCounts(classes: readonly (string | null | undefined)[]): TokenCount[] {
-  const counts = TOKEN_GROUPS.map((group) => {
+  return TOKEN_GROUPS.map((group) => {
     const byClass = GROUP_CLASSES[group].map((wowClass) => ({ wowClass, count: classes.filter((c) => c === wowClass).length }));
-    return { group, count: byClass.reduce((n, c) => n + c.count, 0), byClass, most: false };
+    return { group, count: byClass.reduce((n, c) => n + c.count, 0), byClass };
   });
-  const top = Math.max(...counts.map((c) => c.count));
-  if (top > 0) for (const c of counts) c.most = c.count === top;
-  return counts;
 }

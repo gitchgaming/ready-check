@@ -35,15 +35,16 @@ test("a raid's tier tokens light who can use them, and only one thing is lit at 
   await signInAs(page, "officer");
   const night = await barrowNight(page, guildIds.main);
   await page.goto(`/lineup?night=${night}`);
-  await page.getByRole("button", { name: "Show buffs" }).click();
   const raid = page.getByRole("region", { name: "Barrow Deeps 1 (10)" });
-  await expect(raid.getByRole("button", { name: /^Tier tokens/ })).toHaveAttribute("aria-expanded", "true");
-  await expect(raid.getByText("· Gloves, Legs")).toBeVisible();
+  // On the line under the title, with Show buffs closed: roles, tokens, then the slots (the owner).
+  await expect(raid.getByRole("group", { name: "Tier tokens: Gloves, Legs" })).toBeVisible();
+  await expect(raid.getByText("Gloves, Legs", { exact: true })).toBeVisible();
   const warden = raid.getByRole("button", { name: /^Warden \d+/ });
-  await expect(warden).toHaveAttribute("aria-label", /Warden: Hunter, Mage, Druid/);
+  await expect(warden).toHaveAttribute("aria-label", /Warden: Hunter, Mage, Druid · Gloves, Legs/);
   await warden.click();
   await expect(warden).toHaveAttribute("aria-pressed", "true");
-  await expect(raid.getByText("· Warden: Hunter, Mage, Druid")).toBeVisible();
+  // The classes stay in the tooltip and label only.
+  await expect(raid.getByText("Hunter, Mage, Druid")).toHaveCount(0);
   const lit = page.locator(".plate.lit");
   await expect(lit.first()).toBeVisible();
   // A full Bench never squeezes its class pills' row (UX).
@@ -51,17 +52,19 @@ test("a raid's tier tokens light who can use them, and only one thing is lit at 
   const pill = classRow.getByRole("button").first();
   expect((await classRow.boundingBox())!.height).toBeGreaterThanOrEqual((await pill.boundingBox())!.height);
   // A role count replaces it, and the same role pill is lit on every card.
-  const healers = raid.getByRole("button", { name: /^Healers \d+/ });
+  const healers = raid.getByRole("button", { name: /^\d+ healers?\. Click to highlight them\.$/ });
+  await expect(healers).toHaveText(/^\d+$/);
   await healers.click();
   await expect(warden).toHaveAttribute("aria-pressed", "false");
-  await expect(page.getByRole("button", { name: /^Healers \d+/, pressed: true })).toHaveCount(4);
+  await expect(page.getByRole("button", { name: /^\d+ healers?\./, pressed: true })).toHaveCount(4);
   // A Bench pill filters and lights; a buff lit next keeps the filter.
   const bench = page.getByRole("region", { name: /^Bench for/ });
   const benchHealers = bench.getByRole("button", { name: /^Healers \d+/ });
   await benchHealers.click();
   await expect(benchHealers).toHaveAttribute("aria-pressed", "true");
   await expect(benchHealers).toHaveClass(/buff-on/);
-  await expect(page.getByRole("button", { name: /^Healers \d+/, pressed: true })).toHaveCount(1);
+  await expect(page.getByRole("button", { name: /^\d+ healers?\./, pressed: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Show buffs" }).click();
   const fortitude = raid.getByRole("button", { name: /^Power Word: Fortitude: light everyone/ }).first();
   await fortitude.click();
   await expect(fortitude).toHaveAttribute("aria-pressed", "true");
@@ -75,6 +78,53 @@ test("a raid's tier tokens light who can use them, and only one thing is lit at 
   await expect(lit).toHaveCount(0);
 });
 
+/** A Hyjal Summit with twenty placed: ten Harbinger classes and ten Warden ones where the pool has them, for two-digit counts. */
+async function hyjalNight(page: Page, guildId: string): Promise<string> {
+  const { teams } = (await apiGet(page, `/api/guilds/${guildId}/teams`)).body as { teams: { id: string }[] };
+  const teamId = teams[0]!.id;
+  const date = new Date(Date.now() + 4 * 86_400_000).toISOString().slice(0, 10);
+  type Weeks = { weeks: { nights: { id: string }[] }[] };
+  const ids = async () => ((await apiGet(page, `/api/teams/${teamId}/schedule`)).body as Weeks).weeks.flatMap((w) => w.nights.map((n) => n.id));
+  const before = await ids();
+  expect(await send(page, `/api/teams/${teamId}/raids`, "POST", { kind: "MANDATORY", date, hour: 20, minute: 0, lengthMinutes: 180, instance: "HYJAL" })).toBe(201);
+  const night = (await ids()).find((id) => !before.includes(id))!;
+  const sheet = (await apiGet(page, `/api/raid-nights/${night}/lineup`)).body as { raids: { id: string }[]; people: { key: string; wowClass: string }[] };
+  const of = (classes: string[]) => sheet.people.filter((p) => classes.includes(p.wowClass));
+  const first = [...of(["WARRIOR", "SHAMAN", "WARLOCK"]).slice(0, 10), ...of(["HUNTER", "MAGE", "DRUID"]).slice(0, 10)];
+  const order = [...first, ...sheet.people.filter((p) => !first.includes(p))].slice(0, 20);
+  const spots = order.map((p, i) => ({ raidId: sheet.raids[0]!.id, group: Math.floor(i / 5) + 1, slot: (i % 5) + 1, key: p.key, spec: "MAIN" }));
+  expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: 0, order: sheet.raids.map((r) => r.id), spots, publish: false })).toBe(200);
+  return night;
+}
+
+test("a 498 px Hyjal card keeps its roles and tokens on one line, leaving out slots that don't fit", async ({ page, request, baseURL }) => {
+  test.skip(isPhone(page), "The desktop's cards.");
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  const night = await hyjalNight(page, guildIds.main);
+  await page.goto(`/lineup?night=${night}`);
+  const raid = page.getByRole("region", { name: "Hyjal Summit (20)" });
+  const tokens = raid.getByRole("group", { name: "Tier tokens: Shoulders, Chest, Boots" });
+  await expect(tokens).toBeVisible();
+  await expect(raid.getByRole("button", { name: /^(Harbinger|Warden) \d\d/ }).first()).toBeVisible();
+  await raid.evaluate((el) => { el.style.width = "498px"; el.style.flex = "none"; });
+  await page.waitForTimeout(200);
+  const card = (await raid.boundingBox())!;
+  const pills = await raid.getByRole("button", { name: /^(\d+ (tanks?|healers?|damage dealers?)\.|Harbinger|Sentinel|Warden)/ }).all();
+  expect(pills).toHaveLength(6);
+  const boxes = await Promise.all(pills.map((p) => p.boundingBox()));
+  for (const b of boxes) {
+    expect(Math.round(b!.height)).toBe(24);
+    expect(Math.abs(b!.y - boxes[0]!.y)).toBeLessThan(1);
+    expect(b!.x + b!.width).toBeLessThanOrEqual(card.x + card.width - 8);
+  }
+  // Whole or not at all, never cut.
+  const slots = raid.getByText("Shoulders, Chest, Boots", { exact: true });
+  const shown = await slots.evaluate((el) => getComputedStyle(el).visibility === "visible");
+  if (shown) expect((await slots.boundingBox())!.x + (await slots.boundingBox())!.width).toBeLessThanOrEqual(card.x + card.width);
+  if (SHOTS) await raid.screenshot({ path: `${SHOTS}/tokens-hyjal-498.png` });
+});
+
 test("tier token screenshots for review", async ({ page, request, baseURL }) => {
   test.skip(!SHOTS, "Only when LINEUP_SHOTS names a folder.");
   test.setTimeout(120_000);
@@ -85,16 +135,13 @@ test("tier token screenshots for review", async ({ page, request, baseURL }) => 
   for (const s of sizes) {
     await page.setViewportSize({ width: s.w, height: s.h });
     await page.goto(`/lineup?night=${night}`);
-    // A phone shows one raid, its sections folded: open Tier tokens there.
-    if (isPhone(page)) await page.getByRole("button", { name: /^Tier tokens/ }).click();
-    else await page.getByRole("button", { name: "Show buffs" }).click();
     await page.getByRole("button", { name: /^Warden \d+/ }).first().click();
     await page.waitForTimeout(3000);
-    if (isPhone(page)) await page.getByRole("button", { name: /^Tier tokens/ }).scrollIntoViewIfNeeded();
     await page.screenshot({ path: `${SHOTS}/tokens-${s.n}-warden.png` });
     if (!isPhone(page)) {
       const bench = page.getByRole("region", { name: /^Bench for/ });
       await bench.getByRole("button", { name: /^Healers \d+/ }).click();
+      await page.getByRole("button", { name: "Show buffs" }).click();
       await page.getByRole("button", { name: /^Power Word: Fortitude: light everyone/ }).first().click();
       await page.waitForTimeout(3000);
       await page.screenshot({ path: `${SHOTS}/tokens-${s.n}-filter-and-buff.png` });
