@@ -1518,7 +1518,7 @@ export const text = {
         case "no_free_main":
           return `They have no character free to be their main on ${detail ?? "that team"}. Untick it, or give them another character first.`;
         case "name_taken":
-          return `${detail ?? "One of their characters"} is now someone else's name in this guild, so they can't come back until one of them renames it.`;
+          return `${detail ?? "One of their characters"} is now another player's name in this guild, so Reinstate can't bring them back. They can ask to join again with another character.`;
         case "no_character":
           return "They have no character left, so they'll need to ask to join again.";
         case "team_removed":

@@ -409,6 +409,8 @@ export async function requestToJoin(directory: MemberDirectory, actor: Actor, in
         decidedTeamId: autoTeamId ?? null,
         leftAt: null,
         removedById: null,
+        // Asking from the Archive keeps its record (archive.ts) until they're approved.
+        ...(autoApprove ? { archivedAt: null, archivedById: null } : {}),
         // confirmedAsOfficerAt is kept: asking again doesn't undo a leader's confirmation.
         requestChannelId: null,
         requestMessageId: null,
@@ -457,7 +459,8 @@ export async function withdrawRequest(directory: MemberDirectory, actor: Actor, 
         where: { id: row.id },
         data: { status: "WITHDRAWN", decidedAt: new Date(), decidedById: null, version: { increment: 1 } },
       });
-      await releaseNamesInGuild(tx, personId, guildId);
+      // Asked from the Archive: still there, names kept.
+      if (row.archivedAt === null) await releaseNamesInGuild(tx, personId, guildId);
       return updated;
     },
   );
@@ -669,7 +672,7 @@ export async function approveRequest(directory: MemberDirectory, actor: Actor, i
       const now = new Date();
       const updated = await tx.guildMember.update({
         where: { id: row.id },
-        data: { status: "APPROVED", decidedById: by, decidedAt: now, decidedType: type, decidedTeamId: teamId ?? null, outcomeUnseen: true, version: { increment: 1 } },
+        data: { status: "APPROVED", decidedById: by, decidedAt: now, decidedType: type, decidedTeamId: teamId ?? null, outcomeUnseen: true, archivedAt: null, archivedById: null, version: { increment: 1 } },
       });
       if (teamId) {
         const characters = await tx.character.findMany({
@@ -730,7 +733,8 @@ export async function declineRequest(directory: MemberDirectory, actor: Actor, i
           mayAskAgainAt: askAgain === "week" ? new Date(now.getTime() + COOLDOWN_DAYS * DAY) : null,
         },
       });
-      await releaseNamesInGuild(tx, row.personId, row.guildId);
+      // Asked from the Archive: still there, names kept.
+      if (row.archivedAt === null) await releaseNamesInGuild(tx, row.personId, row.guildId);
       return updated;
     },
   );

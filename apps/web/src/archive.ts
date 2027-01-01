@@ -20,7 +20,7 @@ const idParam = (c: Context, name: string) => {
 type MemberName = { displayName: string; username: string } | null;
 /** One archived person as the pages get them: no Discord id. */
 export type ArchivedPerson = Omit<ArchivedMember, "discordId"> & { member: MemberName };
-export type ArchiveResponse = { guild: { id: string; name: string }; people: ArchivedPerson[] };
+export type ArchiveResponse = { guild: { id: string; name: string; timezone: string }; people: ArchivedPerson[] };
 export type ArchivedResponse = ArchivedPerson & { guild: { id: string; name: string; timezone: string } };
 
 async function memberTarget(c: Context): Promise<Target> {
@@ -47,9 +47,9 @@ export function archiveRoutes(app: Hono): void {
       const guildId = idParam(c, "guildId");
       try {
         const people = await listArchived(directory, actorFor(signedIn(c)), guildId);
-        const guild = await prisma.guild.findUniqueOrThrow({ where: { id: guildId }, select: { id: true, name: true, serverId: true } });
+        const guild = await prisma.guild.findUniqueOrThrow({ where: { id: guildId }, select: { id: true, name: true, timezone: true, serverId: true } });
         const body: ArchiveResponse = {
-          guild: { id: guild.id, name: guild.name },
+          guild: { id: guild.id, name: guild.name, timezone: guild.timezone },
           people: people.map(({ discordId, ...p }) => ({ ...p, member: directory.memberName(guild.serverId, discordId) ?? null })),
         };
         return c.json(body);

@@ -329,7 +329,7 @@ function TeamRoster({ guildId, teamId, control, picker }: { guildId: string; tea
         <div className="flex flex-col gap-4">
           {canManage && reviews.length > 0 && <TrialReviews reviews={reviews} />}
           <WaitingCard guildId={guildId} />
-          {canManage && <ArchiveCard guildId={guildId} />}
+          {canManage && <ArchiveCard guildId={guildId} className="hidden xl:flex" />}
         </div>
         <div className="flex min-w-0 flex-col gap-3">
           {!placed.length && <p className="rounded-xl border border-dashed border-line-strong p-5 text-center text-muted">{T.empty(team.name)}</p>}
@@ -391,6 +391,7 @@ function TeamRoster({ guildId, teamId, control, picker }: { guildId: string; tea
               </div>
             </>
           )}
+          {canManage && <ArchiveCard guildId={guildId} className="flex xl:hidden" />}
         </div>
       </div>
     </section>
@@ -529,16 +530,22 @@ function WaitingList({ guildId }: { guildId: string }) {
   );
 }
 
-/** Beside the roster: the guild's Archive (member.reinstate), each person opening their page with Reinstate. Hidden while empty. */
-function ArchiveCard({ guildId }: { guildId: string }) {
+/**
+ * The guild's Archive (member.reinstate), each person opening their page with
+ * Reinstate. Hidden while empty. From 1280 px it's in the rail; below that it
+ * comes after the roster, so it never pushes the roster down (QA).
+ */
+function ArchiveCard({ guildId, className }: { guildId: string; className: string }) {
   const A = text.archive;
   const headingId = useId();
   const query = useQuery({ queryKey: ["guild", guildId, "archive"], queryFn: () => getArchive(guildId) });
   if (query.data?.status !== "ok" || query.data.data.people.length === 0) return null;
   const people = query.data.data.people;
-  const day = (iso: string) => new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" }).format(new Date(iso));
+  // In the guild's zone, as the person's own page says it.
+  const zone = query.data.data.guild.timezone;
+  const day = (iso: string) => new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: zone }).format(new Date(iso));
   return (
-    <section aria-labelledby={headingId} className="flex flex-col rounded-[14px] border border-line bg-surface">
+    <section aria-labelledby={headingId} className={`flex-col rounded-[14px] border border-line bg-surface ${className}`}>
       <div className="border-b border-line px-3 py-3">
         <h3 id={headingId} className="text-sm font-semibold">
           {A.title} <span className="font-normal text-muted">{people.length}</span>

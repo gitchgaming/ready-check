@@ -157,21 +157,40 @@ export const CARD_WEEKS = 4;
 
 const pct = (there: number, of: number) => (of === 0 ? null : Math.round((there / of) * 100));
 
-/** A place's attendance card. Callers check attendance.manage on its team first: it's officers only. */
+/** At most this many earlier places a card follows back (a Reinstate each): far more than any guild needs. */
+const CARD_CHAIN_MAX = 20;
+
+/**
+ * A place's attendance card. Callers check attendance.manage on its team first: it's officers only.
+ * A place that Reinstate started carries on from the one the archive ended
+ * (continuesId, archive.ts): the card reads each of them over its own time on
+ * the team, so the nights they were away count neither as there nor missed.
+ */
 export async function attendanceCard(teamMemberId: string, now = new Date()): Promise<AttendanceCard | null> {
   const place = await prisma.teamMember.findUnique({
     where: { id: teamMemberId },
-    select: { id: true, teamId: true, type: true, addedAt: true, endedAt: true, team: { select: { guild: true } } },
+    select: { id: true, teamId: true, personId: true, type: true, addedAt: true, endedAt: true, continuesId: true, team: { select: { guild: true } } },
   });
   if (!place || place.type === "FREE_LANCER") return null;
-  const until = place.endedAt && place.endedAt < now ? place.endedAt : now;
+  // This place, then the ones it carries on from, each over its own stretch.
+  const spans: { id: string; from: Date; until: Date }[] = [];
+  let at: { id: string; teamId: string; personId: string; addedAt: Date; endedAt: Date | null; continuesId: string | null } | null = place;
+  while (at && spans.length < CARD_CHAIN_MAX && !spans.some((s) => s.id === at!.id)) {
+    spans.push({ id: at.id, from: at.addedAt, until: at.endedAt && at.endedAt < now ? at.endedAt : now });
+    at = at.continuesId
+      ? await prisma.teamMember.findFirst({
+          where: { id: at.continuesId, teamId: place.teamId, personId: place.personId },
+          select: { id: true, teamId: true, personId: true, addedAt: true, endedAt: true, continuesId: true },
+        })
+      : null;
+  }
   const past = await prisma.raidNight.findMany({
     where: {
       teamId: place.teamId,
       removedAt: null,
       cancelledAt: null,
       kind: "MANDATORY",
-      startsAt: { gte: place.addedAt, lte: until },
+      OR: spans.map((s) => ({ startsAt: { gte: s.from, lte: s.until } })),
     },
     select: { id: true, startsAt: true, weekStart: true, ...HOLDS_INCLUDE },
     orderBy: [{ startsAt: "asc" }, { id: "asc" }],
@@ -179,12 +198,15 @@ export async function attendanceCard(teamMemberId: string, now = new Date()): Pr
   // Reads the runs too: a night whose raids all moved on afterwards was still held.
   const held = past.filter(nightHolds);
   const ids = held.map((n) => n.id);
+  // Each night is read against the place that was on the team then.
+  const placeOn = new Map(held.map((n) => [n.id, spans.find((s) => n.startsAt >= s.from && n.startsAt <= s.until)!.id]));
+  const placeIds = spans.map((s) => s.id);
   const [outs, marks] = await Promise.all([
-    prisma.callOut.findMany({ where: { teamMemberId, endedAt: null, raidNightId: { in: ids } }, select: { raidNightId: true } }),
-    prisma.nightMark.findMany({ where: { teamMemberId, raidNightId: { in: ids } }, select: { raidNightId: true, mark: true } }),
+    prisma.callOut.findMany({ where: { teamMemberId: { in: placeIds }, endedAt: null, raidNightId: { in: ids } }, select: { raidNightId: true, teamMemberId: true } }),
+    prisma.nightMark.findMany({ where: { teamMemberId: { in: placeIds }, raidNightId: { in: ids } }, select: { raidNightId: true, teamMemberId: true, mark: true } }),
   ]);
-  const out = new Set(outs.map((o) => o.raidNightId));
-  const mark = new Map(marks.map((m) => [m.raidNightId, m.mark]));
+  const out = new Set(outs.filter((o) => placeOn.get(o.raidNightId) === o.teamMemberId).map((o) => o.raidNightId));
+  const mark = new Map(marks.filter((m) => placeOn.get(m.raidNightId) === m.teamMemberId).map((m) => [m.raidNightId, m.mark]));
   const stateOf = (nightId: string): NightState => mark.get(nightId) ?? (out.has(nightId) ? "CALLED_OUT" : "THERE");
   const from = DateTime.fromJSDate(weekStartOf(place.team.guild, now)).minus({ weeks: CARD_WEEKS - 1 }).toJSDate();
   const nights = held.filter((n) => n.weekStart >= from).map((n) => ({ id: n.id, startsAt: n.startsAt, state: stateOf(n.id) }));
@@ -197,7 +219,7 @@ export async function attendanceCard(teamMemberId: string, now = new Date()): Pr
     noShows: count("NO_SHOW"),
     excused: count("EXCUSED"),
     showedUp: pct(count("THERE"), nights.length),
-    since: { from: place.addedAt, nights: held.length, showedUp: pct(thereSince, held.length) },
+    since: { from: spans[spans.length - 1]!.from, nights: held.length, showedUp: pct(thereSince, held.length) },
   };
 }
 

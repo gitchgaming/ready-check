@@ -72,7 +72,7 @@ export function ArchivedPlayer({ data, back, last, refetch, onReinstated }: { da
         <h3 id={`${id}-h`} className={cardHead}>
           {A.reinstate}
         </h3>
-        <p className="text-sm text-zinc-300">
+        <p className="text-sm break-words text-zinc-300 [overflow-wrap:anywhere]">
           {A.archivedBy(data.archivedBy?.displayName ?? null, date(data.archivedAt, data.guild.timezone))}
           {data.reason && (
             <>

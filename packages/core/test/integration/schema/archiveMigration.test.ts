@@ -8,6 +8,11 @@ import { makeCharacter, makeGuild, makeGuildMember, makePerson, resetForever } f
 import { ownerSql } from "../../../../../test/testDatabase.js";
 
 const SQL = readFileSync(new URL("../../../prisma/migrations/20270115000100_archive_removed_members/migration.sql", import.meta.url), "utf8");
+// The next migration then fills in the Archive's own record, and adds its rule,
+// which the rows as this one leaves them would break: run it as the two run in order.
+const LATER = readFileSync(new URL("../../../prisma/migrations/20270115000200_archive_history/migration.sql", import.meta.url), "utf8");
+const BACKFILL = LATER.match(/UPDATE "GuildMember"[^;]*;/)![0];
+const RULE = LATER.match(/ALTER TABLE "GuildMember" ADD CONSTRAINT "guild_member_archived"[\s\S]*?\n\);/)![0];
 
 describe("people removed before the Archive go into it", () => {
   const ids: Record<string, string> = {};
@@ -37,7 +42,7 @@ describe("people removed before the Archive go into it", () => {
     await member("waiting", { status: "LEFT", removedById: officer.id, leftAt: new Date(), decidedType: null });
     await member("left", { status: "LEFT", removedById: null, leftAt: new Date(), decidedType: "RAIDER" });
     await member("forgotten", removed, { forgottenAt: new Date() });
-    await ownerSql(SQL);
+    await ownerSql(`ALTER TABLE "GuildMember" DROP CONSTRAINT "guild_member_archived";\n${SQL}\n${BACKFILL}\n${RULE}`);
   });
 
   const status = async (key: string) => (await prisma.guildMember.findUniqueOrThrow({ where: { id: ids[key]! } })).status;
@@ -46,6 +51,13 @@ describe("people removed before the Archive go into it", () => {
     expect(await status("removed")).toBe("ARCHIVED");
     expect(await status("clash")).toBe("ARCHIVED");
     expect(await status("forgotten")).toBe("ARCHIVED");
+  });
+
+  it("records when and by whom, from the removal", async () => {
+    const row = await prisma.guildMember.findUniqueOrThrow({ where: { id: ids.removed! } });
+    expect(row.archivedAt).toEqual(row.leftAt);
+    expect(row.archivedById).toBe(row.removedById);
+    expect((await prisma.guildMember.findUniqueOrThrow({ where: { id: ids.waiting! } })).archivedAt).toBeNull();
   });
 
   it("leaves a removed waiting request and someone who left LEFT", async () => {
@@ -60,7 +72,7 @@ describe("people removed before the Archive go into it", () => {
 
   it("runs again without changing anything more", async () => {
     const before = await prisma.characterNameClaim.count();
-    await ownerSql(SQL);
+    await ownerSql(`ALTER TABLE "GuildMember" DROP CONSTRAINT "guild_member_archived";\n${SQL}\n${BACKFILL}\n${RULE}`);
     expect(await prisma.characterNameClaim.count()).toBe(before);
   });
 });

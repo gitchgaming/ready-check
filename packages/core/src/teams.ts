@@ -1022,10 +1022,14 @@ export async function removeFromGuild(
       await tx.rosterCharacter.updateMany({ where: { teamMemberId: { in: places.map((p) => p.id) }, endedAt: null }, data: { endedAt: now } });
       await tx.teamMember.updateMany({ where: { id: { in: places.map((p) => p.id) } }, data: { endedAt: now, endedById: by, endReason: "REMOVED_FROM_GUILD", version: { increment: 1 } } });
       // An approved member goes into the Archive, names kept, for an officer to
-      // reinstate (archive.ts); a waiting request just ends, as they never joined.
+      // reinstate (archive.ts); a waiting request just ends, as they never joined,
+      // unless they asked from the Archive, where it leaves them.
       const archive = member.status === "APPROVED";
-      await tx.guildMember.update({ where: { id: member.id }, data: { status: archive ? "ARCHIVED" : "LEFT", leftAt: now, removedById: by, version: { increment: 1 } } });
-      if (!archive) await releaseNamesInGuild(tx, personId, guildId);
+      await tx.guildMember.update({
+        where: { id: member.id },
+        data: { status: archive ? "ARCHIVED" : "LEFT", leftAt: now, removedById: by, ...(archive ? { archivedAt: now, archivedById: by } : {}), version: { increment: 1 } },
+      });
+      if (!archive && member.archivedAt === null) await releaseNamesInGuild(tx, personId, guildId);
       await endComingSignUpsInTx(tx, { guildId, personId }, now);
       return places.length;
     },

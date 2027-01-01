@@ -6,7 +6,10 @@ import { prisma } from "@ready-check/core/db.js";
 import type { Actor } from "@ready-check/core/accessControl.js";
 import { addToTeam, removeFromGuild, removeTeam } from "@ready-check/core/teams.js";
 import { archivedMember, listArchived, reinstateMember, reinstateRefusal } from "@ready-check/core/archive.js";
-import { requestToJoin } from "@ready-check/core/joins.js";
+import { approveRequest, declineRequest, requestToJoin, withdrawRequest } from "@ready-check/core/joins.js";
+import { setAttendance } from "@ready-check/core/callOuts.js";
+import { attendanceCard } from "@ready-check/core/nightMarks.js";
+import { countedPlaces } from "@ready-check/core/nightRoster.js";
 import { claimNamesInGuild } from "@ready-check/core/characters.js";
 import { schedulePostState } from "@ready-check/core/schedulePost.js";
 import { addWeeklyNight, addWeeklyRaid } from "@ready-check/core/raidNights.js";
@@ -107,7 +110,9 @@ describe("reinstating", () => {
     expect(row.leftAt).toBeNull();
     const active = await prisma.teamMember.findMany({ where: { personId: p.thrall.id, endedAt: null }, include: { characters: { where: { endedAt: null } } } });
     expect(active).toHaveLength(1);
-    expect(active[0]).toMatchObject({ id: mainPlace.teamMemberId, type: "TRIAL" });
+    // A new place carrying on from the old one, which stays ended where the archive ended it.
+    expect(active[0]).toMatchObject({ teamId: main.id, type: "TRIAL", continuesId: mainPlace.teamMemberId });
+    expect((await prisma.teamMember.findUniqueOrThrow({ where: { id: mainPlace.teamMemberId } })).endedAt).toEqual(a.archivedAt);
     expect(active[0]!.reviewBy).not.toBeNull();
     expect(active[0]!.characters).toHaveLength(1);
     expect(active[0]!.characters[0]!.isMain).toBe(true);
@@ -135,6 +140,52 @@ describe("reinstating", () => {
     const a = (await listArchived(directory, as(p.officer), guild.id))[0]!;
     await reinstateMember(directory, as(p.officer), { memberId: a.memberId, version: a.version, places: a.places.map((x) => ({ teamMemberId: x.teamMemberId, type: x.type })) });
     expect((await schedulePostState(main.id))!.raiders).toBe(1);
+  });
+
+  it("counts the nights they were away neither as there nor missed, and keeps the nights before", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2027-01-04T15:00:00Z"));
+    const weekly = await addWeeklyNight(directory, as(p.officer), { teamId: main.id, weekday: 1, hour: 19, minute: 0 });
+    await addWeeklyRaid(directory, as(p.officer), { teamNightId: weekly.id, instance: "ONY", size: 40 });
+    const nights = await prisma.raidNight.findMany({ where: { teamId: main.id }, orderBy: { startsAt: "asc" } });
+    // Mondays 7 PM in Chicago: Jan 4, 11, 18 and 25.
+    const [first, away1, away2, back] = nights;
+    await setAttendance(directory, as(p.thrall), { raidNightId: away2!.id, out: true });
+    vi.setSystemTime(new Date("2027-01-05T03:00:00Z"));
+    await archive();
+    vi.setSystemTime(new Date("2027-01-20T12:00:00Z"));
+    const a = (await listArchived(directory, as(p.officer), guild.id))[0]!;
+    const old = a.places.find((x) => x.team.id === main.id)!.teamMemberId;
+    await reinstateMember(directory, as(p.officer), { memberId: a.memberId, version: a.version, places: [{ teamMemberId: old, type: "RAIDER" }] });
+    vi.setSystemTime(new Date("2027-01-26T03:00:00Z"));
+    const now = await prisma.teamMember.findFirstOrThrow({ where: { teamId: main.id, personId: p.thrall.id, endedAt: null } });
+    expect(now.id).not.toBe(old);
+    const card = (await attendanceCard(now.id))!;
+    // The night before the removal and the one after Reinstate; not the two away.
+    expect(card.nights.map((n) => n.id)).toEqual([first!.id, back!.id]);
+    expect(card.nights.map((n) => n.state)).toEqual(["THERE", "THERE"]);
+    expect(card.since).toMatchObject({ nights: 2, showedUp: 100 });
+    // Nobody counted them on the nights away; the nights before still do.
+    for (const n of [away1!, away2!]) expect((await countedPlaces(main.id, guild.id, n.startsAt)).some((x) => x.personId === p.thrall.id)).toBe(false);
+    expect((await countedPlaces(main.id, guild.id, first!.startsAt)).some((x) => x.personId === p.thrall.id)).toBe(true);
+    expect((await countedPlaces(main.id, guild.id, back!.startsAt)).some((x) => x.personId === p.thrall.id)).toBe(true);
+    // The old place's own card stops where the archive ended it.
+    expect((await attendanceCard(old))!.nights.map((n) => n.id)).toEqual([first!.id]);
+  });
+
+  it("keeps a call-out from before the removal on the card after Reinstate", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2027-01-04T15:00:00Z"));
+    const weekly = await addWeeklyNight(directory, as(p.officer), { teamId: main.id, weekday: 1, hour: 19, minute: 0 });
+    await addWeeklyRaid(directory, as(p.officer), { teamNightId: weekly.id, instance: "ONY", size: 40 });
+    const [first] = await prisma.raidNight.findMany({ where: { teamId: main.id }, orderBy: { startsAt: "asc" } });
+    await setAttendance(directory, as(p.thrall), { raidNightId: first!.id, out: true });
+    vi.setSystemTime(new Date("2027-01-05T03:00:00Z"));
+    await archive();
+    const a = (await listArchived(directory, as(p.officer), guild.id))[0]!;
+    await reinstateMember(directory, as(p.officer), { memberId: a.memberId, version: a.version, places: a.places.map((x) => ({ teamMemberId: x.teamMemberId, type: x.type })) });
+    const now = await prisma.teamMember.findFirstOrThrow({ where: { teamId: main.id, personId: p.thrall.id, endedAt: null } });
+    expect((await attendanceCard(now.id))!.nights).toEqual([expect.objectContaining({ id: first!.id, state: "CALLED_OUT" })]);
   });
 
   it("refuses a stale version, themselves, someone not archived, and a place that isn't theirs", async () => {
@@ -175,11 +226,58 @@ describe("reinstating", () => {
     expect((await memberRow()).status).toBe("ARCHIVED");
   });
 
-  it("lets an archived person ask to join again instead, which takes them out of the Archive", async () => {
+  it("lets an archived person ask to join again instead; while it waits they're not in the Archive", async () => {
     await archive();
     await requestToJoin(directory, as(p.thrall), { guildId: guild.id, fromServerId: SERVER, commitment: "EVERY_RAID" });
     expect((await memberRow()).status).toBe("PENDING");
     expect(await listArchived(directory, as(p.officer), guild.id)).toEqual([]);
+  });
+
+  describe("a request from the Archive that ends without an approval leaves them in it, names kept", () => {
+    const ask = async () => {
+      await archive();
+      await requestToJoin(directory, as(p.thrall), { guildId: guild.id, fromServerId: SERVER, commitment: "EVERY_RAID" });
+      return memberRow();
+    };
+    const stillArchived = async (status: string) => {
+      const row = await memberRow();
+      expect(row.status).toBe(status);
+      expect(row.archivedAt).not.toBeNull();
+      expect(await prisma.characterNameClaim.count({ where: { guildId: guild.id, character: { personId: p.thrall.id } } })).toBe(2);
+      const [listed] = await listArchived(directory, as(p.officer), guild.id);
+      expect(listed).toMatchObject({ memberId: row.id, archivedBy: { displayName: "officer" }, reason: "Took a break" });
+      expect(listed!.places.map((x) => x.team.name)).toEqual(["Alt Raid", "Main Raid"]);
+      // And Reinstate still works from there.
+      await reinstateMember(directory, as(p.officer), { memberId: listed!.memberId, version: listed!.version, places: listed!.places.map((x) => ({ teamMemberId: x.teamMemberId, type: x.type })) });
+      const back = await memberRow();
+      expect(back).toMatchObject({ status: "APPROVED", archivedAt: null, archivedById: null, mayAskAgainAt: null });
+      expect(await prisma.teamMember.count({ where: { personId: p.thrall.id, endedAt: null } })).toBe(2);
+    };
+
+    it("withdrawn", async () => {
+      await ask();
+      await withdrawRequest(directory, as(p.thrall), guild.id);
+      await stillArchived("WITHDRAWN");
+    });
+
+    it("declined", async () => {
+      const row = await ask();
+      await declineRequest(directory, as(p.officer), { memberId: row.id, requestedAt: row.requestedAt, askAgain: "week" });
+      await stillArchived("DECLINED");
+    });
+
+    it("removed while it waited", async () => {
+      await ask();
+      await removeFromGuild(directory, as(p.officer), { guildId: guild.id, personId: p.thrall.id });
+      await stillArchived("LEFT");
+    });
+
+    it("approved, they're out of the Archive for good", async () => {
+      const row = await ask();
+      await approveRequest(directory, as(p.officer), { memberId: row.id, requestedAt: row.requestedAt, type: "FREE_LANCER" });
+      expect(await memberRow()).toMatchObject({ status: "APPROVED", archivedAt: null });
+      expect(await listArchived(directory, as(p.officer), guild.id)).toEqual([]);
+    });
   });
 
   it("refuses someone who left the Discord server, and offers it nowhere", async () => {

@@ -4,7 +4,7 @@ import { prisma } from "./db.js";
 import { authorize, type Actor, type MemberDirectory } from "./accessControl.js";
 import { withAudit, writeAudit, type AuditEntry, type Tx } from "./audit.js";
 import { cleanTimezone } from "./guilds.js";
-import type { Character, CharacterSpec, SpecRole, SpecSlot, WowClass } from "./generated/prisma/client.js";
+import type { Character, CharacterSpec, Prisma, SpecRole, SpecSlot, WowClass } from "./generated/prisma/client.js";
 import { SPECS, specInfo } from "./specs.js";
 
 // E1 of phase 1: a person's characters. Every Forever character has a first
@@ -191,9 +191,16 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const asUuid = (id: unknown): string => (typeof id === "string" && UUID.test(id) ? id : NIL_UUID);
 
 /** The guilds where the person's name claims belong: their memberships that are pending, approved or archived (kept for a reinstate). */
+/**
+ * The memberships that claim a person's names in their guild: waiting,
+ * approved, or in the Archive (archive.ts), which also covers someone who asked
+ * again from it and whose request was then withdrawn, declined or removed.
+ */
+export const KEEPS_NAMES = { OR: [{ status: { in: ["PENDING", "APPROVED", "ARCHIVED"] } }, { archivedAt: { not: null } }] } satisfies Prisma.GuildMemberWhereInput;
+
 async function claimGuildIds(tx: Tx, personId: string): Promise<string[]> {
   const rows = await tx.guildMember.findMany({
-    where: { personId, status: { in: ["PENDING", "APPROVED", "ARCHIVED"] } },
+    where: { personId, ...KEEPS_NAMES },
     select: { guildId: true },
   });
   return rows.map((r) => r.guildId);

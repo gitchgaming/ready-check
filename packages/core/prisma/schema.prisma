@@ -51,6 +51,7 @@ model Person {
   addedTeamMembers TeamMember[]   @relation("addedBy")
   endedTeamMembers TeamMember[]   @relation("endedBy")
   removedMembers   GuildMember[]  @relation("removedBy")
+  archivedMembers  GuildMember[]  @relation("archivedBy")
   mappedRoles      GuildRole[]
   notices          PersonNotice[]
   broughtInSignUps SignUp[]       @relation("signUpBroughtInBy")
@@ -213,11 +214,18 @@ model GuildMember {
   // the guild's Officer role. Honoured only for isTest people, only while
   // ghosts are allowed and the guild maps an Officer role (rule guild_member_test_officer).
   testOfficer          Boolean          @default(false)
+  // The Archive: when an officer archived them, and who (archive.ts). Kept
+  // while they ask to join again, so a request withdrawn, declined or removed
+  // leaves them in the Archive with their names kept; cleared when they're
+  // approved or reinstated (rule guild_member_archived).
+  archivedAt           DateTime?
+  archivedById         String?          @db.Uuid
 
   guild     Guild   @relation(fields: [guildId], references: [id], onDelete: Cascade)
   person    Person  @relation("member", fields: [personId], references: [id])
   decidedBy Person? @relation("decidedBy", fields: [decidedById], references: [id])
   removedBy Person? @relation("removedBy", fields: [removedById], references: [id])
+  archivedBy Person? @relation("archivedBy", fields: [archivedById], references: [id])
 
   signUps    SignUp[]
   nightMarks NightMark[]
@@ -319,11 +327,18 @@ model TeamMember {
   // Goes up in the same update as every change to this place or its roster
   // characters (core only, never @updatedAt), so a stale Undo is refused.
   version    Int             @default(1)
+  // Reinstate (archive.ts) starts a new place rather than reopening the one
+  // the archive ended, so the nights away count neither way; this names that
+  // earlier place, so the attendance card carries on from it (rule
+  // team_member_continues).
+  continuesId String?        @db.Uuid
 
   team       Team              @relation(fields: [teamId], references: [id], onDelete: Cascade)
   person     Person            @relation("member", fields: [personId], references: [id])
   addedBy    Person?           @relation("addedBy", fields: [addedById], references: [id], onDelete: Restrict)
   endedBy    Person?           @relation("endedBy", fields: [endedById], references: [id])
+  continues  TeamMember?       @relation("continues", fields: [continuesId], references: [id], onDelete: SetNull)
+  continuedBy TeamMember[]     @relation("continues")
   characters RosterCharacter[]
   callOuts   CallOut[]
   nightMarks NightMark[]

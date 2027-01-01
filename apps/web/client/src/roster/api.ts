@@ -166,7 +166,7 @@ export type ArchivedPerson = {
   block?: { code: string; detail?: string };
   member: MemberName;
 };
-export type ArchiveData = { guild: { id: string; name: string }; people: ArchivedPerson[] };
+export type ArchiveData = { guild: { id: string; name: string; timezone: string }; people: ArchivedPerson[] };
 export type ArchivedData = ArchivedPerson & { guild: { id: string; name: string; timezone: string } };
 export const getArchive = (guildId: string): Promise<ApiResult<ArchiveData>> => fetchApi<ArchiveData>(`/api/guilds/${encodeURIComponent(guildId)}/archive`);
 export const getArchived = (memberId: string): Promise<ApiResult<ArchivedData> | Missing> =>

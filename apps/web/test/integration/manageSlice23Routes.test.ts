@@ -98,7 +98,8 @@ describe("the Archive and Reinstate on the site", () => {
     expect(await call("POST", `/api/members/${member.id}/reinstate`, officer, { version: version + 1, places: [] })).toMatchObject({ status: 409, body: { error: "stale" } });
     expect((await call("POST", `/api/members/${member.id}/reinstate`, officer, { version, places: [{ teamMemberId: place.id, type: "NOPE" }] })).status).toBe(400);
     expect(await call("POST", `/api/members/${member.id}/reinstate`, officer, { version, places: [{ teamMemberId: place.id, type: "TRIAL" }] })).toMatchObject({ status: 200, body: { ok: true, places: 1 } });
-    expect(await prisma.teamMember.findUniqueOrThrow({ where: { id: place.id } })).toMatchObject({ endedAt: null, type: "TRIAL" });
+    expect(await prisma.teamMember.findUniqueOrThrow({ where: { id: place.id } })).toMatchObject({ endedAt: expect.any(Date), endReason: "REMOVED_FROM_GUILD" });
+    expect(await prisma.teamMember.findFirstOrThrow({ where: { continuesId: place.id } })).toMatchObject({ endedAt: null, type: "TRIAL" });
     expect((await call("GET", `/api/members/${member.id}/archived`, officer)).status).toBe(404);
   });
 
