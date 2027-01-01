@@ -77,12 +77,12 @@ export function place(sheet: Sheet, ctx: { cards: readonly LineupCard[]; raids: 
   spots = [...spots, { ...at, key, spec: playable(person, spec ?? from?.spec ?? "MAIN") }];
   let label: string;
   // Someone no longer in leaves rather than take the mover's old place: on another raid, or as a sub.
-  if (there && from && !isIn(there.key) && (there.raidId !== from.raidId || isSub(from))) label = T.step.swap(name(key), name(there.key));
+  if (there && from && !isIn(there.key) && (there.raidId !== from.raidId || isSub(from))) label = T.step.inFor(name(key), name(there.key));
   else if (there && from) {
     spots.push({ ...there, raidId: from.raidId, group: from.group, slot: from.slot });
     // A sub swapped in for someone placed: the one placed becomes the sub.
     label = isSub(from) && !isSub(at) && from.raidId === at.raidId ? T.step.subIn(name(key), name(there.key)) : T.step.swapPlaces(name(key), name(there.key));
-  } else if (there) label = T.step.swap(name(key), name(there.key));
+  } else if (there) label = (isIn(there.key) ? T.step.swap : T.step.inFor)(name(key), name(there.key));
   else if (from) label = T.step.move(name(key), raidName(ctx.raids, at.raidId), at.group);
   else label = T.step.place(name(key), raidName(ctx.raids, at.raidId), at.group);
   return { sheet: { ...sheet, spots }, label };
