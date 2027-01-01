@@ -1097,7 +1097,9 @@ test("screenshots of publishing per raid and Locked in, for review", async ({ pa
       await page.getByRole("dialog").getByRole("button", { name: /^Add to group/ }).first().click();
       await shot(`${s.n}-bench-panel-after-pick`);
       // The end of the list: the class filter, Freelancers waiting and Called out.
-      await page.getByRole("dialog").evaluate((d) => { (d as unknown as { scrollTop: number; scrollHeight: number }).scrollTop = (d as unknown as { scrollHeight: number }).scrollHeight; });
+      await page.locator("[data-sheet-scroll]").evaluate((d) => { (d as unknown as { scrollTop: number; scrollHeight: number }).scrollTop = (d as unknown as { scrollHeight: number }).scrollHeight; });
+      // Title, Done and the spot being filled stay pinned (UX).
+      await expect(page.getByRole("dialog").getByRole("button", { name: "Done" })).toBeInViewport();
       await shot(`${s.n}-bench-panel-end`);
       await page.keyboard.press("Escape");
     }
@@ -1111,6 +1113,15 @@ test("screenshots of publishing per raid and Locked in, for review", async ({ pa
     await page.mouse.wheel(0, 600);
     await page.getByRole("button", { name: /^Open spot/ }).last().click();
     await shot("360x640-bench-panel");
+    await page.locator("[data-sheet-scroll]").evaluate((d) => { (d as unknown as { scrollTop: number; scrollHeight: number }).scrollTop = (d as unknown as { scrollHeight: number }).scrollHeight; });
+    await expect(page.getByRole("dialog").getByRole("button", { name: "Done" })).toBeInViewport();
+    await shot("360x640-bench-panel-end");
+    await page.keyboard.press("Escape");
+    // Swap, with people on the Bench: no spots, just who could go in.
+    await page.getByRole("button", { name: "Group 1", exact: true }).click();
+    await page.getByRole("button", { name: /^Select / }).first().click();
+    await page.getByRole("dialog").getByRole("button", { name: /^Swap with someone/ }).click();
+    await shot("360x640-swap-panel-with-bench");
     await page.keyboard.press("Escape");
     // Onyxia's eight groups: "Warden ✕" floats above the bottom bar.
     await page.setViewportSize({ width: 390, height: 844 });

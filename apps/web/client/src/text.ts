@@ -1843,6 +1843,7 @@ export const text = {
     pickAGroup: "Pick a group",
     groupOpen: (g: number, free: number) => `Group ${g} · ${free} open`,
     backToBench: "Back to the Bench",
+    swapWho: (name: string) => `Swap ${name}`,
     placedWho: (name: string) => `${name} placed.`,
     details: "Details",
     roles: "Roles",

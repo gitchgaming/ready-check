@@ -157,4 +157,4 @@ button {
 /* The phone's bottom panels keep the card's top row in sight: --edge is that row's bottom, set by the page (CSSOM, not a style attribute). */
 .sheet-top { height: var(--edge, 0px); }
 .sheet-dim { top: var(--edge, 0px); }
-.sheet-panel { max-height: min(85dvh, calc(100dvh - var(--edge, 0px))); overflow-y: auto; }
+.sheet-panel { max-height: min(85dvh, calc(100dvh - var(--edge, 0px))); }
