@@ -127,7 +127,7 @@ function Board({ data, nightId }: { data: PublishedData; nightId: string }) {
           </div>
         ))}
       </div>
-      <RaidBuffs missing={raidWide.missing} present={raidWide.present} placed={placed} open={false} />
+      <RaidBuffs missing={raidWide.missing} present={raidWide.present} placed={placed} blessings={raidWide.blessings} open={false} />
       </section>
     </div>
   );

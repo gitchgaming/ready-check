@@ -136,9 +136,16 @@ export function fill(sheet: Sheet, ctx: { raids: readonly LineupRaid[]; people: 
 
 export type BenchFilter = "ALL" | SpecRole;
 
+/** A person's rank for sorting: Raiders (the guild leader and officers among them), Trials, then Freelancers (the owner). */
+const rankOf = (p: LineupPerson) => (p.lead || p.type === "RAIDER" ? 0 : p.type === "TRIAL" ? 1 : 2);
+
+/** The Bench's order in each role: rank, then class (as the class pills, A to Z), then name (the owner). */
+export const benchOrder = (a: LineupPerson, b: LineupPerson) =>
+  rankOf(a) - rankOf(b) || (a.wowClass ?? "~").localeCompare(b.wowClass ?? "~") || (a.name ?? "").localeCompare(b.name ?? "");
+
 /** Who's on the Bench for a card: in tonight, with no spot on it; by role, MS first, then those who can play it as OS. */
 export function bench(sheet: Sheet, people: readonly LineupPerson[], card: LineupCard, filter: BenchFilter, cls: string | null = null) {
-  const everyone = people.filter((p) => p.state === "IN" && !spotOn(sheet, card, p.key)).sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""));
+  const everyone = people.filter((p) => p.state === "IN" && !spotOn(sheet, card, p.key)).sort(benchOrder);
   // A class pill narrows the roles' list; each class's count follows the role picked (MS or OS), so Healers + Priest counts priest healers.
   const plays = (p: LineupPerson) => filter === "ALL" || p.role === filter || p.offRole === filter;
   const classCounts = new Map<string, number>();

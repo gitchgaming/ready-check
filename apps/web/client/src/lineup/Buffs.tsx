@@ -1,7 +1,8 @@
-import { useId, useState } from "react";
+import { createContext, useContext, useId, useState } from "react";
 import { text } from "../text.js";
-import { alternatives, type Buff, type BuffCount } from "./buffList.js";
-import { buffTitle } from "./buffWords.js";
+import { alternatives, type BlessingPlan, type Buff, type BuffCount } from "./buffList.js";
+import { buffTitle, classWord } from "./buffWords.js";
+import { classText } from "../components/classColors.js";
 
 // The buff lines under each group and each raid (the canvas's buffs board):
 // closed, one line says how many; open, missing ones are dashed red chips and
@@ -14,20 +15,31 @@ const Caret = ({ open }: { open: boolean }) => (
   </span>
 );
 
-/** Pressing a present buff blinks who brings it. */
+/** The buff pill selected on the sheet: everyone who could bring it stays lit, on the Bench and in every raid, until it's pressed again (the owner). */
+export type BuffFocus = { id: string; n: number } | null;
+export const BuffFocusContext = createContext<{ focus: BuffFocus; toggle: (id: string) => void; count: (id: string) => number } | null>(null);
+export const useBuffFocus = () => useContext(BuffFocusContext);
+/** Kept for the callers' props; selecting goes through the context. */
 export type ShowGivers = (keys: string[]) => void;
 
-function Chip({ buff, from, keys, missing, onShow }: { buff: Buff; from?: string[]; keys?: string[]; missing?: boolean; onShow?: ShowGivers }) {
-  const title = buffTitle(buff, from, missing);
+function Chip({ buff, from, keys, missing, onShow, plan }: { buff: Buff; from?: string[]; keys?: string[]; missing?: boolean; onShow?: ShowGivers; plan?: BlessingPlan }) {
+  const title = buffTitle(buff, from, missing, plan);
   // A missing pair that replaces each other reads as one choice: "Sunder Armor or Expose Armor".
   const others = alternatives(buff);
   const name = missing && others.length ? T.either(buff.name, others.map((b) => b.name).join(" or ")) : buff.name;
-  if (!missing && onShow && keys?.length)
+  const ctx = useBuffFocus();
+  void keys;
+  void onShow;
+  if (ctx) {
+    const on = ctx.focus?.id === buff.id || (!!ctx.focus && others.some((o) => o.id === ctx.focus!.id));
     return (
-      <button type="button" title={title} aria-label={T.showGivers(buff.name)} onClick={() => onShow(keys)} className="min-h-6 cursor-pointer rounded-full border border-transparent bg-zinc-800 px-[7px] py-0.5 text-[11px] text-zinc-300 hover:border-zinc-500 hover:text-zinc-100 pointer-coarse:min-h-11">
+      <button type="button" title={title} aria-pressed={on} aria-label={T.showGivers(name, ctx.count(buff.id))} onClick={() => ctx.toggle(buff.id)} className={`min-h-6 cursor-pointer rounded-full px-[7px] py-0.5 text-[11px] pointer-coarse:min-h-11 ${missing ? "border border-dashed border-[#8a4a4a] text-[#ffb3b3]" : "border border-transparent bg-zinc-800 text-zinc-300 hover:border-zinc-500 hover:text-zinc-100"} ${on ? "buff-on" : ""}`}>
         {name}
+        {/* Selected, the pill says how many tonight could bring it, as some may be out of view or filtered off the Bench (UX). */}
+        {on && <span className="font-semibold text-white">{T.canBring(ctx.count(buff.id))}</span>}
       </button>
     );
+  }
   return (
     <span title={title} className={`rounded-full px-[7px] py-0.5 text-[11px] ${missing ? "border border-dashed border-[#8a4a4a] text-[#ffb3b3]" : "bg-zinc-800 text-zinc-300"}`}>
       {name}
@@ -65,19 +77,19 @@ export function GroupBuffs({ buffs, open: forced, onShow }: { buffs: BuffCount[]
   );
 }
 
-/** A raid's buffs and boss debuffs: "1 missing · Leader of the Pack", open to see them all. */
-export function RaidBuffs({ missing, present, placed, open: forced, onShow }: { missing: Buff[]; present: BuffCount[]; placed: number; open: boolean; onShow?: ShowGivers }) {
+/** One foldable section of a raid's buffs: "1 missing · Leader of the Pack", open to see them all. Utility counts nothing as missing. */
+function BuffSection({ title, missing, present, placed, open: forced, onShow, blessings, utility = false }: { title: string; missing: Buff[]; present: BuffCount[]; placed: number; open: boolean; onShow?: ShowGivers; blessings?: BlessingPlan; utility?: boolean }) {
   const [mine, setMine] = useState<boolean | null>(null);
   const open = mine ?? forced;
   const id = useId();
-  const chip = placed === 0 ? "bg-zinc-800 text-zinc-300" : missing.length ? "bg-[#3d331a] text-[#ffe08a]" : "bg-[#1f3a2c] text-[#b7f0cf]";
-  const words = placed === 0 ? T.nobodyPlaced : missing.length ? T.missing(missing.length) : T.allCovered;
+  const chip = placed === 0 || utility ? "bg-zinc-800 text-zinc-300" : missing.length ? "bg-[#3d331a] text-[#ffe08a]" : "bg-[#1f3a2c] text-[#b7f0cf]";
+  const words = placed === 0 ? T.nobodyPlaced : utility ? T.utilityCount(present.length) : missing.length ? T.missing(missing.length) : T.allCovered;
   const firstTwo = missing.slice(0, 2).map((b) => b.name).join(", ");
   return (
     <div className="border-t border-line pt-1.5 text-xs">
       <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setMine(!open)} className="flex min-h-7 pointer-coarse:min-h-11 w-full cursor-pointer flex-wrap items-center gap-1.5 text-left text-zinc-300 hover:text-zinc-100">
         <Caret open={open} />
-        <span className="font-semibold">{T.raidBuffs}</span>
+        <span className="font-semibold">{title}</span>
         <span className={`rounded-full px-2 py-0.5 text-xs ${chip}`}>{words}</span>
         {!open && placed > 0 && missing.length > 0 && (
           <span className="truncate text-zinc-400">
@@ -92,7 +104,7 @@ export function RaidBuffs({ missing, present, placed, open: forced, onShow }: { 
             <div className="flex flex-wrap items-center gap-1">
               <span className="mr-1 text-[10px] font-semibold tracking-[0.06em] text-zinc-400 uppercase">{T.missingHeading}</span>
               {missing.map((b) => (
-                <Chip key={b.id} buff={b} missing />
+                <Chip key={b.id} buff={b} missing plan={blessings} />
               ))}
             </div>
           )}
@@ -104,8 +116,58 @@ export function RaidBuffs({ missing, present, placed, open: forced, onShow }: { 
               ))}
             </div>
           )}
+          {blessings && blessings.rows.length > 0 && <BlessingGrid plan={blessings} />}
         </div>
       )}
+    </div>
+  );
+}
+
+/** A raid's buffs in three foldable sections (the owner): raid buffs, boss debuffs and utility; Show buffs opens them all. */
+export function RaidBuffs({ missing, present, placed, open, onShow, blessings }: { missing: Buff[]; present: BuffCount[]; placed: number; open: boolean; onShow?: ShowGivers; blessings?: BlessingPlan }) {
+  const of = (scopes: string[]) => ({ missing: missing.filter((b) => scopes.includes(b.scope)), present: present.filter((c) => scopes.includes(c.buff.scope)) });
+  return (
+    <div className="flex flex-col">
+      <BuffSection title={T.raidBuffs} {...of(["raid", "resist"])} placed={placed} open={open} onShow={onShow} blessings={blessings} />
+      <BuffSection title={T.bossDebuffs} {...of(["boss"])} placed={placed} open={open} onShow={onShow} />
+      <BuffSection title={T.utility} {...of(["target"])} placed={placed} open={open} onShow={onShow} utility />
+    </div>
+  );
+}
+
+/** Who blesses which class: one row per Paladin, one column per class seated (auto-assigned, the owner's pick). */
+function BlessingGrid({ plan }: { plan: BlessingPlan }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <span className="text-[10px] font-semibold tracking-[0.06em] text-zinc-400 uppercase">{T.blessingsHeading}</span>
+      <div className="overflow-x-auto">
+        <table className="border-separate border-spacing-x-2 text-[11px]" aria-label={T.blessingsLabel}>
+          <thead>
+            <tr>
+              <td />
+              {plan.classes.map((c) => (
+                <th key={c} scope="col" className={`text-left font-semibold ${classText(c)}`}>
+                  {classWord(c)}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {plan.rows.map((r) => (
+              <tr key={r.key ?? r.name}>
+                <th scope="row" className="text-left font-semibold text-zinc-200">
+                  {r.name}
+                </th>
+                {plan.classes.map((c) => (
+                  <td key={c} className="text-zinc-300">
+                    {r.byClass[c] ? T.blessingWord[r.byClass[c]] : ""}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
