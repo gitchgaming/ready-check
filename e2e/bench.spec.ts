@@ -153,3 +153,55 @@ test("a Raider sees the bench, with nothing to press on it", async ({ page, requ
   await expect(page.getByText("+3 on the bench").filter({ visible: true }).first()).toBeVisible();
   await expect(page.getByRole("button", { name: /^Bring in / })).toHaveCount(0);
 });
+
+/** The few page types the measuring below needs; the tests are type-checked without the browser's. */
+type Box = { left: number; right: number; top: number; bottom: number; width: number };
+type El = { textContent: string | null; querySelector(s: string): El | null; contains(e: El): boolean; getBoundingClientRect(): Box };
+type PageDom = {
+  document: {
+    documentElement: { scrollWidth: number };
+    querySelectorAll(s: string): Iterable<El>;
+    createRange(): { selectNodeContents(e: El): void; getClientRects(): Iterable<Box>; getBoundingClientRect(): Box };
+  };
+  innerWidth: number;
+};
+
+/** How far each person's button is from the end of their name, in pixels, on the widest row shown. */
+const widestGap = (page: Page, rows: string) =>
+  page.evaluate((selector) => {
+    const { document } = globalThis as unknown as PageDom;
+    const gaps: { who: string; gap: number }[] = [];
+    for (const row of document.querySelectorAll(selector)) {
+      const control = row.querySelector("fieldset, button");
+      const name = row.querySelector(".font-semibold, .font-medium");
+      if (!control || !name || control.contains(name)) continue;
+      const words = document.createRange();
+      words.selectNodeContents(name);
+      const at = control.getBoundingClientRect();
+      const end = Math.max(...[...words.getClientRects()].map((r) => r.right));
+      // A control under the name, filling a phone's card, is as close as can be.
+      if (at.width === 0 || at.top >= words.getBoundingClientRect().bottom) continue;
+      gaps.push({ who: name.textContent ?? "", gap: Math.round(at.left - end) });
+    }
+    return { rows: gaps.length, ...gaps.sort((a, b) => b.gap - a.gap)[0] };
+  }, rows);
+
+/** The role lists, Not signed up and the bench. */
+const PEOPLE_ROWS = "[id^='night-row-'], [aria-labelledby='out-title'] li, section[aria-label^='Bench'] li";
+/** A card's 340 px less its badge, its button and a short name. */
+const NEAR = 200;
+
+for (const kind of ["MANDATORY", "OFF_NIGHT"] as const)
+  test(`a person's button stays close to their name at any width (${kind})`, async ({ page, request, baseURL }) => {
+    const { guildIds } = await reset(request, baseURL!);
+    await signInAs(page, "officer");
+    await page.goto(`/night?id=${await nightWithBench(page, guildIds.main, kind)}`);
+    await expect(page.getByRole("main").getByText("Grumbark Mossmane", { exact: true }).filter({ visible: true }).first()).toBeVisible();
+    for (const width of [390, 439, 440, 768, 1023, 1024, 1280, 1920, 2560]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect.poll(async () => (await widestGap(page, PEOPLE_ROWS)).rows).toBeGreaterThan(20);
+      const widest = await widestGap(page, PEOPLE_ROWS);
+      expect(widest.gap, `${widest.who} at ${width} px`).toBeLessThanOrEqual(NEAR);
+      expect(await page.evaluate(() => (globalThis as unknown as PageDom).document.documentElement.scrollWidth <= (globalThis as unknown as PageDom).innerWidth), `no sideways scroll at ${width} px`).toBe(true);
+    }
+  });

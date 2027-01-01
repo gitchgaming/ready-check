@@ -98,9 +98,7 @@ function LiveNight({ id, raid, guildId, control }: { id: string; raid: string | 
   const cameAt = () => void navigate({ to: PAGES.night, search: { id }, replace: true, resetScroll: false });
   const phone = !useMedia("(min-width: 1024px)");
   const wide = useMedia("(min-width: 1280px)");
-  const huge = useMedia("(min-width: 2200px)");
   const big = useMedia("(min-width: 1760px)");
-  const cells = huge ? 4 : big ? 3 : 2;
   const result = night.data;
   const refresh = () => queries.invalidateQueries({ queryKey: key });
   // A change's toast; a cancel's comes with Undo, which restores it.
@@ -226,8 +224,7 @@ function LiveNight({ id, raid, guildId, control }: { id: string; raid: string | 
   const myRow = me ? <MyRow person={me} data={data} onSettle={settle} rail={rail} /> : freelancing;
   const bench = withBench ? { people: benched, side: wide } : undefined;
   // Called out leads a raid night; an Optional one leads with who signed up (owner, 2026-12-31).
-  const outCells = off ? cells : rail ? 1 : 3;
-  const notInCard = <CalledOutCard people={notIn} data={data} expects={expects} onSettle={settle} q={q} cells={wide ? outCells : 1} />;
+  const notInCard = <CalledOutCard people={notIn} data={data} expects={expects} onSettle={settle} q={q} />;
 
   let body: ReactNode;
   // Wide, Not signed up would be most of the team in a narrow rail, its names cut to a letter: it goes below, in cells.
@@ -236,7 +233,7 @@ function LiveNight({ id, raid, guildId, control }: { id: string; raid: string | 
           {raids}
           {myRow}
           {whoCard}
-          <RoleSections people={others} data={data} expects={expects} onSettle={settle} q={q} cells={cells} foldable={false} />
+          <RoleSections people={others} data={data} expects={expects} onSettle={settle} q={q} foldable={false} />
           {notInCard}
         </>
   );
@@ -247,7 +244,7 @@ function LiveNight({ id, raid, guildId, control }: { id: string; raid: string | 
           {myRow}
           {whoCard}
           {notInCard}
-          <RoleSections people={others} data={data} expects={expects} onSettle={settle} q={q} cells={2} foldable={false} bench={bench} />
+          <RoleSections people={others} data={data} expects={expects} onSettle={settle} q={q} foldable={false} bench={bench} />
         </>
   );
   else if (wide) body = (
@@ -260,7 +257,7 @@ function LiveNight({ id, raid, guildId, control }: { id: string; raid: string | 
             </div>
             <div className="flex min-w-0 flex-col gap-4">
               {whoCard}
-              <RoleSections people={others} data={data} expects={expects} onSettle={settle} q={q} cells={withBench ? (huge ? 3 : 2) : cells} foldable={false} bench={bench} />
+              <RoleSections people={others} data={data} expects={expects} onSettle={settle} q={q} foldable={false} bench={bench} />
             </div>
           </div>
         </>
@@ -271,7 +268,7 @@ function LiveNight({ id, raid, guildId, control }: { id: string; raid: string | 
           {myRow}
           {whoCard}
           {!off && notInCard}
-          <RoleSections people={others} data={data} expects={expects} onSettle={settle} q={q} cells={1} foldable bench={bench} />
+          <RoleSections people={others} data={data} expects={expects} onSettle={settle} q={q} foldable bench={bench} />
           {off && notInCard}
         </>
   );
@@ -283,7 +280,7 @@ function LiveNight({ id, raid, guildId, control }: { id: string; raid: string | 
             {myRow}
             {whoCard}
             {!off && notInCard}
-            <RoleSections people={others} data={data} expects={expects} onSettle={settle} q={q} cells={1} foldable={false} bench={bench} />
+            <RoleSections people={others} data={data} expects={expects} onSettle={settle} q={q} foldable={false} bench={bench} />
             {off && notInCard}
           </div>
         </div>
@@ -365,6 +362,9 @@ function RoleLine({ person }: { person: NightPerson }) {
   );
 }
 
+/** Your own card's words: a set width beside the switch, so it's near your name and a press never moves it (owner, 2027-01-01). */
+const mineWords = (rail: boolean) => `flex min-w-0 flex-col ${rail ? "flex-1" : "max-sm:flex-1 sm:w-[280px]"}`;
+
 /** A Freelancer who hasn't signed up isn't in the lists, so their own card carries only the switch. */
 function MyFreelancerRow({ data, onSettle, rail }: { data: NightData; onSettle: Settle; rail: boolean }) {
   const n = data.night;
@@ -372,7 +372,7 @@ function MyFreelancerRow({ data, onSettle, rail }: { data: NightData; onSettle: 
   const sign = async () => onSettle(await mineCall(n.id, { signedUp: true }), "");
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-lg border border-accent-line p-3">
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className={mineWords(rail)}>
         <span className="min-w-0 font-medium">
           <RankedName rank="FREELANCER" className={classText(data.notUp?.wowClass ?? null)}>
             {data.notUp?.name ? `${data.notUp.name} · ${N.you}` : N.you}
@@ -380,7 +380,7 @@ function MyFreelancerRow({ data, onSettle, rail }: { data: NightData; onSettle: 
         </span>
         <span className="text-sm text-muted">{N.mine.notUp}</span>
       </div>
-      <button type="button" className={`${buttonClass} ${rail ? "w-full" : "max-lg:w-full"}`} onClick={() => void sign()}>
+      <button type="button" className={`${buttonClass} ${rail ? "w-full" : "max-sm:w-full"}`} onClick={() => void sign()}>
         {N.mine.signUp}
       </button>
     </div>
@@ -399,7 +399,7 @@ function MyRow({ person, data, onSettle, rail }: { person: NightPerson; data: Ni
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-lg border border-accent-line p-3">
       <RoleBadge role={person.role} off={person.offRole} />
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className={mineWords(rail)}>
         <span className="min-w-0">
           <RankedName rank={rankOf(person.type, person.lead)} className={`font-medium ${classText(person.wowClass)}`}>{`${nameOf(person)} · ${N.you}`}</RankedName>
         </span>
@@ -408,7 +408,7 @@ function MyRow({ person, data, onSettle, rail }: { person: NightPerson; data: Ni
       </div>
       {canChange && (
         // Inside the card, full width under the words on phones, never pinned over the page (UX).
-        <div className={rail ? "basis-full" : "max-lg:basis-full"}>
+        <div className={rail ? "basis-full" : "max-sm:basis-full"}>
           <StateSwitch person={person} data={data} onSettle={onSettle} mine fill={rail} />
         </div>
       )}

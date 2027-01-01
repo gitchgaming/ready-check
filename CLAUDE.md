@@ -701,6 +701,13 @@ Vite 8 with Tailwind 4, in the bot's own process.
   readers: Bring in and Bench, and on an Optional night Remove and Sign up
   (`SignUpButton`). Keyboard focus follows them, and there's no Undo; a
   3-second message names who moved (UX).
+- **A person's button stays close to their name, however wide the browser is**
+  (owner, 2027-01-01). On the Night page each person with a button is a card at
+  most 340 px wide (`PEOPLE_CARDS` in `NightWho.tsx`), and a wider page gets more
+  columns, never wider cards; below 440 px they're one ruled column. Your own
+  card and Attendance give the words a set width with the switch after them, so
+  a press never moves it. `e2e/bench.spec.ts` measures the gap (at most 200 px)
+  from 390 to 2560 px.
 - **Change type and Remove from the guild** (feature 4 slices 2 and 3, the
   site first; Discord's Manage doesn't have them yet). Change type takes the
   place's version, tells the person, and its Undo puts the old type and

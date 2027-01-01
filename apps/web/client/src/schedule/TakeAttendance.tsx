@@ -91,7 +91,8 @@ function MarkRow({ person, marks, mark, onPick }: { person: NightPerson; marks: 
   return (
     <li className={`flex flex-wrap items-center gap-3 rounded-lg border p-2 ${mark === "NO_SHOW" ? "border-red-500 bg-red-950/40" : "border-line bg-zinc-900"}`}>
       <span aria-hidden="true" className={`h-10 w-1.5 shrink-0 rounded-full ${classBg(person.wowClass)}`} />
-      <div className="flex min-w-0 flex-1 flex-col">
+      {/* A set width from 640 px, so the marks start beside the name and line up (owner, 2027-01-01). */}
+      <div className="flex min-w-0 flex-col max-sm:flex-1 sm:w-[240px]">
         <span className="min-w-0 font-medium">
           <RankedName rank={rankOf(person.type, person.lead)} className="">
             {who}

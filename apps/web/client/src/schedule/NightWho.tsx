@@ -64,7 +64,7 @@ export const specClass = (p: NightPerson) => [p.spec, p.wowClass ? (N.classes[p.
 
 /**
  * In and Out (or Signed up and Not signed up) as two native radios, 44 × 36 each. `mine` is
- * your own card's, one size up (56 × 40, 44 px tall filling the bar on phones), sent as your own.
+ * your own card's, one size up (56 × 40, 44 px tall, as wide as the card on phones), sent as your own.
  */
 export function StateSwitch({ person, data, onSettle, mine = false, fill = false }: { person: NightPerson; data: NightData; onSettle: Settle; mine?: boolean; /** Yours, in the narrow rail: as wide as the card, as on phones. */ fill?: boolean }) {
   // Your own on an Optional night, and a Freelancer's own on any night, is a sign-up; other people's are SignUpButton.
@@ -92,7 +92,7 @@ export function TwoWaySwitch({ legend, signUp, yes, onPick, mine = false, fill =
         { value: false, label: N.states.out, on: "has-checked:bg-[#9a3412] has-checked:text-white" },
       ];
   return (
-    <fieldset className={`flex shrink-0 overflow-hidden rounded-[10px] border border-line-strong ${fill ? "grid w-full grid-cols-2" : mine ? "max-lg:grid max-lg:w-full max-lg:grid-cols-2" : ""}`}>
+    <fieldset className={`flex shrink-0 overflow-hidden rounded-[10px] border border-line-strong ${fill ? "grid w-full grid-cols-2" : mine ? "max-sm:grid max-sm:w-full max-sm:grid-cols-2" : ""}`}>
       <legend className="sr-only">{legend}</legend>
       {options.map((o) => (
         <label
@@ -216,10 +216,10 @@ const SHOW_ROW = "rc-night-show-row";
 const rowId = (p: NightPerson) => `night-row-${rowKey(p)}`;
 
 /** One name in Called out: a plain button to their row on a raid night, the row itself on an off-night. */
-function OutRow({ person: p, data, expects, onSettle, q }: { person: NightPerson; data: NightData; expects: boolean; onSettle: Settle; q: string }) {
+function OutRow({ person: p, data, expects, onSettle, q, list }: { person: NightPerson; data: NightData; expects: boolean; onSettle: Settle; q: string; list: boolean }) {
   if (data.night.kind === "OFF_NIGHT")
     return (
-      <li className={`rounded-lg bg-zinc-900 px-2.5 py-1 ${p.memberId ? BENCH_EDGE : "border border-transparent"}`}>
+      <li className={rowBox(list, p.memberId !== null)}>
         <PersonLine person={p} data={data} expects={expects} onSettle={onSettle} q={q} out />
       </li>
     );
@@ -244,7 +244,8 @@ function OutRow({ person: p, data, expects, onSettle, q }: { person: NightPerson
  * Who called out (or hasn't signed up): a card, always open. On a raid night it's a plain
  * list (option B): each name goes to their row, which stays in its role (owner, 2026-12-30).
  */
-export function CalledOutCard({ people, data, expects, onSettle, q, cells = 1 }: { people: NightPerson[]; data: NightData; expects: boolean; onSettle: Settle; q: string; cells?: 1 | 2 | 3 | 4 }) {
+export function CalledOutCard({ people, data, expects, onSettle, q }: { people: NightPerson[]; data: NightData; expects: boolean; onSettle: Settle; q: string }) {
+  const ruled = useRuledRows();
   const off = data.night.kind === "OFF_NIGHT";
   // Freelancers come after everyone on the team (owner, 2027-01-01).
   const shown = people.filter((p) => matches(p, q)).sort((a, b) => Number(a.memberId !== null) - Number(b.memberId !== null) || ROLES.indexOf(a.role) - ROLES.indexOf(b.role) || byRoleOrder(a, b));
@@ -253,9 +254,10 @@ export function CalledOutCard({ people, data, expects, onSettle, q, cells = 1 }:
   else if (shown.length === 0) list = <p className="px-4 pb-3.5 text-sm text-muted">{N.noMatch}</p>;
   else
     list = (
-      <ul className={`gap-1 px-2 pb-2 ${cells === 1 ? "flex flex-col" : cells === 2 ? "grid grid-cols-2" : cells === 3 ? "grid grid-cols-3" : "grid grid-cols-4"}`}>
+      // On a raid night each whole row is the button, so those cards may fill the rail.
+      <ul className={off ? `px-4 pb-3 ${ruled ? "flex flex-col" : PEOPLE_CARDS}` : "grid grid-cols-[repeat(auto-fill,minmax(min(100%,280px),1fr))] gap-1 px-2 pb-2"}>
         {shown.map((p) => (
-          <OutRow key={rowKey(p)} person={p} data={data} expects={expects} onSettle={onSettle} q={q} />
+          <OutRow key={rowKey(p)} person={p} data={data} expects={expects} onSettle={onSettle} q={q} list={ruled} />
         ))}
       </ul>
     );
@@ -372,6 +374,15 @@ function BenchRow({ person: p, data, onSettle, q }: { person: NightPerson; data:
 /** A Freelancer's dashed edge: on the bench, once they're brought in, and on an Optional night (owner, 2027-01-01). */
 const BENCH_EDGE = "border border-dashed border-[#0284c7]";
 
+/**
+ * People with a button each: cards never wider than 340 px, so the button stays beside the name however wide the
+ * browser is, and more columns as there's room (owner, 2027-01-01).
+ */
+const PEOPLE_CARDS = "grid grid-cols-[repeat(auto-fill,minmax(min(100%,288px),1fr))] gap-2 *:max-w-[340px]";
+
+/** A phone's one column is narrow enough already, so it has ruled lines instead of cards. */
+const useRuledRows = () => !useMedia("(min-width: 440px)");
+
 /** One person's box: a card in columns, a ruled line on phones, and a dashed card at either for a Freelancer. */
 function rowBox(list: boolean, freelancer: boolean): string {
   if (!list) return `rounded-[10px] px-2.5 py-1 ${freelancer ? BENCH_EDGE : "border border-line"}`;
@@ -389,9 +400,8 @@ function readFolded(teamId: string): SpecRole[] {
 }
 
 /**
- * Those who are in, by role, in one card. `cells` is how many fill across
- * (1 is a plain list); `foldable` makes each heading fold its role, as on
- * phones, with a role bar that sticks under the top bar.
+ * Those who are in, by role, in one card. `foldable` makes each
+ * heading fold its role, as on phones, with a role bar that sticks under the top bar.
  */
 export function RoleSections({
   people,
@@ -399,7 +409,6 @@ export function RoleSections({
   expects,
   onSettle,
   q,
-  cells,
   foldable,
   before,
   bench,
@@ -409,7 +418,6 @@ export function RoleSections({
   expects: boolean;
   onSettle: Settle;
   q: string;
-  cells: 1 | 2 | 3 | 4;
   foldable: boolean;
   /** What sits between the role bar and the first role on phones (nothing elsewhere). */
   before?: ReactNode;
@@ -417,6 +425,7 @@ export function RoleSections({
   bench?: { people: NightPerson[]; side: boolean } | undefined;
 }) {
   const [folded, setFolded] = useState<SpecRole[]>(() => (foldable ? readFolded(data.teamId) : []));
+  const ruled = useRuledRows();
   const [current, setCurrent] = useState<SpecRole>("TANK");
   const off = data.night.kind === "OFF_NIGHT";
   const isIn = (p: NightPerson) => (off ? p.signedUp : !p.out);
@@ -483,7 +492,6 @@ export function RoleSections({
     }
     return () => watch.disconnect();
   }, [foldable, people.length]);
-  const grid = cells === 1 ? "flex flex-col" : cells === 2 ? "grid grid-cols-2 gap-2" : cells === 3 ? "grid grid-cols-3 gap-2" : "grid grid-cols-4 gap-2";
   return (
     <>
       {foldable && (
@@ -534,7 +542,7 @@ export function RoleSections({
           const waiting = (bench?.people ?? []).filter((p) => p.role === role).sort(byRoleOrder);
           const benchShown = waiting.filter((p) => matches(p, q));
           const benchList = (
-            <ul className="flex flex-col gap-2">
+            <ul className={PEOPLE_CARDS}>
               {benchShown.map((p) => (
                 <BenchRow key={rowKey(p)} person={p} data={data} onSettle={onSettle} q={q} />
               ))}
@@ -566,12 +574,12 @@ export function RoleSections({
                   {shown.length === 0 ? (
                     <p className="text-sm text-muted">{all.length === 0 ? N.nobody : N.noMatch}</p>
                   ) : (
-                    <ul className={grid}>
+                    <ul className={ruled ? "flex flex-col" : PEOPLE_CARDS}>
                       {shown.map((p) => (
                         <li
                           key={rowKey(p)}
                           id={rowId(p)}
-                          className={`scroll-mt-28 ${rowBox(cells === 1, p.memberId !== null)} ${isIn(p) ? "" : "bg-[#1c1407]"} ${ringed === rowKey(p) ? "rounded-[10px] ring-2 ring-indigo-400" : ""}`}
+                          className={`scroll-mt-28 ${rowBox(ruled, p.memberId !== null)} ${isIn(p) ? "" : "bg-[#1c1407]"} ${ringed === rowKey(p) ? "rounded-[10px] ring-2 ring-indigo-400" : ""}`}
                         >
                           <PersonLine person={p} data={data} expects={expects} onSettle={onSettle} q={q} out={!isIn(p)} />
                         </li>
@@ -779,7 +787,7 @@ export function Results({ data, settle, controls, at, onAt }: { data: NightData;
               key={raid.id}
               data-raid={raid.id}
               aria-label={raidLabel(raid)}
-              className={`${ringed === raid.id ? "ring-2 ring-indigo-400" : ""} grid grid-cols-[1fr_auto] items-center gap-x-3.5 gap-y-2.5 rounded-xl border bg-surface px-3 py-2.5 sm:grid-cols-[230px_1fr_auto] ${pick && raid.result === "NOT_FILLED_IN" ? "border-amber-700" : "border-line"}`}
+              className={`${ringed === raid.id ? "ring-2 ring-indigo-400" : ""} grid grid-cols-[1fr_auto] items-center gap-x-3.5 gap-y-2.5 rounded-xl border bg-surface px-3 py-2.5 sm:grid-cols-[230px_auto_1fr] ${pick && raid.result === "NOT_FILLED_IN" ? "border-amber-700" : "border-line"}`}
             >
               <div className="flex min-w-0 items-center gap-3">
                 <RaidTile raid={raid} quiet={raid.cancelled} />

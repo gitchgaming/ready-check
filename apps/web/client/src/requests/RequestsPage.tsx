@@ -387,7 +387,7 @@ function Card({
         <p>{card.isTest ? T.testRaider : T.who(card.member?.displayName ?? card.displayName, card.member?.username ?? null)}</p>
       </div>
       <div className="flex items-start gap-3">
-        <p className="grow text-xs text-muted">{T.linkHint}</p>
+        <p className="min-w-0 text-xs text-muted">{T.linkHint}</p>
         <CopyLink memberId={card.memberId} />
       </div>
       {many && (
