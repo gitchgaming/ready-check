@@ -10,7 +10,7 @@ import { approveRequest, declineRequest, requestToJoin, withdrawRequest } from "
 import { setAttendance } from "@ready-check/core/callOuts.js";
 import { attendanceCard } from "@ready-check/core/nightMarks.js";
 import { countedPlaces } from "@ready-check/core/nightRoster.js";
-import { claimNamesInGuild } from "@ready-check/core/characters.js";
+import { claimNamesInGuild, createCharacter } from "@ready-check/core/characters.js";
 import { schedulePostState } from "@ready-check/core/schedulePost.js";
 import { addWeeklyNight, addWeeklyRaid } from "@ready-check/core/raidNights.js";
 import type { Guild, Person, Team } from "@ready-check/core/generated/prisma/client.js";
@@ -88,6 +88,19 @@ describe("removing an approved member archives them", () => {
     await removeFromGuild(directory, as(p.officer), { guildId: guild.id, personId: p.jaina.id });
     expect((await prisma.guildMember.findUniqueOrThrow({ where: { guildId_personId: { guildId: guild.id, personId: p.jaina.id } } })).status).toBe("LEFT");
     expect(await listArchived(directory, as(p.officer), guild.id)).toEqual([]);
+  });
+
+  it("keeps only the names they had: a character made or renamed since claims nothing here, and isn't shown", async () => {
+    await archive();
+    // Their only characters' names stay theirs; a new one is free for anyone in the guild.
+    await createCharacter(directory, as(p.thrall), { personId: p.thrall.id, firstName: "Newname", lastName: "Stormborn", wowClass: "WARRIOR", main: "Arms" });
+    expect(await prisma.characterNameClaim.count({ where: { guildId: guild.id, character: { personId: p.thrall.id } } })).toBe(2);
+    expect(await prisma.characterNameClaim.count({ where: { guildId: guild.id, nameKey: "newname stormborn" } })).toBe(0);
+    // With no roster main to name them by, the page takes their oldest character with a name kept here, never the new one.
+    await prisma.rosterCharacter.deleteMany({ where: { personId: p.thrall.id } });
+    await prisma.character.updateMany({ where: { personId: p.thrall.id, firstName: "Newname" }, data: { createdAt: new Date("2020-01-01") } });
+    const [listed] = await listArchived(directory, as(p.officer), guild.id);
+    expect(listed!.characterName).toBe("Thrallgrim Stormborn");
   });
 
   it("keeps their name from anyone else while archived", async () => {

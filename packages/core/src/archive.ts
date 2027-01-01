@@ -135,7 +135,8 @@ async function describe(directory: MemberDirectory, actor: Actor, row: Row): Pro
     .sort((a, b) => a.team.name.localeCompare(b.team.name, "en", { sensitivity: "base" }));
   const block = await blockFor(directory, actor, row);
   const main = archivedPlaces.flatMap((p) => p.characters).find((c) => c.isMain)
-    ?? (await prisma.character.findFirst({ where: { personId: row.personId, removedAt: null }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { firstName: true, lastName: true } }));
+    // Only a character with its name kept here: one made since the archive isn't the guild's to see (Security).
+    ?? (await prisma.character.findFirst({ where: { personId: row.personId, removedAt: null, claims: { some: { guildId: row.guildId } } }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { firstName: true, lastName: true } }));
   return {
     memberId: row.id,
     personId: row.personId,

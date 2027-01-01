@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@ready-check/core/db.js";
-import { declineRequest, requestForPost, requestToJoin, resetJoinAttempts, withdrawRequest } from "@ready-check/core/joins.js";
+import { approveRequest, declineRequest, requestForPost, requestToJoin, resetJoinAttempts, withdrawRequest } from "@ready-check/core/joins.js";
+import { listArchived, reinstateMember } from "@ready-check/core/archive.js";
 import { updateGuildSettings } from "@ready-check/core/guilds.js";
 import { announce } from "@ready-check/core/changes.js";
 import { removeFromGuild } from "@ready-check/core/teams.js";
@@ -9,7 +10,7 @@ import type { Guild, GuildMember, Person, Team } from "@ready-check/core/generat
 import * as join from "../../src/commands/join.js";
 import { handleRequest } from "../../src/interactions/joinRequests.js";
 import { routeInteraction } from "../../src/interactions/router.js";
-import { drawPost, drawnCount, forgetDrawn, joinPostsIdle, noteDrawn, resetJoinPosts, startJoinPosts, sweepJoinPosts } from "../../src/lib/joinPosts.js";
+import { drawPost, drawnCount, forgetDrawn, joinPostsIdle, noteDrawn, redrawPost, resetJoinPosts, startJoinPosts, sweepJoinPosts } from "../../src/lib/joinPosts.js";
 import { makeForeverTeam, makeGuild, makeGuildMember, makeGuildRole, makePerson, resetForever } from "../../../../test/forever.js";
 import {
   dmsOf,
@@ -319,6 +320,30 @@ describe("the post", () => {
     await settle();
     expect(payloadText(latest())).toContain("No longer waiting.");
     expect(ids(latest()).filter((i) => i.startsWith("rc-req:"))).toHaveLength(0);
+  });
+
+  it("reinstating someone whose request from the Archive was declined never posts it again as an approval", async () => {
+    await setup();
+    const first = await ask();
+    await approveRequest(directory, as(officer), { memberId: first.id, requestedAt: first.requestedAt, type: "FREE_LANCER" });
+    await settle();
+    await removeFromGuild(directory, as(officer), { guildId: guild.id, personId: asker.id });
+    const again = await requestToJoin(directory, as(asker), { guildId: guild.id, fromServerId: SERVER, commitment: "EVERY_RAID" });
+    await settle();
+    await declineRequest(directory, as(officer), { memberId: again.id, requestedAt: again.requestedAt, askAgain: "now" });
+    await settle();
+    const posts = channel.sent.length;
+    const declined = payloadText(channel.sent.at(-1)!.payloads.at(-1) as never);
+    expect(declined).toContain("Declined");
+    const [archived] = await listArchived(directory, as(officer), guild.id);
+    await reinstateMember(directory, as(officer), { memberId: archived!.memberId, version: archived!.version, places: [] });
+    await settle();
+    // Within the hour, a press on that old post redraws it: nothing new is sent, and it still says Declined.
+    await redrawPost(client, again.id);
+    await sweepJoinPosts(client, SERVER);
+    await settle();
+    expect(channel.sent).toHaveLength(posts);
+    expect(payloadText(channel.sent.at(-1)!.payloads.at(-1) as never)).toBe(declined);
   });
 
   it("removing many at once edits each post once, one after another", async () => {

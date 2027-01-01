@@ -132,6 +132,7 @@ export const text = {
           "Which raid nights you called out of or signed up for, whether an officer brought you in, and officers' marks after a night (such as a no-show).",
           "Notes officers write about a character, which only that guild's officers see.",
           "A record of each change: who made it, when, and which records it touched.",
+          "If an officer removes you from the guild, it keeps your place in the Archive: the teams you were on, your characters' names as they were then (so nobody else in the guild can take them) and the officer's reason. Its officers see you there, and an officer can bring you back. You can also ask to join again.",
         ],
       },
       {
