@@ -134,3 +134,54 @@ test("screenshots of subs, for review", async ({ page, request, baseURL }) => {
     }
   }
 });
+
+test("screenshots of many subs, for the UX review", async ({ page, request, baseURL }) => {
+  test.skip(!SHOTS, "Only when LINEUP_SHOTS names a folder.");
+  test.setTimeout(120_000);
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  const { night, sheet } = await lineupNight(page, guildIds.main);
+  const [h1] = sheet.raids.filter((r) => r.instance === "HYJAL");
+  const order = sheet.raids.map((r) => r.id);
+  const placed = sheet.people.slice(0, 20).map((p, i) => ({ raidId: h1!.id, group: Math.floor(i / 5) + 1, slot: (i % 5) + 1, key: p.key, spec: "MAIN" }));
+  const subs = (n: number) => sheet.people.slice(20, 20 + n).map((p, i) => ({ raidId: h1!.id, group: 0, slot: i + 1, key: p.key, spec: "MAIN" }));
+  if (!isPhone(page)) {
+    expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: 0, order, spots: [...placed, ...subs(10)], publishRaids: order })).toBe(200);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/lineup?night=${night}&raid=${h1!.id}`);
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: `${SHOTS}/desktop-1440-readonly-10-subs.png`, fullPage: true });
+    return;
+  }
+  // 9 subs and a few open spots: the Bench for the tenth, then Swap in.
+  expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: 0, order, spots: [...placed.slice(0, 17), ...subs(9)] })).toBe(200);
+  for (const [w, h] of [[390, 844], [360, 640]] as const) {
+    await page.setViewportSize({ width: w, height: h });
+    await page.goto(`/lineup?night=${night}`);
+    await page.getByRole("tab", { name: /^Hyjal/ }).first().click();
+    await page.getByRole("button", { name: /^Subs, / }).click();
+    await page.getByRole("button", { name: /^Add a sub to/ }).click();
+    await page.locator("[data-sheet-scroll]").evaluate((el) => el.scrollTo(0, el.scrollHeight));
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: `${SHOTS}/phone-${w}x${h}-bench-9-subs.png` });
+    await page.getByRole("dialog").getByRole("button", { name: "Done" }).click();
+    await page.locator("[data-spot]").first().click();
+    await page.getByRole("dialog").getByRole("button", { name: /^Swap in for someone/ }).click();
+    await page.locator("[data-sheet-scroll]").evaluate((el) => el.scrollTo(0, el.scrollHeight));
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: `${SHOTS}/phone-${w}x${h}-swap-in.png` });
+    await page.getByRole("dialog").getByRole("button", { name: "Done" }).click();
+  }
+  // 10 subs: Move to subs is full.
+  const now = (await apiGet(page, `/api/raid-nights/${night}/lineup`)).body as { version: number };
+  expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: now.version, order, spots: [...placed, ...subs(10)] })).toBe(200);
+  for (const [w, h] of [[390, 844], [360, 640]] as const) {
+    await page.setViewportSize({ width: w, height: h });
+    await page.goto(`/lineup?night=${night}`);
+    await page.getByRole("tab", { name: /^Hyjal/ }).first().click();
+    await page.locator("[data-spot]").first().click();
+    await expect(page.getByRole("dialog").getByRole("button", { name: /^Move to subs/ })).toBeDisabled();
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: `${SHOTS}/phone-${w}x${h}-move-to-subs-full.png` });
+  }
+});

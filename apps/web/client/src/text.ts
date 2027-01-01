@@ -1934,7 +1934,7 @@ export const text = {
     whenSpotOpen: "When a spot is open",
     takeOutOfSubs: "Take out of subs",
     moveToSubs: "Move to subs",
-    subsFull: "Subs are full.",
+    subsFullShort: "Full",
     swapInTitle: (name: string) => `Swap in ${name}`,
     swapInFor: (name: string) => `${name} in for`,
     groupBuffs: (n: number) => `Group buffs: ${n}`,
