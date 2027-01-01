@@ -1127,6 +1127,12 @@ test("screenshots of publishing per raid and Locked in, for review", async ({ pa
     await page.getByRole("dialog").getByRole("button", { name: /^Swap with someone/ }).click();
     await shot("360x640-swap-panel-with-bench");
     await page.keyboard.press("Escape");
+    // Hyjal's Details at 390: its three slots take their own line above the tokens (UX).
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole("tab", { name: /^Hyjal 1,/ }).click();
+    await page.getByRole("button", { name: "Details" }).click();
+    await shot("390-hyjal-details");
+    await page.getByRole("dialog").getByRole("button", { name: "Done" }).click();
     // Onyxia's eight groups: "Warden ✕" floats above the bottom bar.
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole("tab", { name: /^Onyxia/ }).click();
