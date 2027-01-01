@@ -49,7 +49,7 @@ import { HighlightContext, lights, pressBench, sameLight, useHighlight, type Ben
 import { tokenCounts, tokenSlots } from "./tierTokens.js";
 import { RaidHeadRow, TokenHeaders } from "./TokenLine.js";
 import { BUFFS, canGive } from "./buffList.js";
-import { specIn } from "./sheet.js";
+import { savedElsewhere, specIn } from "./sheet.js";
 import { ReadOnlyLineup } from "./ReadOnly.js";
 import { Menu } from "../components/Menu.js";
 
@@ -350,6 +350,12 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
   finalRef.current = data.final;
   const apply = useCallback(
     (change: Change) => {
+      // Someone saved to another copy of that raid can't go in it: say so, and nothing moves.
+      if (change.blocked && !data.night.cancelled) {
+        setAnnounce(change.blocked);
+        setBanner({ tone: "problem", words: change.blocked });
+        return;
+      }
       // A cancelled night's lineup can't change, so nothing on the sheet moves.
       if (!change.label || data.night.cancelled) return;
       // Nor does a locked-in raid's: one line says so, with Unlock (UX).
@@ -493,6 +499,8 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
               ? R.no_os(names)
               : answer.code === "none_final"
                 ? R.none_final(!desktop)
+                : answer.code === "saved_elsewhere"
+                  ? R.saved_elsewhere(names)
                 : answer.code in R && typeof R[answer.code as keyof typeof R] === "string"
                   ? (R[answer.code as keyof typeof R] as string)
                   : R.other;
@@ -1083,10 +1091,40 @@ function BenchPanel(props: Shared & { filter: BenchFilter; cls: string | null; p
           </div>
         ))}
         {list.total === 0 && <p className="text-xs text-muted">{data.night.kind !== "MANDATORY" && !data.people.some((p) => p.state === "IN") ? T.benchNobody : T.benchEmpty(card.short)}</p>}
+        <SavedFold people={list.saved} card={card} />
       </div>
       <CalledOutList outPeople={outPeople} />
     </section>
     </div>
+  );
+}
+
+/**
+ * Who's already saved (owner, 2027-01-01): people saved to another copy of
+ * every raid on this card this lockout, folded at the bottom of the Bench.
+ * The game wouldn't let them in, so they can't be dragged or added; each says
+ * where they're saved.
+ */
+function SavedFold({ people, card, large = false }: { people: LineupPerson[]; card: LineupCard; large?: boolean }) {
+  if (people.length === 0) return null;
+  const where = [...new Set(people.map((p) => p.saved.find((s) => s.instance === card.instance)?.raidName ?? ""))];
+  return (
+    <details className="mt-2 border-t border-line pt-2">
+      <summary className={`flex min-h-8 cursor-pointer items-center text-[11px] font-semibold tracking-[0.06em] text-amber-300 uppercase ${large ? "min-h-11" : ""}`}>
+        {where.length === 1 ? T.savedFold(where[0]!, people.length) : T.savedFoldMany(people.length)}
+      </summary>
+      <ul className="mt-1 flex flex-col gap-[3px]">
+        {people.map((p) => (
+          <li key={p.key} className={`flex items-center gap-2 rounded-[5px] border border-line bg-zinc-900/60 px-2 text-zinc-400 ${large ? "min-h-11 text-sm" : "min-h-[30px] text-xs"}`}>
+            <span className="min-w-0 truncate font-semibold">{p.name ?? T.noName}</span>
+            <span className="ml-auto shrink-0 text-[11px]">
+              <span aria-hidden="true">🔒 </span>
+              {where.length === 1 ? T.cantJoin : T.savedTo(p.saved.find((s) => s.instance === card.instance)?.raidName ?? "")}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 
@@ -1249,6 +1287,17 @@ function tokensOf(sheet: Sheet, people: readonly LineupPerson[], raid: LineupRai
   return { slots: tokenSlots(raid.instance), counts: tokenCounts(classes) };
 }
 
+/** How many characters are saved to a raid that carries on, and how many of them aren't in tonight: the spots left need people not saved to it (who's already saved). */
+export function SavedChip({ raid, data }: { raid: LineupRaid; data: SheetData }) {
+  const s = data.raidSaved[raid.id];
+  if (!s) return null;
+  return (
+    <span className={`${chip} whitespace-nowrap bg-[#3d331a] text-[#ffe08a]`} title={T.savedChipTitle} data-saved-chip>
+      {T.savedChip(s.saved, s.out)}
+    </span>
+  );
+}
+
 function RaidCard(props: Shared & { raid: LineupRaid }) {
   const { raid, sheet, data, showBuffs } = props;
   const count = sheet.spots.filter((s) => s.raidId === raid.id && !isSub(s) && data.people.find((p) => p.key === s.key)?.state === "IN").length;
@@ -1259,7 +1308,15 @@ function RaidCard(props: Shared & { raid: LineupRaid }) {
       <div className="flex flex-wrap items-center justify-between gap-1.5">
         <h3 className="text-[15px] font-bold">{raid.label}</h3>
         <span className="ml-auto flex items-center gap-1.5">
-          <RaidControls {...props} before={<span className={`${chip} ${count >= raid.size ? "bg-[#1f3a2c] text-[#b7f0cf]" : "bg-[#3d331a] text-[#ffe08a]"}`}>{T.of(count, raid.size)}</span>} />
+          <RaidControls
+            {...props}
+            before={
+              <>
+                <SavedChip raid={raid} data={data} />
+                <span className={`${chip} ${count >= raid.size ? "bg-[#1f3a2c] text-[#b7f0cf]" : "bg-[#3d331a] text-[#ffe08a]"}`}>{T.of(count, raid.size)}</span>
+              </>
+            }
+          />
         </span>
       </div>
       <LockedLines {...props} />
@@ -1408,7 +1465,9 @@ function Slot(props: Shared & { at: At; raid: LineupRaid; clash: Set<string> }) 
       </button>
     );
   }
-  const stale = person.state !== "IN" || props.clash.has(person.key);
+  // Saved to another copy of this raid since they were placed: marked in red until taken out (Publish and Lock in refuse it).
+  const keptOut = savedElsewhere(person, raid);
+  const stale = person.state !== "IN" || props.clash.has(person.key) || !!keptOut;
   const isPicked = !!pick?.at && same(pick.at, at);
   // A plain box that drags: one button to pick them, and the MS and OS badges as
   // their own buttons beside it, never a button inside a button.
@@ -1416,10 +1475,11 @@ function Slot(props: Shared & { at: At; raid: LineupRaid; clash: Set<string> }) 
     <div
       ref={ref}
       {...drag.listeners}
-      className={`relative ${plateClass({ person, spec: spot.spec, stale, picked: isPicked, lifted: drag.isDragging, lit })} ${isSub(at) ? "border-dashed" : ""} ${drop.isOver && !drag.isDragging ? "drop-over" : ""}`}
+      data-saved-elsewhere={keptOut ? "" : undefined}
+      className={`relative ${plateClass({ person, spec: spot.spec, stale, picked: isPicked, lifted: drag.isDragging, lit })} ${isSub(at) ? "border-dashed" : ""} ${keptOut ? "outline-2 -outline-offset-2 outline-red-500" : ""} ${drop.isOver && !drag.isDragging ? "drop-over" : ""}`}
     >
       <button type="button" onClick={() => props.pickPerson(spot.key, at)} aria-pressed={isPicked} aria-label={T.selectPlate(person.name ?? T.noName)} data-spot={spotKey(at)} className="absolute inset-0 rounded-[5px]" />
-      <PlateBody person={person} spec={spot.spec} stale={stale} clash={props.clash.has(person.key) && person.state === "IN" ? alsoIn(sheet, data.raids, data.cards, props.at, person.key) : undefined} onSpec={(spec) => apply(setSpec(sheet, data.people, spot, spec))} />
+      <PlateBody person={person} spec={spot.spec} stale={stale} clash={keptOut && person.state === "IN" ? T.savedTo(keptOut.raidName) : props.clash.has(person.key) && person.state === "IN" ? alsoIn(sheet, data.raids, data.cards, props.at, person.key) : undefined} onSpec={(spec) => apply(setSpec(sheet, data.people, spot, spec))} />
     </div>
   );
 }
@@ -1516,6 +1576,7 @@ function PhoneBenchPanel(props: PanelProps & { panel: { slot: number; swap?: boo
               </div>
             ))}
             {list.total === 0 && <p className="text-[13px] text-muted">{data.night.kind !== "MANDATORY" && !data.people.some((p) => p.state === "IN") ? T.benchNobody : T.benchEmpty(card.short)}</p>}
+            <SavedFold people={list.saved} card={card} large />
           </div>
           {/* Kept within reach at the end: the class filter, Freelancers waiting and Called out. */}
           {classes.length > 1 && (

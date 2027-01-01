@@ -95,6 +95,8 @@ export const ROUTE_ACTIONS: Readonly<Record<string, RouteAction>> = Object.freez
   "POST /api/dated-raids/:raidId/close": "raid.manage",
   "POST /api/dated-raids/:raidId/reopen": "raid.manage",
   "PUT /api/dated-raids/:raidId/result": "raid.manage",
+  "GET /api/dated-raids/:raidId/who": "raid.manage",
+  "PUT /api/dated-raids/:raidId/who": "raid.manage",
   "POST /api/dated-raids/:raidId/move": "raid.manage",
   "POST /api/dated-raids/:raidId/restore": "raid.manage",
   "DELETE /api/dated-raids/:raidId": "raid.removeOneOff",

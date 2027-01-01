@@ -17,6 +17,7 @@ import {
 } from "@ready-check/core/raidNights.js";
 import { moveRaid, moveRaidToNewNight } from "@ready-check/core/raidMoves.js";
 import { closeRaid, reopenRaid, setRaidResult } from "@ready-check/core/raidResults.js";
+import { SaveRefused, setWhoWasIn, whoWasIn } from "@ready-check/core/raidSaves.js";
 import { AttendanceRefused, setAttendance, setAttendanceFor, setBroughtIn, setSignUp, setSignUpFor } from "@ready-check/core/callOuts.js";
 import { NightNotFound } from "@ready-check/core/nightRoster.js";
 import { MarkRefused, setNightMark } from "@ready-check/core/nightMarks.js";
@@ -76,6 +77,7 @@ function refusal(c: Context, err: unknown) {
   if (err instanceof NightNotFound) return c.json({ error: "not_found" }, 404);
   if (err instanceof RaidRefused) return c.json({ error: err.code }, err.code === "bad_input" ? 400 : err.code === "not_found" || err.code === "team_removed" ? 404 : 409);
   if (err instanceof MarkRefused) return c.json({ error: err.code }, err.code === "bad_mark" ? 400 : err.code === "not_found" ? 404 : 409);
+  if (err instanceof SaveRefused) return c.json({ error: err.code, names: err.names }, err.code === "bad_request" || err.code === "too_many" ? 400 : err.code === "not_found" ? 404 : 409);
   if (err instanceof AttendanceRefused) return c.json({ error: err.code }, err.code === "not_found" || err.code === "team_removed" ? 404 : 409);
   throw err;
 }
@@ -223,6 +225,18 @@ export function scheduleRoutes(app: Hono): void {
     const { directory, actor } = ctx(c);
     await setRaidResult(directory, actor, { raidId: idParam(c, "raidId"), raidNightId: b.raidNightId, bossesDown: b.bossesDown });
     return ok(c);
+  }), { target: targets.raid });
+
+  // Who was in a raid on one of its nights (?night=), once its result is in: the lineup until an officer changes it.
+  guardedRoute(app, "GET", "/api/dated-raids/:raidId/who", run(async (c) => {
+    const { directory, actor } = ctx(c);
+    return c.json(await whoWasIn(directory, actor, { raidId: idParam(c, "raidId"), raidNightId: c.req.query("night") }));
+  }), { target: targets.raid });
+
+  // Sets it: `keys` are the ticked guild memberships, or null to go back to the lineup.
+  guardedRoute(app, "PUT", "/api/dated-raids/:raidId/who", withBody(async (c, b) => {
+    const { directory, actor } = ctx(c);
+    return c.json(await setWhoWasIn(directory, actor, { raidId: idParam(c, "raidId"), raidNightId: b.raidNightId, keys: b.keys }));
   }), { target: targets.raid });
 
   // To another night of its lockout, or to a new one made for it (newNight).

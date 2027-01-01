@@ -140,6 +140,11 @@ export const nightStateCall = (nightId: string, action: "cancel" | "restore"): P
 export const removeNightCall = (nightId: string): Promise<Sent> => sendApi("DELETE", `/api/raid-nights/${nightId}`);
 export const raidStateCall = (raidId: string, action: "close" | "reopen" | "restore"): Promise<Sent> => sendApi("POST", `/api/dated-raids/${raidId}/${action}`);
 export const resultCall = (raidId: string, raidNightId: string, bossesDown: number | null): Promise<Sent> => sendApi("PUT", `/api/dated-raids/${raidId}/result`, { raidNightId, bossesDown });
+/** Who was in a raid on one of its nights (core's raidSaves.ts). */
+export type WhoPerson = { key: string; name: string | null; wowClass: string | null; spec: string | null; from: "LINEUP" | "SUB" | "ADDED" | "TEAM"; in: boolean; savedTo: string | null };
+export type WhoWasIn = { raidId: string; raidNightId: string; name: string; size: number; kill: boolean; edited: boolean; people: WhoPerson[]; others: WhoPerson[] };
+export const getWho = (raidId: string, raidNightId: string) => fetchApiOrMissing<WhoWasIn>(`/api/dated-raids/${raidId}/who?night=${raidNightId}`);
+export const whoCall = (raidId: string, raidNightId: string, keys: string[] | null): Promise<ChangeResult<WhoWasIn>> => sendApi("PUT", `/api/dated-raids/${raidId}/who`, { raidNightId, keys });
 export const moveRaidCall = (raidId: string, to: { toNightId: string } | { newNight: NightWhen }): Promise<Sent> => sendApi("POST", `/api/dated-raids/${raidId}/move`, to);
 export const removeRaidCall = (raidId: string): Promise<Sent> => sendApi("DELETE", `/api/dated-raids/${raidId}`);
 export const mineCall = (nightId: string, state: { out: boolean } | { signedUp: boolean }): Promise<Sent> => sendApi("PUT", `/api/raid-nights/${nightId}/me`, state);

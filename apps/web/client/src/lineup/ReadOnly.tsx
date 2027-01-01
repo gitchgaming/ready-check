@@ -118,7 +118,7 @@ function Board({ data, nightId }: { data: PublishedData; nightId: string }) {
                     {T.open}
                   </div>
                 );
-              const person: LineupPerson = { key: String(slot), ...s.person, state: "IN", outAt: null, mark: null, attendance: { satOut: null, satOutLast: null, noShows: 0, noShowLast: null, calledOut: 0, held: 0 } };
+              const person: LineupPerson = { key: String(slot), ...s.person, state: "IN", outAt: null, mark: null, attendance: { satOut: null, satOutLast: null, noShows: 0, noShowLast: null, calledOut: 0, held: 0 }, saved: [] };
               return (
                 <div key={slot} className={`${plateClass({ person, spec: s.person.spec_ })} ${s.person.me ? "ring-2 ring-green-400" : ""}`}>
                   <PlateBody person={person} spec={s.person.spec_} />
@@ -134,7 +134,7 @@ function Board({ data, nightId }: { data: PublishedData; nightId: string }) {
           <h3 className="mb-px text-[10px] font-semibold tracking-[0.06em] text-zinc-400 uppercase">{T.subs}</h3>
           {subs.flatMap((s) => {
             if (!s.person) return [];
-            const person: LineupPerson = { key: String(100 + s.slot), ...s.person, state: "IN", outAt: null, mark: null, attendance: { satOut: null, satOutLast: null, noShows: 0, noShowLast: null, calledOut: 0, held: 0 } };
+            const person: LineupPerson = { key: String(100 + s.slot), ...s.person, state: "IN", outAt: null, mark: null, attendance: { satOut: null, satOutLast: null, noShows: 0, noShowLast: null, calledOut: 0, held: 0 }, saved: [] };
             return [
               <div key={s.slot} className={`${plateClass({ person, spec: s.person.spec_ })} border-dashed ${s.person.me ? "ring-2 ring-green-400" : ""}`}>
                 <PlateBody person={person} spec={s.person.spec_} />

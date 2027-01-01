@@ -233,6 +233,7 @@ model GuildMember {
   signUps    SignUp[]
   nightMarks NightMark[]
   lineupSpots LineupSpot[]
+  runPlayers  RaidRunPlayer[]
 
   @@unique([guildId, personId])
   // E4: the router's lookup of a person's waiting outcomes, before every command.
@@ -427,6 +428,7 @@ model Character {
   rosters RosterCharacter[]
   notes   GuildCharacterNote[]
   claims  CharacterNameClaim[]
+  runs    RaidRunPlayer[]
 
   // The target of RosterCharacter's same-person link.
   @@unique([id, personId])
@@ -775,6 +777,10 @@ model RaidRun {
   bossesDown   Int?
   bossTotal    Int?
   recordedById String?  @db.Uuid
+  // Who was in (raidSaves.ts): set once an officer changes the list; until
+  // then it's the raid's lineup on that night, and no RaidRunPlayer rows.
+  whoSetAt     DateTime?
+  whoSetById   String?  @db.Uuid
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
@@ -785,8 +791,38 @@ model RaidRun {
   night     RaidNight @relation("runNight", fields: [raidNightId, teamId], references: [id, teamId], onDelete: Cascade)
   nightWeek RaidNight @relation("runNightWeek", fields: [raidNightId, weekStart], references: [id, weekStart], onDelete: Cascade)
 
+  players RaidRunPlayer[]
+
   @@unique([raidId, raidNightId])
   @@index([raidNightId])
+}
+
+// Who was in a raid on one night, as an officer set it (raidSaves.ts): one
+// row per person, with the character they played then (their roster main on
+// the team, or a Freelancer's character here), kept so a later main change
+// doesn't move a save. A night with a kill saves every character listed to
+// that raid for the lockout. source says who wrote it: an officer now,
+// Warcraft Logs later. characterId is null when they had none.
+model RaidRunPlayer {
+  id          String          @id @default(uuid()) @db.Uuid
+  guildId     String          @db.Uuid
+  runId       String          @db.Uuid
+  personId    String          @db.Uuid
+  characterId String?         @db.Uuid
+  source      RunPlayerSource @default(OFFICER)
+  createdAt   DateTime        @default(now())
+
+  run       RaidRun     @relation(fields: [runId], references: [id], onDelete: Cascade)
+  member    GuildMember @relation(fields: [guildId, personId], references: [guildId, personId], onDelete: Cascade)
+  character Character?  @relation(fields: [characterId], references: [id], onDelete: SetNull)
+
+  @@unique([runId, personId])
+  @@index([guildId, characterId])
+}
+
+enum RunPlayerSource {
+  OFFICER
+  LOGS
 }
 
 // Piece 6: a call-out. Raiders and Trials are in for every raid night unless

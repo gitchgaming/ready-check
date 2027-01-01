@@ -7,6 +7,7 @@ import { classText } from "../components/classColors.js";
 import { text } from "../text.js";
 import { addRaidCall, clockOf, localDate, localTime, mineCall, personCall, refusedCode, resultCall, rowKey, shortDate, zoneName, type NightData, type NightPerson, type PageRaid, type Sent, type Settle, type SpecRole } from "./api.js";
 import { BossCount, RaidButtons, RaidName, RaidSub, ResultTag, type RaidControls } from "./Lockout.js";
+import { WhoWasInDialog } from "./WhoWasIn.js";
 import { RaidTile, raidLabel, raidTitle, sizeTile, Tag } from "./parts.js";
 
 // The Night page's option D (owner and UX, 2026-12-30; the MVP canvas's
@@ -763,6 +764,7 @@ export function Results({ data, settle, controls, at, onAt }: { data: NightData;
   const { picked, pick: save } = useResultPicks(n.id, settle);
   const list = useRef<HTMLUListElement>(null);
   const [ringed, setRinged] = useState<string>();
+  const [whoOf, setWhoOf] = useState<PageRaid>();
   useEffect(() => {
     if (!at) return;
     const row = list.current?.querySelector<HTMLElement>(`[data-raid="${at}"]`);
@@ -827,12 +829,19 @@ export function Results({ data, settle, controls, at, onAt }: { data: NightData;
                 {!pick && raid.result !== null && <BossCount down={raid.down} of={raid.bosses} className="text-sm" />}
                 <ResultTag raid={raid} zone={zone} />
                 {raid.closed && !raid.cancelled && raid.result !== "CLEARED" && <span className="text-[13px] text-muted">{R.closed}</span>}
+                {/* A night that killed a boss saves who was in; officers check the list (who's already saved). */}
+                {manage && raid.down !== null && (raid.before ?? 0) < raid.down && (
+                  <button type="button" aria-label={S.who.buttonLabel(raidLabel(raid))} onClick={() => setWhoOf(raid)} className="min-h-11 text-sm font-medium text-indigo-300 hover:text-indigo-200 pointer-coarse:px-1">
+                    {S.who.button}
+                  </button>
+                )}
               </div>
               <RaidButtons raid={raid} controls={controls} />
             </li>
           );
         })}
       </ul>
+      {whoOf && <WhoWasInDialog raidId={whoOf.id} raidNightId={n.id} raidName={raidLabel(whoOf)} onClose={() => setWhoOf(undefined)} onSaved={(words) => void settle({ status: "ok", data: null }, words)} />}
     </section>
   );
 }
