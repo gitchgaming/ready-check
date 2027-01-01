@@ -94,6 +94,9 @@ describe("the schedule post's length", () => {
     // A Freelancer who signed up is listed with the team.
     const guested = drawSchedulePost({ ...state, next: { ...night(0, "OFF_NIGHT"), signedUp: 1, upFreelancers: [guests[0]!.personId], outIds: [] } }, people, new Date(), "https://example.test/", guests);
     expect(payloadText(guested)).toMatch(/👥 \*\*1\/\d+\*\*\n<:\w+_\S+> (Tanks|Healers|Damage) 1: \S/);
+    // With that night next, being in by default is about Mandatory nights only.
+    expect(payloadText(optional)).toContain(" is in on Mandatory nights unless they call out.");
+    expect(payloadText(biggest)).toContain(" is in unless they call out.");
     // A busy night without titles keeps every icon and all 25 names, the swords included.
     const untitled = (n: (typeof state.raidNights)[number]) => ({ ...n, raids: n.raids.map((r) => ({ ...r, title: null, movedFrom: null, down: null })) });
     const usual = { ...state, next: untitled(state.next!), raidNights: state.raidNights.map(untitled), offNights: state.offNights.map(untitled) };

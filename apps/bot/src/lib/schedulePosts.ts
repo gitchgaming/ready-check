@@ -69,7 +69,7 @@ export const POST_TEXT = {
   ends: (at: string) => `Ends ${at}`,
   offNights: "-# **OPTIONAL**",
   further: "**Your nights, with your status**\nCall out, come back in or sign up, just for you.",
-  footer: (team: string) => `-# Everyone on ${escapeName(team)} is in unless they call out. Times show in your own timezone.`,
+  footer: (team: string, optional = false) => `-# Everyone on ${escapeName(team)} is in ${optional ? "on Mandatory nights " : ""}unless they call out. Times show in your own timezone.`,
   callOut: "Call out",
   imIn: "I'm in",
   signUp: "Sign up",
@@ -144,13 +144,18 @@ export function raidsShort(raids: Pick<PostRaid, "instance" | "size" | "title" |
 
 const weekday = (at: Date, tz: string) => DateTime.fromJSDate(at).setZone(tz).setLocale("en-US").toFormat("ccc");
 
-/** The ten-square bar: green for in, yellow for called out. */
-export function bar(inn: number, out: number, icons = true): string {
-  const total = inn + out;
-  if (total === 0) return "";
-  const yellow = out === 0 ? 0 : Math.max(1, Math.round((out / total) * 10));
-  const green = 10 - yellow;
-  return (icons ? appEmoji("seg_green", "🟩") : "🟩").repeat(green) + (icons ? appEmoji("seg_yellow", "🟨") : "🟨").repeat(yellow);
+/**
+ * The ten-square bar, out of the night's spots: green for in, full only once
+ * every spot is filled, then yellow for called out, and the rest empty. Any
+ * in or out shows at least one square while there's room.
+ */
+export function bar(inn: number, out: number, spots: number, icons = true): string {
+  if (inn + out === 0 || spots === 0) return "";
+  const squares = (n: number) => (n === 0 ? 0 : Math.max(1, Math.floor((n / spots) * 10)));
+  const green = Math.min(10, squares(inn));
+  const yellow = Math.min(10 - green, squares(out));
+  const square = (name: string, plain: string, n: number) => (icons ? appEmoji(name, plain) : plain).repeat(n);
+  return square("seg_green", "🟩", green) + square("seg_yellow", "🟨", yellow) + square("seg_empty", "⬛", 10 - green - yellow);
 }
 
 /** A row's own key: a place, or a Freelancer's membership. */
@@ -268,7 +273,7 @@ export const POST_TEXT_MAX = 4000;
 
 /**
  * What the post can leave out to fit POST_TEXT_MAX, least missed first (the
- * bar's own squares become Discord's 🟩🟨, then titles go, then icons, then
+ * bar's own squares become Discord's 🟩🟨⬛, then titles go, then icons, then
  * names, with the coming nights' raid lines between): a
  * busy night (12 titled raids) and a long Called out list with every icon
  * can run to twice that (owner, 2026-12-30). Each step keeps everything
@@ -343,7 +348,7 @@ function drawFitted(s: SchedulePostState, people: RosterPerson[], now: Date, sit
       const out = n.outIds.length;
       if (total === 0) head.push(POST_TEXT.nobody);
       else {
-        head.push(`${bar(total - out, out, fit.barIcons)}\n${POST_TEXT.count(total - out, spots(n))} · ${POST_TEXT.calledOutCount(out)}`);
+        head.push(`${bar(total - out, out, spots(n), fit.barIcons)}\n${POST_TEXT.count(total - out, spots(n))} · ${POST_TEXT.calledOutCount(out)}`);
         const inn = [...people.filter((p) => !n.outIds.includes(p.teamMemberId)), ...broughtIn];
         const count = (r: string) => inn.filter((p) => p.role === r).length;
         head.push(POST_TEXT.roles(`${appEmoji("tank")} Tanks ${count("TANK")}`.trim(), `${appEmoji("healer")} Healers ${count("HEALER")}`.trim(), `${appEmoji("dps")} Damage ${count("DAMAGE")}`.trim()));
@@ -379,7 +384,7 @@ function drawFitted(s: SchedulePostState, people: RosterPerson[], now: Date, sit
     .addSeparatorComponents(line())
     .addSectionComponents(new SectionBuilder().addTextDisplayComponents(text(POST_TEXT.further)).setButtonAccessory(button(POST_IDS.my(s.teamId), POST_TEXT.myAttendance, icons.future(), ButtonStyle.Primary)))
     .addSeparatorComponents(line())
-    .addTextDisplayComponents(text(POST_TEXT.footer(s.teamName)));
+    .addTextDisplayComponents(text(POST_TEXT.footer(s.teamName, n?.kind === "OFF_NIGHT")));
   const foot = new ActionRowBuilder<ButtonBuilder>().addComponents(button(POST_IDS.help, POST_TEXT.howItWorks, icons.help()));
   // The site's links only while raiders can sign in there (the coordinator, 2026-12-30): until then they'd reach a closed page.
   if (site && s.raidersSignIn) foot.addComponents(link(site, POST_TEXT.openSite));

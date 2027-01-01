@@ -133,6 +133,8 @@ test("an officer adds a raid night and an Optional one, then opens the night", a
   await edit.getByRole("button", { name: "Save" }).click();
   await expect(page.getByRole("heading", { name: /9:00 PM–12:00 AM/ })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Who signed up" })).toBeVisible();
+  // Out of its raids' sizes, as on the Schedule page.
+  await expect(page.getByText(/^0\/\d+$/)).toBeVisible();
   // An Optional night leads with who signed up; Not signed up comes after the roles, its names readable.
   const top = async (l: import("@playwright/test").Locator) => (await l.boundingBox())!.y;
   expect(await top(page.getByRole("heading", { name: /^Not signed up/ }))).toBeGreaterThan(await top(page.locator("section[data-role]").last()));
@@ -297,6 +299,20 @@ test("a lockout under way: results move raids on, and a cancelled night's raids 
   await expect(lockout.getByRole("button", { name: /^(Options for|Move|Night options)/ })).toHaveCount(0);
   await lockout.getByRole("link", { name: /(PM|AM)/ }).first().click();
   await expect(page.getByRole("region", { name: "Results" }).getByRole("combobox")).toHaveCount(0);
+
+  // Their own card names them in full on a coming night, beside In / Out or above it.
+  await page.getByRole("link", { name: "← Back to schedule" }).click();
+  await lockout.getByRole("link", { name: /(PM|AM)/ }).last().click();
+  const mine = page.getByText(/ · You$/);
+  await expect(mine).toBeVisible();
+  const fits = () => mine.evaluate((el) => (el as unknown as { scrollWidth: number; clientWidth: number }).scrollWidth <= (el as unknown as { clientWidth: number }).clientWidth);
+  expect(await fits()).toBe(true);
+  await shots(page, "raider-night");
+  await page.goto("/");
+  await expect(page.getByRole("heading", { level: 3 }).filter({ hasText: /(PM|AM)/ }).first()).toBeVisible();
+  await shots(page, "raider-home");
+  await page.goto("/settings");
+  await expect(page.getByText("Only officers can change settings.")).toBeVisible();
 });
 
 test("past lockouts, and moving a raid's usual night", async ({ page, request, baseURL }) => {
