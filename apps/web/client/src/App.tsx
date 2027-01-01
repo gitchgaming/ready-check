@@ -821,6 +821,9 @@ function Account({ name }: { name: string }) {
           <a href={PAGES.privacy} className="flex min-h-11 items-center rounded-[10px] px-2 font-medium text-zinc-100 hover:bg-zinc-900">
             {text.privacyLink}
           </a>
+          <a href={PAGES.terms} className="flex min-h-11 items-center rounded-[10px] px-2 font-medium text-zinc-100 hover:bg-zinc-900">
+            {text.termsLink}
+          </a>
           <SignedInBar name={name} />
         </div>
       )}

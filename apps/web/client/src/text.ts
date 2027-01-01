@@ -15,6 +15,9 @@ export const text = {
   tagline: "Raid nights, rosters and call-outs for your guild. Sign in with the Discord account you raid with.",
   onlyName: "Ready Check only learns your Discord name.",
   privacyLink: "Privacy",
+  termsLink: "Terms",
+  /** The footer's line (the first year is the repository's first). */
+  copyright: `© 2026–${new Date().getFullYear()} Ready Check. All rights reserved.`,
   loading: "Loading…",
   close: "Close",
   beta: "Beta",
@@ -37,7 +40,8 @@ export const text = {
       { title: "Set up in minutes", body: "Pick your officer roles and your team, and you're ready." },
     ],
     building: { title: "Lineup builder", body: "Fill each group and see which buffs you're missing.", tape: "Under construction", label: "Lineup builder, under construction." },
-    notAffiliated: "Not affiliated with Blizzard Entertainment.",
+    notAffiliated: "Not affiliated with Blizzard Entertainment or Discord.",
+    footerLinks: "About Ready Check",
   },
   signedInAs: (name: string) => `Signed in as ${name}`,
   signOut: "Sign out",
@@ -120,45 +124,152 @@ export const text = {
   // The public privacy page. Only what Ready Check does today.
   privacy: {
     title: "Privacy",
-    intro: "Ready Check keeps a guild's raid roster and attendance for its officers. This is what it keeps about you, and who sees it.",
+    updated: "Last updated 1 January 2027",
+    intro: "Ready Check keeps a guild's raid roster, sign-ups and attendance for its officers. This is what it keeps about you, who sees it and for how long.",
+    glanceHeading: "At a glance",
+    glance: [
+      "It knows you by your Discord account. It never sees your email, password, friends or messages.",
+      "Today there are no ads, no analytics and no tracking cookies, and nothing is sold.",
+      "Your guild's officers see what's kept about you in their guild. Raiders never see officers' notes or attendance marks.",
+      "What's kept stays until it's removed, and encrypted backups keep a copy for up to 12 months.",
+    ],
     sections: [
       {
-        heading: "What Ready Check keeps",
+        heading: "From Discord",
         points: [
           "Your Discord account's ID and display name, so the bot and the website know it's you.",
-          "Your characters: their names, classes and specs (MS and OS).",
-          "Your place in the guild: whether you asked to join, were approved or declined, and which team you're on as a Raider or Trial.",
-          "Your note to the officers when you ask to join, and an officer's reason if they decline.",
-          "Which raid nights you called out of or signed up for, whether an officer brought you in, and officers' marks after a night (such as a no-show).",
-          "Notes officers write about a character, which only that guild's officers see.",
-          "A record of each change: who made it, when, and which records it touched.",
+          "Signing in to the website asks Discord only for those. Discord's sign-in token is used once to learn who you are, then thrown away.",
+          "While the bot runs, it holds each server's member list and roles in memory to know who's an officer. That list is never saved.",
         ],
+      },
+      {
+        heading: "What you add",
+        points: [
+          "Your characters: their names, classes and specs (MS and OS).",
+          "Your timezone, if you set one.",
+          "Your note to the officers when you ask to join.",
+          "Which raid nights you sign up for or call out of.",
+        ],
+      },
+      {
+        heading: "What your guild's officers add",
+        points: [
+          "Whether you were approved or declined, and their reason if they decline.",
+          "Your place: which team you're on as a Raider or Trial, or that you're a Freelancer, and a Trial's review date.",
+          "Marks after a raid night, such as a no-show or excused.",
+          "Whether they brought you in from the bench, and the lineups they build.",
+          "Notes about a character, which only that guild's officers see.",
+          "If they remove you from the guild, their reason and your place in the Archive: the teams you were on and your characters' names as they were then (so nobody else in the guild can take them). An officer can bring you back, and you can ask to join again.",
+        ],
+      },
+      {
+        heading: "A record of changes",
+        points: ["Each change records who made it, when and which records it touched, with any reason they typed."],
       },
       {
         heading: "Who sees it",
         points: [
-          "Your guild's officers and guild leaders see everything above for their guild.",
-          "Anyone who can read the schedule channel sees who called out of or signed up for the next raid night, by character name (and class).",
+          "Your guild's officers and guild leaders see everything above for their guild, and nothing about you in other guilds.",
           "Raiders never see officers' notes, join requests, decline reasons or attendance marks.",
+          "Anyone who can read the schedule channel sees who signed up for or called out of a raid night, and the posted lineup, by character name and class.",
+          "Each guild chooses whether its raiders can sign in to the website. Where they can, everyone in the guild sees its rosters, raid nights and sign-ups by character name, class and spec, and changes only their own.",
           "Officers see your Discord name on your join request. Everyone else sees your character's name.",
-          "Each guild chooses whether its raiders can sign in to the website. Where they can, everyone in the guild sees its rosters, raid nights, and who called out or signed up, by character name, class and spec, without changing anyone's but their own.",
+          "Nobody else. Ready Check doesn't share or sell what it keeps.",
         ],
       },
       {
-        heading: "Signing in to the website",
+        heading: "The website",
         points: [
           "You never need to sign in: everything a raider does works in Discord.",
-          "If you do, you sign in with Discord, and Ready Check asks only for your account's ID and name. It doesn't keep Discord's sign-in token.",
-          "A sign-in lasts 30 days from when you last used it, and 90 days at most. Signing out ends it.",
-          "Signing in keeps your Discord account's ID and display name, even if you aren't in any guild here. They stay until removing data is built.",
+          "Signing in sets one cookie that keeps you signed in. It lasts 30 days from when you last used the site, and 90 days at most. Signing out deletes it. A second cookie lasts only the few minutes it takes to sign in.",
+          "Your browser also remembers a few choices on this device, which are never sent to Ready Check: whether lineups show class colours, and which parts of a night's page you folded. A lineup you haven't saved is kept until you close the tab.",
+          "Your IP address is used for a moment, in memory, to limit how fast requests come in. It isn't saved, and nothing records the pages you visit.",
+          "Everything the website uses, fonts included, comes from Ready Check itself, so no other company learns you visited.",
         ],
       },
       {
-        heading: "Storage",
+        heading: "Where it's kept",
         points: [
-          "Everything is kept in one database, with encrypted backups.",
-          "Removing your data on request isn't built yet. Until it is, ask your guild's officers.",
+          "In one database run by Railway, a hosting company, in the United States. Backups are encrypted and kept there too.",
+          "Only Ready Check's owner can open the database or its backups.",
         ],
+      },
+      {
+        heading: "How long it's kept",
+        points: [
+          "Your characters, places and history stay while your guild uses Ready Check, and after you leave it, so officers keep their records.",
+          "Signing in keeps your Discord account's ID and display name, even if you aren't in any guild here.",
+          "Encrypted backups are kept for up to 12 months, so something removed can stay in a backup until that backup is deleted.",
+        ],
+      },
+      {
+        heading: "Your choices",
+        points: [
+          "You can change or remove your own characters at any time, except one that's on a roster.",
+          "You can withdraw a request to join before it's decided.",
+          "Removing your data on request isn't built yet. Until it is, ask your guild's officers. They can take you off their teams or remove you from the guild, but that doesn't erase what's kept about you.",
+        ],
+      },
+      {
+        heading: "Younger players",
+        points: ["Ready Check is for people old enough to use Discord where they live, and at least 13."],
+      },
+      {
+        heading: "Changes to this page",
+        points: ["When what Ready Check keeps or shares changes, this page changes with it and the date at the top moves. A bigger change, such as keeping something new, adding ads or sharing with another company, is announced in Discord before it applies."],
+      },
+    ],
+  },
+  terms: {
+    title: "Terms",
+    updated: "Last updated 1 January 2027",
+    intro: "By using Ready Check, the Discord bot or this website, you agree to these terms.",
+    sections: [
+      {
+        heading: "What it is",
+        points: ["Ready Check helps a World of Warcraft guild's officers run rosters, raid sign-ups and attendance. It's free today, and run by its owner."],
+      },
+      {
+        heading: "Using it fairly",
+        points: [
+          "Use it for your guild's raiding, the way the bot and the website let you.",
+          "Don't try to break it, overload it, get into what isn't yours, or use it to harass anyone.",
+          "Officers: you answer for what you write about players, such as notes, reasons and marks. Keep it fair and about raiding.",
+          "Follow Discord's and Blizzard's rules while you use it.",
+        ],
+      },
+      {
+        heading: "No guarantees",
+        points: [
+          "Ready Check is offered as it is. It may have mistakes, go down, change or stop. Keep your own copy of anything that matters to you.",
+          "As far as the law allows, its owner isn't responsible for any loss from using it or from not being able to.",
+        ],
+      },
+      {
+        heading: "Access",
+        points: [
+          "Its owner may pause or end a person's or a guild's access to keep Ready Check working and fair.",
+          "A guild can stop using it at any time by removing the bot.",
+        ],
+      },
+      {
+        heading: "Who owns what",
+        points: [
+          "Ready Check, its name, code and design belong to its owner. The code being public on GitHub doesn't give anyone the right to copy or run it. All rights reserved.",
+          "What you write stays yours. You let Ready Check keep and show it as the Privacy page describes.",
+        ],
+      },
+      {
+        heading: "Not affiliated",
+        points: ["Ready Check isn't affiliated with or endorsed by Blizzard Entertainment or Discord. World of Warcraft and Warcraft are trademarks of Blizzard Entertainment, Inc."],
+      },
+      {
+        heading: "Changes",
+        points: ["These terms may change. The date at the top says when they last did, and a bigger change is announced in Discord before it applies."],
+      },
+      {
+        heading: "Questions",
+        points: ["Ask your guild's officers, who can pass them on to Ready Check's owner."],
       },
     ],
   },

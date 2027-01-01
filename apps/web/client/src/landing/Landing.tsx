@@ -130,11 +130,19 @@ export function Landing({ ended }: { ended: boolean }) {
       <footer className="border-t border-line">
         <div className="mx-auto flex max-w-[1120px] flex-col items-start gap-2.5 px-5 pt-6 pb-8 text-sm text-muted sm:flex-row sm:items-center sm:gap-6 sm:py-7">
           <span className="font-semibold text-zinc-200">{text.appName}</span>
-          <a href={PAGES.privacy} className="inline-flex min-h-11 items-center underline hover:text-zinc-200">
-            {text.privacyLink}
-          </a>
-          <HowItWorksSoon className="inline-flex min-h-11 items-center text-zinc-500" />
-          <span className="sm:ml-auto">{text.landing.notAffiliated}</span>
+          <nav aria-label={text.landing.footerLinks} className="flex flex-wrap items-center gap-x-6">
+            <a href={PAGES.privacy} className="inline-flex min-h-11 items-center underline hover:text-zinc-200">
+              {text.privacyLink}
+            </a>
+            <a href={PAGES.terms} className="inline-flex min-h-11 min-w-11 items-center justify-center underline hover:text-zinc-200">
+              {text.termsLink}
+            </a>
+            <HowItWorksSoon className="inline-flex min-h-11 items-center text-zinc-500" />
+          </nav>
+          <span className="flex flex-col gap-1 sm:ml-auto sm:text-right">
+            <span>{text.landing.notAffiliated}</span>
+            <span>{text.copyright}</span>
+          </span>
         </div>
       </footer>
     </div>
