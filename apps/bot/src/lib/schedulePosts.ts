@@ -56,10 +56,8 @@ export const POST_TEXT = {
   thisLockoutCount: (n: number) => `**This lockout:** ${n} other raids cleared.`,
   calledOutCount: (n: number) => `${n} called out`,
   nobody: "Nobody on the team yet.",
-  roles: (tanks: string, healers: string, damage: string) => `${tanks}   ${healers}   ${damage}`,
-  /** An Optional night's sign-ups, a role to a line: "Tanks 2: Grumbark, Ursoth". */
-  signedUpRole: { TANK: "Tanks", HEALER: "Healers", DAMAGE: "Damage" },
-  signedUpNames: (role: string, n: number, names: string) => `${role} ${n}: ${names}`,
+  roles: (roles: string[]) => roles.join("   "),
+  role: { TANK: "Tanks", HEALER: "Healers", DAMAGE: "Damage" },
   calledOutLabel: (n: number) => `-# **CALLED OUT · ${n}**`,
   /** Freelancers who signed up and haven't been brought in. */
   bench: (n: number, names: string[]) => `**+${n} on the bench**${names.length ? `: ${names.join(", ")}` : ""}`,
@@ -207,17 +205,34 @@ export interface SignedUp {
   key: string;
   name: string;
   role: SpecRole;
+  wowClass: RosterPerson["wowClass"];
 }
 
-/** Who signed up for an Optional night (owner, 2026-12-31): a line a role that has anyone, names A to Z. */
-export function signedUpText(people: SignedUp[], fit: Pick<Fit, "signedUp"> = FULL): string[] {
-  const icon = { TANK: "tank", HEALER: "healer", DAMAGE: "dps" } as const;
-  return (["TANK", "HEALER", "DAMAGE"] as const).flatMap((role) => {
+const ROLES = ["TANK", "HEALER", "DAMAGE"] as const;
+const ROLE_ICON = { TANK: "tank", HEALER: "healer", DAMAGE: "dps" } as const;
+/** "🛡 Tanks 2". */
+const roleCount = (role: SpecRole, n: number) => `${appEmoji(ROLE_ICON[role])} ${POST_TEXT.role[role]} ${n}`.trim();
+
+/** Beside an Optional night's total (owner, 2027-01-01): "Tanks 2", "Healers 3", leaving out a role with nobody. */
+export const signedUpCounts = (people: Pick<SignedUp, "role">[]): string[] =>
+  ROLES.flatMap((role) => {
+    const n = people.filter((p) => p.role === role).length;
+    return n ? [roleCount(role, n)] : [];
+  });
+
+/**
+ * Who signed up for an Optional night (owner, 2026-12-31 and 2027-01-01): a line a role that has
+ * anyone, starting with only its icon, then names A to Z, each after its class icon. With no
+ * icons, the role's word and commas instead.
+ */
+export function signedUpText(people: SignedUp[], fit: Pick<Fit, "signedUp" | "classes"> = FULL): string[] {
+  return ROLES.flatMap((role) => {
     const all = people.filter((p) => p.role === role).sort((a, b) => a.name.localeCompare(b.name) || a.key.localeCompare(b.key));
     if (all.length === 0) return [];
-    const names = all.slice(0, fit.signedUp).map((p) => escapeName(p.name));
+    const shown = all.slice(0, fit.signedUp).map((p) => ({ name: escapeName(p.name), icon: fit.classes ? CLASS_ICON(p.wowClass) : "" }));
+    const names = shown.map((p) => (p.icon ? `${p.icon} ${p.name}` : p.name));
     if (all.length > names.length) names.push(POST_TEXT.andMore(all.length - names.length));
-    return `${appEmoji(icon[role])} ${POST_TEXT.signedUpNames(POST_TEXT.signedUpRole[role], all.length, names.join(", "))}`.trim();
+    return `${appEmoji(ROLE_ICON[role], `${POST_TEXT.role[role]}:`)} ${names.join(shown.every((p) => p.icon) ? "  " : ", ")}`;
   });
 }
 
@@ -336,13 +351,15 @@ function drawFitted(s: SchedulePostState, people: RosterPerson[], now: Date, sit
     head.push(sub.filter(Boolean).join(" · "));
     if (!n.cancelled) head.push(...raids.lines);
     const expects = nightExpectsPeople(n);
+    let signedUp: string[] = [];
     const broughtIn = guests.filter((p) => n.broughtIn.includes(p.personId));
     const bench = guests.filter((p) => n.bench.includes(p.personId));
     if (n.kind === "OFF_NIGHT") {
       // Freelancers are listed with the team: everyone here signed up.
       const names = shortNames([...people, ...guests]);
-      const up = [...people.filter((p) => n.upIds.includes(p.teamMemberId)), ...guests.filter((p) => n.upFreelancers.includes(p.personId))].map((p) => ({ key: keyOf(p), name: names.get(keyOf(p)) ?? "?", role: p.role }));
-      if (expects) head.push(POST_TEXT.count(n.signedUp, spots(n)), ...signedUpText(up, fit));
+      const up = [...people.filter((p) => n.upIds.includes(p.teamMemberId)), ...guests.filter((p) => n.upFreelancers.includes(p.personId))].map((p) => ({ key: keyOf(p), name: names.get(keyOf(p)) ?? "?", role: p.role, wowClass: p.wowClass }));
+      if (expects) head.push(POST_TEXT.roles([POST_TEXT.count(n.signedUp, spots(n)), ...signedUpCounts(up)]));
+      if (expects) signedUp = signedUpText(up, fit);
     } else if (expects) {
       const total = people.length + broughtIn.length;
       const out = n.outIds.length;
@@ -350,14 +367,18 @@ function drawFitted(s: SchedulePostState, people: RosterPerson[], now: Date, sit
       else {
         head.push(`${bar(total - out, out, spots(n), fit.barIcons)}\n${POST_TEXT.count(total - out, spots(n))} · ${POST_TEXT.calledOutCount(out)}`);
         const inn = [...people.filter((p) => !n.outIds.includes(p.teamMemberId)), ...broughtIn];
-        const count = (r: string) => inn.filter((p) => p.role === r).length;
-        head.push(POST_TEXT.roles(`${appEmoji("tank")} Tanks ${count("TANK")}`.trim(), `${appEmoji("healer")} Healers ${count("HEALER")}`.trim(), `${appEmoji("dps")} Damage ${count("DAMAGE")}`.trim()));
+        const count = (r: SpecRole) => inn.filter((p) => p.role === r).length;
+        head.push(POST_TEXT.roles(ROLES.map((role) => roleCount(role, count(role)))));
       }
       if (bench.length) head.push(benchText(people, guests, bench, fit.bench));
     }
-    if (s.cleared.length) head.push(s.cleared.length <= CLEARED_NAMED ? POST_TEXT.thisLockout(untitled(s.cleared, fit.nextTitles).map((r) => escapeName(raidNames([r])[0]!.name))) : POST_TEXT.thisLockoutCount(s.cleared.length));
-    if (started) head.push(POST_TEXT.started);
+    // The names sit between two dividers, apart from the night above and the rest below.
+    const rest = signedUp.length ? [] : head;
+    if (s.cleared.length) rest.push(s.cleared.length <= CLEARED_NAMED ? POST_TEXT.thisLockout(untitled(s.cleared, fit.nextTitles).map((r) => escapeName(raidNames([r])[0]!.name))) : POST_TEXT.thisLockoutCount(s.cleared.length));
+    if (started) rest.push(POST_TEXT.started);
     box.addTextDisplayComponents(text(head.join("\n")));
+    if (signedUp.length) box.addSeparatorComponents(line()).addTextDisplayComponents(text(signedUp.join("\n")));
+    if (signedUp.length && rest.length) box.addSeparatorComponents(line()).addTextDisplayComponents(text(rest.join("\n")));
     if (n.kind === "MANDATORY" && expects && n.outIds.length > 0) box.addSeparatorComponents(line()).addTextDisplayComponents(text(calledOutText(people, n.outIds, fit)));
     const row = new ActionRowBuilder<ButtonBuilder>();
     if (!started && !n.cancelled && expects) {

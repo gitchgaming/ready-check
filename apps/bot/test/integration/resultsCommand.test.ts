@@ -231,6 +231,6 @@ describe("the schedule post in a lockout under way", () => {
     const night = await prisma.raidNight.findFirstOrThrow({ where: { teamId: team.id, kind: "OFF_NIGHT" } });
     const rae = { kind: "person" as const, person: await prisma.person.findFirstOrThrow({ where: { discordId: RAE } }) };
     await setSignUp(directory, rae, { raidNightId: night.id, on: true });
-    expect(await post()).toMatch(/👥 \*\*1\/30\*\*\n.*Damage 1: /);
+    expect(await post()).toMatch(/👥 \*\*1\/30\*\* {3}Damage 1\nDamage: \S/);
   });
 });
