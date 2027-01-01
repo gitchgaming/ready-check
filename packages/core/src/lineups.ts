@@ -63,7 +63,7 @@ export class LineupRefused extends Error {
      * For not_in, twice, no_os and published_clash: who is in the way (their names, as the sheet shows them). For stale: who saved, and when.
      * For final: the final raids the save would change. For published_clash: the raids that would have to be published too.
      */
-    readonly detail: { names?: string[]; savedBy?: string | null; savedAt?: Date | null; version?: number; raidIds?: string[] } = {},
+    readonly detail: { names?: string[]; savedBy?: string | null; savedAt?: Date | null; version?: number; raidIds?: string[]; savedTo?: SavedTo[] } = {},
   ) {
     super(LINEUP_REFUSALS[code]);
     this.name = "LineupRefused";
@@ -730,7 +730,9 @@ export async function saveLineup(
     const saved = await savedByPerson(tx, night, [...new Set(spots.map((s) => personOf.get(s.key)!))]);
     const blocked = (s: { raidId: string; key: string }) => blockedBy(saved.get(personOf.get(s.key)!), raidById.get(s.raidId)!);
     const newlySaved = spots.filter((s) => blocked(s) && !had.has(`${s.raidId}:${personOf.get(s.key)!}`));
-    if (newlySaved.length) throw new LineupRefused("saved_elsewhere", { names: [...new Set(newlySaved.map((s) => nameFor(personOf.get(s.key)!)))], raidIds: [...new Set(newlySaved.map((s) => s.raidId))] });
+    // Where they're saved, once each, so the refusal can name it and link to its Who was in.
+    const whereSaved = (list: typeof spots) => [...new Map(list.map((s) => blocked(s)!).map((w) => [w.raidId, w])).values()];
+    if (newlySaved.length) throw new LineupRefused("saved_elsewhere", { names: [...new Set(newlySaved.map((s) => nameFor(personOf.get(s.key)!)))], raidIds: [...new Set(newlySaved.map((s) => s.raidId))], savedTo: whereSaved(newlySaved) });
 
     const raidIds = raids.map((r) => r.id);
     const known = new Set(raidIds);
@@ -749,7 +751,7 @@ export async function saveLineup(
     if (publish && nowFinal.size === 0 && publishRaids.length === 0) throw new LineupRefused("none_final");
     // Nor published or locked in with one of them still in it.
     const savedIn = spots.filter((s) => (toPublish.has(s.raidId) || finalOn.includes(s.raidId)) && blocked(s));
-    if (savedIn.length) throw new LineupRefused("saved_elsewhere", { names: [...new Set(savedIn.map((s) => nameFor(personOf.get(s.key)!)))], raidIds: [...new Set(savedIn.map((s) => s.raidId))] });
+    if (savedIn.length) throw new LineupRefused("saved_elsewhere", { names: [...new Set(savedIn.map((s) => nameFor(personOf.get(s.key)!)))], raidIds: [...new Set(savedIn.map((s) => s.raidId))], savedTo: whereSaved(savedIn) });
     const cleanOrder = [...new Set(order.filter((x) => known.has(x)))];
     const finalOrder = [...cleanOrder, ...cards.flatMap((c) => c.raidIds).filter((x) => !cleanOrder.includes(x))];
     const publishedNow = new Set([...lineup.publishedOrder.filter((x) => known.has(x)), ...toPublish]);

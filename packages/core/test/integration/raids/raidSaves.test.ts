@@ -166,6 +166,47 @@ describe("Who was in", () => {
     expect(await refused(setWho(h1, [0, 3]))).toBe("passed");
   });
 
+  it("leaves out of the default anyone who called out, was marked, or wasn't in, and lists them unticked", async () => {
+    // Brumm called out after the lineup was published; Cedra was a no-show.
+    await prisma.callOut.create({ data: { guildId: guild.id, teamId: team.id, raidNightId: wed.id, teamMemberId: people[1]!.place.id, personId: people[1]!.person.id } });
+    await prisma.nightMark.create({ data: { guildId: guild.id, teamId: team.id, raidNightId: wed.id, teamMemberId: people[2]!.place.id, personId: people[2]!.person.id, mark: "NO_SHOW" } });
+    await result(h1, 5);
+    const list = await who(h1);
+    const ticked = (i: number) => list.people.find((p) => p.key === people[i]!.member.id)?.in;
+    expect([ticked(0), ticked(1), ticked(2)]).toEqual([true, false, false]);
+    expect(list.people.filter((p) => p.from === "LINEUP").map((p) => p.away)).toEqual([null, "CALLED_OUT", "NO_SHOW"]);
+    expect(await savedNames(h1)).toEqual(["Aldo"]);
+  });
+
+  it("leaves out someone Excused, and a Freelancer whose sign-up ended", async () => {
+    await prisma.nightMark.create({ data: { guildId: guild.id, teamId: team.id, raidNightId: wed.id, teamMemberId: people[4]!.place.id, personId: people[4]!.person.id, mark: "EXCUSED" } });
+    const free = await makePerson({ discordId: "920000000000000301", displayName: "Jory" });
+    await makeGuildMember(guild, free);
+    const character = await makeCharacter(free, { firstName: "Jory", lastName: "Vale", class: "MAGE" }, { spec: "Fire", role: "DAMAGE" });
+    await prisma.characterNameClaim.create({ data: { guildId: guild.id, characterId: character.id, nameKey: character.nameKey } });
+    await prisma.signUp.create({ data: { guildId: guild.id, teamId: team.id, raidNightId: wed.id, personId: free.id, endedAt: BEFORE } });
+    await result(h2, 5);
+    const list = await who(h2);
+    expect(list.people.find((p) => p.key === people[4]!.member.id)).toMatchObject({ in: false, usual: false });
+    expect(list.others.some((p) => p.name === "Jory Vale")).toBe(false);
+    expect(await savedNames(h2)).toEqual(["Fenn"]);
+  });
+
+  it("offers the night's Freelancers who were brought in", async () => {
+    const free = await makePerson({ discordId: "920000000000000300", displayName: "Ivo" });
+    await makeGuildMember(guild, free);
+    const character = await makeCharacter(free, { firstName: "Ivo", lastName: "Vale", class: "MAGE" }, { spec: "Fire", role: "DAMAGE" });
+    await prisma.characterNameClaim.create({ data: { guildId: guild.id, characterId: character.id, nameKey: character.nameKey } });
+    directory.join(SERVER, free.discordId);
+    await prisma.signUp.create({ data: { guildId: guild.id, teamId: team.id, raidNightId: wed.id, personId: free.id, broughtInAt: BEFORE, broughtInById: officer.id } });
+    await result(h1, 5);
+    const ivo = (await who(h1)).others.find((p) => p.name === "Ivo Vale");
+    expect(ivo).toMatchObject({ from: "TEAM", in: false });
+    const member = await prisma.guildMember.findFirstOrThrow({ where: { personId: free.id } });
+    await setWhoWasIn(directory, as(officer), { raidId: h1, raidNightId: wed.id, keys: [people[0]!.member.id, member.id] });
+    expect((await savesOf(h1)).map((s) => s.characterId)).toContain(character.id);
+  });
+
   it("sends no name, class or spec for someone forgotten, and notes the agent's officer", async () => {
     await result(h2, 5);
     await prisma.person.update({ where: { id: people[4]!.person.id }, data: { forgottenAt: new Date() } });
@@ -220,17 +261,31 @@ describe("the lineup sheet", () => {
 
   it("says who's saved where, and how many are saved to each raid", async () => {
     await result(h2, 3);
+    // The night's own lineup doesn't save anyone against itself (QA S2); a list an officer set does.
+    expect((await sheetNow()).people.find((p) => p.name === "Elia Vale")!.saved).toEqual([]);
+    await setWho(h2, [4, 5]);
     const s = await sheetNow();
-    expect(s.people.find((p) => p.name === "Elia Vale")!.saved).toEqual([{ raidId: h2, instance: "HYJAL", raidName: "Hyjal Summit 2" }]);
+    expect(s.people.find((p) => p.name === "Elia Vale")!.saved).toEqual([{ raidId: h2, instance: "HYJAL", raidName: "Hyjal Summit 2", raidNightId: wed.id }]);
     expect(s.people.find((p) => p.name === "Aldo Vale")!.saved).toEqual([]);
     expect(s.raidSaved).toEqual({ [h2]: { saved: 2, out: 0 } });
   });
 
   it("won't put someone saved to Hyjal 2 into Hyjal 1", async () => {
     await result(h2, 3);
+    await setWho(h2, [4, 5]);
     const elia = people[4]!.member.id;
     const moved = (spots: SheetSpot[]) => spots.map((x) => (x.key === elia ? { ...x, raidId: h1, group: 2, slot: 1 } : x));
     expect(await refused(saveSheet(moved))).toBe("saved_elsewhere");
+  });
+
+  it("lets two people who traded raids on the night swap on its own lineup afterwards", async () => {
+    await result(h1, 3);
+    await result(h2, 3);
+    const aldo = people[0]!.member.id;
+    const elia = people[4]!.member.id;
+    const swap = (spots: SheetSpot[]) => spots.map((x) => (x.key === aldo ? { ...x, key: elia } : x.key === elia ? { ...x, key: aldo } : x));
+    expect(await refused(saveSheet(swap, { publishRaids: [h1, h2] }))).toBe("passed");
+    expect((await savesOf(h1)).map((x) => x.characterId)).toContain(people[4]!.character.id);
   });
 
   it("keeps someone placed before their save came in, but won't publish or lock in the raid with them", async () => {

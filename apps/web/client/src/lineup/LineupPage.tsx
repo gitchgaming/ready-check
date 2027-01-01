@@ -9,7 +9,7 @@ import { text, listNames } from "../text.js";
 import { clockOf, dayOf, rangeOf, shortDate, zoneName } from "../schedule/api.js";
 import { sizeTile } from "../schedule/parts.js";
 import { useMedia } from "../schedule/NightWho.js";
-import { getSheet, isSub, postNow, saveSheet, SUB_GROUP, type LineupCard, type LineupPerson, type LineupRaid, type Refetch, type RaidPublishState, type SaveMode, type SheetData, type SpecRole, type Spot, type SpotSpec } from "./api.js";
+import { getSheet, isSub, postNow, saveSheet, SUB_GROUP, type LineupCard, type LineupPerson, type LineupRaid, type Refetch, type SavedTo, type RaidPublishState, type SaveMode, type SheetData, type SpecRole, type Spot, type SpotSpec } from "./api.js";
 import {
   bench,
   buffsOf,
@@ -49,7 +49,7 @@ import { HighlightContext, lights, pressBench, sameLight, useHighlight, type Ben
 import { tokenCounts, tokenSlots } from "./tierTokens.js";
 import { RaidHeadRow, TokenHeaders } from "./TokenLine.js";
 import { BUFFS, canGive } from "./buffList.js";
-import { savedElsewhere, specIn } from "./sheet.js";
+import { counted, keptOutSpots, savedElsewhere, savedShortName, specIn, takeOutSaved } from "./sheet.js";
 import { ReadOnlyLineup } from "./ReadOnly.js";
 import { Menu } from "../components/Menu.js";
 
@@ -154,7 +154,7 @@ function Notice({ back, children }: { back: string; children: ReactNode }) {
 type Step = { sheet: Sheet; label: string };
 type Pick = { key: string; at?: At } | null;
 /** `retry`: a save to offer again with more raids (Publish both); `unlock`: a locked-in raid to offer Unlock for. */
-type Banner = { tone: "problem" | "done" | "info"; words: string; theirs?: boolean; over?: number; retry?: SaveMode; unlock?: string } | null;
+type Banner = { tone: "problem" | "done" | "info"; words: string; theirs?: boolean; over?: number; retry?: SaveMode; unlock?: string; who?: SavedTo } | null;
 
 /** A raid's name as the phone's tabs write it: "Barrow 1" for "Barrow Deeps 1". */
 const shortRaid = (name: string, cardShort: string) => name.replace(/^[^ ]+ [^ ]+ /, `${cardShort.split(" ")[0]} `);
@@ -353,7 +353,7 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
       // Someone saved to another copy of that raid can't go in it: say so, and nothing moves.
       if (change.blocked && !data.night.cancelled) {
         setAnnounce(change.blocked);
-        setBanner({ tone: "problem", words: change.blocked });
+        setBanner({ tone: "problem", words: change.blocked, ...(change.savedTo ? { who: change.savedTo } : {}) });
         return;
       }
       // A cancelled night's lineup can't change, so nothing on the sheet moves.
@@ -500,11 +500,11 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
               : answer.code === "none_final"
                 ? R.none_final(!desktop)
                 : answer.code === "saved_elsewhere"
-                  ? R.saved_elsewhere(names)
+                  ? R.saved_elsewhere(names, (answer.names ?? []).length > 1, answer.savedTo?.length ? listNames(answer.savedTo.map((w) => w.raidName)) : null)
                 : answer.code in R && typeof R[answer.code as keyof typeof R] === "string"
                   ? (R[answer.code as keyof typeof R] as string)
                   : R.other;
-    setBanner({ tone: "problem", words, ...(answer.code === "stale" ? { theirs: true, over: answer.version } : {}) });
+    setBanner({ tone: "problem", words, ...(answer.code === "stale" ? { theirs: true, over: answer.version } : {}), ...(answer.code === "saved_elsewhere" && answer.savedTo?.length === 1 ? { who: answer.savedTo[0]! } : {}) });
     return false;
   }
 
@@ -550,6 +550,8 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
       // A locked-in raid is skipped: the first open spot is in one that can change (QA 37).
       if (data.final.includes(raidId)) continue;
       const raid = data.raids.find((r) => r.id === raidId);
+      // So is another copy of a raid they're saved to: their own copy may have room.
+      if (savedElsewhere(personOf(key), raid)) continue;
       for (let g = 1; raid && g <= raid.groups; g++) {
         const slot = openSlot(sheet, raidId, g);
         if (slot !== undefined) {
@@ -623,6 +625,7 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
   const bannerLine = banner && (
     <div role={banner.tone === "problem" ? "alert" : "status"} className={`flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2 text-sm ${banner.tone === "problem" ? "border-red-500 bg-[#2a1515]" : banner.tone === "done" ? "border-green-800 bg-[#0f2e1a] text-green-200" : "border-accent-line bg-accent-soft"}`}>
       <span className="grow">{banner.words}</span>
+      {banner.who && <WhoLink saved={banner.who} />}
       {banner.theirs && (
         <>
           <button type="button" className={btnSm} onClick={() => void seeTheirs()}>
@@ -1114,25 +1117,52 @@ function BenchPanel(props: Shared & { filter: BenchFilter; cls: string | null; p
  * where they're saved.
  */
 function SavedFold({ people, card, large = false }: { people: LineupPerson[]; card: LineupCard; large?: boolean }) {
+  const [open, setOpen] = useState<string | null>(null);
   if (people.length === 0) return null;
-  const where = [...new Set(people.map((p) => p.saved.find((s) => s.instance === card.instance)?.raidName ?? ""))];
+  const savedOf = (p: LineupPerson) => p.saved.find((s) => s.instance === card.instance);
+  const where = [...new Set(people.map((p) => savedOf(p)?.raidName ?? ""))];
   return (
-    <details className="mt-2 border-t border-line pt-2">
-      <summary className={`flex min-h-8 cursor-pointer items-center text-[11px] font-semibold tracking-[0.06em] text-amber-300 uppercase ${large ? "min-h-11" : ""}`}>
-        {where.length === 1 ? T.savedFold(where[0]!, people.length) : T.savedFoldMany(people.length)}
+    <details className="group mt-2 border-t border-line pt-2" data-saved-fold>
+      <summary className={`flex cursor-pointer list-none items-center gap-2 text-[11px] font-semibold tracking-[0.06em] text-amber-300 uppercase [&::-webkit-details-marker]:hidden ${large ? "min-h-11" : "min-h-8"}`}>
+        <span className="grow">{where.length === 1 ? T.savedFold(where[0]!, people.length) : T.savedFoldMany(people.length)}</span>
+        <span aria-hidden="true" className="text-sm font-normal transition-transform group-open:rotate-180">
+          ▾
+        </span>
       </summary>
       <ul className="mt-1 flex flex-col gap-[3px]">
-        {people.map((p) => (
-          <li key={p.key} className={`flex items-center gap-2 rounded-[5px] border border-line bg-zinc-900/60 px-2 text-zinc-400 ${large ? "min-h-11 text-sm" : "min-h-[30px] text-xs"}`}>
-            <span className="min-w-0 truncate font-semibold">{p.name ?? T.noName}</span>
-            <span className="ml-auto shrink-0 text-[11px]">
-              <span aria-hidden="true">🔒 </span>
-              {where.length === 1 ? T.cantJoin : T.savedTo(p.saved.find((s) => s.instance === card.instance)?.raidName ?? "")}
-            </span>
-          </li>
-        ))}
+        {people.map((p) => {
+          const saved = savedOf(p);
+          const shown = open === p.key;
+          return (
+            <li key={p.key} className="flex flex-col gap-1">
+              <button type="button" aria-expanded={shown} onClick={() => setOpen(shown ? null : p.key)} className={`${plateClass({ person: p, spec: "MAIN", large, stale: true })} cursor-pointer opacity-70 hover:opacity-100`} data-saved-row={p.key}>
+                <PlateBody person={p} spec="MAIN" large={large} extra={
+                  <span className={`shrink-0 text-zinc-400 ${large ? "text-[13px]" : "text-[11px]"}`}>
+                    <span aria-hidden="true">🔒 </span>
+                    {where.length === 1 ? T.cantJoin : T.savedTo(saved?.raidName ?? "")}
+                  </span>
+                } />
+              </button>
+              {shown && saved && (
+                <p className={`flex flex-wrap items-center gap-x-2 px-1 text-zinc-300 ${large ? "text-sm" : "text-xs"}`}>
+                  {T.savedWhere(firstName(p), saved.raidName)}
+                  <WhoLink saved={saved} />
+                </p>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </details>
+  );
+}
+
+/** The link to the Who was in that saved someone: the quick way back from a wrong save (UX). */
+function WhoLink({ saved }: { saved: SavedTo }) {
+  return (
+    <Link to={PAGES.night} search={{ id: saved.raidNightId, raid: saved.raidId, who: 1 }} aria-label={T.fixWhoLabel(saved.raidName)} className="inline-flex min-h-6 items-center font-medium text-indigo-300 underline pointer-coarse:min-h-11 hover:text-indigo-200">
+      {T.fixWho}
+    </Link>
   );
 }
 
@@ -1167,6 +1197,8 @@ function SelectionBox({ data, sheet, card, person, pick, setPick, apply, ctx, wh
   const spot = at ? spotAt(sheet, at) : undefined;
   const raid = spot ? data.raids.find((r) => r.id === spot.raidId) : undefined;
   const others = elsewhere(sheet, data.raids, data.cards, person.key, card);
+  // Saved to another copy of the raid they're in: the full line the plate shortens.
+  const keptOut = raid ? savedElsewhere(person, raid) : undefined;
   const a = person.attendance;
   const day = (iso: string | null) => (iso ? shortDate(iso, data.timezone) : "");
   // Two lines, as tall as the raid cards (UX): who and where with Done, then attendance on one line; the full words are its tooltip.
@@ -1180,6 +1212,7 @@ function SelectionBox({ data, sheet, card, person, pick, setPick, apply, ctx, wh
           {T.placeDot}
           {spot && raid ? T.where(raid.name, spot.group) : T.benchWord}
           {others.length ? `. ${T.elsewhere(listNames(others))}` : ""}
+          {keptOut && <span className="text-red-300" title={T.savedTo(keptOut.raidName)}>{`. ${T.savedTo(keptOut.raidName)}`}</span>}
         </span>
         {spot && (
           <button type="button" className={`${btnSm} shrink-0`} onClick={() => { apply(takeOut(sheet, ctx, spot)); setPick(null); }}>
@@ -1271,7 +1304,7 @@ const ROLE_SYMBOL_ON_COUNTS = false;
 
 /** A raid's role counts, colour and number only (the owner, 2027-01-01): each lights that role's people everywhere, as they play tonight, the same pill lit on every card (UX). */
 export function RoleCounts({ raid, sheet, people, large = false }: { raid: LineupRaid; sheet: Sheet; people: readonly LineupPerson[]; large?: boolean }) {
-  const counts = roleCounts(sheet.spots.filter((s) => s.raidId === raid.id), people);
+  const counts = roleCounts(sheet.spots.filter((s) => s.raidId === raid.id), people, [raid]);
   const h = useHighlight();
   return (
     <>
@@ -1291,7 +1324,7 @@ export function RoleCounts({ raid, sheet, people, large = false }: { raid: Lineu
 
 /** A raid's tier tokens: its slots, and each group's count among those placed in it and in tonight. */
 function tokensOf(sheet: Sheet, people: readonly LineupPerson[], raid: LineupRaid) {
-  const classes = sheet.spots.filter((s) => s.raidId === raid.id && !isSub(s)).map((s) => people.find((p) => p.key === s.key)).filter((p) => p?.state === "IN").map((p) => p!.wowClass);
+  const classes = sheet.spots.filter((s) => s.raidId === raid.id).map((s) => counted(people, s, [raid])).filter((p) => p !== undefined).map((p) => p.wowClass);
   return { slots: tokenSlots(raid.instance), counts: tokenCounts(classes) };
 }
 
@@ -1306,9 +1339,23 @@ export function SavedChip({ raid, data }: { raid: LineupRaid; data: SheetData })
   );
 }
 
+/** The red "Take out 1" chip: people placed in a raid who are saved to another copy of it, taken out in one press (who's already saved). */
+function TakeOutSavedChip({ raid, sheet, data, apply, large = false }: { sheet: Sheet; data: SheetData; apply: (change: Change) => void; raid: LineupRaid; large?: boolean }) {
+  const n = keptOutSpots(sheet, data.people, raid).length;
+  if (n === 0) return null;
+  return (
+    <button type="button" className={`${chip} cursor-pointer whitespace-nowrap bg-[#3a1616] text-[#ff9a9a] hover:outline hover:outline-1 hover:outline-red-400 ${large ? "min-h-11 px-3 text-sm" : ""}`} title={T.takeOutSavedTitle} aria-label={T.takeOutSavedLabel(n, raid.name)} onClick={() => apply(takeOutSaved(sheet, data.people, raid))} data-take-out-saved>
+      {T.takeOutSaved(n)}
+    </button>
+  );
+}
+
+/** Placed spots in a raid that count: in tonight, not subs, not saved to another copy of it. */
+const countedIn = (sheet: Sheet, people: readonly LineupPerson[], raid: LineupRaid) => sheet.spots.filter((s) => s.raidId === raid.id && counted(people, s, [raid])).length;
+
 function RaidCard(props: Shared & { raid: LineupRaid }) {
   const { raid, sheet, data, showBuffs } = props;
-  const count = sheet.spots.filter((s) => s.raidId === raid.id && !isSub(s) && data.people.find((p) => p.key === s.key)?.state === "IN").length;
+  const count = countedIn(sheet, data.people, raid);
   const buffs = buffsOf(sheet, data.people, raid);
   const twice = clashes(sheet, data.cards, props.card);
   return (
@@ -1321,6 +1368,7 @@ function RaidCard(props: Shared & { raid: LineupRaid }) {
             before={
               <>
                 <SavedChip raid={raid} data={data} />
+                <TakeOutSavedChip raid={raid} sheet={sheet} data={data} apply={props.apply} />
                 <span className={`${chip} ${count >= raid.size ? "bg-[#1f3a2c] text-[#b7f0cf]" : "bg-[#3d331a] text-[#ffe08a]"}`}>{T.of(count, raid.size)}</span>
               </>
             }
@@ -1485,10 +1533,11 @@ function Slot(props: Shared & { at: At; raid: LineupRaid; clash: Set<string> }) 
       ref={ref}
       {...drag.listeners}
       data-saved-elsewhere={keptOut ? "" : undefined}
+      title={keptOut ? T.savedTo(keptOut.raidName) : undefined}
       className={`relative ${plateClass({ person, spec: spot.spec, stale, picked: isPicked, lifted: drag.isDragging, lit })} ${isSub(at) ? "border-dashed" : ""} ${keptOut ? "outline-2 -outline-offset-2 outline-red-500" : ""} ${drop.isOver && !drag.isDragging ? "drop-over" : ""}`}
     >
       <button type="button" onClick={() => props.pickPerson(spot.key, at)} aria-pressed={isPicked} aria-label={T.selectPlate(person.name ?? T.noName)} data-spot={spotKey(at)} className="absolute inset-0 rounded-[5px]" />
-      <PlateBody person={person} spec={spot.spec} stale={stale} clash={keptOut && person.state === "IN" ? T.savedTo(keptOut.raidName) : props.clash.has(person.key) && person.state === "IN" ? alsoIn(sheet, data.raids, data.cards, props.at, person.key) : undefined} onSpec={(spec) => apply(setSpec(sheet, data.people, spot, spec))} />
+      <PlateBody person={person} spec={spot.spec} stale={stale} whole={!!keptOut} clash={keptOut && person.state === "IN" ? T.savedShort(savedShortName(keptOut, data.cards)) : props.clash.has(person.key) && person.state === "IN" ? alsoIn(sheet, data.raids, data.cards, props.at, person.key) : undefined} onSpec={(spec) => apply(setSpec(sheet, data.people, spot, spec))} />
     </div>
   );
 }
@@ -1497,7 +1546,7 @@ function Slot(props: Shared & { at: At; raid: LineupRaid; clash: Set<string> }) 
 
 /** The whole raid's tanks, healers and damage, as plain coloured numbers that always show on the phone (the owner). */
 function RoleTotals({ raid, sheet, people, wide = false }: { raid: LineupRaid; sheet: Sheet; people: readonly LineupPerson[]; wide?: boolean }) {
-  const c = roleCounts(sheet.spots.filter((s) => s.raidId === raid.id), people);
+  const c = roleCounts(sheet.spots.filter((s) => s.raidId === raid.id), people, [raid]);
   return (
     <span className={`inline-flex items-baseline font-bold ${wide ? "gap-2.5 text-base" : "gap-1.5 text-[15px]"}`} data-role-totals>
       <span aria-hidden="true" className="text-[#fca5a5]">{c.TANK}</span>
@@ -1511,7 +1560,7 @@ function RoleTotals({ raid, sheet, people, wide = false }: { raid: LineupRaid; s
 type PanelProps = Shared & { raid: LineupRaid; g: number; back: ElRef; top: ElRef; close: () => void };
 
 /** The phone's Bench for one spot: the group's five spots, the role filters, then everyone to pick from (the owner). */
-function PhoneBenchPanel(props: PanelProps & { panel: { slot: number; swap?: boolean } | null; setSlot: (slot: number) => void; openPerson: (slot: number) => void; filter: BenchFilter; setFilter: (f: BenchFilter) => void; cls: string | null; setCls: (c: string | null) => void; add: (key: string, spec?: SpotSpec) => void; outPeople: LineupPerson[]; said: string }) {
+function PhoneBenchPanel(props: PanelProps & { panel: { slot: number; swap?: boolean } | null; setSlot: (slot: number) => void; openPerson: (slot: number) => void; filter: BenchFilter; setFilter: (f: BenchFilter) => void; cls: string | null; setCls: (c: string | null) => void; add: (key: string, spec?: SpotSpec) => void; outPeople: LineupPerson[]; said: string; blocked: { words: string; who?: SavedTo } | null }) {
   const { data, sheet, card, raid, g, panel, filter, cls, personOf, outPeople } = props;
   const h = useHighlight();
   const list = bench(sheet, data.people, card, filter, cls);
@@ -1589,6 +1638,12 @@ function PhoneBenchPanel(props: PanelProps & { panel: { slot: number; swap?: boo
       <p role="status" className="sr-only">
         {props.said}
       </p>
+      {panel && props.blocked && (
+        <p className="flex flex-wrap items-center gap-x-2 rounded-lg border border-red-500 bg-[#2a1515] px-3 py-2 text-sm" data-panel-blocked>
+          <span>{props.blocked.words}</span>
+          {props.blocked.who && <WhoLink saved={props.blocked.who} />}
+        </p>
+      )}
       {panel && (
         <>
           {list.total > 0 && <div className="hidden [@media(max-height:700px)]:block">{filters}</div>}
@@ -1916,6 +1971,8 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
   const [cls, setCls] = useState<string | null>(null);
   const [moving, setMoving] = useState(false);
   const [said, setSaid] = useState("");
+  const [blocked, setBlocked] = useState<{ words: string; who?: SavedTo } | null>(null);
+  useEffect(() => setBlocked(null), [panel?.kind, raid.id, g]);
   const opener = useRef<HTMLElement | null>(null);
   const held = data.final.includes(raid.id);
   const outPeople = data.people.filter((p) => p.state === "OUT");
@@ -1932,11 +1989,18 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
     if (panel?.kind !== "bench") return;
     const at = { raidId: raid.id, group: g, slot: panel.slot };
     const c = place(sheet, ctx, key, at);
+    // Saved to another copy: nothing moves, and the panel says why, where it's read (engineering).
+    if (c.blocked) {
+      setBlocked({ words: c.blocked, ...(c.savedTo ? { who: c.savedTo } : {}) });
+      setSaid(c.blocked);
+      return;
+    }
+    setBlocked(null);
     const spot = spotAt(c.sheet, at);
     const next = spec === "OFF" && spot ? setSpec(c.sheet, data.people, spot, "OFF").sheet : c.sheet;
     apply({ sheet: next, label: c.label });
     // Said inside the panel, as the page's own announcements sit behind it: who went in, then the new totals.
-    const t = roleCounts(next.spots.filter((x) => x.raidId === raid.id), data.people);
+    const t = roleCounts(next.spots.filter((x) => x.raidId === raid.id), data.people, [raid]);
     setSaid(`${T.placedWho(firstName(personOf(key)))} ${T.roleTotals(t.TANK, t.HEALER, t.DAMAGE)}.`);
     const slot = panel.swap ? undefined : g === SUB_GROUP ? nextSubSlot(next, raid.id) : openSlot(next, raid.id, g);
     setPanel(slot === undefined ? null : { kind: "bench", slot });
@@ -2000,7 +2064,7 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
             const rs = c.raidIds.map((id) => data.raids.find((r) => r.id === id)!).filter(Boolean);
             return rs.map((r) => {
               const on = r.id === raid.id && c.key === card.key;
-              const n = sheet.spots.filter((x) => x.raidId === r.id && !isSub(x) && personOf(x.key)?.state === "IN").length;
+              const n = countedIn(sheet, data.people, r);
               return (
                 <button key={r.id} type="button" role="tab" aria-selected={on} aria-label={T.raidTab(rs.length > 1 ? shortRaid(r.name, c.short) : c.short, n, r.size)} className={tab(on)} onClick={() => pickRaid(c, r)}>
                   {rs.length > 1 ? shortRaid(r.name, c.short) : c.short}
@@ -2020,6 +2084,17 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
       {props.reorder && <Reorder cards={cards} ctx={ctx} onMove={props.onMove} done={() => props.setReorder(false)} />}
       <LockedLines {...props} raid={raid} />
       <BottomSheet open={details} title={raid.label} onClose={() => setDetails(false)} back={detailsButton} top={topRow} closeOnLight>
+        {data.raidSaved[raid.id] && (
+          <div className="flex items-center justify-between gap-2 border-b border-line pb-2" data-details-saved>
+            <span className="text-sm font-semibold">{T.savedDetailLabel}</span>
+            <span className="flex items-center gap-1.5">
+              <TakeOutSavedChip raid={raid} sheet={sheet} data={data} apply={apply} large />
+              <span className={`${chip} bg-[#3d331a] text-[#ffe08a]`} title={T.savedChipTitle}>
+                {T.savedDetail(data.raidSaved[raid.id]!.saved, data.raidSaved[raid.id]!.out)}
+              </span>
+            </span>
+          </div>
+        )}
         <div className="flex items-center justify-between gap-2 border-b border-line pb-2">
           <span className="text-sm font-semibold">{T.roles}</span>
           <span className="flex items-center gap-1.5">
@@ -2088,11 +2163,14 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
           }
           const at = { raidId: raid.id, group: g, slot };
           const isPicked = panel?.kind === "person" && panel.slot === slot;
+          // Saved to another copy of this raid since they were placed: marked as on the desktop (UX).
+          const keptOut = !subView ? savedElsewhere(p, raid) : undefined;
+          const stale = p.state !== "IN" || twice.has(p.key) || !!keptOut;
           // A plain box: one button for their choices, and the MS and OS badges as their own buttons.
           return (
-            <div key={slot} className={`relative ${plateClass({ person: p, spec: spot.spec, stale: p.state !== "IN" || twice.has(p.key), picked: isPicked, large: true, lit: !!h && lights(h.light, h.bench, p, spotPlays(p, spot)) })} ${subView ? "border-dashed" : ""}`}>
-              <button type="button" aria-haspopup="dialog" aria-label={T.selectPlate(p.name ?? T.noName)} onClick={(e) => open({ kind: "person", slot }, e.currentTarget)} data-spot={spotKey(at)} className="absolute inset-0 rounded-[5px]" />
-              <PlateBody person={p} spec={spot.spec} stale={p.state !== "IN" || twice.has(p.key)} clash={twice.has(p.key) && p.state === "IN" ? alsoIn(sheet, data.raids, data.cards, spot, p.key) : undefined} large onSpec={(s) => apply(setSpec(sheet, data.people, spot, s))} />
+            <div key={slot} data-saved-elsewhere={keptOut ? "" : undefined} className={`relative ${plateClass({ person: p, spec: spot.spec, stale, picked: isPicked, large: true, lit: !!h && lights(h.light, h.bench, p, spotPlays(p, spot)) })} ${subView ? "border-dashed" : ""} ${keptOut ? "outline-2 -outline-offset-2 outline-red-500" : ""}`}>
+              <button type="button" aria-haspopup="dialog" aria-label={keptOut ? `${T.selectPlate(p.name ?? T.noName)}, ${T.savedTo(keptOut.raidName)}` : T.selectPlate(p.name ?? T.noName)} onClick={(e) => open({ kind: "person", slot }, e.currentTarget)} data-spot={spotKey(at)} className="absolute inset-0 rounded-[5px]" />
+              <PlateBody person={p} spec={spot.spec} stale={stale} whole={!!keptOut} clash={keptOut && p.state === "IN" ? T.savedShort(savedShortName(keptOut, data.cards)) : twice.has(p.key) && p.state === "IN" ? alsoIn(sheet, data.raids, data.cards, spot, p.key) : undefined} large onSpec={(s) => apply(setSpec(sheet, data.people, spot, s))} />
             </div>
           );
         })}
@@ -2109,7 +2187,7 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
             </button>
           </div>
         )}
-        <PhoneBenchPanel {...props} raid={raid} g={g} panel={panel?.kind === "bench" ? panel : null} setSlot={(slot) => setPanel({ kind: "bench", slot })} openPerson={(slot) => setPanel({ kind: "person", slot })} close={() => setPanel(null)} back={opener} top={topRow} filter={filter} setFilter={setFilter} cls={cls} setCls={setCls} add={add} outPeople={outPeople} said={said} />
+        <PhoneBenchPanel {...props} raid={raid} g={g} panel={panel?.kind === "bench" ? panel : null} setSlot={(slot) => setPanel({ kind: "bench", slot })} openPerson={(slot) => setPanel({ kind: "person", slot })} close={() => setPanel(null)} back={opener} top={topRow} filter={filter} setFilter={setFilter} cls={cls} setCls={setCls} add={add} outPeople={outPeople} said={said} blocked={blocked} />
         <PhonePersonPanel {...props} raid={raid} g={g} slot={panel?.kind === "person" ? panel.slot : null} close={() => setPanel(null)} back={opener} top={topRow} swap={(slot) => setPanel({ kind: "bench", slot, swap: true })} swapIn={(slot) => setPanel({ kind: "swapin", slot })} toSubs={toSubs} moving={moving} setMoving={setMoving} moveTo={moveTo} full={full} />
         <PhoneSwapInPanel {...props} raid={raid} g={g} slot={panel?.kind === "swapin" ? panel.slot : null} close={() => setPanel(null)} back={opener} top={topRow} pickOut={swapIn} />
         {!subView && <GroupBuffs key={String(showBuffs)} buffs={buffs.groups[g - 1] ?? []} open={showBuffs} />}

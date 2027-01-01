@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { canGive } from "../../client/src/lineup/buffList.js";
 import type { LineupCard, LineupPerson, LineupRaid, Spot } from "../../client/src/lineup/api.js";
-import { alsoIn, bench, benchOrder, buffsOf, cardFill, clashes, elsewhere, fill, fillOffered, moveCard, nextSubSlot, orderOf, orderedCards, place, roleCounts, sameSheet, setSpec, subsOf, takeOut, type Sheet } from "../../client/src/lineup/sheet.js";
+import { alsoIn, bench, counted, keptOutSpots, savedShortName, takeOutSaved, benchOrder, buffsOf, cardFill, clashes, elsewhere, fill, fillOffered, moveCard, nextSubSlot, orderOf, orderedCards, place, roleCounts, sameSheet, setSpec, subsOf, takeOut, type Sheet } from "../../client/src/lineup/sheet.js";
 
 const person = (key: string, over: Partial<LineupPerson> = {}): LineupPerson => ({
   key,
@@ -233,7 +233,7 @@ describe("subs (owner, 2027-01-01)", () => {
 });
 
 describe("who's already saved (owner, 2027-01-01)", () => {
-  const savedTo = (raidId: string, raidName: string) => [{ raidId, instance: "HYJAL", raidName }];
+  const savedTo = (raidId: string, raidName: string) => [{ raidId, raidNightId: "n1", instance: "HYJAL", raidName }];
   it("keeps someone saved to Hyjal 2 out of Hyjal 1, says why, and lets them into Hyjal 2", () => {
     const people = [person("Aldo", { saved: savedTo("h2", "Hyjal Summit 2") }), person("Brumm")];
     const c = place(empty, { ...ctx, people }, "Aldo", at("h1"));
@@ -253,5 +253,31 @@ describe("who's already saved (owner, 2027-01-01)", () => {
     expect(list.total).toBe(2);
     // Onyxia is another raid's lockout: nobody is kept out of it.
     expect(bench(empty, people, cards[0]!, "ALL").saved).toEqual([]);
+  });
+
+  it("doesn't count someone placed before their save came in, and Take out takes them out", () => {
+    const people = [person("Aldo", { role: "TANK", saved: savedTo("h2", "Hyjal Summit 2") }), person("Brumm", { role: "HEALER" })];
+    const s: Sheet = { ...empty, spots: [spot("Aldo", "h1"), spot("Brumm", "h1", 1, 2)] };
+    expect(roleCounts(s.spots, people, raids)).toEqual({ TANK: 0, HEALER: 1, DAMAGE: 0 });
+    expect(cardFill(s, { raids, people }, cards[1]!).placed).toBe(1);
+    expect(buffsOf(s, people, raids[1]!).placed).toBe(1);
+    expect(counted(people, spot("Aldo", "h2"), raids)?.key).toBe("Aldo");
+    expect(keptOutSpots(s, people, raids[1]!)).toEqual([spot("Aldo", "h1")]);
+    const out = takeOutSaved(s, people, raids[1]!);
+    expect(out.sheet.spots).toEqual([spot("Brumm", "h1", 1, 2)]);
+    expect(out.label).toBe("1 person saved elsewhere out of Hyjal Summit 1");
+  });
+
+  it("Fill skips someone saved to another copy", () => {
+    const people = [person("Aldo", { saved: savedTo("h2", "Hyjal Summit 2") }), person("Brumm")];
+    const s: Sheet = { ...empty, spots: [spot("Aldo", "o"), spot("Brumm", "o", 1, 2)] };
+    const filled = fill(s, { raids, people }, cards[0]!, cards[1]!);
+    expect(filled.sheet.spots.filter((x) => x.raidId === "h1").map((x) => x.key)).toEqual(["Brumm"]);
+    expect(filled.label).toBe("Hyjal filled from Onyxia. 1 person saved to another copy left out");
+  });
+
+  it("names a saved raid short for a plate", () => {
+    expect(savedShortName(savedTo("h2", "Hyjal Summit 2")[0]!, cards)).toBe("Hyjal 2");
+    expect(savedShortName(savedTo("x", "Hyjal Summit 3 · Alt Raid")[0]!, cards)).toBe("Hyjal 3");
   });
 });

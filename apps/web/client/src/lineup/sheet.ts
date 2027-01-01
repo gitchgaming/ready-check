@@ -1,6 +1,6 @@
 import { text } from "../text.js";
 import { groupBuffs, raidBuffs, type BuffCount, type Played, type WowClass } from "./buffList.js";
-import { isSub, SUB_GROUP, SUBS_MAX, type LineupCard, type LineupPerson, type LineupRaid, type SpecRole, type Spot, type SpotSpec } from "./api.js";
+import { isSub, SUB_GROUP, SUBS_MAX, type LineupCard, type LineupPerson, type LineupRaid, type SavedTo, type SpecRole, type Spot, type SpotSpec } from "./api.js";
 
 // The lineup sheet's working state and every change an officer makes to it,
 // as pure functions: Undo is a stack of earlier states, and the tests run
@@ -17,7 +17,7 @@ import { isSub, SUB_GROUP, SUBS_MAX, type LineupCard, type LineupPerson, type Li
 export type Sheet = { spots: Spot[]; order: string[] };
 export type At = { raidId: string; group: number; slot: number };
 /** `blocked` is why nothing changed: someone saved to another copy of that raid (who's already saved). */
-export type Change = { sheet: Sheet; label: string; blocked?: string };
+export type Change = { sheet: Sheet; label: string; blocked?: string; savedTo?: SavedTo };
 
 /** The other copy of a raid someone is saved to this lockout, which keeps them out of this one. */
 export const savedElsewhere = (p: Pick<LineupPerson, "saved"> | undefined, raid: Pick<LineupRaid, "id" | "instance"> | undefined) =>
@@ -69,10 +69,10 @@ export function place(sheet: Sheet, ctx: { cards: readonly LineupCard[]; raids: 
   // Saved to another copy of this raid: the game won't let them in, here or swapped into their old raid.
   const raidOf = (id: string) => ctx.raids.find((r) => r.id === id);
   const keptOut = at.raidId !== from?.raidId ? savedElsewhere(person, raidOf(at.raidId)) : undefined;
-  if (keptOut) return { sheet, label: "", blocked: T.savedBlocked(name(key), keptOut.raidName) };
+  if (keptOut) return { sheet, label: "", blocked: T.savedBlocked(name(key), keptOut.raidName), savedTo: keptOut };
   const swapped = there && from && there.raidId !== from.raidId ? ctx.people.find((p) => p.key === there.key) : undefined;
   const swapOut = swapped ? savedElsewhere(swapped, raidOf(from!.raidId)) : undefined;
-  if (swapOut) return { sheet, label: "", blocked: T.savedBlocked(name(there!.key), swapOut.raidName) };
+  if (swapOut) return { sheet, label: "", blocked: T.savedBlocked(name(there!.key), swapOut.raidName), savedTo: swapOut };
   let spots = sheet.spots.filter((s) => s !== from && s !== there);
   spots = [...spots, { ...at, key, spec: playable(person, spec ?? from?.spec ?? "MAIN") }];
   let label: string;
@@ -139,17 +139,22 @@ export function fill(sheet: Sheet, ctx: { raids: readonly LineupRaid[]; people: 
   const here = inTonight(ctx.people);
   const taken = new Set(sheet.spots.filter((s) => to.raidIds.includes(s.raidId)).map((s) => s.key));
   const added: Spot[] = [];
+  let skipped = 0;
   let next = 0;
   for (const id of to.raidIds)
     for (let g = 1; g <= raid(id).groups; g++) {
       const group = (groups[next++] ?? []).filter((s) => here.has(s.key) && !taken.has(s.key));
+      // Someone saved to another copy of this raid stays out; the line says how many.
+      const kept = group.filter((s) => savedElsewhere(ctx.people.find((p) => p.key === s.key), raid(id)));
+      skipped += kept.length;
+      for (const s of kept) group.splice(group.indexOf(s), 1);
       const open = [1, 2, 3, 4, 5].filter((slot) => !spotAt(sheet, { raidId: id, group: g, slot }));
       group.slice(0, open.length).forEach((s, i) => {
         added.push({ raidId: id, group: g, slot: open[i]!, key: s.key, spec: s.spec });
         taken.add(s.key);
       });
     }
-  return { sheet: { ...sheet, spots: [...sheet.spots, ...added] }, label: T.step.fill(to.short, from.short) };
+  return { sheet: { ...sheet, spots: [...sheet.spots, ...added] }, label: skipped ? `${T.step.fill(to.short, from.short)}. ${T.step.fillSkipped(skipped)}` : T.step.fill(to.short, from.short) };
 }
 
 export type BenchFilter = "ALL" | SpecRole;
@@ -194,18 +199,33 @@ export function bench(sheet: Sheet, people: readonly LineupPerson[], card: Lineu
 export const roleIn = (p: LineupPerson, spot: Pick<Spot, "spec">): SpecRole => (spot.spec === "OFF" && p.offRole ? p.offRole : p.role);
 export const specIn = (p: LineupPerson, spot: Pick<Spot, "spec">): string | null => (spot.spec === "OFF" && p.offSpec ? p.offSpec : p.spec);
 
-/** A spot's person when they count: in tonight. */
-const counted = (people: readonly LineupPerson[], s: Spot) => {
+/**
+ * A spot's person when they count: not a sub, in tonight, and not saved to
+ * another copy of its raid (the game won't let them in; who's already saved).
+ */
+export const counted = (people: readonly LineupPerson[], s: Spot, raids: readonly Pick<LineupRaid, "id" | "instance">[] = []) => {
   if (isSub(s)) return undefined;
   const p = people.find((x) => x.key === s.key);
-  return p && p.state === "IN" ? p : undefined;
+  if (!p || p.state !== "IN") return undefined;
+  return savedElsewhere(p, raids.find((r) => r.id === s.raidId)) ? undefined : p;
 };
 
+/** A raid's placed spots whose person is saved to another copy of it: they don't count, and Publish refuses them. */
+export const keptOutSpots = (sheet: Sheet, people: readonly LineupPerson[], raid: Pick<LineupRaid, "id" | "instance">): Spot[] =>
+  sheet.spots.filter((s) => s.raidId === raid.id && !isSub(s) && savedElsewhere(people.find((p) => p.key === s.key), raid));
+
+/** Takes out everyone placed in a raid who's saved to another copy of it. */
+export function takeOutSaved(sheet: Sheet, people: readonly LineupPerson[], raid: LineupRaid): Change {
+  const out = keptOutSpots(sheet, people, raid);
+  if (out.length === 0) return { sheet, label: "" };
+  return { sheet: { ...sheet, spots: sheet.spots.filter((s) => !out.includes(s)) }, label: T.step.takeOutSaved(out.length, raid.name) };
+}
+
 /** Role counts of some spots, from the spec each plays; those not in tonight don't count. */
-export function roleCounts(spots: readonly Spot[], people: readonly LineupPerson[]): Record<SpecRole, number> {
+export function roleCounts(spots: readonly Spot[], people: readonly LineupPerson[], raids: readonly Pick<LineupRaid, "id" | "instance">[] = []): Record<SpecRole, number> {
   const counts: Record<SpecRole, number> = { TANK: 0, HEALER: 0, DAMAGE: 0 };
   for (const s of spots) {
-    const p = counted(people, s);
+    const p = counted(people, s, raids);
     if (p) counts[roleIn(p, s)]++;
   }
   return counts;
@@ -214,10 +234,10 @@ export function roleCounts(spots: readonly Spot[], people: readonly LineupPerson
 /** A card's chip: placed (counted) against its raids' sizes, who's left on its bench, and how many play an OS. */
 export function cardFill(sheet: Sheet, ctx: { raids: readonly LineupRaid[]; people: readonly LineupPerson[] }, card: LineupCard) {
   const spots = sheet.spots.filter((s) => card.raidIds.includes(s.raidId));
-  const placed = spots.filter((s) => counted(ctx.people, s)).length;
+  const placed = spots.filter((s) => counted(ctx.people, s, ctx.raids)).length;
   const size = card.raidIds.reduce((n, id) => n + (ctx.raids.find((r) => r.id === id)?.size ?? 0), 0);
   const bench = ctx.people.filter((p) => p.state === "IN" && !spots.some((s) => s.key === p.key)).length;
-  const off = spots.filter((s) => s.spec === "OFF" && counted(ctx.people, s)).length;
+  const off = spots.filter((s) => s.spec === "OFF" && counted(ctx.people, s, ctx.raids)).length;
   return { placed, size, bench, off };
 }
 
@@ -229,16 +249,16 @@ export function supply(people: readonly LineupPerson[]) {
   return { tanks: main("TANK"), healers: main("HEALER"), damage: main("DAMAGE"), canTank: can("TANK"), canHeal: can("HEALER") };
 }
 
-const played = (people: readonly LineupPerson[], spots: readonly Spot[]): Played[] =>
+const played = (people: readonly LineupPerson[], spots: readonly Spot[], raids: readonly LineupRaid[]): Played[] =>
   spots.flatMap((s) => {
-    const p = counted(people, s);
+    const p = counted(people, s, raids);
     return p ? [{ name: firstName(p), wowClass: p.wowClass as WowClass | null, spec: specIn(p, s) ?? "", group: s.group, key: p.key }] : [];
   });
 
 /** A raid's buffs: what it's missing, what it has, and each group's own. */
 export function buffsOf(sheet: Sheet, people: readonly LineupPerson[], raid: LineupRaid) {
   const spots = sheet.spots.filter((s) => s.raidId === raid.id);
-  const all = played(people, spots);
+  const all = played(people, spots, [raid]);
   const groups: BuffCount[][] = [];
   for (let g = 1; g <= raid.groups; g++) groups.push(groupBuffs(all.filter((p) => p.group === g)));
   return { ...raidBuffs(all), groups, placed: all.length };
@@ -296,3 +316,11 @@ export const nextSubSlot = (sheet: Sheet, raidId: string): number | undefined =>
 
 /** The first open spot of a group, if any. */
 export const openSlot = (sheet: Sheet, raidId: string, group: number): number | undefined => [1, 2, 3, 4, 5].find((slot) => !spotAt(sheet, { raidId, group, slot }));
+
+/** A saved raid's short name for a plate, as the phone's tabs say it: "Hyjal 2" (another team's raid keeps only its number). */
+export function savedShortName(saved: SavedTo, cards: readonly LineupCard[]): string {
+  const card = cards.find((c) => c.instance === saved.instance);
+  const own = saved.raidName.split(" · ")[0]!;
+  if (!card || !own.startsWith(card.name)) return own;
+  return `${card.short.split(" ")[0]}${own.slice(card.name.length)}`;
+}

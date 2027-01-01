@@ -62,11 +62,13 @@ export type PlateProps = {
   onSpec?: (spec: SpotSpec) => void;
   /** Someone on two spots of one card: where the other one is. */
   clash?: string;
+  /** The clash line is short and must read whole ("Saved: Hyjal 2"): the name gives way to it, down to a few letters (UX). */
+  whole?: boolean;
   extra?: ReactNode;
 };
 
 /** The inside of a plate; the caller's button or row holds it. */
-export function PlateBody({ person: p, spec, stale, onSpec, large = false, clash, extra }: PlateProps) {
+export function PlateBody({ person: p, spec, stale, onSpec, large = false, clash, whole = false, extra }: PlateProps) {
   const os = spec === "OFF" && !!p.offSpec;
   const role = os ? p.offRole! : p.role;
   const specName = (os ? p.offSpec : p.spec) ?? T.noSpec;
@@ -80,12 +82,14 @@ export function PlateBody({ person: p, spec, stale, onSpec, large = false, clash
     </>
   );
   const rank = rankOf(p.type, p.lead);
+  const mark = whole && !!clash && !(stale && p.state !== "IN");
   return (
     <>
       <span className="plate-bar w-1 shrink-0 self-stretch" aria-hidden="true" />
-      <span className={`min-w-0 shrink-0 truncate font-semibold ${large ? "max-w-[55%] text-base" : "max-w-[55%]"}`}>{firstName(p)}</span>
-      {p.name && <RankMark rank={rank} />}
-      <span className={`plate-spec min-w-0 flex-1 truncate ${large ? "text-sm" : "text-[11px]"} ${stale ? "text-red-300" : "text-zinc-400"}`}>
+      <span className={`min-w-0 truncate font-semibold ${mark ? "min-w-[5ch] shrink" : "shrink-0"} ${large ? "max-w-[55%] text-base" : "max-w-[55%]"}`}>{firstName(p)}</span>
+      {/* On a red "Saved: …" row the rank mark gives way first on a narrow plate, so the name fits (UX). */}
+      {p.name && (mark ? <span className="hidden shrink-0 @[300px]:inline-flex"><RankMark rank={rank} /></span> : <RankMark rank={rank} />)}
+      <span className={`plate-spec ${mark ? "shrink-0 whitespace-nowrap" : "min-w-0 flex-1 truncate"} ${large ? "text-sm" : "text-[11px]"} ${stale ? "text-red-300" : "text-zinc-400"}`}>
         {stale && p.state !== "IN" ? T.plateState[p.state] : clash ? clash : specLine}
       </span>
       {extra}
