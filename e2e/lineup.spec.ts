@@ -52,12 +52,12 @@ test("an officer opens the lineup from the Night page, places people, saves a dr
   } else {
     await page.getByRole("button", { name: /^Hyjal Summit/ }).click();
     const bench = page.getByRole("region", { name: /^Bench for/ });
-    const person = bench.getByRole("button").filter({ hasText: /\w/ }).nth(4);
+    const person = bench.locator("[data-bench-row]").nth(0);
     // Click, then click an open spot.
     await person.click();
     await page.getByRole("button", { name: /^Place / }).first().click();
     // Drag another onto the next open spot.
-    const drag = bench.getByRole("button", { pressed: false }).nth(4);
+    const drag = bench.locator("[data-bench-row]").nth(1);
     const target = page.getByRole("button", { name: /^Open spot 2, Hyjal Summit 1, group 1$/ });
     await drag.hover();
     await page.mouse.down();
@@ -87,7 +87,7 @@ test("Undo takes back each change, by button and by Ctrl+Z, and MS or OS switche
   await page.goto(`/lineup?night=${night}`);
   const bench = page.getByRole("region", { name: /^Bench for/ });
   for (let i = 0; i < 3; i++) {
-    await bench.getByRole("button", { pressed: false }).nth(4).click();
+    await bench.locator("[data-bench-row]").nth(1).click();
     await page.getByRole("button", { name: /^Place / }).first().click();
   }
   await expect(page.getByText("3/40", { exact: true })).toBeVisible();
@@ -223,6 +223,71 @@ test("by keyboard, Enter on a benched person places them and focus returns to th
   await open.focus();
   await page.keyboard.press("Space");
   await expect(page.locator(":focus")).toHaveAttribute("aria-label", /^Select /);
+});
+
+test("a picked person's box sits beside the raid cards, never over the Bench, and always shows their attendance", async ({ page, request, baseURL }) => {
+  test.skip(isPhone(page), "The desktop's box.");
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  const { night } = await lineupNight(page, guildIds.main);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto(`/lineup?night=${night}`);
+  const benchRegion = page.getByRole("region", { name: /^Bench for/ });
+  const before = await benchRegion.boundingBox();
+  await benchRegion.locator("[data-bench-row]").first().click();
+  const picked = page.locator("[data-selection]");
+  await expect(picked).toBeVisible();
+  // Above the Bench, and picking moved nothing.
+  expect((await picked.boundingBox())!.y + (await picked.boundingBox())!.height).toBeLessThanOrEqual(before!.y);
+  expect(await benchRegion.boundingBox()).toEqual(before);
+  const box = page.getByLabel("Attendance, last 4 lockout weeks");
+  await expect(box).toBeVisible();
+  // Either the rows, with a plain "None" where nothing happened, or a line saying no raid nights were held yet: never empty.
+  await expect(box).toHaveText(/(Last 4 lockout weeks · \d+ raid nights?.*Sat out.*No-shows.*Called out)|(No raid nights held)/);
+});
+
+test("class pills narrow the Bench together with the role filters", async ({ page, request, baseURL }) => {
+  test.skip(isPhone(page), "The desktop's Bench.");
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  const { night } = await lineupNight(page, guildIds.main);
+  await page.goto(`/lineup?night=${night}`);
+  const benchRegion = page.getByRole("region", { name: /^Bench for/ });
+  const rows = benchRegion.locator("[data-bench-row]");
+  await expect(rows.first()).toBeVisible();
+  const all = await rows.count();
+  const pills = page.getByRole("group", { name: "Show one class on the bench" }).getByRole("button");
+  const priest = pills.filter({ hasText: /^Priest/ });
+  await priest.click();
+  await expect(priest).toHaveAttribute("aria-pressed", "true");
+  const priests = await rows.count();
+  expect(priests).toBeGreaterThan(0);
+  expect(priests).toBeLessThan(all);
+  await benchRegion.getByRole("button", { name: /^Healers \d+$/ }).click();
+  const healers = await rows.count();
+  expect(healers).toBeLessThanOrEqual(priests);
+  // Pressed again, the pill lets go.
+  await priest.click();
+  await expect(priest).toHaveAttribute("aria-pressed", "false");
+  expect(await rows.count()).toBeGreaterThanOrEqual(healers);
+});
+
+test("pressing a present buff blinks the placed people who bring it", async ({ page, request, baseURL }) => {
+  test.skip(isPhone(page), "The desktop's buffs.");
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  const { night } = await lineupNight(page, guildIds.main);
+  await page.goto(`/lineup?night=${night}`);
+  const bench = page.getByRole("region", { name: /^Bench for/ });
+  for (let i = 0; i < 3; i++) {
+    await bench.locator("[data-bench-row]").first().focus();
+    await page.keyboard.press("Enter");
+  }
+  await expect(page.getByText("3/40", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Show buffs" }).click();
+  const chip = page.getByRole("button", { name: /: show who brings it$/ }).first();
+  await chip.click();
+  await expect(page.locator(".plate.blink").first()).toBeVisible();
 });
 
 test("being signed out keeps unsaved changes: signing in again in the same tab brings them back", async ({ page, request, baseURL }) => {
@@ -375,7 +440,7 @@ test("leaving by a link with unsaved changes asks: Stay keeps them, Save draft a
   await page.getByRole("link", { name: "Open lineup" }).click();
   if (isPhone(page)) await page.getByRole("button", { name: /^Add to group 1: / }).first().click();
   else {
-    await page.getByRole("region", { name: /^Bench for/ }).getByRole("button", { pressed: false }).nth(4).click();
+    await page.getByRole("region", { name: /^Bench for/ }).locator("[data-bench-row]").nth(1).click();
     await page.getByRole("button", { name: /^Place / }).first().click();
   }
   await expect(page.getByText("Unsaved changes")).toBeVisible();
@@ -508,7 +573,7 @@ test("a raid closed by someone else while the sheet is open leaves the sheet, th
   expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: 0, order: sheet.raids.map((r) => r.id), spots: [{ raidId: ony.id, group: 1, slot: 1, key: sheet.people[0]!.key, spec: "MAIN" }], publish: false })).toBe(200);
   await page.goto(`/lineup?night=${night}`);
   await page.getByRole("button", { name: /^Hyjal Summit/ }).click();
-  await page.getByRole("region", { name: /^Bench for/ }).getByRole("button", { pressed: false }).nth(6).click();
+  await page.getByRole("region", { name: /^Bench for/ }).locator("[data-bench-row]").nth(3).click();
   await page.getByRole("button", { name: /^Place / }).first().click();
   await expect(page.getByText("Unsaved changes")).toBeVisible();
   expect(await send(page, `/api/dated-raids/${ony.id}/close`, "POST", {})).toBe(200);
@@ -530,7 +595,7 @@ test("a cancelled night's sheet says so and nothing on it changes", async ({ pag
   await page.goto(`/lineup?night=${night}`);
   await expect(page.getByRole("note").filter({ hasText: "cancelled, so its lineup can't change" })).toBeVisible();
   await expect(page.getByText(/^Publishing shows it|Raiders can't see lineups/)).toHaveCount(0);
-  await page.getByRole("region", { name: /^Bench for/ }).getByRole("button", { pressed: false }).nth(6).click();
+  await page.getByRole("region", { name: /^Bench for/ }).locator("[data-bench-row]").nth(3).click();
   const place = page.getByRole("button", { name: /^Place / }).first();
   if (await place.count()) await place.click();
   await expect(page.getByText("Unsaved changes")).toHaveCount(0);
@@ -609,7 +674,7 @@ test("someone else's save since is refused, keeps this sheet, and Use theirs sho
   const ony = sheet.raids.find((r) => r.instance === "ONY")!;
   // This officer changes the sheet first, so the other save can't be taken in quietly.
   const bench = page.getByRole("region", { name: /^Bench for/ });
-  await bench.getByRole("button", { pressed: false }).nth(6).click();
+  await bench.locator("[data-bench-row]").nth(3).click();
   await page.getByRole("button", { name: /^Place / }).nth(3).click();
   await expect(page.getByText("Unsaved changes")).toBeVisible();
   // Another officer's save lands: the live update says so and keeps this sheet.
@@ -658,7 +723,7 @@ test("screenshots for review", async ({ page, request, baseURL }) => {
     await page.waitForTimeout(300);
     await page.screenshot({ path: `${SHOTS}/${s.n}-hyjal.png`, fullPage: isPhone(page) });
     if (!isPhone(page)) {
-      await page.getByRole("region", { name: /^Bench for/ }).getByRole("button", { pressed: false }).nth(4).click();
+      await page.getByRole("region", { name: /^Bench for/ }).locator("[data-bench-row]").nth(1).click();
       await page.getByRole("button", { name: "Show buffs" }).click();
       await page.waitForTimeout(200);
       await page.screenshot({ path: `${SHOTS}/${s.n}-picked-buffs.png` });

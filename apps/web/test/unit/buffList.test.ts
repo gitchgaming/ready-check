@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { SPECS } from "@ready-check/core/specs.js";
 import { BUFFS, groupBuffs, raidBuffs, type Played } from "../../client/src/lineup/buffList.js";
+import { buffTitle } from "../../client/src/lineup/buffWords.js";
 
 const ids = (scope: string) => BUFFS.filter((b) => b.scope === scope).map((b) => b.id);
 const p = (name: string, wowClass: Played["wowClass"], spec: string, group = 1): Played => ({ name, wowClass, spec, group });
@@ -11,7 +12,8 @@ describe("the buff list", () => {
   it("has the board's rows, by section", () => {
     expect(ids("raid")).toEqual(["kings", "fortitude", "motw", "wisdom", "spirit", "intellect", "might", "soe", "goa", "crit-aura", "battle-shout", "trueshot", "windfury", "flametongue", "furious-howl"]);
     expect(ids("group")).toHaveLength(15);
-    expect(ids("boss")).toHaveLength(16);
+    // 16 on the board, plus Dust Cloud and Scorpid Sting from the Forever buff research (2027-01-01).
+    expect(ids("boss")).toHaveLength(18);
     expect(ids("target")).toHaveLength(8);
     expect(ids("resist")).toHaveLength(4);
     expect(new Set(BUFFS.map((b) => b.id)).size).toBe(BUFFS.length);
@@ -27,7 +29,20 @@ describe("the buff list", () => {
 
   it("never shows group buffs, one-target items or resistances as missing (settled 10)", () => {
     for (const b of BUFFS.filter((x) => ["group", "target", "resist"].includes(x.scope))) expect(b.missing, b.id).toBe(false);
-    for (const id of ["tongues", "thunder-clap", "weakness", "insect-swarm"]) expect(BUFFS.find((b) => b.id === id)!.missing).toBe(false);
+    for (const id of ["tongues", "thunder-clap", "weakness", "insect-swarm", "scorpid-sting"]) expect(BUFFS.find((b) => b.id === id)!.missing).toBe(false);
+  });
+
+  it("in Forever the casters' own debuffs help only their caster, so they're never missing (the buff research)", () => {
+    for (const id of ["shadow-weaving", "improved-scorch", "winters-chill", "improved-shadow-bolt"]) expect(BUFFS.find((b) => b.id === id)!.missing, id).toBe(false);
+  });
+
+  it("counts Hunter pets only as the first Hunter's wolf: a tallstrider or carrion bird is never assumed", () => {
+    const r = raidBuffs([p("Rae", "HUNTER", "Marksmanship"), p("Sly", "HUNTER", "Survival")]);
+    expect(r.present.find((c) => c.buff.id === "furious-howl")?.from).toEqual(["Rae"]);
+    expect(r.present.map((c) => c.buff.id)).not.toContain("dust-cloud");
+    expect(r.present.map((c) => c.buff.id)).not.toContain("ap-reduction");
+    // Scorpid Sting and Insect Swarm count once.
+    expect(r.present.find((c) => c.buff.id === "scorpid-sting")?.from).toEqual(["Rae", "Sly"]);
   });
 
   it("follows the settled answers: Battle Shout from Warriors only, Trueshot from Marksmanship only, one crit aura", () => {
@@ -41,8 +56,29 @@ describe("counting a raid", () => {
   it("with nobody placed, every missing-able buff is missing", () => {
     const r = raidBuffs([]);
     expect(r.present).toEqual([]);
-    // Windfury and Flametongue are alike, so both show until one is there.
-    expect(r.missing.length).toBe(BUFFS.filter((b) => b.missing).length);
+    // Alike rows replace each other, so each pair shows once (Sunder or Expose, Faerie Fire or Recklessness, Windfury or Flametongue).
+    const pairs = new Set(BUFFS.filter((b) => b.missing && b.alike).map((b) => b.alike));
+    expect(r.missing.length).toBe(BUFFS.filter((b) => b.missing && !b.alike).length + pairs.size);
+    const ids = r.missing.map((b) => b.id);
+    expect(ids).toContain("sunder");
+    expect(ids).not.toContain("expose");
+    expect(ids).not.toContain("recklessness");
+    expect(ids).not.toContain("flametongue");
+  });
+
+  it("names who can bring each buff, with the spec where it matters, and what replaces it", () => {
+    const find = (id: string) => BUFFS.find((b) => b.id === id)!;
+    expect(buffTitle(find("sunder"))).toContain("Brought by: Warrior.");
+    expect(buffTitle(find("sunder"))).toContain("Same as Expose Armor (Rogue)");
+    expect(buffTitle(find("trueshot"))).toContain("Brought by: Hunter (Marksmanship).");
+    expect(buffTitle(find("ap-reduction"))).toContain("Warrior, Druid, Hunter (carrion bird pet) or Paladin (Retribution)");
+    // Paladin auras share a key only because each Paladin gives one: never "same as".
+    expect(buffTitle(find("devotion"))).not.toContain("Same as");
+    expect(buffTitle(find("kings"), ["Aldric"])).toContain("From Aldric.");
+    // A camp object is named only while the buff is missing, and never counts.
+    expect(buffTitle(find("kings"), undefined, true)).toContain("Missing. A camp's Fish Bowl (Fishing) covers it at 8% instead of 10%.");
+    expect(buffTitle(find("kings"), ["Aldric"])).not.toContain("Fish Bowl");
+    expect(BUFFS.filter((x) => x.camp)).toHaveLength(9);
   });
 
   it("counts the spec played: a Fury warrior gives Battle Shout and Sunder, a Balance druid the crit aura", () => {
