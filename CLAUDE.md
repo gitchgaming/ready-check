@@ -33,6 +33,12 @@ Vite 8 with Tailwind 4, in the bot's own process.
   the site alone (no Discord) to look at it.
 - `npm run e2e` — the browser tests (after `npm run build`): Chromium at
   phone and desktop sizes, one worker; `-- --trace on` to debug one.
+- `npm run guide:shots` — the user guide's screenshots (after `npm run build`):
+  the bot's messages captured by its own code (`e2e/guide/discord.capture.ts`,
+  `vitest.guide.config.ts`) and drawn in Discord's look, and the website's
+  pages on the browser tests' world at desktop and phone size
+  (`playwright.guide.config.ts`); writes `apps/web/client/public/guide/shots/`
+  and the guide's `shots.ts`. Run it after a change the guide's pictures show.
 - `npm test` — the Vitest suite (see Testing); `npm run test:watch`,
   `npm run test:coverage` (text summary, HTML report in `coverage/`)
 - `npx prisma migrate dev --name <change>` — after any schema change; commit the
@@ -942,8 +948,17 @@ Vite 8 with Tailwind 4, in the bot's own process.
   (`client/src/landing/Landing.tsx`, words in `text.landing`, through `Gate`'s
   `signedOutPage`); every other page keeps the small sign-in card, and signed
   in, "/" stays Home. Only features in the first release are listed, Lineup
-  builder among them (its construction tape came off 2027-01-01). How it works is a disabled
-  button until the user guide exists.
+  builder among them (its construction tape came off 2027-01-01). How it works opens the
+  user guide.
+- **The user guide** (`/guide`, public; the canvas's guide boards, front
+  page A, role first): every page is `client/src/guide/content.ts` (blocks:
+  paragraphs, steps, tips, tables, screenshots and a Discord | Website
+  switch), drawn by `guide/GuidePage.tsx`, with the frame's words in
+  `text.guide`. The role and the Discord | Website choice are kept in
+  localStorage. The landing page's How it works and the account menu's User
+  guide open it. Keep a page's words true to what the app does when a
+  feature changes, and retake the screenshots (`npm run guide:shots`; an
+  image whose bytes happen to spell the owner's name is encoded again).
 - **Forget me** happens only on request (`Person.forgottenAt`), never on a
   timer.
 - **Ghost test raiders** (C6, core's `ghosts.ts`) are staging-only test

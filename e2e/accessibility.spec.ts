@@ -41,6 +41,8 @@ const states = (guild: string): State[] => [
   { name: "not found", path: "/no-such-page", ready: "There's no page here" },
   { name: "privacy, signed out", path: "/privacy", ready: "Ready Check keeps a guild's raid roster, sign-ups and attendance for its officers. This is what it keeps about you, who sees it and for how long." },
   { name: "terms, signed out", path: "/terms", ready: "By using Ready Check, the Discord bot or this website, you agree to these terms." },
+  { name: "user guide, signed out", path: "/guide", ready: "How can we help?" },
+  { name: "user guide page, signed out", path: "/guide/join-requests", ready: "Approve or decline people who asked to join." },
   { name: "officer home", who: "officer", path: "/", ready: "Needs you" },
   { name: "owner home", who: "owner", path: "/", ready: "Test Guild" },
   { name: "leader setup", who: "leader", path: `/setup?guild=${guild}`, ready: "Officer channel" },

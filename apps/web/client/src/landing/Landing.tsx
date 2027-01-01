@@ -26,13 +26,12 @@ function LineIcon({ d, size = 22 }: { d: string; size?: number }) {
   );
 }
 
-/** "How it works" until the user guide exists: a greyed-out, disabled button, not a link. */
-function HowItWorksSoon({ className }: { className: string }) {
+/** "How it works": the user guide (/guide), public like this page. */
+function HowItWorks({ className }: { className: string }) {
   return (
-    <button type="button" disabled className={`cursor-not-allowed ${className}`}>
+    <a href={PAGES.guide} className={className}>
       {text.landing.howItWorks}
-      <span className="sr-only"> {text.landing.comingSoon}</span>
-    </button>
+    </a>
   );
 }
 
@@ -63,7 +62,7 @@ export function Landing({ ended }: { ended: boolean }) {
           <a href="#features" className="hidden min-h-11 items-center text-zinc-300 hover:text-white sm:inline-flex">
             {text.landing.features}
           </a>
-          <HowItWorksSoon className="hidden min-h-11 items-center text-zinc-500 sm:inline-flex" />
+          <HowItWorks className="hidden min-h-11 items-center text-zinc-300 hover:text-zinc-100 sm:inline-flex" />
           <a href={signIn} className="inline-flex min-h-11 items-center rounded-[10px] border border-line-strong px-4 text-sm font-semibold hover:bg-zinc-800">
             {text.landing.signIn}
           </a>
@@ -90,7 +89,7 @@ export function Landing({ ended }: { ended: boolean }) {
               <LineIcon d={ICONS.discord} size={20} />
               {text.signIn}
             </a>
-            <HowItWorksSoon className="inline-flex min-h-12 items-center justify-center rounded-[10px] border border-line px-5 text-base font-semibold text-zinc-500" />
+            <HowItWorks className="inline-flex min-h-12 items-center justify-center rounded-[10px] border border-line-strong px-5 text-base font-semibold text-zinc-100 hover:bg-zinc-800" />
           </div>
           <p className="text-[13px] text-muted">{text.onlyName}</p>
         </section>
@@ -117,7 +116,7 @@ export function Landing({ ended }: { ended: boolean }) {
             <a href={PAGES.terms} className="inline-flex min-h-11 min-w-11 items-center justify-center underline hover:text-zinc-200">
               {text.termsLink}
             </a>
-            <HowItWorksSoon className="inline-flex min-h-11 items-center text-zinc-500" />
+            <HowItWorks className="inline-flex min-h-11 items-center hover:text-zinc-100" />
           </nav>
           <span className="flex flex-col gap-1 sm:ml-auto sm:text-right">
             <span>{text.landing.notAffiliated}</span>

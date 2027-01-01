@@ -28,7 +28,8 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "typecheck:workspaces": "tsc -b",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "guide:shots": "vitest run -c vitest.guide.config.ts && playwright test -c playwright.guide.config.ts"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.1",

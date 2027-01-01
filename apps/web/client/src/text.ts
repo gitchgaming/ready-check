@@ -1,5 +1,6 @@
 // Every word the site shows people lives here, so wording stays consistent and
 // can be reviewed in one place (phase 0c rule: user-facing text in one place).
+import { GUIDE_SECTIONS } from "./guide/content.js";
 /** "A", "A and B", "A, B and C": the same on both doors (the bot's rosterView). */
 export function listNames(names: string[] | string): string {
   if (!Array.isArray(names)) return names;
@@ -18,6 +19,7 @@ export const text = {
   termsLink: "Terms",
   /** The footer's line (the first year is the repository's first). */
   copyright: `© 2026–${new Date().getFullYear()} Ready Check. All rights reserved.`,
+  guideLink: "User guide",
   loading: "Loading…",
   close: "Close",
   beta: "Beta",
@@ -27,7 +29,6 @@ export const text = {
     navLabel: "Front page",
     features: "Features",
     howItWorks: "How it works",
-    comingSoon: "(coming soon)",
     signIn: "Sign in",
     headline: "Know who's coming before the pull.",
     lead: "Ready Check plans raid nights, rosters and attendance for WoW Forever guilds, on the web and in Discord.",
@@ -1961,6 +1962,52 @@ export const text = {
       noLineup: (card: string) => `${card}: no lineup yet`,
       none: "No lineup published yet.",
     },
+  },
+  /** The user guide (/guide): its frame's words; the pages themselves are guide/content.ts. */
+  guide: {
+    title: "User guide",
+    crumb: "Guide",
+    heroTitle: "How can we help?",
+    heroLead: "Step-by-step help for raiders, officers and guild leaders, in Discord and on the website.",
+    search: "Search the guide",
+    searchShort: "Search",
+    searchKey: "/",
+    results: (n: number) => (n === 0 ? "Nothing matches. Try another word." : n === 1 ? "1 page matches." : `${n} pages match.`),
+    resultsLabel: "Search results",
+    iAm: "I am",
+    pickRole: "Which are you?",
+    pickRoleLead: "Pick one and the guide shows what's yours first. You can change it any time.",
+    everyone: "Show everything",
+    roles: { raider: "Raider or Trial", freelancer: "Freelancer", officer: "Officer", leader: "Guild leader" },
+    roleShort: { raider: "Raider", freelancer: "Freelancer", officer: "Officer", leader: "Leader" },
+    roleBlurbs: {
+      raider: "Call out, sign up and keep your character up to date, all from Discord.",
+      freelancer: "On no team: sign up for the nights you want, on any team.",
+      officer: "Join requests, rosters, raid nights and attendance, on the website.",
+      leader: "Set your guild up, its roles, channels and teams.",
+    },
+    forRole: { raider: "For Raiders and Trials", freelancer: "For Freelancers", officer: "For officers", leader: "For guild leaders" },
+    forYou: "Start with these",
+    allTopics: "Every topic",
+    pages: (n: number) => `${n} page${n === 1 ? "" : "s"}`,
+    minutes: (n: number) => `${n} min read`,
+    rolesLabel: "For",
+    onThisPage: "On this page",
+    previous: "Previous",
+    next: "Next",
+    related: "Related",
+    door: { label: "Do it in", discord: "Discord", site: "Website" },
+    callout: { tip: "Tip", officer: "For officers", warn: "Good to know" },
+    shotSoon: "Screenshot coming soon",
+    menu: "Guide menu",
+    menuButton: "Menu",
+    closeMenu: "Close",
+    openApp: "Open Ready Check",
+    notFound: "That page isn't in the guide.",
+    backToGuide: "Back to the guide",
+    sectionsLabel: "Guide sections",
+    yours: "yours",
+    sections: GUIDE_SECTIONS,
   },
   signInFailed: {
     cancelled: "You chose Cancel on Discord's screen, so you're not signed in.",

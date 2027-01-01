@@ -817,6 +817,9 @@ function Account({ name }: { name: string }) {
           <Link to={PAGES.me} className="flex min-h-11 items-center rounded-[10px] px-2 font-medium text-zinc-100 hover:bg-zinc-900" onClick={() => setOpen(false)}>
             {text.menu.me}
           </Link>
+          <a href={PAGES.guide} className="flex min-h-11 items-center rounded-[10px] px-2 font-medium text-zinc-100 hover:bg-zinc-900">
+            {text.guideLink}
+          </a>
           {/* Security, 2026-12-30: the policy is a tap away on every signed-in page. */}
           <a href={PAGES.privacy} className="flex min-h-11 items-center rounded-[10px] px-2 font-medium text-zinc-100 hover:bg-zinc-900">
             {text.privacyLink}
