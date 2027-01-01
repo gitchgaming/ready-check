@@ -1,8 +1,9 @@
-import { createContext, useContext, useId, useState } from "react";
+import { useId, useState } from "react";
 import { text } from "../text.js";
 import { alternatives, type BlessingPlan, type Buff, type BuffCount } from "./buffList.js";
 import { buffTitle, classWord } from "./buffWords.js";
 import { classText } from "../components/classColors.js";
+import { useHighlight } from "./highlight.js";
 
 // The buff lines under each group and each raid (the canvas's buffs board):
 // closed, one line says how many; open, missing ones are dashed red chips and
@@ -15,10 +16,13 @@ const Caret = ({ open }: { open: boolean }) => (
   </span>
 );
 
-/** The buff pill selected on the sheet: everyone who could bring it stays lit, on the Bench and in every raid, until it's pressed again (the owner). */
-export type BuffFocus = { id: string; n: number } | null;
-export const BuffFocusContext = createContext<{ focus: BuffFocus; toggle: (id: string) => void; count: (id: string) => number } | null>(null);
-export const useBuffFocus = () => useContext(BuffFocusContext);
+/** The buff pill selected on the sheet: everyone who could bring it stays lit, on the Bench and in every raid, until it's pressed again (the owner). It's the page's one highlight (highlight.ts). */
+const useBuffFocus = () => {
+  const h = useHighlight();
+  if (!h) return null;
+  const light = h.light?.kind === "buff" ? h.light : null;
+  return { focus: light ? { id: light.id, n: light.n } : null, toggle: (id: string) => h.toggle({ kind: "buff", id }), count: h.count };
+};
 /** Kept for the callers' props; selecting goes through the context. */
 export type ShowGivers = (keys: string[]) => void;
 
@@ -107,7 +111,7 @@ function BuffSection({ title, missing, present, placed, open: forced, onShow, bl
         )}
       </button>
       {open && (
-        <div id={id} className="mt-1.5 flex flex-col gap-1.5">
+        <div id={id} className="mt-1.5 mb-2 flex flex-col gap-1.5">
           {missing.length > 0 && (
             <div className="flex flex-wrap items-center gap-1">
               <span className="mr-1 text-[10px] font-semibold tracking-[0.06em] text-zinc-400 uppercase">{T.missingHeading}</span>
@@ -131,7 +135,7 @@ function BuffSection({ title, missing, present, placed, open: forced, onShow, bl
   );
 }
 
-/** A raid's buffs in three foldable sections (the owner): raid buffs, boss debuffs and utility; Show buffs opens them all. */
+/** A raid's buffs in foldable sections (the owner): raid buffs, boss debuffs and utility (tier tokens are in the card's heading, TokenLine.tsx); Show buffs opens them all. */
 export function RaidBuffs({ missing, present, placed, open, onShow, blessings }: { missing: Buff[]; present: BuffCount[]; placed: number; open: boolean; onShow?: ShowGivers; blessings?: BlessingPlan }) {
   const of = (scopes: string[]) => ({ missing: missing.filter((b) => scopes.includes(b.scope)), present: present.filter((c) => scopes.includes(c.buff.scope)) });
   return (

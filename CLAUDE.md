@@ -671,7 +671,8 @@ Vite 8 with Tailwind 4, in the bot's own process.
   (`postedRaidIds`) it stays up, final or not. A card's bench goes up only
   once all of its raids, drafts included, are due. The sheet's `discord`
   (`lineupDiscord`) says each raid's state and why nothing can go up
-  (`no_schedule_post`, `other_night_up`). Each post's footer names who
+  (`no_schedule_post`, or `other_night_up`, where Post now is kept until that
+  night comes down). Each post's footer names who
   published that raid (`raidPublished`). Rows have no links to nights, raids or teams, so a post
   outlives what it showed until the bot deletes it; every change in the
   guild, a one-minute tick and the boot sweep run a round (each `TICK_MS`

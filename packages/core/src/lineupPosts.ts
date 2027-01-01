@@ -418,7 +418,6 @@ export const POST_NOW_REFUSALS = {
   nobody_placed: "There's nobody in it to post: place someone and publish it first.",
   nothing_final: "None of this night's published raids are locked in yet. Lock one in, or post it by itself.",
   no_schedule_post: "This team has no schedule post in Discord, so its lineups have nowhere to go. Choose a channel in Settings.",
-  other_night_up: "An earlier night's lineup is up in Discord until it ends. This one goes up after.",
   cancelled: "This night is cancelled.",
   over: "This night is over.",
   bad_request: "That couldn't be read.",
@@ -516,7 +515,8 @@ export async function postLineupNow(
     const placed = new Set((await tx.lineupSpot.findMany({ where: { raidNightId: id, published: true }, select: { raidId: true } })).map((s) => s.raidId));
     if (raidId ? !placed.has(raidId) : !lineup.publishedOrder.some((r) => lineup.finalRaidIds.includes(r) && placed.has(r))) throw new PostNowRefused("nobody_placed");
     const state = await discordState(tx, id, now);
-    if (state?.blocker === "no_schedule_post" || state?.blocker === "other_night_up") throw new PostNowRefused(state.blocker);
+    // While an earlier night is up, the request is kept: it goes up once that night's posts come down.
+    if (state?.blocker === "no_schedule_post") throw new PostNowRefused(state.blocker);
     await tx.nightLineup.update({
       where: { id: lineup.id },
       data: raidId

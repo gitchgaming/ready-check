@@ -731,7 +731,16 @@ export async function saveLineup(
     // behind there: this save is its lineup now, so an older draft elsewhere
     // can never come back over it.
     const onHere = night.raids.filter((r) => !raidOff(r, night)).map((r) => r.id);
-    if (onHere.length) await tx.lineupSpot.deleteMany({ where: { raidId: { in: onHere }, raidNightId: { not: id }, published: false, night: { startsAt: { gt: now } } } });
+    if (onHere.length) {
+      await tx.lineupSpot.deleteMany({ where: { raidId: { in: onHere }, raidNightId: { not: id }, published: false, night: { startsAt: { gt: now } } } });
+      // Its lock there goes too: a raid that moves is locked in again where it is now, and a lock
+      // left over a deleted draft would refuse every save there if it came back (QA review 7, F2).
+      const held = await tx.nightLineup.findMany({ where: { raidNightId: { not: id }, finalRaidIds: { hasSome: onHere }, night: { startsAt: { gt: now } } }, select: { id: true, finalRaidIds: true, raidFinal: true } });
+      for (const other of held) {
+        const keep = other.finalRaidIds.filter((r) => !onHere.includes(r));
+        await tx.nightLineup.update({ where: { id: other.id }, data: { finalRaidIds: keep, raidFinal: Object.fromEntries(Object.entries(stamps(other.raidFinal)).filter(([r]) => keep.includes(r))) } });
+      }
+    }
     const published = finalOrder.filter((r) => toPublish.has(r));
     if (published.length) {
       await tx.lineupSpot.deleteMany({ where: { raidNightId: id, raidId: { in: published }, published: true } });
@@ -740,8 +749,9 @@ export async function saveLineup(
     }
     const stamp = { at: now.toISOString(), byId: person?.id ?? null };
     const raidPublished = { ...stamps(lineup.raidPublished), ...Object.fromEntries(published.map((r) => [r, stamp])) };
-    const raidFinal = Object.fromEntries(Object.entries({ ...stamps(lineup.raidFinal), ...Object.fromEntries(finalOn.filter((r) => !wasFinal.includes(r)).map((r) => [r, stamp])) }).filter(([r]) => nowFinal.has(r)));
-    const final = finalOrder.filter((r) => nowFinal.has(r));
+    const raidFinal = Object.fromEntries(Object.entries({ ...stamps(lineup.raidFinal), ...Object.fromEntries(finalOn.filter((r) => !wasFinal.includes(r)).map((r) => [r, stamp])) }).filter(([r]) => nowFinal.has(r) || (!known.has(r) && lineup.finalRaidIds.includes(r))));
+    // A locked raid that's off the sheet now (closed, cancelled) keeps its lock for when it's back (QA review 7).
+    const final = [...finalOrder.filter((r) => nowFinal.has(r)), ...lineup.finalRaidIds.filter((r) => !known.has(r))];
     const updated = await tx.nightLineup.update({
       where: { id: lineup.id },
       data: {
@@ -761,7 +771,7 @@ export async function saveLineup(
     const markedOn = finalOn.filter((r) => !wasFinal.includes(r));
     const markedOff = finalOff.filter((r) => wasFinal.includes(r));
     return {
-      result: { version: updated.version, state: nightState(updated, raidStatus), savedAt: now, publishedAt: updated.publishedAt, published, raidStatus, final },
+      result: { version: updated.version, state: nightState(updated, raidStatus), savedAt: now, publishedAt: updated.publishedAt, published, raidStatus, final: final.filter((r) => known.has(r)) },
       entry: {
         action: published.length ? "lineup.publish" : markedOn.length || markedOff.length ? "lineup.final" : "lineup.save",
         guildId: team.guildId,
