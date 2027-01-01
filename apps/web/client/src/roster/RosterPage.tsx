@@ -204,7 +204,7 @@ const reviewDate = (iso: string) => new Intl.DateTimeFormat("en-US", { month: "s
 function ReviewChip({ place }: { place: RosterPlace }) {
   if (place.type !== "TRIAL" || !place.reviewBy) return null;
   return (
-    <span className={`shrink-0 rounded-full border px-2 py-0.5 text-xs font-medium whitespace-nowrap ${place.reviewDue ? "border-amber-500 bg-warning-ground text-amber-200" : "border-amber-700 text-amber-200"}`}>
+    <span className={`ml-auto shrink-0 rounded-full border px-2 py-0.5 text-xs font-medium whitespace-nowrap ${place.reviewDue ? "border-amber-500 bg-warning-ground text-amber-200" : "border-amber-700 text-amber-200"}`}>
       {place.reviewDue ? T.reviewDue : T.reviewOn(reviewDate(place.reviewBy))}
     </span>
   );
@@ -413,11 +413,11 @@ function TrialReviews({ reviews }: { reviews: RosterPlace[] }) {
           const main = mainOf(place);
           return (
             <li key={place.teamMemberId ?? place.personId} className="border-b border-line last:border-b-0">
-              <Link to={PAGES.player} search={{ id: place.teamMemberId! }} className="flex min-h-12 items-center gap-2.5 px-3 py-1.5 hover:bg-zinc-900">
+              <Link to={PAGES.player} search={{ id: place.teamMemberId! }} className="flex min-h-12 flex-wrap content-center items-center gap-x-2.5 gap-y-1 px-3 py-1.5 hover:bg-zinc-900">
                 <RoleBadge role={roleOf(place)} off={null} />
-                <span className="flex min-w-0 grow flex-col">
-                  <span className={`truncate text-sm font-semibold ${classText(main?.class)}`}>{nameOf(place)}</span>
-                  <span className="truncate text-xs text-muted max-xl:hidden">{specLine(place)}</span>
+                <span className="flex flex-[1_1_0] flex-col">
+                  <span className={`text-sm leading-snug font-semibold break-words ${classText(main?.class)}`}>{nameOf(place)}</span>
+                  <span className="text-xs text-muted max-xl:hidden">{specLine(place)}</span>
                 </span>
                 <ReviewChip place={place} />
               </Link>
