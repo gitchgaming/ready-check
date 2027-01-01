@@ -649,7 +649,9 @@ Vite 8 with Tailwind 4, in the bot's own process.
   after it starts, audited with the officer as actor. Freelancers don't call
   out; they sign up (`signup.own`). Every change answers privately with an Undo that
   sets the state it names, except My attendance, whose row button flips
-  back (owner, 2026-12-30).
+  back (owner, 2026-12-30). Each night there starts with one mark, so they line
+  up (✅ in or signed up, ❌ out, ⬜ not signed up, 🚫 cancelled), and only
+  "On the bench" and "Cancelled" are written out (owner, 2027-01-01).
 - **Take attendance and the attendance card** (piece 8, `nightMarks.ts`,
   `NightMark`, migration `20270106000000_night_marks`). Once a raid night
   has started, an officer (`attendance.manage`) marks those who were in as
