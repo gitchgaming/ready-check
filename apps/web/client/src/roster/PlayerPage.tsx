@@ -106,10 +106,10 @@ function Loaded({ data, back, refetch, last, setLast }: { data: PlayerData; back
   // Undoing Take off from their Freelancer page goes back to their place.
   const undone = () => {
     if (last?.kind !== "takeOff" || data.teamMemberId === last.teamMemberId) return void refetch();
-    setLast({ ...last, kind: "type", line: P.backOn(name, last.team ?? ""), at: new Date().toISOString() });
+    setLast({ ...last, kind: "type", now: true, line: P.backOn(name, last.team ?? ""), at: new Date().toISOString() });
     void navigate({ to: PAGES.player, search: { id: last.teamMemberId }, replace: true });
   };
-  const line = last?.kind === "takeOff" && data.type === "FREE_LANCER" ? { ...last, line: P.nowFreelancer(name) } : last;
+  const line = last?.kind === "takeOff" && data.type === "FREE_LANCER" ? { ...last, line: P.nowFreelancer(name), now: true as const } : last;
   return (
     <>
       <PageHeader

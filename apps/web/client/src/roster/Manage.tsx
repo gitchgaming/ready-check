@@ -31,7 +31,7 @@ const panelClass = "flex flex-col gap-3 rounded-xl border border-line bg-zinc-95
 
 /** The last change on this page, for its Undo line. */
 export type LastChange =
-  | { kind: "add" | "takeOff" | "type"; line: string; teamMemberId: string; version: number; at: string; /** The team they were taken off. */ team?: string }
+  | { kind: "add" | "takeOff" | "type"; line: string; teamMemberId: string; version: number; at: string; /** The team they were taken off. */ team?: string; /** What is so now, rather than what was done, so it takes no time. */ now?: true }
   // Removing from the guild can't be undone.
   | { kind: "removeMember"; line: string; at: string };
 
@@ -91,7 +91,7 @@ export function UndoLine({ guildId, change, onDone }: { guildId: string; change:
   else if (checked && !checked.ok) after = <span className="text-amber-200">{refusalText(checked.refusal)}</span>;
   return (
     <div role="status" className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-zinc-700 bg-zinc-900 px-3 py-2">
-      <span>{`${change.line} ${T.ago(minutes)}`}</span>
+      <span>{"now" in change ? `${change.line}.` : `${change.line} ${T.ago(minutes)}`}</span>
       {after}
     </div>
   );

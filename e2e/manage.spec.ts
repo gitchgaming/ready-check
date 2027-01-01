@@ -77,10 +77,10 @@ test("Take off with a reason, then Undo puts them back", async ({ page, request,
   await expect(form.getByText("They'll see it.")).toBeVisible();
   await form.getByRole("button", { name: /^Take .* off$/ }).click();
   // Straight on to the page they have now, with the Undo.
-  const line = page.getByRole("status").filter({ hasText: /is now a Freelancer just now/ });
+  const line = page.getByRole("status").filter({ hasText: /is now a Freelancer\./ });
   await expect(line).toBeVisible();
   await line.getByRole("button", { name: "Undo" }).click();
-  await expect(page.getByRole("status").filter({ hasText: /is back on Alt Raid just now/ })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: /is back on Alt Raid\./ })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Place on Alt Raid", level: 3 })).toBeVisible();
 });
 

@@ -233,7 +233,7 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
   else if (wide) body = (
         <>
           {raids}
-          <div className="grid items-start gap-4 [--rail:300px] min-[1440px]:[--rail:330px] min-[2200px]:[--rail:400px] xl:grid-cols-[var(--rail)_minmax(0,1fr)]">
+          <div className="grid items-start gap-4 [--rail:300px] min-[1440px]:[--rail:330px] min-[1760px]:[--rail:372px] min-[2200px]:[--rail:400px] xl:grid-cols-[var(--rail)_minmax(0,1fr)]">
             <div className="flex flex-col gap-4 xl:sticky xl:top-20">
               {myRow}
               <CalledOutCard people={notIn} data={data} expects={expects} onSettle={settle} q={q} />
