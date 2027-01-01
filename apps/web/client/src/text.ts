@@ -1646,6 +1646,7 @@ export const text = {
     howTo: "Drag someone to a spot, or click them and then a spot. Enter puts them in the first open spot.",
     moreMenu: "···",
     restored: "Your unsaved changes from before are back. Save or publish to keep them.",
+    restoredChanged: (raids: string) => `${raids} changed since, so it shows what's saved now.`,
     restoreDropped: "Someone saved this lineup since your last unsaved changes, so those weren't put back.",
     moreLabel: "More: change order, colors and buffs",
     cardFull: "Every spot on this card is taken. Take someone out first.",

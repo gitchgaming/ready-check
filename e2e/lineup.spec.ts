@@ -281,6 +281,55 @@ test("kept unsaved work never empties a raid that left and came back while it wa
   expect(after.cards.map((c) => c.instance)).toEqual(["ONY", "BARROW", "HYJAL"]);
 });
 
+/** A second night in the lineup night's lockout, with one Barrow Deeps: the first of a few days that lands in the same week. */
+async function secondNight(page: Page, teamId: string, night: string): Promise<string> {
+  for (const d of [1, 2, 4, 5]) {
+    const date = new Date(Date.now() + d * 86_400_000).toISOString().slice(0, 10);
+    expect(await send(page, `/api/teams/${teamId}/raids`, "POST", { kind: "MANDATORY", date, hour: 20, minute: 0, lengthMinutes: 180, instance: "BARROW" })).toBe(201);
+    const { weeks } = (await apiGet(page, `/api/teams/${teamId}/schedule`)).body as { weeks: { nights: { id: string; raids: unknown[] }[] }[] };
+    const week = weeks.find((w) => w.nights.some((n) => n.id === night));
+    const other = week?.nights.find((n) => n.id !== night && n.raids.length === 1);
+    if (other) return other.id;
+  }
+  throw new Error("no second night in the lockout");
+}
+
+for (const away of [true, false]) {
+  test(`a raid saved on another night and moved back shows what's saved now, ${away ? "after kept work comes back" : "on a sheet left open"}`, async ({ page, request, baseURL, browser }) => {
+    test.skip(isPhone(page), "The same handling at both sizes.");
+    const { guildIds } = await reset(request, baseURL!);
+    await signInAs(page, "officer");
+    const { night, teamId } = await lineupNight(page, guildIds.main);
+    const sheet = (await apiGet(page, `/api/raid-nights/${night}/lineup`)).body as { raids: { id: string; instance: string }[]; people: { key: string }[] };
+    const hy = sheet.raids.find((r) => r.instance === "HYJAL")!;
+    const spots = (from: number, n: number) => Array.from({ length: n }, (_, i) => ({ raidId: hy.id, group: 1, slot: i + 1, key: sheet.people[from + i]!.key, spec: "MAIN" }));
+    expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: 0, order: sheet.raids.map((r) => r.id), spots: spots(0, 3), publish: false })).toBe(200);
+    const nightB = await secondNight(page, teamId, night);
+    await page.goto(`/lineup?night=${night}`);
+    await page.locator("[data-bench-row]").first().focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByText("Unsaved changes", { exact: true })).toBeVisible();
+    if (away) {
+      page.on("dialog", (d) => void d.accept());
+      await page.goto("/");
+    }
+    const leader = await (await browser.newContext({ baseURL })).newPage();
+    await signInAs(leader, "leader");
+    expect(await send(leader, `/api/dated-raids/${hy.id}/move`, "POST", { toNightId: nightB })).toBe(200);
+    const b = (await apiGet(leader, `/api/raid-nights/${nightB}/lineup`)).body as { version: number; raids: { id: string }[] };
+    expect(await send(leader, `/api/raid-nights/${nightB}/lineup`, "PUT", { version: b.version, order: b.raids.map((r) => r.id), spots: spots(20, 5), publish: false })).toBe(200);
+    expect(await send(leader, `/api/dated-raids/${hy.id}/move`, "POST", { toNightId: night })).toBe(200);
+    if (away) await page.goto(`/lineup?night=${night}`);
+    await expect(page.getByRole("status").filter({ hasText: "changed since, so it shows what's saved now" })).toBeVisible({ timeout: 8000 });
+    await page.getByRole("button", { name: "Save draft" }).click();
+    await expect(page.getByRole("status").filter({ hasText: /^Draft saved$/ })).toBeVisible();
+    const after = (await apiGet(page, `/api/raid-nights/${night}/lineup`)).body as { spots: { raidId: string }[] };
+    expect(after.spots.filter((x) => x.raidId === hy.id)).toHaveLength(5);
+    expect(after.spots).toHaveLength(6);
+    await leader.context().close();
+  });
+}
+
 test("kept unsaved work is only offered to the officer who made it", async ({ page, request, baseURL }) => {
   test.skip(isPhone(page), "The same handling at both sizes.");
   const { guildIds } = await reset(request, baseURL!);

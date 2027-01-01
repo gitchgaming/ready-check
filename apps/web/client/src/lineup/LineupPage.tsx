@@ -154,37 +154,44 @@ const working = (d: SheetData): Sheet => ({ spots: d.spots, order: orderOf(d.car
  * open with what's stored for them, and raids that left drop out, so a
  * restored sheet never empties a raid it didn't know.
  */
-type Kept = { person: string; version: number; sheet: Sheet };
+type Kept = { person: string; version: number; sheet: Sheet; from: Spot[] };
+const spotsKey = (spots: readonly Spot[]) => spots.map((x) => `${x.raidId}:${x.group}:${x.slot}:${x.key}:${x.spec}`).sort().join("|");
 const unsavedKey = (night: string) => `lineup-unsaved:${night}`;
-function readUnsaved(d: SheetData, me: string): { sheet: Sheet | null; dropped: boolean } {
+function readUnsaved(d: SheetData, me: string): { sheet: Sheet | null; dropped: boolean; changed: string[] } {
   try {
     const raw = sessionStorage.getItem(unsavedKey(d.night.id));
-    if (!raw) return { sheet: null, dropped: false };
+    if (!raw) return { sheet: null, dropped: false, changed: [] };
     const kept = JSON.parse(raw) as Kept;
     if (kept.person !== me || !Array.isArray(kept.sheet?.spots) || !Array.isArray(kept.sheet?.order)) {
       sessionStorage.removeItem(unsavedKey(d.night.id));
-      return { sheet: null, dropped: false };
+      return { sheet: null, dropped: false, changed: [] };
     }
     if (kept.version !== d.version) {
       sessionStorage.removeItem(unsavedKey(d.night.id));
-      return { sheet: null, dropped: true };
+      return { sheet: null, dropped: true, changed: [] };
     }
     const now = new Set(d.raids.map((r) => r.id));
     const knew = new Set(kept.sheet.order);
     const people = new Set(d.people.map((p) => p.key));
+    // A raid whose stored lineup changed since the work was kept (moved away,
+    // saved elsewhere and moved back) opens with what's stored now.
+    const stored = working(d).spots;
+    const from = Array.isArray(kept.from) ? kept.from : [];
+    const changed = d.raids.filter((r) => knew.has(r.id) && spotsKey(from.filter((x) => x.raidId === r.id)) !== spotsKey(stored.filter((x) => x.raidId === r.id)));
+    const fresh = new Set([...d.raids.filter((r) => !knew.has(r.id)).map((r) => r.id), ...changed.map((r) => r.id)]);
     const spots = [
-      ...kept.sheet.spots.filter((x) => now.has(x.raidId) && knew.has(x.raidId) && people.has(x.key)),
-      ...working(d).spots.filter((x) => !knew.has(x.raidId)),
+      ...kept.sheet.spots.filter((x) => now.has(x.raidId) && !fresh.has(x.raidId) && people.has(x.key)),
+      ...stored.filter((x) => fresh.has(x.raidId)),
     ];
     const order = [...kept.sheet.order.filter((id) => now.has(id)), ...orderOf(d.cards).filter((id) => !knew.has(id))];
-    return { sheet: { spots, order }, dropped: false };
+    return { sheet: { spots, order }, dropped: false, changed: changed.map((r) => r.name) };
   } catch {
-    return { sheet: null, dropped: false };
+    return { sheet: null, dropped: false, changed: [] };
   }
 }
-function keepUnsaved(night: string, me: string, version: number, sheet: Sheet | null) {
+function keepUnsaved(night: string, me: string, version: number, sheet: Sheet | null, from: Spot[] = []) {
   try {
-    if (sheet) sessionStorage.setItem(unsavedKey(night), JSON.stringify({ person: me, version, sheet } satisfies Kept));
+    if (sheet) sessionStorage.setItem(unsavedKey(night), JSON.stringify({ person: me, version, sheet, from } satisfies Kept));
     else sessionStorage.removeItem(unsavedKey(night));
   } catch {
     // Storage full or off: the sheet still works, it just isn't kept.
@@ -206,7 +213,7 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
   const [showBuffs, setShowBuffs] = useState(false);
   const [reorder, setReorder] = useState(false);
   const [saving, setSaving] = useState<"draft" | "publish" | null>(null);
-  const [banner, setBanner] = useState<Banner>(() => (restored.sheet ? { tone: "info", words: T.restored } : restored.dropped ? { tone: "info", words: T.restoreDropped } : null));
+  const [banner, setBanner] = useState<Banner>(() => (restored.sheet ? { tone: "info", words: restored.changed.length ? `${T.restored} ${T.restoredChanged(listNames(restored.changed))}` : T.restored } : restored.dropped ? { tone: "info", words: T.restoreDropped } : null));
   const [announce, setAnnounce] = useState("");
   const [blink, setBlink] = useState<{ raidId: string; role: SpecRole; n: number } | null>(null);
   const [dragging, setDragging] = useState<{ key: string; at?: At } | null>(null);
@@ -217,7 +224,9 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
   const dirty = !sameSheet(sheet, base);
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
-  useEffect(() => keepUnsaved(data.night.id, me, version, dirty ? sheet : null), [data.night.id, me, version, dirty, sheet]);
+  // What the work started from: the saved sheet, plus any copied raid as it was copied.
+  const from = useMemo(() => [...base.spots, ...data.spots.filter((x) => data.carried.includes(x.raidId) && !base.spots.some((b) => b.raidId === x.raidId))], [base, data.spots, data.carried]);
+  useEffect(() => keepUnsaved(data.night.id, me, version, dirty ? sheet : null, from), [data.night.id, me, version, dirty, sheet, from]);
   const ctx = useMemo(() => ({ cards: data.cards, raids: data.raids, people: data.people }), [data]);
   const personOf = useCallback((key: string) => data.people.find((p) => p.key === key), [data.people]);
 
@@ -256,14 +265,20 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
    * Their stored rows aren't touched, so a reopened raid brings them back.
    */
   function takeRaids(next: SheetData) {
+    // Only over the same save: a newer save of someone else's is theirs to offer, not to take in.
+    const sameSave = next.version === version;
     const now = new Set(next.raids.map((r) => r.id));
     const was = new Set(data.raids.map((r) => r.id));
     const gone = data.raids.filter((r) => !now.has(r.id));
     const came = next.raids.filter((r) => !was.has(r.id));
-    setData((d) => ({ ...next, spots: d.spots }));
-    if (gone.length === 0 && came.length === 0) return;
-    const arrived = next.spots.filter((s) => !was.has(s.raidId));
-    const fitWith = (add: Spot[]) => (x: Sheet): Sheet => ({ spots: [...x.spots.filter((s) => now.has(s.raidId)), ...add], order: [...x.order.filter((id) => now.has(id)), ...came.map((r) => r.id)] });
+    // A raid still here whose stored lineup changed without this sheet (saved
+    // on another night it visited, while this page was away) takes what's stored.
+    const stale = next.raids.filter((r) => sameSave && was.has(r.id) && spotsKey(next.spots.filter((x) => x.raidId === r.id)) !== spotsKey(data.spots.filter((x) => x.raidId === r.id)));
+    const fresh = new Set([...came.map((r) => r.id), ...stale.map((r) => r.id)]);
+    const arrived = next.spots.filter((s) => fresh.has(s.raidId));
+    setData((d) => ({ ...next, spots: [...d.spots.filter((x) => now.has(x.raidId) && !fresh.has(x.raidId)), ...arrived] }));
+    if (gone.length === 0 && fresh.size === 0) return;
+    const fitWith = (add: Spot[]) => (x: Sheet): Sheet => ({ spots: [...x.spots.filter((s) => now.has(s.raidId) && !fresh.has(s.raidId)), ...add], order: [...x.order.filter((id) => now.has(id)), ...came.map((r) => r.id)] });
     const fit = fitWith(arrived);
     setSheet(fit);
     // A copied lineup isn't saved yet, so it counts as a change.
@@ -271,7 +286,7 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
     setHistory((h) => h.map((step) => ({ ...step, sheet: fit(step.sheet) })));
     setPick((p) => (p?.at && !now.has(p.at.raidId) ? null : p));
     const renamed = next.raids.some((r) => was.has(r.id) && data.raids.find((x) => x.id === r.id)?.name !== r.name);
-    const words = [gone.length ? T.raidsGone(listNames(gone.map((r) => r.name))) : "", came.length ? T.raidsCame(listNames(came.map((r) => r.name))) : "", renamed ? T.renumbered : ""].filter(Boolean).join(" ");
+    const words = [gone.length ? T.raidsGone(listNames(gone.map((r) => r.name))) : "", came.length ? T.raidsCame(listNames(came.map((r) => r.name))) : "", stale.length ? T.restoredChanged(listNames(stale.map((r) => r.name))) : "", renamed ? T.renumbered : ""].filter(Boolean).join(" ");
     setBanner({ tone: "info", words });
   }
 
@@ -350,7 +365,7 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
       setLineupState(answer.data.state);
       setBase(sheet);
       setHistory([]);
-      setData((d) => ({ ...d, carried: [], savedAt: answer.data.savedAt, publishedAt: answer.data.publishedAt ?? d.publishedAt }));
+      setData((d) => ({ ...d, spots: sheet.spots, carried: [], savedAt: answer.data.savedAt, publishedAt: answer.data.publishedAt ?? d.publishedAt }));
       dirtyRef.current = false;
       setRecheck((n) => n + 1);
       // The state chip says it; a banner would push the sheet down.
