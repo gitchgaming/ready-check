@@ -16,7 +16,7 @@ const ICONS = {
   check: "M5 12l5 5 9-10",
   lineup: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
 } as const;
-const CARD_ICONS = [ICONS.discord, ICONS.calendar, ICONS.roles, ICONS.roster, ICONS.check];
+const CARD_ICONS = [ICONS.discord, ICONS.calendar, ICONS.roles, ICONS.roster, ICONS.check, ICONS.lineup];
 
 function LineIcon({ d, size = 22 }: { d: string; size?: number }) {
   return (
@@ -44,25 +44,6 @@ function Card({ icon, title, body }: { icon: string; title: string; body: string
       </span>
       <h3 className="text-[17px] font-semibold text-zinc-100">{title}</h3>
       <p className="text-muted">{body}</p>
-    </li>
-  );
-}
-
-/** The feature still being built: faded, with "Under construction" tape across its top. */
-function BuildingCard() {
-  const { title, body, tape, label } = text.landing.building;
-  return (
-    <li className="relative flex flex-col gap-2.5 rounded-[14px] border border-dashed border-line bg-surface p-[22px] pt-16" aria-label={label}>
-      <div className="absolute inset-x-[-10px] top-3 -rotate-[1.5deg]" aria-hidden="true">
-        <div className="construction-tape flex h-8 items-center overflow-hidden bg-indigo-900 whitespace-nowrap shadow-[0_3px_8px_rgba(0,0,0,0.35)]">
-          <span className="pl-1.5 text-[11px] font-extrabold tracking-[0.14em] text-indigo-200 uppercase">{Array(8).fill(tape).join(" · ")}</span>
-        </div>
-      </div>
-      <span className="grid h-10 w-10 place-items-center rounded-[10px] bg-indigo-950 text-indigo-300 opacity-55">
-        <LineIcon d={ICONS.lineup} />
-      </span>
-      <h3 className="text-[17px] font-semibold text-zinc-400">{title}</h3>
-      <p className="text-faded">{body}</p>
     </li>
   );
 }
@@ -122,7 +103,6 @@ export function Landing({ ended }: { ended: boolean }) {
             {text.landing.cards.map((card, i) => (
               <Card key={card.title} icon={CARD_ICONS[i]!} title={card.title} body={card.body} />
             ))}
-            <BuildingCard />
           </ul>
         </section>
       </main>

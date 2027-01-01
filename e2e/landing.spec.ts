@@ -11,7 +11,8 @@ test("signed out, the front page is the landing page, with How it works greyed o
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1, name: "Know who's coming before the pull." })).toBeVisible();
   await expect(page.getByRole("heading", { name: "What it does" })).toBeAttached();
-  await expect(page.getByRole("listitem", { name: "Lineup builder, under construction." })).toBeAttached();
+  await expect(page.getByRole("heading", { level: 3, name: "Lineup builder" })).toBeAttached();
+  await expect(page.getByText(/under construction/i)).toHaveCount(0);
   const signIn = page.getByRole("link", { name: "Sign in with Discord" });
   expect(new URL((await signIn.getAttribute("href"))!, "http://x").searchParams.get("next")).toBe("/");
   for (const howItWorks of await page.getByRole("button", { name: "How it works (coming soon)" }).all()) await expect(howItWorks).toBeDisabled();
