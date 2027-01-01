@@ -35,8 +35,6 @@ function Chip({ buff, from, keys, missing, onShow, plan }: { buff: Buff; from?: 
     return (
       <button type="button" title={title} aria-pressed={on} aria-label={T.showGivers(name, ctx.count(buff.id))} onClick={() => ctx.toggle(buff.id)} className={`min-h-6 cursor-pointer rounded-full px-[7px] py-0.5 text-[11px] pointer-coarse:min-h-11 ${missing ? "border border-dashed border-[#8a4a4a] text-[#ffb3b3]" : "border border-transparent bg-zinc-800 text-zinc-300 hover:border-zinc-500 hover:text-zinc-100"} ${on ? "buff-on" : ""}`}>
         {name}
-        {/* Selected, the pill says how many tonight could bring it, as some may be out of view or filtered off the Bench (UX). */}
-        {on && <span className="font-semibold text-white">{T.canBring(ctx.count(buff.id))}</span>}
       </button>
     );
   }
@@ -85,12 +83,16 @@ function BuffSection({ title, missing, present, placed, open: forced, onShow, bl
   const chip = placed === 0 || utility ? "bg-zinc-800 text-zinc-300" : missing.length ? "bg-[#3d331a] text-[#ffe08a]" : "bg-[#1f3a2c] text-[#b7f0cf]";
   const words = placed === 0 ? T.nobodyPlaced : utility ? T.utilityCount(present.length) : missing.length ? T.missing(missing.length) : T.allCovered;
   const firstTwo = missing.slice(0, 2).map((b) => b.name).join(", ");
+  // The selected pill's count goes on this heading line, where it moves nothing (UX).
+  const focus = useBuffFocus();
+  const picked = focus?.focus ? [...missing, ...present.map((c) => c.buff)].find((b) => b.id === focus.focus!.id || alternatives(b).some((o) => o.id === focus.focus!.id)) : undefined;
   return (
     <div className="border-t border-line pt-1.5 text-xs">
       <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setMine(!open)} className="flex min-h-7 pointer-coarse:min-h-11 w-full cursor-pointer flex-wrap items-center gap-1.5 text-left text-zinc-300 hover:text-zinc-100">
         <Caret open={open} />
         <span className="font-semibold">{title}</span>
         <span className={`rounded-full px-2 py-0.5 text-xs ${chip}`}>{words}</span>
+        {picked && focus && <span className="font-semibold text-white" role="status">{T.canBring(focus.count(picked.id), picked.name)}</span>}
         {!open && placed > 0 && missing.length > 0 && (
           <span className="truncate text-zinc-400">
             {firstTwo}
