@@ -90,6 +90,9 @@ export function useToast(): [Toast | undefined, (t: Toast | undefined) => void] 
   return [toast, setToast];
 }
 
+/** The Undo button's id, for a change that takes its own button away to move focus to. */
+export const TOAST_UNDO = "toast-undo";
+
 export function ToastLine({ toast, onClose }: { toast: Toast | undefined; onClose: () => void }) {
   const hold = useAutoClose(toast && !toast.quiet ? toast : undefined, onClose, toast?.brief ? 3000 : 8000);
   if (!toast) return null;
@@ -122,7 +125,7 @@ export function ToastLine({ toast, onClose }: { toast: Toast | undefined; onClos
       >
         <span className="grow">{toast.words}</span>
         {toast.undo && (
-          <button type="button" onClick={toast.undo} className="min-h-11 rounded-md px-3 font-semibold text-indigo-200 hover:bg-zinc-800">
+          <button id={TOAST_UNDO} type="button" onClick={toast.undo} className="min-h-11 rounded-md px-3 font-semibold text-indigo-200 hover:bg-zinc-800">
             {S.undo}
           </button>
         )}

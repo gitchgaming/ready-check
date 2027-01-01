@@ -365,7 +365,8 @@ Vite 8 with Tailwind 4, in the bot's own process.
   else, keeping the bench's dashed outline as well as their rank badge (owner,
   2027-01-01); an Optional night has no bench. The bench goes
   away once it's empty (owner, 2027-01-01). Brought in, a Freelancer's row has one Bench button instead
-  of In / Out, as they move (owner, 2027-01-01). Bring in
+  of In / Out, as they move (owner, 2027-01-01); on an Optional night, one Remove
+  button with Undo, as they leave the page. Bring in
   sends no message (owner: that waits for published lineups); it shows on the
   site and in /attendance. `whosIn` and `countsOf` are the one counting rule for
   every reader. Joining a team clears what was chosen, and leaving the guild
@@ -805,7 +806,8 @@ Vite 8 with Tailwind 4, in the bot's own process.
   columns; below that it's one column with a sticky Tanks, Healers, Damage
   jump bar, and each role folds.
 - **Undo only where a change is hard to put back** (UX's rule,
-  2026-12-30): cancelling a night or raid, and Take off.
+  2026-12-30): cancelling a night or raid, Take off, and removing a
+  Freelancer's sign-up from an Optional night.
   Everything else that saves at once shows "Saved ✓" beside
   its heading for two seconds (`components/Saved.tsx`, a `quiet` toast:
   words for screen readers only). Toasts that stay close after 8 seconds,
