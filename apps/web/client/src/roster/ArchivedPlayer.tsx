@@ -33,7 +33,8 @@ export function ArchivedPlayer({ data, back, last, refetch, onReinstated }: { da
   const [picks, setPicks] = useState<Record<string, Pick>>(() => Object.fromEntries(live.map((p) => [p.teamMemberId, { keep: true, type: p.type }])));
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
-  const set = (placeId: string, change: Partial<Pick>) => setPicks((all) => ({ ...all, [placeId]: { ...all[placeId]!, ...change } }));
+  const set = (placeId: string, type: Pick["type"], change: Partial<Pick>) =>
+    setPicks((all) => ({ ...all, [placeId]: { ...(all[placeId] ?? { keep: false, type }), ...change } }));
   const chosen = live.filter((p) => picks[p.teamMemberId]?.keep).map((p) => ({ teamMemberId: p.teamMemberId, type: picks[p.teamMemberId]!.type }));
 
   const submit = async (e: FormEvent) => {
@@ -46,7 +47,7 @@ export function ArchivedPlayer({ data, back, last, refetch, onReinstated }: { da
     if (result.status === "ok") {
       // Their page as a member again: on their first team back, or as a Freelancer.
       onReinstated();
-      queries.removeQueries({ queryKey: ["archived", data.memberId] });
+      queries.removeQueries({ queryKey: ["player", data.memberId, "archived"] });
       await queries.invalidateQueries({ queryKey: ["player", data.memberId] });
       void navigate({ to: PAGES.player, search: { member: data.memberId }, replace: true });
       return;
@@ -89,18 +90,19 @@ export function ArchivedPlayer({ data, back, last, refetch, onReinstated }: { da
               <legend className="mb-1 text-sm font-semibold">{A.placesLegend}</legend>
               {data.places.map((p) => {
                 if (p.teamRemoved) return <p key={p.teamMemberId} className="text-sm text-muted">{A.teamGone(p.team.name)}</p>;
-                const pick = picks[p.teamMemberId]!;
+                // A place whose team was restored since the page opened starts unticked.
+                const pick = picks[p.teamMemberId] ?? { keep: false, type: p.type };
                 const chars = p.characters.map((c) => `${c.firstName} ${c.lastName}${c.isMain ? ` (${text.player.mainWord})` : ""}`).join(", ");
                 return (
                   <div key={p.teamMemberId} className="flex flex-col gap-2 rounded-lg border border-line p-3">
                     <label className="flex min-h-11 items-center gap-3 text-sm font-medium">
-                      <input type="checkbox" className="size-5 accent-indigo-500" checked={pick.keep} onChange={() => set(p.teamMemberId, { keep: !pick.keep })} />
+                      <input type="checkbox" className="size-5 accent-indigo-500" checked={pick.keep} onChange={() => set(p.teamMemberId, p.type, { keep: !pick.keep })} />
                       {A.keepPlace(p.team.name)}
                     </label>
                     {pick.keep && (
                       <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={text.player.placeOn(p.team.name)}>
                         {(["RAIDER", "TRIAL"] as const).map((t) => (
-                          <Chip key={t} type="radio" name={`${id}-${p.teamMemberId}`} checked={pick.type === t} onChange={() => set(p.teamMemberId, { type: t })} label={M.place[t]} />
+                          <Chip key={t} type="radio" name={`${id}-${p.teamMemberId}`} checked={pick.type === t} onChange={() => set(p.teamMemberId, p.type, { type: t })} label={M.place[t]} />
                         ))}
                       </div>
                     )}

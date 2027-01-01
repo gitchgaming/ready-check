@@ -1513,6 +1513,10 @@ export const text = {
           return "They aren't in the Archive any more.";
         case "self":
           return "You can't reinstate yourself.";
+        case "not_in_server":
+          return "They're not in the Discord server any more, so they'll need to join it and ask to join again.";
+        case "no_free_main":
+          return `They have no character free to be their main on ${detail ?? "that team"}. Untick it, or give them another character first.`;
         case "name_taken":
           return `${detail ?? "One of their characters"} is now someone else's name in this guild, so they can't come back until one of them renames it.`;
         case "no_character":

@@ -3,7 +3,7 @@ import { RankPill, rankOf } from "../components/RankBadge.js";
 import { AttendanceCard } from "../components/AttendanceCard.js";
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { dangerClass, Gate, secondaryClass, type GateControl } from "../App.js";
 import { Chip } from "../components/Chip.js";
 import { OsBadge, ROLE_STYLE, RoleBadge } from "../components/RoleBadge.js";
@@ -51,7 +51,8 @@ function Player({ control }: { control: GateControl }) {
   const player = useQuery({ queryKey: ["player", id ?? ""], queryFn: () => getPlayer(search), enabled: id !== undefined });
   // A membership that isn't approved may be archived: its page is the Archive's, with Reinstate.
   const archived = useQuery({
-    queryKey: ["archived", search.member ?? ""],
+    // Under "player", so live updates refetch it too.
+    queryKey: ["player", search.member ?? "", "archived"],
     queryFn: () => getArchived(search.member ?? ""),
     enabled: search.member !== undefined && player.data?.status === "notFound",
   });
@@ -104,6 +105,7 @@ function Player({ control }: { control: GateControl }) {
 
 function Loaded({ data, back, refetch, last, setLast }: { data: PlayerData; back: ReactNode; refetch: Saving; last: LastChange | null; setLast: (c: LastChange | null) => void }) {
   const navigate = useNavigate();
+  const queries = useQueryClient();
   const c = data.character;
   const name = c ? `${c.firstName} ${c.lastName}` : data.displayName;
   const place = data.type === "TRIAL" ? M.place.TRIAL : M.place.RAIDER;
@@ -111,7 +113,11 @@ function Loaded({ data, back, refetch, last, setLast }: { data: PlayerData; back
     setLast(ch);
     if (ch.kind === "takeOff" && data.memberId && data.joinedAt) void navigate({ to: PAGES.player, search: { member: data.memberId }, replace: true });
     // An approved member goes to the Archive: their page becomes the archived one, with Reinstate.
-    else if (ch.kind === "removeMember" && data.memberId && data.joinedAt) void navigate({ to: PAGES.player, search: { member: data.memberId }, replace: true });
+    else if (ch.kind === "removeMember" && data.memberId && data.joinedAt) {
+      // A Freelancer's page is that address already, so its answer must be read again either way.
+      void queries.invalidateQueries({ queryKey: ["player", data.memberId] });
+      void navigate({ to: PAGES.player, search: { member: data.memberId }, replace: true });
+    }
     else if (ch.kind !== "removeMember" || data.team) void refetch();
   };
   // Undoing Take off from their Freelancer page goes back to their place.

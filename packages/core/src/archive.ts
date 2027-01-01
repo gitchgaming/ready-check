@@ -25,13 +25,13 @@ const PLACE_TYPES: readonly TeamMemberType[] = ["RAIDER", "TRIAL"];
 export const REINSTATE_PLACES_MAX = 50;
 
 /** Why Reinstate can't go ahead, one list for the page and the route. */
-export const REINSTATE_REFUSALS = ["not_archived", "stale", "self", "name_taken", "no_character", "team_removed", "bad_place"] as const;
+export const REINSTATE_REFUSALS = ["not_archived", "stale", "self", "not_in_server", "name_taken", "no_character", "no_free_main", "team_removed", "bad_place"] as const;
 export type ReinstateRefusalCode = (typeof REINSTATE_REFUSALS)[number];
 
 export class CannotReinstate extends Error {
   constructor(
     readonly code: ReinstateRefusalCode,
-    /** name_taken: the character's full name; team_removed: the team's name. */
+    /** name_taken: the character's full name; team_removed and no_free_main: the team's name. */
     readonly detail?: string,
   ) {
     super(`Can't reinstate: ${code}`);
@@ -82,7 +82,7 @@ function archivedPlacesWhere(row: Row) {
   return { personId: row.personId, team: { guildId: row.guildId }, endReason: "REMOVED_FROM_GUILD" as const, endedAt: row.leftAt ?? new Date(0) };
 }
 
-async function describe(actor: Actor, row: Row): Promise<ArchivedMember> {
+async function describe(directory: MemberDirectory, actor: Actor, row: Row): Promise<ArchivedMember> {
   const [person, by, log, places] = await Promise.all([
     prisma.person.findUniqueOrThrow({ where: { id: row.personId }, select: { displayName: true, discordId: true } }),
     row.removedById ? prisma.person.findUnique({ where: { id: row.removedById }, select: { displayName: true, forgottenAt: true } }) : null,
@@ -112,7 +112,7 @@ async function describe(actor: Actor, row: Row): Promise<ArchivedMember> {
         .map((r) => ({ id: r.character.id, firstName: r.character.firstName, lastName: r.character.lastName, isMain: r.isMain })),
     }))
     .sort((a, b) => a.team.name.localeCompare(b.team.name, "en", { sensitivity: "base" }));
-  const block = await blockFor(actor, row);
+  const block = await blockFor(directory, actor, row);
   const main = archivedPlaces.flatMap((p) => p.characters).find((c) => c.isMain)
     ?? (await prisma.character.findFirst({ where: { personId: row.personId, removedAt: null }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { firstName: true, lastName: true } }));
   return {
@@ -131,8 +131,9 @@ async function describe(actor: Actor, row: Row): Promise<ArchivedMember> {
 }
 
 /** Why Reinstate would refuse right now, checked as reinstateMember checks, or undefined. */
-async function blockFor(actor: Actor, row: Row): Promise<{ code: ReinstateRefusalCode; detail?: string } | undefined> {
+async function blockFor(directory: MemberDirectory, actor: Actor, row: Row): Promise<{ code: ReinstateRefusalCode; detail?: string } | undefined> {
   if (actorPersonId(actor) === row.personId) return { code: "self" };
+  if (!(await inServer(directory, row.guildId, row.personId))) return { code: "not_in_server" };
   const live = await prisma.character.findMany({ where: { personId: row.personId, removedAt: null }, select: { id: true, firstName: true, lastName: true, nameKey: true } });
   if (live.length === 0) return { code: "no_character" };
   const taken = await prisma.characterNameClaim.findMany({
@@ -143,6 +144,15 @@ async function blockFor(actor: Actor, row: Row): Promise<{ code: ReinstateRefusa
   return clash ? { code: "name_taken", detail: `${clash.firstName} ${clash.lastName}` } : undefined;
 }
 
+/** Whether they're still in the guild's Discord server, as Approve checks (someone who left or was banned can't come back this way). */
+async function inServer(directory: MemberDirectory, guildId: string, personId: string): Promise<boolean> {
+  const [guild, person] = await Promise.all([
+    prisma.guild.findUniqueOrThrow({ where: { id: guildId }, select: { serverId: true } }),
+    prisma.person.findUniqueOrThrow({ where: { id: personId }, select: { discordId: true } }),
+  ]);
+  return directory.isMember(guild.serverId, person.discordId);
+}
+
 /** The guild's Archive, newest first (member.reinstate). Forgotten people are never listed. */
 export async function listArchived(directory: MemberDirectory, actor: Actor, guildIdRaw: unknown): Promise<ArchivedMember[]> {
   const guildId = asUuid(guildIdRaw);
@@ -151,7 +161,7 @@ export async function listArchived(directory: MemberDirectory, actor: Actor, gui
     where: { guildId, status: "ARCHIVED", person: { forgottenAt: null } },
     orderBy: [{ leftAt: "desc" }, { id: "asc" }],
   });
-  return Promise.all(rows.map((r) => describe(actor, r)));
+  return Promise.all(rows.map((r) => describe(directory, actor, r)));
 }
 
 export class NotArchived extends Error {
@@ -167,7 +177,7 @@ export async function archivedMember(directory: MemberDirectory, actor: Actor, m
   const row = await prisma.guildMember.findUnique({ where: { id: memberId }, include: { person: { select: { forgottenAt: true } }, guild: { select: { id: true, name: true, timezone: true } } } });
   await authorize(directory, actor, "member.reinstate", { guildId: row?.guildId ?? NIL_UUID, memberId });
   if (!row || row.status !== "ARCHIVED" || row.person.forgottenAt) throw new NotArchived();
-  return { ...(await describe(actor, row)), guild: row.guild };
+  return { ...(await describe(directory, actor, row)), guild: row.guild };
 }
 
 /** Whether a membership is archived (for the player page's route to choose its view). */
@@ -219,6 +229,7 @@ export async function reinstateMember(directory: MemberDirectory, actor: Actor, 
   const chosen = cleanPlaces(input.places);
   const by = actorPersonId(actor);
   if (by === first.personId) throw new CannotReinstate("self");
+  if (!(await inServer(directory, first.guildId, first.personId))) throw new CannotReinstate("not_in_server");
   const { guildId, personId } = first;
   const rows = await prisma.teamMember.findMany({ where: { id: { in: chosen.map((c) => c.teamMemberId) } }, select: { id: true, teamId: true } });
   const teamIds = [...new Set(rows.map((r) => r.teamId))].sort();
@@ -265,15 +276,16 @@ export async function reinstateMember(directory: MemberDirectory, actor: Actor, 
       let restored = 0;
       for (const place of [...places].sort((a, b) => a.teamId.localeCompare(b.teamId))) {
         const type = chosen.find((c) => c.teamMemberId === place.id)!.type;
-        // Someone can't be archived and placed, but a race-free check costs nothing.
+        // Someone archived has no place here, as only approved members are placed; the check costs nothing.
         const again = await tx.teamMember.findFirst({ where: { teamId: place.teamId, personId, endedAt: null } });
-        if (again) continue;
+        if (again) throw new CannotReinstate("bad_place");
         const rosterRows = await tx.rosterCharacter.findMany({
           where: { teamMemberId: place.id, endedAt: member.leftAt, character: { removedAt: null } },
           orderBy: [{ addedAt: "asc" }, { id: "asc" }],
         });
         const { mainRow, newCharacter } = await pickRestoredMain(tx, guildId, personId, rosterRows);
-        if (!mainRow && !newCharacter) continue;
+        // Every live character of theirs is already the main on another place chosen here: say so, never skip it.
+        if (!mainRow && !newCharacter) throw new CannotReinstate("no_free_main", place.team.name);
         if (type !== place.type) changedType++;
         const reviewBy = type === "RAIDER" ? null : place.type === "TRIAL" ? place.reviewBy : new Date(now.getTime() + TRIAL_REVIEW_DAYS * DAY);
         await tx.teamMember.update({ where: { id: place.id }, data: { endedAt: null, endedById: null, endReason: null, type, reviewBy, version: { increment: 1 } } });

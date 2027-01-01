@@ -182,6 +182,24 @@ describe("reinstating", () => {
     expect(await listArchived(directory, as(p.officer), guild.id)).toEqual([]);
   });
 
+  it("refuses someone who left the Discord server, and offers it nowhere", async () => {
+    await archive();
+    directory.leave(SERVER, p.thrall.discordId);
+    const a = (await listArchived(directory, as(p.officer), guild.id))[0]!;
+    expect(a.block).toEqual({ code: "not_in_server" });
+    expect(await code(reinstateMember(directory, as(p.officer), { memberId: a.memberId, version: a.version, places: [] }))).toBe("not_in_server");
+  });
+
+  it("refuses a place with no character free to be its main, rather than skipping it", async () => {
+    await archive();
+    // Their Alt Raid main is gone since, and their one other character is Main Raid's main.
+    await prisma.character.updateMany({ where: { personId: p.thrall.id, firstName: "Healbot" }, data: { removedAt: new Date() } });
+    const a = (await listArchived(directory, as(p.officer), guild.id))[0]!;
+    const all = a.places.map((x) => ({ teamMemberId: x.teamMemberId, type: x.type }));
+    expect(await reinstateMember(directory, as(p.officer), { memberId: a.memberId, version: a.version, places: all }).catch((e) => reinstateRefusal(e))).toEqual({ code: "no_free_main", detail: "Alt Raid" });
+    expect((await memberRow()).status).toBe("ARCHIVED");
+  });
+
   it("is refused to a raider and to the agent", async () => {
     await archive();
     const a = (await listArchived(directory, as(p.officer), guild.id))[0]!;
