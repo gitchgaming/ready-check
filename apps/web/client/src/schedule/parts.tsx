@@ -82,13 +82,10 @@ export function raidsSummary(raids: Pick<PageRaid, "kind" | "cancelled">[]): str
 export const raidLabel = (r: Pick<PageRaid, "name" | "kind" | "title" | "size">) => `${raidTitle(r)} (${r.size})`;
 
 /** quiet: no toast, only the words for screen readers; the page shows "Saved ✓" by the heading this names (UX's Undo rule). */
-/** brief: a small "Saved ✓" at the content's bottom left that hides by itself after 3 s, with no Close (UX, Night D). */
+/** brief: a small "Saved ✓", or the words where a row moved out of sight (UX, 2027-01-01), at the content's bottom left that hides by itself after 3 s, with no Close (UX, Night D). */
 export type Toast = { words: string; tone: "done" | "problem"; undo?: () => void; quiet?: string; brief?: boolean };
 
-export function useToast(): [Toast | undefined, (t: Toast | undefined) => void] {
-  const [toast, setToast] = useState<Toast>();
-  return [toast, setToast];
-}
+export const useToast = () => useState<Toast>();
 
 export function ToastLine({ toast, onClose }: { toast: Toast | undefined; onClose: () => void }) {
   const hold = useAutoClose(toast && !toast.quiet ? toast : undefined, onClose, toast?.brief ? 3000 : 8000);
@@ -99,8 +96,8 @@ export function ToastLine({ toast, onClose }: { toast: Toast | undefined; onClos
         role="status"
         className="pointer-events-none fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] left-4 z-30 rounded-full border border-line-strong bg-zinc-900 px-3 py-1.5 text-sm text-green-300 shadow-lg lg:bottom-6 lg:left-[calc(15.5rem+2.5rem)]"
       >
-        <span aria-hidden="true">{text.setup.savedMark}</span>
-        <span className="sr-only">{toast.words}</span>
+        {toast.words === S.done.saved && <span aria-hidden="true">{text.setup.savedMark}</span>}
+        <span className={toast.words === S.done.saved ? "sr-only" : ""}>{toast.words}</span>
       </p>
     );
   // A quiet problem is said under its control (InlineProblem), which is the alert.

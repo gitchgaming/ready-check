@@ -321,14 +321,15 @@ function MoveButton({ person: p, data, onSettle, to }: { person: NightPerson; da
 
 /**
  * An Optional night's row moves between its role and Not signed up, so each list has one button (owner, 2027-01-01):
- * Remove, or Sign up. Each undoes the other, and focus follows them to it.
+ * Remove, or Sign up. Each undoes the other, and focus follows them to it. A short message names them, as their new
+ * row may be far off screen and the next person's button is now under the finger.
  */
 function SignUpButton({ person: p, data, onSettle }: { person: NightPerson; data: NightData; onSettle: Settle }) {
   const [busy, setBusy] = useState(false);
   const button = useFocusOnArrival(rowKey(p));
   const press = async () => {
     setBusy(true);
-    await onSettle(await moved(p, personCall(data.night.id, p, { signedUp: !p.signedUp })), "");
+    await onSettle(await moved(p, personCall(data.night.id, p, { signedUp: !p.signedUp })), (p.signedUp ? N.signUpRemoved : N.signUpAdded)(nameOf(p)), undefined, true);
     setBusy(false);
   };
   return (

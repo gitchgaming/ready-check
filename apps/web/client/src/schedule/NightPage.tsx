@@ -101,10 +101,12 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
   const result = night.data;
   const refresh = () => queries.invalidateQueries({ queryKey: key });
   // A change's toast; a cancel's comes with Undo, which restores it.
-  const settle = async (sent: Sent, done: string, undo?: UndoCall) => {
+  const settle = async (sent: Sent, done: string, undo?: UndoCall, brief = false) => {
     const code = refusedCode(sent);
     // A switch shows what it saved, so it sends no words and gets no toast, only a refusal (option B).
+    // An earlier refusal goes, as it no longer holds; a toast with an Undo stays.
     if (!code && done === "") {
+      setToast((t) => (t?.tone === "problem" ? undefined : t));
       await refresh();
       return;
     }
@@ -115,7 +117,7 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
             words: done,
             tone: "done",
             // A state switched back easily: only a brief "Saved ✓" (UX, Night D).
-            ...(done === S.done.saved && !undo ? { brief: true } : {}),
+            ...(brief || (done === S.done.saved && !undo) ? { brief: true } : {}),
             ...(undo
               ? {
                   undo: () => {

@@ -92,11 +92,13 @@ test("on an Optional night, everyone has one button: Sign up moves them to their
     await add.press("Enter");
     await expect(remove).toBeFocused();
     await expect(add).toHaveCount(0);
+    await expect(page.getByText(`Signed up ${name}`, { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Undo" })).toHaveCount(0);
     if (name === freelancer) await expect(page.getByRole("listitem").filter({ has: remove })).toHaveCSS("border-top-style", "dashed");
     await page.keyboard.press("Enter");
     await expect(add).toBeFocused();
     await expect(remove).toHaveCount(0);
+    await expect(page.getByText(`Removed ${name}'s sign-up`, { exact: true })).toBeVisible();
   }
 });
 
@@ -112,6 +114,19 @@ test("an Undo that's refused says why", async ({ page, request, baseURL }) => {
   await nightWithBench(page, guildIds.main);
   await undo.click();
   await expect(page.getByRole("alert")).toContainText("There's already a night");
+});
+
+test("a refusal goes away once the next change works", async ({ page, request, baseURL }) => {
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  await page.goto(`/night?id=${await nightWithBench(page, guildIds.main)}`);
+  const bring = page.getByRole("button", { name: /^Bring in / });
+  await page.route("**/api/raid-nights/*/members/*", (route) => route.fulfill({ status: 409, json: { error: "refused", code: "started" } }), { times: 1 });
+  await bring.first().click();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await bring.first().click();
+  await expect(bring).toHaveCount(2);
+  await expect(page.getByRole("alert")).toHaveCount(0);
 });
 
 test("no name on the night is cut short, whatever the width", async ({ page, request, baseURL }) => {

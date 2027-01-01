@@ -1203,6 +1203,8 @@ export const text = {
     /** An Optional night's one button: Remove in the roles, Sign up in Not signed up. */
     addSignUp: "Sign up",
     addSignUpName: (name: string) => `Sign up ${name}`,
+    signUpAdded: (name: string) => `Signed up ${name}`,
+    signUpRemoved: (name: string) => `Removed ${name}'s sign-up`,
     removeSignUp: "Remove",
     removeSignUpName: (name: string) => `Remove ${name}'s sign-up`,
     you: "You",
