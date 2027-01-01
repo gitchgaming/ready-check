@@ -15,7 +15,7 @@ import * as join from "../../apps/bot/src/commands/join.js";
 import { routeInteraction } from "../../apps/bot/src/interactions/router.js";
 import { drawPost } from "../../apps/bot/src/lib/joinPosts.js";
 import { postFor } from "../../apps/bot/src/lib/schedulePosts.js";
-import { drawLineupPost } from "../../apps/bot/src/lib/lineupPosts.js";
+import { drawLineupPost, postContext } from "../../apps/bot/src/lib/lineupPosts.js";
 import { lineupSheet, saveLineup } from "@ready-check/core/lineups.js";
 import { prepareLineupPosts } from "@ready-check/core/lineupPosts.js";
 import { fillLineup } from "./fillLineup.js";
@@ -88,7 +88,7 @@ it("draws the bot's messages for the guide", async () => {
   await saveLineup(directory, as, { raidNightId: coming.id, version: sheet.version, order: sheet.cards.flatMap((c) => c.raidIds), spots: fillLineup(sheet.raids, sheet.people), publishRaids: all, finalOn: all });
   await prisma.team.update({ where: { id: team.id }, data: { messageId: "800000000000000001" } });
   const plan = (await prepareLineupPosts(team.id, new Date(coming.startsAt.getTime() - 2 * 3_600_000)))!;
-  messages["discord-lineup-post"] = { payload: plain(drawLineupPost(plan, plan.raids[0]!, SITE)) };
+  messages["discord-lineup-post"] = { payload: plain(drawLineupPost(postContext(plan, plan.raids[0]!), plan.raids[0]!, SITE)) };
 
   const asker = await prisma.person.findUniqueOrThrow({ where: { id: pending.personId } });
   const names = { [asker.discordId]: asker.displayName };

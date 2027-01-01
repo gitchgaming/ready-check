@@ -658,10 +658,13 @@ Vite 8 with Tailwind 4, in the bot's own process.
   named, and a forgotten person is never named anywhere. Publishing again
   edits in place with "Changed:" (up to `CHANGES_SHOWN`, ids stored on the
   row, names drawn when posted; a publish that left a raid alone keeps its
-  line). One night per team at a time: the earliest published one not ended,
-  else one ended under an hour ago, so the night before's posts come down
-  first. A new order, a new raid, a reposted schedule post or a post deleted
-  by hand posts again from the first out of place on (message ids count up);
+  line). Every published night with a raid due keeps its posts until an hour
+  after it ends, all in the order the raids happen: night by night by start,
+  each in its published order (owner, 2027-01-01). A new order, a new raid, a
+  night that goes in before ones already up, a reposted schedule post or a post
+  deleted by hand posts again from the first out of place on (message ids count
+  up), silently (`SuppressNotifications`, for a raid in `postedRaidIds`) and
+  keeping its Changed line;
   a cancelled night, a raid left out, a changed channel or no schedule post
   deletes them. A raid goes up only once it's published and either final
   (`NightLineup.finalRaidIds`) within the 24 hours or after the night's Post
@@ -671,8 +674,7 @@ Vite 8 with Tailwind 4, in the bot's own process.
   (`postedRaidIds`) it stays up, final or not. A card's bench goes up only
   once all of its raids, drafts included, are due. The sheet's `discord`
   (`lineupDiscord`) says each raid's state and why nothing can go up
-  (`no_schedule_post`, or `other_night_up`, where Post now is kept until that
-  night comes down). Each post's footer names who
+  (`no_schedule_post`, `cancelled`, `over`). Each post's footer names who
   published that raid (`raidPublished`). Rows have no links to nights, raids or teams, so a post
   outlives what it showed until the bot deletes it; every change in the
   guild, a one-minute tick and the boot sweep run a round (each `TICK_MS`

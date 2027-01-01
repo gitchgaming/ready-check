@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MessageFlags } from "discord.js";
 import { prisma } from "@ready-check/core/db.js";
 import type { Actor } from "@ready-check/core/accessControl.js";
 import type { Guild, Person, RaidNight, Team, TeamMember } from "@ready-check/core/generated/prisma/client.js";
@@ -109,6 +110,22 @@ const embedOf = (m: FakeMessage) => (m.payloads.at(-1) as { embeds: { toJSON(): 
 const titles = () => posts().map((m) => embedOf(m).title);
 const at = (iso: string) => vi.setSystemTime(new Date(iso));
 
+/** Publishes next week's first raid with these raiders in group 1, locked in; its night and raid. */
+async function publishNext(who: number[]) {
+  const night = await prisma.raidNight.findFirstOrThrow({ where: { teamId: team.id, startsAt: { gt: WED } }, orderBy: { startsAt: "asc" } });
+  const s = await lineupSheet(directory(), as(officer), { raidNightId: night.id });
+  const raidId = s.raids[0]!.id;
+  await saveLineup(directory(), as(officer), {
+    raidNightId: night.id,
+    version: s.version,
+    order: s.cards.flatMap((c) => c.raidIds),
+    spots: who.map((i, n) => ({ raidId, group: 1, slot: n + 1, key: raiders[i]!.memberId, spec: "MAIN" as const })),
+    publishRaids: [raidId],
+    finalOff: s.final,
+  });
+  return { night, raidId };
+}
+
 /** Hyjal 1: Aldo and Brumm and Cedra; Hyjal 2: Dorn; Barrow: Elia. */
 async function someSpots() {
   const [h1, h2, b] = await raids();
@@ -212,7 +229,7 @@ describe("ten subs at their longest", () => {
     const base = { teamName: "Main Raid", night: { id: "n", startsAt: WED, endsAt: WED, kind: "MANDATORY" as const }, publishedAt: WED, publishedBy: null, raidersSignIn: false };
     // Healers who share a first name, so each shows in full.
     const subs = Array.from({ length: 10 }, (_, i) => ({ name: `Abcdefghijkl ${"Mnopqrstuvw".slice(0, 11)}${"abcdefghij"[i]}`, wowClass: "PRIEST" as const, role: "HEALER" as const }));
-    const raid = { rowId: "r", raidId: "x", channelId: "c", messageId: null, drawn: null, name: "Hyjal Summit", label: "Hyjal Summit (20)", size: 20, groups: 4, spots: [], subs, bench: null, changes: [], published: null };
+    const raid = { rowId: "r", nightId: "n", raidId: "x", channelId: "c", messageId: null, drawn: null, name: "Hyjal Summit", label: "Hyjal Summit (20)", size: 20, groups: 4, spots: [], subs, bench: null, changes: [], published: null, postedBefore: false };
     const field = drawLineupPost(base, raid).embeds[0]!.toJSON().fields!.find((f) => f.name === "Subs")!;
     expect(field.value.length).toBeLessThanOrEqual(FIELD_MAX);
     expect(field.value).toMatch(/ · and \d more$/);
@@ -241,6 +258,8 @@ describe("publishing again", () => {
     const base = { teamName: "Main Raid", night: { id: "n", startsAt: WED, endsAt: WED, kind: "MANDATORY" as const }, publishedAt: WED, publishedBy: "Kael", raidersSignIn: true };
     const raid = {
       rowId: "r",
+      nightId: "n",
+      postedBefore: false,
       raidId: "x",
       channelId: "c",
       messageId: null,
@@ -267,7 +286,7 @@ describe("publishing again", () => {
 
   it("escapes a raid's title", () => {
     const base = { teamName: "Main Raid", night: { id: "n", startsAt: WED, endsAt: WED, kind: "MANDATORY" as const }, publishedAt: WED, publishedBy: null, raidersSignIn: false };
-    const raid = { rowId: "r", raidId: "x", channelId: "c", messageId: null, drawn: null, name: "[Free](https://x.example)", label: "[Free](https://x.example) (10)", size: 10, groups: 2, spots: [], subs: [], bench: null, changes: [], published: null };
+    const raid = { rowId: "r", nightId: "n", raidId: "x", channelId: "c", messageId: null, drawn: null, name: "[Free](https://x.example)", label: "[Free](https://x.example) (10)", size: 10, groups: 2, spots: [], subs: [], bench: null, changes: [], published: null, postedBefore: false };
     expect(drawLineupPost(base, raid).embeds[0]!.toJSON().title).toBe("\\[Free\\](https://x.example) (10)");
   });
 
@@ -477,7 +496,7 @@ describe("what changed", () => {
 
   it("is nothing for a team with no schedule post", async () => {
     await prisma.team.update({ where: { id: team.id }, data: { messageId: null } });
-    expect(await prepareLineupPosts(team.id)).toMatchObject({ night: null, raids: [] });
+    expect(await prepareLineupPosts(team.id)).toMatchObject({ nights: [], raids: [] });
   });
 });
 
@@ -566,20 +585,49 @@ describe("final raids and Post to Discord now", () => {
     expect(await prisma.auditLog.count({ where: { action: "lineup.postNow" } })).toBe(0);
   });
 
-  it("waits while an earlier night is up", async () => {
+  it("keeps an earlier night's posts up beside a later one's, in the order they happen (owner, 2027-01-01)", async () => {
     at("2027-01-06T12:00:00Z");
     await save(await someSpots());
     await sweep();
-    const next = await prisma.raidNight.findFirstOrThrow({ where: { teamId: team.id, startsAt: { gt: WED } }, orderBy: { startsAt: "asc" } });
-    const s = await lineupSheet(directory(), as(officer), { raidNightId: next.id });
-    await saveLineup(directory(), as(officer), { raidNightId: next.id, version: s.version, order: s.cards.flatMap((c) => c.raidIds), spots: [{ raidId: s.raids[0]!.id, group: 1, slot: 1, key: raiders[0]!.memberId, spec: "MAIN" }], publishRaids: [s.raids[0]!.id] });
-    // Kept, not refused: it goes up once Wednesday's posts come down (QA review 7).
-    expect(await postLineupNow(directory(), as(officer), { raidNightId: next.id, raidId: s.raids[0]!.id })).toMatchObject({ blocker: "other_night_up", raids: expect.arrayContaining([expect.objectContaining({ raidId: s.raids[0]!.id, early: true })]) });
-    expect(await lineupDiscord(next.id)).toMatchObject({ blocker: "other_night_up" });
-    at("2027-01-07T05:00:00Z"); // an hour after Wednesday ends
+    const wedPosts = posts();
+    const next = await publishNext([0]);
+    expect(await postLineupNow(directory(), as(officer), { raidNightId: next.night.id, raidId: next.raidId })).toMatchObject({ blocker: null });
+    await sweep();
+    // Wednesday's stay where they were, and next week's goes below them.
+    expect(titles()).toEqual(["Hyjal Summit 1 (20)", "Hyjal Summit 2 (20)", "Barrow Deeps (10)", "Hyjal Summit 1 (20)"]);
+    expect(posts().slice(0, 3)).toEqual(wedPosts);
+    expect(embedOf(posts()[3]!).description).toContain(`<t:${Math.floor(next.night.startsAt.getTime() / 1000)}:`);
+    expect(await lineupDiscord(next.night.id)).toMatchObject({ blocker: null, raids: expect.arrayContaining([expect.objectContaining({ raidId: next.raidId, state: "up" })]) });
+    // Each comes down an hour after its own night.
+    at("2027-01-07T05:00:00Z");
     await sweep();
     expect(titles()).toEqual(["Hyjal Summit 1 (20)"]);
-    expect(await lineupDiscord(next.id)).toMatchObject({ blocker: null, raids: expect.arrayContaining([expect.objectContaining({ raidId: s.raids[0]!.id, state: "up" })]) });
+    expect(wedPosts.every((m) => m.deleted)).toBe(true);
+  });
+
+  it("puts a night that goes in before ones already up above them, posting those again silently with their Changed line", async () => {
+    at("2027-01-06T12:00:00Z");
+    // Next week's lineup, posted early, then changed, so it has a Changed line.
+    const next = await publishNext([0]);
+    await postLineupNow(directory(), as(officer), { raidNightId: next.night.id, raidId: next.raidId });
+    await sweep();
+    await publishNext([1]);
+    await sweep();
+    const early = posts();
+    expect(early).toHaveLength(1);
+    expect(embedOf(early[0]!).description).toContain("**Changed:**");
+    // Wednesday, sooner, goes up now: above next week's, which is posted again below it.
+    await save(await someSpots());
+    await sweep();
+    expect(early[0]!.deleted).toBe(true);
+    expect(titles()).toEqual(["Hyjal Summit 1 (20)", "Hyjal Summit 2 (20)", "Barrow Deeps (10)", "Hyjal Summit 1 (20)"]);
+    const [first, , , moved] = posts();
+    expect(embedOf(moved!).description).toContain("**Changed:**");
+    const flags = (m: FakeMessage) => (m.payloads[0] as { flags?: number }).flags;
+    expect(flags(moved!)).toBe(MessageFlags.SuppressNotifications);
+    // A raid's first post is sent as usual.
+    expect(flags(first!)).toBeUndefined();
+    expect(flags(early[0]!)).toBeUndefined();
   });
 
   it("names who published each raid, where the lineup says", async () => {

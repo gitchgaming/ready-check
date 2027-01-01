@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, type Client } from "discord.js";
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, MessageFlags, type Client } from "discord.js";
 import { onChange } from "@ready-check/core/changes.js";
 import { appEmoji } from "@ready-check/core/emojis.js";
 import type { SpecRole } from "@ready-check/core/generated/prisma/client.js";
@@ -10,6 +10,7 @@ import {
   prepareLineupPosts,
   recordLineupPost,
   setLineupPostDrawn,
+  type LineupPostNight,
   type LineupPostPlan,
   type LineupPostRaid,
   type PostChange,
@@ -31,11 +32,16 @@ import { REDRAW_MS, TICK_MS } from "./schedulePosts.js";
 // class icon and a tank or healer mark for what they play tonight, OS when
 // it's their off-spec. Names are roster mains' first names (full names where
 // two share one), escaped, never a Discord name or mention, and nothing pings.
-// Publishing again edits posts in place with a Changed line; a new raid or a
-// new order deletes and posts again from the change on, as Discord can't move
-// a message. Posts come down an hour after the night ends, at once when it's
-// cancelled, and before the next night's go up; a restart's first sweep
-// deletes any that were missed, as core keeps every post's row.
+// Publishing again edits posts in place with a Changed line. Every published
+// night's posts stay up together, in the order the raids happen (owner,
+// 2027-01-01): a new raid, a new order or a night that goes in before ones
+// already up deletes and posts again from the first out of place on, as
+// Discord can't move a message, and those posted again are silent and keep
+// their Changed line. Posts come down an hour after their night ends, and at
+// once when it's cancelled; a restart's first sweep deletes any that were
+// missed, as core keeps every post's row. A round stopped halfway (a
+// restart, an error) is finished by the next, which posts from the first
+// out of place again.
 
 /** How often every team's posts are checked, so they go up 24 hours before and come down an hour after on time. */
 export const LINEUP_TICK_MS = 60 * 1000;
@@ -133,8 +139,23 @@ export function embedLength(e: EmbedBuilder): number {
   return (d.title?.length ?? 0) + (d.description?.length ?? 0) + (d.author?.name.length ?? 0) + (d.footer?.text.length ?? 0) + (d.fields ?? []).reduce((n, f) => n + f.name.length + f.value.length, 0);
 }
 
+/** What a post draws besides its raid: the team, its night, and when that night was published. */
+export interface PostContext {
+  teamName: string;
+  raidersSignIn: boolean;
+  night: Pick<LineupPostNight, "id" | "startsAt" | "endsAt" | "kind">;
+  publishedAt: Date | null;
+  publishedBy: string | null;
+}
+
+/** A raid's post's context, from the plan it's in. */
+export function postContext(plan: Pick<LineupPostPlan, "teamName" | "raidersSignIn" | "nights">, raid: LineupPostRaid): PostContext {
+  const night = plan.nights.find((n) => n.id === raid.nightId)!;
+  return { teamName: plan.teamName, raidersSignIn: plan.raidersSignIn, night, publishedAt: night.publishedAt, publishedBy: night.publishedBy };
+}
+
 /** One raid's post. `site` is the site's front page, for Full lineup; none, or raiders can't sign in, and there's no link. */
-export function drawLineupPost(plan: Pick<LineupPostPlan, "teamName" | "night" | "publishedAt" | "publishedBy" | "raidersSignIn">, raid: LineupPostRaid, site = frontPage()): LineupPayload {
+export function drawLineupPost(plan: PostContext, raid: LineupPostRaid, site = frontPage()): LineupPayload {
   for (const fit of FITS) {
     const drawn = drawFitted(plan, raid, site, fit);
     if (embedLength(drawn.embeds[0]!) <= EMBED_MAX) return drawn;
@@ -142,8 +163,8 @@ export function drawLineupPost(plan: Pick<LineupPostPlan, "teamName" | "night" |
   return drawFitted(plan, raid, site, FITS.at(-1)!);
 }
 
-function drawFitted(plan: Pick<LineupPostPlan, "teamName" | "night" | "publishedAt" | "publishedBy" | "raidersSignIn">, raid: LineupPostRaid, site: string | undefined, fit: Fit): LineupPayload {
-  const night = plan.night!;
+function drawFitted(plan: PostContext, raid: LineupPostRaid, site: string | undefined, fit: Fit): LineupPayload {
+  const night = plan.night;
   const filled = raid.spots.filter((s) => s.person);
   const names = [
     ...filled.map((s) => s.person!.name),
@@ -267,10 +288,10 @@ async function reconcile(client: Client, teamId: string, check: boolean): Promis
     plan = await prepareLineupPosts(teamId);
     if (plan?.stale.length) return;
   }
-  if (!plan?.night || !plan.channelId || !plan.scheduleMessageId || !plan.raids.length) return;
+  if (!plan?.nights.length || !plan.channelId || !plan.scheduleMessageId || !plan.raids.length) return;
   const channel = await channelIn(client, plan.channelId, plan.serverId);
   if (!channel || channel === "gone") return;
-  // Posts must sit below the schedule post and in the night's order. The
+  // Posts must sit below the schedule post and in the order the raids happen. The
   // first that doesn't (new, moved, reposted schedule post, deleted by hand)
   // and every one after it are posted again.
   let floor = BigInt(plan.scheduleMessageId);
@@ -289,7 +310,7 @@ async function reconcile(client: Client, teamId: string, check: boolean): Promis
     else cleared = false;
   }
   for (const raid of plan.raids) {
-    const payload = drawLineupPost(plan, raid);
+    const payload = drawLineupPost(postContext(plan, raid), raid);
     const key = lineupKey(payload);
     if (keep.has(raid.rowId)) {
       if (raid.drawn === key && !check) continue;
@@ -307,7 +328,8 @@ async function reconcile(client: Client, teamId: string, check: boolean): Promis
     }
     // A post out of place that couldn't be deleted yet: nothing goes up after it until it has.
     if (!cleared) return;
-    const sent = await channel.send(payload);
+    // One posted again to keep the order notifies nobody: it isn't news.
+    const sent = await channel.send(raid.postedBefore ? { ...payload, flags: MessageFlags.SuppressNotifications } : payload);
     if (!(await recordLineupPost(raid.rowId, plan.channelId, sent.id, key))) {
       // Its row changed meanwhile (another round posted it, or it went stale).
       await sent.delete().catch(() => undefined);
