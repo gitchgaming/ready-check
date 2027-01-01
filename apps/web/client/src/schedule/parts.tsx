@@ -85,7 +85,9 @@ export const raidLabel = (r: Pick<PageRaid, "name" | "kind" | "title" | "size">)
 /** brief: a small "Saved ✓", or the words where a row moved out of sight (UX, 2027-01-01), at the content's bottom left that hides by itself after 3 s, with no Close (UX, Night D). */
 export type Toast = { words: string; tone: "done" | "problem"; undo?: () => void; quiet?: string; brief?: boolean };
 
-export const useToast = () => useState<Toast>();
+export function useToast() {
+  return useState<Toast>();
+}
 
 export function ToastLine({ toast, onClose }: { toast: Toast | undefined; onClose: () => void }) {
   const hold = useAutoClose(toast && !toast.quiet ? toast : undefined, onClose, toast?.brief ? 3000 : 8000);
