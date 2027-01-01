@@ -102,8 +102,8 @@ describe("the card's numbers", () => {
     expect(clashes(both, cards, cards[0]!).size).toBe(0);
     // Each plate says where the other spot is.
     const [a, b] = both.spots;
-    expect(alsoIn(both, raids, cards, a!, "Aldo")).toBe(`Also in Hyjal Summit 2, group ${b!.group}`);
-    expect(alsoIn(both, raids, cards, b!, "Aldo")).toBe(`Also in Hyjal Summit 1, group ${a!.group}`);
+    expect(alsoIn(both, raids, cards, a!, "Aldo")).toBe(`Also in Hyjal 2, group ${b!.group}`);
+    expect(alsoIn(both, raids, cards, b!, "Aldo")).toBe(`Also in Hyjal 1, group ${a!.group}`);
   });
 
   it("counts a raid's buffs from who plays there", () => {

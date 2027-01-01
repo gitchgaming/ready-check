@@ -95,8 +95,8 @@ test("Undo takes back each change, by button and by Ctrl+Z, and MS or OS switche
   await expect(page.getByText("2/40", { exact: true })).toBeVisible();
   await page.keyboard.press("Control+z");
   await expect(page.getByText("1/40", { exact: true })).toBeVisible();
-  // The gold-ring key shows only once someone here plays their OS.
-  await expect(page.getByText("Gold ring", { exact: true })).toHaveCount(0);
+  // The gold-ring key is always there (the owner's decision).
+  await expect(page.getByText("Gold ring", { exact: true })).toBeVisible();
   // Someone with an OS: their grey badge plays it, with a gold ring.
   const osBadge = page.getByRole("button", { name: /^Play .+ instead$/ }).first();
   await expect(osBadge).toBeVisible();
@@ -170,6 +170,36 @@ test("on a phone, the ··· menu holds Change order, colors and buffs, and a fu
   expect((await full.boundingBox())!.y).toBeGreaterThan(tiles!.y);
   await page.getByRole("button", { name: /^Group 3/ }).click();
   await expect(full).toHaveCount(0);
+});
+
+test("placing by mouse or tap never scrolls: the Bench and the phone page stay where they were", async ({ page, request, baseURL }) => {
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  const { night } = await lineupNight(page, guildIds.main);
+  await page.goto(`/lineup?night=${night}`);
+  if (!isPhone(page)) {
+    const scroller = page.getByRole("region", { name: /^Bench for/ }).locator("[data-bench-row]").first().locator("xpath=ancestor::div[@tabindex='0'][1]");
+    const rows = page.locator("[data-bench-row]");
+    const n = await rows.count();
+    // Picking someone near the foot scrolls the Bench down to them (the click's own doing).
+    await rows.nth(n - 8).click();
+    const before = await scroller.evaluate((el) => (el as unknown as { scrollTop: number }).scrollTop);
+    expect(before).toBeGreaterThan(100);
+    await page.getByRole("button", { name: /^Place / }).first().click();
+    await page.waitForTimeout(300);
+    const after = await scroller.evaluate((el) => (el as unknown as { scrollTop: number }).scrollTop);
+    expect(Math.abs(after - before)).toBeLessThan(40);
+  } else {
+    await page.getByRole("tab", { name: /^Hyjal/ }).click();
+    const add = page.getByRole("button", { name: /^Add to group 1: / });
+    await add.nth(3).scrollIntoViewIfNeeded();
+    const before = await page.evaluate(() => (globalThis as unknown as { scrollY: number }).scrollY);
+    expect(before).toBeGreaterThan(300);
+    await add.nth(3).click();
+    await page.waitForTimeout(300);
+    const after = await page.evaluate(() => (globalThis as unknown as { scrollY: number }).scrollY);
+    expect(Math.abs(after - before)).toBeLessThan(80);
+  }
 });
 
 test("by keyboard, Enter on a benched person places them and focus returns to the Bench", async ({ page, request, baseURL }) => {
@@ -374,6 +404,19 @@ test("a cancelled night's sheet says so and nothing on it changes", async ({ pag
   if (await place.count()) await place.click();
   await expect(page.getByText("Unsaved changes")).toHaveCount(0);
   await expect(page.getByText("0/40", { exact: true })).toBeVisible();
+});
+
+test("removing one of two Hyjals while the sheet is open says the other was renumbered", async ({ page, request, baseURL }) => {
+  test.skip(isPhone(page), "The same handling at both sizes.");
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  const { night } = await lineupNight(page, guildIds.main);
+  const sheet = (await apiGet(page, `/api/raid-nights/${night}/lineup`)).body as { raids: { id: string; instance: string }[] };
+  await page.goto(`/lineup?night=${night}`);
+  await expect(page.getByRole("button", { name: /^Hyjal Summit/ })).toBeVisible();
+  const h1 = sheet.raids.find((r) => r.instance === "HYJAL")!;
+  expect(await send(page, `/api/dated-raids/${h1.id}`, "DELETE", {})).toBeLessThan(300);
+  await expect(page.getByRole("status").filter({ hasText: "The others were renumbered." })).toBeVisible();
 });
 
 test("on a phone Publish is fully on screen at every width, and pressing it publishes", async ({ page, request, baseURL }) => {

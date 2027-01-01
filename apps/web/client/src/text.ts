@@ -1618,6 +1618,7 @@ export const text = {
     seeTheirs: "Use theirs",
     saveMineOver: "Save mine over it",
     copied: (raids: string) => `${raids} continues from an earlier night, so its lineup was copied from there. Save or publish to keep it.`,
+    renumbered: "The others were renumbered.",
     raidsGone: (names: string) => `${names} left this night, so its spots are off this sheet.`,
     raidsCame: (names: string) => `${names} joined this night.`,
     theirsNewer: (who: string | null) => `${who ?? "Someone"} saved a newer version of this lineup.`,
@@ -1690,7 +1691,7 @@ export const text = {
     fillTitle: "Copies the card above's groups into this card's raids, group after group, for everyone still in.",
     // A raid.
     full: "Full",
-    of: (n: number, size: number) => (n >= size ? "Full" : `${n}/${size}`),
+    of: (n: number, size: number) => `${n}/${size}`,
     roleCount: { TANK: (n: number) => `Tanks ${n}`, HEALER: (n: number) => `Healers ${n}`, DAMAGE: (n: number) => `Damage ${n}` },
     showWhere: { TANK: "Show where the tanks are", HEALER: "Show where the healers are", DAMAGE: "Show where the damage dealers are" },
     group: (n: number) => `Group ${n}`,

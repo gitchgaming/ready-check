@@ -256,7 +256,8 @@ function Builder({ first, refetch, control }: { first: SheetData; refetch: Refet
     setBase(fitWith(arrived.filter((s) => !next.carried.includes(s.raidId))));
     setHistory((h) => h.map((step) => ({ ...step, sheet: fit(step.sheet) })));
     setPick((p) => (p?.at && !now.has(p.at.raidId) ? null : p));
-    const words = [gone.length ? T.raidsGone(listNames(gone.map((r) => r.name))) : "", came.length ? T.raidsCame(listNames(came.map((r) => r.name))) : ""].filter(Boolean).join(" ");
+    const renamed = next.raids.some((r) => was.has(r.id) && data.raids.find((x) => x.id === r.id)?.name !== r.name);
+    const words = [gone.length ? T.raidsGone(listNames(gone.map((r) => r.name))) : "", came.length ? T.raidsCame(listNames(came.map((r) => r.name))) : "", renamed ? T.renumbered : ""].filter(Boolean).join(" ");
     setBanner({ tone: "info", words });
   }
 
@@ -395,10 +396,11 @@ function Builder({ first, refetch, control }: { first: SheetData; refetch: Refet
     const p = personOf(key);
     if (!p) return;
     const fromBench = !pick?.at;
+    const index = benchIndex(key);
     apply(place(sheet, ctx, key, at));
     setPick(null);
     // From the Bench, focus goes back there for the next person; a moved plate keeps it.
-    if (fromBench) focusBench();
+    if (fromBench) focusBench(index);
     else focusSpot(at);
   }
   /** Enter on a benched person: the first open spot on this card. */
@@ -408,9 +410,10 @@ function Builder({ first, refetch, control }: { first: SheetData; refetch: Refet
       for (let g = 1; raid && g <= raid.groups; g++) {
         const slot = openSlot(sheet, raidId, g);
         if (slot !== undefined) {
+          const index = benchIndex(key);
           apply(place(sheet, ctx, key, { raidId, group: g, slot }));
           setPick(null);
-          focusBench();
+          focusBench(index);
           return;
         }
       }
@@ -704,7 +707,7 @@ function BenchRow({ person, shared }: { person: LineupPerson; shared: Shared }) 
         e.preventDefault();
         shared.placeFirstOpen(person.key);
       }}
-      data-bench-row=""
+      data-bench-row={person.key}
       aria-pressed={picked}
       className={plateClass({ person, spec: "MAIN", picked, lifted: isDragging })}
     >
@@ -719,7 +722,6 @@ function BenchPanel(props: Shared & { filter: BenchFilter; setFilter: (f: BenchF
   const { setNodeRef, isOver } = useDroppable({ id: "bench" });
   const picked = pick ? props.personOf(pick.key) : undefined;
   const emptyCard = !sheet.spots.some((s) => card.raidIds.includes(s.raidId));
-  const playsOs = sheet.spots.some((s) => card.raidIds.includes(s.raidId) && s.spec === "OFF");
   return (
     <section ref={setNodeRef} aria-label={T.benchLabel(card.short)} className={`flex min-h-0 flex-col gap-2.5 overflow-hidden rounded-[14px] border border-line bg-surface p-3 ${isOver && props.dragging?.at ? "bench-over" : ""}`}>
       <div className="flex items-baseline justify-between gap-2">
@@ -734,13 +736,12 @@ function BenchPanel(props: Shared & { filter: BenchFilter; setFilter: (f: BenchF
         ))}
       </div>
       {!picked && emptyCard && <p className="text-xs leading-normal text-muted">{T.howTo}</p>}
-      {/* The key shows once someone on this card plays their OS, where a ring can appear. */}
-      {playsOs && <p className="flex items-center gap-2 text-xs text-muted">
+      <p className="flex items-center gap-2 text-xs text-muted">
         <span className="os-ring inline-block size-4 shrink-0 rounded-[5px] bg-zinc-800" aria-hidden="true" />
         <span>
           <strong className="text-[#facc15]">{T.goldRing}</strong> {T.goldRingNote}
         </span>
-      </p>}
+      </p>
       {data.waiting > 0 && (
         <p className="text-xs text-sky-300">
           {T.waiting(data.waiting)}{" "}
@@ -925,15 +926,32 @@ function RaidCard(props: Shared & { raid: LineupRaid }) {
 
 const spotKey = (at: At) => `${at.raidId}:${at.group}:${at.slot}`;
 
+// Focus moves after placing only for someone using the keyboard: a mouse or a
+// tap never has the page scroll away from where they're working.
+let byKeyboard = false;
+if (typeof document !== "undefined") {
+  document.addEventListener("keydown", () => (byKeyboard = true), true);
+  document.addEventListener("pointerdown", () => (byKeyboard = false), true);
+}
+
 const findEl = (selector: string) => document.querySelector(selector) as HTMLElement | null;
 
-/** After placing from the Bench, focus goes to the Bench's first person. */
-function focusBench() {
-  requestAnimationFrame(() => findEl("[data-bench-row]")?.focus());
+/** The Bench row a person is on now, counted from the top, to focus its neighbour after placing them. */
+function benchIndex(key: string) {
+  return [...document.querySelectorAll("[data-bench-row]")].findIndex((el) => el.getAttribute("data-bench-row") === key);
+}
+/** After placing from the Bench by keyboard, focus goes to the next person there. */
+function focusBench(index: number) {
+  if (!byKeyboard) return;
+  requestAnimationFrame(() => {
+    const rows = [...document.querySelectorAll("[data-bench-row]")] as HTMLElement[];
+    rows[Math.max(0, Math.min(index, rows.length - 1))]?.focus();
+  });
 }
 
 /** After placing someone, keyboard focus goes to their plate, not the page's top. */
 function focusSpot(at: At) {
+  if (!byKeyboard) return;
   const go = (tries: number) =>
     requestAnimationFrame(() => {
       const el = findEl(`[data-spot="${spotKey(at)}"]`);
@@ -960,7 +978,7 @@ function PhoneMenu({ items }: { items: { label: string; run: () => void }[] }) {
     };
   }, [open]);
   return (
-    <div ref={ref} className="relative flex justify-end">
+    <div ref={ref} className="relative flex shrink-0 justify-end">
       <button type="button" className={`${btn} min-h-11 min-w-11`} aria-expanded={open} aria-label={T.moreLabel} onClick={() => setOpen(!open)}>
         {T.moreMenu}
       </button>
@@ -1071,23 +1089,25 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
   const tab = (on: boolean) => `min-h-11 shrink-0 rounded-full border px-3 text-sm font-semibold whitespace-nowrap ${on ? "border-indigo-400 bg-indigo-900" : "border-line bg-surface"}`;
   return (
     <div className="flex flex-col gap-3">
-      <div role="tablist" aria-label={T.cardTabs} className="flex gap-1.5 overflow-x-auto">
-        {cards.map((c) => {
-          const f = cardFill(sheet, ctx, c);
-          return (
-            <button key={c.key} type="button" role="tab" aria-selected={c.key === card.key} className={tab(c.key === card.key)} onClick={() => props.setCardKey(c.key)}>
-              {`${c.short} · ${f.placed}/${f.size}`}
-            </button>
-          );
-        })}
+      <div className="flex items-start gap-1.5">
+        <div role="tablist" aria-label={T.cardTabs} className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto">
+          {cards.map((c) => {
+            const f = cardFill(sheet, ctx, c);
+            return (
+              <button key={c.key} type="button" role="tab" aria-selected={c.key === card.key} className={tab(c.key === card.key)} onClick={() => props.setCardKey(c.key)}>
+                {`${c.short} · ${f.placed}/${f.size}`}
+              </button>
+            );
+          })}
+        </div>
+        <PhoneMenu
+          items={[
+            ...(cards.length > 1 ? [{ label: T.changeOrder, run: () => props.setReorder(!props.reorder) }] : []),
+            { label: classColors ? T.roleColors : T.classColors, run: () => setClassColors(!classColors) },
+            { label: showBuffs ? T.hideBuffs : T.showBuffs, run: () => setShowBuffs(!showBuffs) },
+          ]}
+        />
       </div>
-      <PhoneMenu
-        items={[
-          ...(cards.length > 1 ? [{ label: T.changeOrder, run: () => props.setReorder(!props.reorder) }] : []),
-          { label: classColors ? T.roleColors : T.classColors, run: () => setClassColors(!classColors) },
-          { label: showBuffs ? T.hideBuffs : T.showBuffs, run: () => setShowBuffs(!showBuffs) },
-        ]}
-      />
       {props.reorder && <Reorder cards={cards} ctx={ctx} onMove={props.onMove} done={() => props.setReorder(false)} />}
       {raids.length > 1 && (
         <div role="tablist" aria-label={T.raidTabs} className="flex gap-1.5 overflow-x-auto">
@@ -1147,7 +1167,7 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
           const isPicked = !!pick?.at && same(pick.at, at);
           // A plain box: one button to select them, and the MS and OS badges as their own buttons.
           return (
-            <div key={slot} className={`relative ${plateClass({ person: p, spec: spot.spec, stale: p.state !== "IN", picked: isPicked, large: true })}`}>
+            <div key={slot} className={`relative ${plateClass({ person: p, spec: spot.spec, stale: p.state !== "IN" || twice.has(p.key), picked: isPicked, large: true })}`}>
               <button type="button" aria-pressed={isPicked} aria-label={T.selectPlate(p.name ?? T.noName)} onClick={() => setPick(isPicked ? null : { key: spot.key, at })} data-spot={spotKey(at)} className="absolute inset-0 rounded-[5px]" />
               <PlateBody person={p} spec={spot.spec} stale={p.state !== "IN" || twice.has(p.key)} clash={twice.has(p.key) && p.state === "IN" ? alsoIn(sheet, data.raids, data.cards, spot, p.key) : undefined} large onSpec={(s) => apply(setSpec(sheet, data.people, spot, s))} />
             </div>

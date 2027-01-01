@@ -215,7 +215,11 @@ export function alsoIn(sheet: Sheet, raids: readonly LineupRaid[], cards: readon
   const card = cardOfRaid(cards, at.raidId);
   const other = sheet.spots.find((s) => s.key === key && !(s.raidId === at.raidId && s.group === at.group && s.slot === at.slot) && cardOfRaid(cards, s.raidId)?.key === card?.key);
   if (!other) return T.plateClash(null, 0);
-  return other.raidId === at.raidId ? T.plateClash(null, other.group) : T.plateClash(raidName(raids, other.raidId), other.group);
+  if (other.raidId === at.raidId) return T.plateClash(null, other.group);
+  // "Hyjal 2", as the phone's raid tabs say it, so it fits on a plate.
+  const name = raidName(raids, other.raidId);
+  const n = / (\d+)$/.exec(name)?.[1];
+  return T.plateClash(card && n ? `${card.short.split(" ")[0]} ${n}` : name, other.group);
 }
 
 /** Where else someone plays tonight, for the selection box: "Onyxia's Lair, group 2". */
