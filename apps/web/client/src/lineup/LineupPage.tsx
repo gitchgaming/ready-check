@@ -9,7 +9,7 @@ import { text, listNames } from "../text.js";
 import { clockOf, dayOf, rangeOf, shortDate, zoneName } from "../schedule/api.js";
 import { sizeTile } from "../schedule/parts.js";
 import { useMedia } from "../schedule/NightWho.js";
-import { getSheet, saveSheet, type LineupCard, type LineupPerson, type LineupRaid, type Refetch, type SheetData, type SpecRole, type Spot, type SpotSpec } from "./api.js";
+import { getSheet, saveSheet, type LineupCard, type LineupPerson, type LineupRaid, type Refetch, type RaidPublishState, type SaveMode, type SheetData, type SpecRole, type Spot, type SpotSpec } from "./api.js";
 import {
   bench,
   buffsOf,
@@ -46,6 +46,7 @@ import { BuffFocusContext, GroupBuffs, RaidBuffs, useBuffFocus, type BuffFocus }
 import { canGive } from "./buffList.js";
 import { specIn } from "./sheet.js";
 import { ReadOnlyLineup } from "./ReadOnly.js";
+import { Menu } from "../components/Menu.js";
 
 // The lineup builder (the design canvas's night sheet): one sheet for a whole
 // raid night. Tonight's raids are cards in the order they run; each card has
@@ -149,7 +150,19 @@ function Notice({ back, children }: { back: string; children: ReactNode }) {
 
 type Step = { sheet: Sheet; label: string };
 type Pick = { key: string; at?: At } | null;
-type Banner = { tone: "problem" | "done" | "info"; words: string; theirs?: boolean; over?: number } | null;
+/** `retry`: a save to offer again with more raids (Publish both); `unlock`: a locked-in raid to offer Unlock for. */
+type Banner = { tone: "problem" | "done" | "info"; words: string; theirs?: boolean; over?: number; retry?: SaveMode; unlock?: string } | null;
+
+/** The first locked-in raid whose spots differ between two sheets, if any. */
+function touchedLocked(from: Sheet, to: Sheet, final: readonly string[]): string | undefined {
+  const key = (x: Sheet, id: string) => spotsKey(x.spots.filter((s) => s.raidId === id));
+  return final.find((id) => key(from, id) !== key(to, id));
+}
+/** Fill skips locked-in raids: their spots stay as they are. */
+function keepLocked(from: Sheet, change: Change, final: readonly string[]): Change {
+  const held = new Set(final);
+  return { ...change, sheet: { ...change.sheet, spots: [...change.sheet.spots.filter((s) => !held.has(s.raidId)), ...from.spots.filter((s) => held.has(s.raidId))] } };
+}
 
 const saved = (d: SheetData): Sheet => ({ spots: d.spots.filter((s) => !d.carried.includes(s.raidId)), order: orderOf(d.cards) });
 const working = (d: SheetData): Sheet => ({ spots: d.spots, order: orderOf(d.cards) });
@@ -222,7 +235,7 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
   const [classColors, setClassColors] = useState(() => typeof localStorage !== "undefined" && localStorage.getItem(COLORS_KEY) === "1");
   const [showBuffs, setShowBuffs] = useState(false);
   const [reorder, setReorder] = useState(false);
-  const [saving, setSaving] = useState<"draft" | "publish" | null>(null);
+  const [saving, setSaving] = useState<"draft" | "publish" | "raid" | null>(null);
   const [banner, setBanner] = useState<Banner>(() => (restored.sheet ? { tone: "info", words: restored.changed.length ? `${T.restored} ${T.restoredChanged(listNames(restored.changed))}` : T.restored } : restored.dropped ? { tone: "info", words: T.restoreDropped } : null));
   const [announce, setAnnounce] = useState("");
   const [blink, setBlink] = useState<Blink | null>(null);
@@ -320,22 +333,32 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
     setBanner(null);
   }
 
+  const finalRef = useRef(data.final);
+  finalRef.current = data.final;
   const apply = useCallback(
     (change: Change) => {
       // A cancelled night's lineup can't change, so nothing on the sheet moves.
       if (!change.label || data.night.cancelled) return;
+      // Nor does a locked-in raid's: one line says so, with Unlock (UX).
+      const hit = touchedLocked(sheet, change.sheet, data.final);
+      if (hit) {
+        setBanner({ tone: "info", words: T.lockedNote(data.raids.find((r) => r.id === hit)?.name ?? ""), unlock: hit });
+        setAnnounce(T.lockedNote(data.raids.find((r) => r.id === hit)?.name ?? ""));
+        return;
+      }
       setHistory((h) => [...h, { sheet, label: change.label }]);
       setSheet(change.sheet);
       setAnnounce(change.label);
       setBanner((b) => (b?.tone === "done" ? null : b));
     },
-    [sheet, data.night.cancelled],
+    [sheet, data.night.cancelled, data.final, data.raids],
   );
   const undo = useCallback(() => {
     setHistory((h) => {
       const last = h.at(-1);
       if (!last) return h;
-      setSheet(last.sheet);
+      // Undo never gets past Lock in: a raid locked in since keeps its spots, other raids' steps still undo (QA 39).
+      setSheet((now) => keepLocked(now, { sheet: last.sheet, label: last.label }, finalRef.current).sheet);
       setAnnounce(T.undoTitle(last.label));
       setPick(null);
       return h.slice(0, -1);
@@ -377,21 +400,37 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
   const zone = data.timezone;
   const when = (iso: string | null) => (iso ? `${shortDate(iso, zone)}, ${clockOf(iso, zone)} ${zoneName(zone)}` : null);
 
-  async function save(publish: boolean, over?: number): Promise<boolean> {
-    setSaving(publish ? "publish" : "draft");
-    const answer = await saveSheet(data.night.id, data.guildId, { version: over ?? version, order: orderOf(cards), spots: sheet.spots, publish });
+  const raidName = (id: string) => data.raids.find((r) => r.id === id)?.name ?? "";
+  const locked = useMemo(() => new Set(data.final), [data.final]);
+
+  /** Save draft (no mode), Publish night, one raid's Publish, Lock in or Unlock: each saves the whole draft too. */
+  async function save(mode: SaveMode = {}, over?: number): Promise<boolean> {
+    const publishing = mode.publish || (mode.publishRaids?.length ?? 0) > 0;
+    setSaving(mode.publish ? "publish" : publishing || mode.finalOn || mode.finalOff ? "raid" : "draft");
+    const answer = await saveSheet(data.night.id, data.guildId, { version: over ?? version, order: orderOf(cards), spots: sheet.spots, ...mode });
     setSaving(null);
     if (answer.status === "ok") {
-      setVersion(answer.data.version);
-      setLineupState(answer.data.state);
+      const r = answer.data;
+      setVersion(r.version);
+      setLineupState(r.state);
       setBase(sheet);
       setHistory([]);
-      setData((d) => ({ ...d, spots: sheet.spots, carried: [], savedAt: answer.data.savedAt, publishedAt: answer.data.publishedAt ?? d.publishedAt }));
+      setData((d) => ({ ...d, spots: sheet.spots, carried: [], savedAt: r.savedAt, publishedAt: r.publishedAt ?? d.publishedAt, raidStatus: r.raidStatus, final: r.final }));
       dirtyRef.current = false;
       setRecheck((n) => n + 1);
       // The state chip says it; a banner would push the sheet down.
       setBanner(null);
-      setAnnounce(publish ? (data.raidersSee ? T.publishedToast : T.publishedToastOff) : T.savedToast);
+      const names = (ids: readonly string[]) => listNames(ids.map(raidName).filter(Boolean));
+      if (mode.publish) {
+        // Publish night names what it published and what it left out (UX).
+        const left = data.raids.map((x) => x.id).filter((id) => !r.final.includes(id) && !(mode.publishRaids ?? []).includes(id));
+        const words = r.published.length ? T.publishedNight(names(r.published), names(left)) : T.nothingNew;
+        setBanner({ tone: "done", words });
+        setAnnounce(words);
+      } else if (publishing) setAnnounce(r.published.length === 1 ? T.publishedRaid(raidName(r.published[0]!)) : data.raidersSee ? T.publishedToast : T.publishedToastOff);
+      else if (mode.finalOn?.length) setAnnounce(T.lockedToast(names(mode.finalOn)));
+      else if (mode.finalOff?.length) setAnnounce(T.unlockedToast(names(mode.finalOff)));
+      else setAnnounce(T.savedToast);
       return true;
     }
     if (answer.status === "signedOut") {
@@ -412,6 +451,25 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
       setBanner({ tone: "problem", words: T.refusal.raids_changed });
       return false;
     }
+    if (answer.code === "final") {
+      // Someone locked a raid in since: its spots go back to how it's locked in, the rest of the work stays (QA 40).
+      const next = await refetch();
+      if (next) {
+        const gone = new Set(answer.raidIds ?? next.final);
+        const back = (x: Sheet): Sheet => ({ ...x, spots: [...x.spots.filter((s) => !gone.has(s.raidId)), ...next.spots.filter((s) => gone.has(s.raidId))] });
+        setSheet(back);
+        setHistory((h) => h.map((step) => ({ ...step, sheet: back(step.sheet) })));
+        setData((d) => ({ ...d, final: next.final, finalBy: next.finalBy, raidStatus: next.raidStatus }));
+        setPick(null);
+        setBanner({ tone: "problem", words: T.refusal.final(listNames((answer.raidIds ?? []).map(raidName))), ...(next.version !== version ? { theirs: true, over: next.version } : {}) });
+      } else setBanner({ tone: "problem", words: T.refusal.other });
+      return false;
+    }
+    if (answer.code === "published_clash") {
+      const more = answer.raidIds ?? [];
+      setBanner({ tone: "problem", words: T.refusal.published_clash(listNames(answer.names ?? []), listNames(more.map(raidName))), retry: { ...mode, publishRaids: [...(mode.publishRaids ?? []), ...more] }, ...(over !== undefined ? { over } : {}) });
+      return false;
+    }
     const names = listNames(answer.names ?? []);
     const R = T.refusal;
     const words =
@@ -423,12 +481,18 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
             ? R.twice(names)
             : answer.code === "no_os"
               ? R.no_os(names)
-              : answer.code in R
-                ? (R[answer.code as keyof typeof R] as string)
-                : R.other;
+              : answer.code === "none_final"
+                ? R.none_final
+                : answer.code in R && typeof R[answer.code as keyof typeof R] === "string"
+                  ? (R[answer.code as keyof typeof R] as string)
+                  : R.other;
     setBanner({ tone: "problem", words, ...(answer.code === "stale" ? { theirs: true, over: answer.version } : {}) });
     return false;
   }
+
+  /** A raid's own controls (its ··· menu): publish it now, lock it in, unlock it. */
+  const raidAction = (raidId: string, what: "publish" | "lock" | "unlock") =>
+    void save(what === "publish" ? { publishRaids: [raidId] } : what === "lock" ? { finalOn: [raidId] } : { finalOff: [raidId] });
 
   async function seeTheirs() {
     const next = await refetch();
@@ -456,6 +520,8 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
   /** Enter on a benched person: the first open spot on this card. */
   function placeFirstOpen(key: string) {
     for (const raidId of card?.raidIds ?? []) {
+      // A locked-in raid is skipped: the first open spot is in one that can change (QA 37).
+      if (data.final.includes(raidId)) continue;
       const raid = data.raids.find((r) => r.id === raidId);
       for (let g = 1; raid && g <= raid.groups; g++) {
         const slot = openSlot(sheet, raidId, g);
@@ -515,10 +581,10 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
         </svg>
         {T.undo}
       </button>
-      <button type="button" className={btn} onClick={() => void save(false)} disabled={saving !== null || data.night.cancelled}>
+      <button type="button" className={btn} onClick={() => void save()} disabled={saving !== null || data.night.cancelled}>
         {T.saveDraft}
       </button>
-      <button type="button" className={primary} onClick={() => void save(true)} disabled={saving !== null || data.night.cancelled}>
+      <button type="button" className={primary} onClick={() => void save({ publish: true })} disabled={saving !== null || data.night.cancelled}>
         {desktop ? (published ? T.publishChanges : T.publish) : T.publishPhone}
       </button>
     </>
@@ -533,15 +599,32 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
             {T.seeTheirs}
           </button>
           {banner.over !== undefined && (
-            <button type="button" className={btnSm} onClick={() => void save(false, banner.over)}>
+            <button type="button" className={btnSm} onClick={() => void save({}, banner.over)}>
               {T.saveMineOver}
             </button>
           )}
         </>
       )}
-      <button type="button" className={btnSm} onClick={() => setBanner(null)}>
-        {text.close}
-      </button>
+      {banner.retry && (
+        <>
+          <button type="button" className={btnSm} onClick={() => void save(banner.retry, banner.over)}>
+            {T.publishBoth}
+          </button>
+          <button type="button" className={btnSm} onClick={() => setBanner(null)}>
+            {T.cancel}
+          </button>
+        </>
+      )}
+      {banner.unlock && (
+        <button type="button" className={btnSm} onClick={() => raidAction(banner.unlock!, "unlock")}>
+          {T.unlock}
+        </button>
+      )}
+      {!banner.retry && (
+        <button type="button" className={btnSm} onClick={() => setBanner(null)}>
+          {text.close}
+        </button>
+      )}
     </div>
   );
 
@@ -568,7 +651,7 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
   );
 
   const pickedPerson = pick ? personOf(pick.key) : undefined;
-  const shared = { data, sheet, cards, card: card!, ctx, pick, setPick, pickPerson, placeAt, placeFirstOpen, apply, personOf, classColors, showBuffs, blink, setBlink, dragging, say: (words: string) => setBanner({ tone: "info", words }) };
+  const shared = { data, sheet, cards, card: card!, ctx, pick, setPick, pickPerson, placeAt, placeFirstOpen, apply, personOf, classColors, showBuffs, blink, setBlink, dragging, say: (words: string) => setBanner({ tone: "info", words }), base, busy: saving !== null, raidAction, when };
 
   return (
     <BuffFocusContext.Provider value={focusValue}>
@@ -580,7 +663,7 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
       {bannerLine}
       {/* Always one line tall, so the sheet never jumps at the first change. */}
       {desktop && <p className="-mt-1 h-5 truncate text-right text-[13px] text-muted">{lastStep ? T.lastChange(lastStep.label) : ""}</p>}
-      {leaving.status === "blocked" && <LeaveDialog T={T} btn={btn} primary={primary} onSave={() => void save(false).then((ok) => (ok ? leaving.proceed() : stay()))} onLeave={() => { keepUnsaved(data.night.id, me, version, null); leaving.proceed(); }} onStay={stay} />}
+      {leaving.status === "blocked" && <LeaveDialog T={T} btn={btn} primary={primary} onSave={() => void save().then((ok) => (ok ? leaving.proceed() : stay()))} onLeave={() => { keepUnsaved(data.night.id, me, version, null); leaving.proceed(); }} onStay={stay} />}
       {copiedNote && (
         <p role="note" className="rounded-xl border border-accent-line bg-accent-soft px-3 py-2 text-sm">
           {T.copied(listNames(data.carried.map((id) => data.raids.find((r) => r.id === id)?.name ?? "").filter(Boolean)))}
@@ -599,6 +682,7 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
           onDragEnd={drop}
         >
           <Cards cards={cards} current={card!.key} onPick={(k) => { setCardKey(k); setPick(null); setFilter("ALL"); setCls(null); }} reorder={reorder} setReorder={setReorder} onMove={(k, by) => apply(moveCard(sheet, data.cards, k, by))} sheet={sheet} ctx={ctx}
+            statusFor={(id) => statusOf({ data, sheet, base }, id)}
             aside={pickedPerson ? <SelectionBox {...shared} person={pickedPerson} when={when} /> : <p className="flex w-[320px] shrink-0 items-center px-3 text-[13px] text-muted min-[1440px]:w-[440px]">{T.pickHint}</p>} />
           <div className="grid min-h-0 flex-1 grid-cols-[324px_minmax(0,1fr)] items-stretch gap-3 min-[2200px]:grid-cols-[560px_minmax(0,1fr)] min-[3000px]:grid-cols-[820px_minmax(0,1fr)]">
             <BenchPanel {...shared} filter={filter} setFilter={setFilter} cls={cls} setCls={setCls} outPeople={outPeople} when={when} />
@@ -670,7 +754,75 @@ type Shared = {
   dragging: { key: string; at?: At } | null;
   /** A short note above the sheet, such as "Group 2 is full". */
   say: (words: string) => void;
+  /** The sheet as last saved, to tell a published raid with unsaved changes. */
+  base: Sheet;
+  busy: boolean;
+  raidAction: (raidId: string, what: "publish" | "lock" | "unlock") => void;
+  when: (iso: string | null) => string | null;
 };
+
+/** A raid's status as the officer sees it: the server's, or Changed where this sheet has unsaved changes to a published raid. */
+function statusOf(p: Pick2, raidId: string): RaidPublishState {
+  const server = p.data.raidStatus[raidId] ?? "NONE";
+  if (server !== "PUBLISHED") return server;
+  const key = (x: Sheet) => x.spots.filter((s) => s.raidId === raidId).map((s) => `${s.group}:${s.slot}:${s.key}:${s.spec}`).sort().join("|");
+  return key(p.sheet) === key(p.base) ? "PUBLISHED" : "CHANGED";
+}
+type Pick2 = { data: SheetData; sheet: Sheet; base: Sheet };
+
+const STATUS_TONE: Record<RaidPublishState, string> = {
+  NONE: "bg-zinc-800 text-zinc-300",
+  PUBLISHED: "bg-[#1f3a2c] text-[#b7f0cf]",
+  CHANGED: "bg-[#3d331a] text-[#ffe08a]",
+};
+
+/** In a locked-in raid, someone who called out leaves a gap, said in one amber line (UX). */
+function LockedLines(props: Shared & { raid: LineupRaid }) {
+  const { raid, data, sheet } = props;
+  if (!data.final.includes(raid.id)) return null;
+  const gone = sheet.spots.filter((s) => s.raidId === raid.id).map((s) => props.personOf(s.key)).filter((p): p is LineupPerson => !!p && p.state !== "IN");
+  if (!gone.length) return null;
+  return (
+    <p role="note" className="rounded-lg border border-[#6b5518] bg-[#2a2210] px-2 py-1 text-[13px] text-[#ffe08a]">
+      {T.lockedGap(listNames(gone.map((p) => p.name ?? T.noName)), raid.name)}
+    </p>
+  );
+}
+
+/** One raid's status, Locked in and its ··· menu: one tidy set per raid (UX). */
+function RaidControls(props: Shared & { raid: LineupRaid }) {
+  const { raid, data } = props;
+  const status = statusOf(props, raid.id);
+  const isLocked = data.final.includes(raid.id);
+  const stamp = data.finalBy[raid.id];
+  const upToDate = status === "PUBLISHED";
+  const off = props.busy || data.night.cancelled;
+  return (
+    <span className="flex items-center gap-1.5" data-raid-controls={raid.id}>
+      <span className={`${chip} ${STATUS_TONE[status]}`} title={T.raidStatusTitle[status]} data-raid-status={status}>
+        {T.raidStatus[status]}
+      </span>
+      {isLocked && (
+        <span className={`${chip} gap-1 border border-indigo-400 bg-indigo-950 text-indigo-100`} title={T.lockedInBy(stamp?.by ?? null, props.when(stamp?.at ?? null))} data-locked-in>
+          <svg viewBox="0 0 20 20" width="11" height="11" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M4 10.5l4 4 8-9" />
+          </svg>
+          {T.lockedIn}
+        </span>
+      )}
+      <Menu
+        small
+        label={T.raidMenu(raid.name)}
+        items={[
+          { label: T.publishRaid, sub: upToDate ? T.publishRaidNone : T.publishRaidSub, disabled: off || upToDate, onPick: () => props.raidAction(raid.id, "publish") },
+          isLocked
+            ? { label: T.unlock, sub: T.unlockSub, disabled: off, onPick: () => props.raidAction(raid.id, "unlock") }
+            : { label: T.lockIn, sub: T.lockInSub, disabled: off, onPick: () => props.raidAction(raid.id, "lock") },
+        ]}
+      />
+    </span>
+  );
+}
 
 const SizeTile = ({ size }: { size: number }) => (
   <span aria-hidden="true" className={`inline-grid h-[22px] min-w-[26px] place-items-center rounded-md px-1 text-xs font-bold ${sizeTile(size)}`}>
@@ -678,11 +830,17 @@ const SizeTile = ({ size }: { size: number }) => (
   </span>
 );
 
+/** A card's tone: every raid published as it stands is green, any changed or partly published amber, none grey. */
+function cardStatus(card: LineupCard, statusFor: (raidId: string) => RaidPublishState): RaidPublishState {
+  const all = card.raidIds.map(statusFor);
+  return all.every((x) => x === "PUBLISHED") ? "PUBLISHED" : all.every((x) => x === "NONE") ? "NONE" : "CHANGED";
+}
+
 function cardSize(card: LineupCard, raids: readonly LineupRaid[]) {
   return raids.find((r) => r.id === card.raidIds[0])?.size ?? 40;
 }
 
-function Cards({ cards, current, onPick, reorder, setReorder, onMove, sheet, ctx, aside }: { aside: ReactNode; cards: LineupCard[]; current: string; onPick: (k: string) => void; reorder: boolean; setReorder: (on: boolean) => void; onMove: (k: string, by: -1 | 1) => void; sheet: Sheet; ctx: Shared["ctx"] }) {
+function Cards({ cards, current, onPick, reorder, setReorder, onMove, sheet, ctx, aside, statusFor }: { statusFor: (raidId: string) => RaidPublishState; aside: ReactNode; cards: LineupCard[]; current: string; onPick: (k: string) => void; reorder: boolean; setReorder: (on: boolean) => void; onMove: (k: string, by: -1 | 1) => void; sheet: Sheet; ctx: Shared["ctx"] }) {
   return (
     <>
       {reorder && <Reorder cards={cards} ctx={ctx} onMove={onMove} done={() => setReorder(false)} />}
@@ -703,7 +861,10 @@ function Cards({ cards, current, onPick, reorder, setReorder, onMove, sheet, ctx
               <span className="flex flex-wrap gap-1.5">
                 <span className={`${chip} ${f.placed >= f.size ? "bg-[#1f3a2c] text-[#b7f0cf]" : f.placed === 0 ? "bg-zinc-800 text-zinc-300" : "bg-[#3d331a] text-[#ffe08a]"}`}>
                   {T.placed(f.placed, f.size)}
-                  {f.bench > 0 ? ` · ${T.onBench(f.bench)}` : ""}
+                </span>
+                {/* Each card's publish state takes the bench count's place; the Bench's own heading counts it (UX). */}
+                <span className={`${chip} ${STATUS_TONE[cardStatus(c, statusFor)]}`} data-card-status>
+                  {c.raidIds.length > 1 ? T.cardPublished(c.raidIds.filter((id) => statusFor(id) !== "NONE").length, c.raidIds.length) : T.raidStatus[statusFor(c.raidIds[0]!)]}
                 </span>
                 {f.off > 0 && <span className={`${chip} bg-zinc-800`}>{T.offSpec(f.off)}</span>}
               </span>
@@ -951,7 +1112,7 @@ function CardArea(props: Shared & { setClassColors: (on: boolean) => void; setSh
           </button>
           {above && empty && fillOffered(data.raids, above, card) && (
             <span className="flex items-center gap-2">
-              <button type="button" className={btn} title={T.fillTitle} onClick={() => apply(fill(sheet, ctx, above, card))}>
+              <button type="button" className={btn} title={T.fillTitle} onClick={() => apply(keepLocked(sheet, fill(sheet, ctx, above, card), data.final))}>
                 {T.fillFrom(above.short)}
               </button>
             </span>
@@ -1004,8 +1165,12 @@ function RaidCard(props: Shared & { raid: LineupRaid }) {
     <section aria-label={raid.label} className="flex min-w-0 flex-col gap-2 rounded-[14px] border border-line bg-surface p-2.5">
       <div className="flex flex-wrap items-center justify-between gap-1.5">
         <h3 className="text-[15px] font-bold">{raid.label}</h3>
-        <span className={`${chip} ${count >= raid.size ? "bg-[#1f3a2c] text-[#b7f0cf]" : "bg-[#3d331a] text-[#ffe08a]"}`}>{T.of(count, raid.size)}</span>
+        <span className="ml-auto flex items-center gap-1.5">
+          <RaidControls {...props} />
+          <span className={`${chip} ${count >= raid.size ? "bg-[#1f3a2c] text-[#b7f0cf]" : "bg-[#3d331a] text-[#ffe08a]"}`}>{T.of(count, raid.size)}</span>
+        </span>
       </div>
+      <LockedLines {...props} />
       <RoleCounts raid={raid} sheet={sheet} people={data.people} setBlink={props.setBlink} />
       <div className={`grid gap-1.5 [grid-template-columns:repeat(auto-fit,minmax(220px,1fr))] ${groupsWidth(raid.groups)}`}>
         {Array.from({ length: raid.groups }, (_, g) => (
@@ -1099,7 +1264,7 @@ function Slot(props: Shared & { at: At; raid: LineupRaid; clash: Set<string> }) 
   const spot = spotAt(sheet, at);
   const id = `spot:${at.raidId}:${at.group}:${at.slot}`;
   const drop = useDroppable({ id });
-  const drag = useDraggable({ id: `plate:${at.raidId}:${at.group}:${at.slot}`, data: spot ? { key: spot.key, at } : undefined, disabled: !spot });
+  const drag = useDraggable({ id: `plate:${at.raidId}:${at.group}:${at.slot}`, data: spot ? { key: spot.key, at } : undefined, disabled: !spot || props.data.final.includes(at.raidId) });
   const person = spot ? personOf(spot.key) : undefined;
   const picked = pick ? personOf(pick.key) : undefined;
   const ref = (el: HTMLDivElement | null) => {
@@ -1108,16 +1273,19 @@ function Slot(props: Shared & { at: At; raid: LineupRaid; clash: Set<string> }) 
   };
   const focus = useBuffFocus()?.focus;
   const lit = !!focus && !!spot && !!person && person.state === "IN" && canGive(focus.id, person.wowClass, [specIn(person, spot)]);
+  // A locked-in raid's open spots stay "Open", never "Place Ansel"; pressing one says it's locked in (UX).
+  const held = props.data.final.includes(at.raidId);
+  const offer = !!picked && !held;
   if (!spot || !person) {
     return (
       <button
         ref={drop.setNodeRef}
         type="button"
         onClick={() => pick && props.placeAt(at)}
-        aria-label={picked ? T.placeHere(firstName(picked)) : T.openSpot(raid.name, at.group, at.slot)}
-        className={`flex min-h-[30px] w-full items-center rounded-[5px] border border-dashed px-2 text-left text-xs ${pick ? "border-indigo-400 text-indigo-200" : "border-zinc-700 text-zinc-400"} ${drop.isOver ? "drop-over" : ""}`}
+        aria-label={offer ? T.placeHere(firstName(picked)) : T.openSpot(raid.name, at.group, at.slot)}
+        className={`flex min-h-[30px] w-full items-center rounded-[5px] border border-dashed px-2 text-left text-xs ${offer ? "border-indigo-400 text-indigo-200" : "border-zinc-700 text-zinc-400"} ${drop.isOver && !held ? "drop-over" : ""}`}
       >
-        {picked ? T.placeHere(firstName(picked)) : T.open}
+        {offer ? T.placeHere(firstName(picked)) : T.open}
       </button>
     );
   }
@@ -1225,7 +1393,11 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
       )}
       <div className="flex flex-wrap items-center gap-2">
         <RoleCounts raid={raid} sheet={sheet} people={data.people} setBlink={props.setBlink} large />
+        <span className="ml-auto">
+          <RaidControls {...props} raid={raid} />
+        </span>
       </div>
+      <LockedLines {...props} raid={raid} />
       <div className="flex flex-wrap items-start justify-between gap-2 border-t border-line pt-2">
         <div className="min-w-0 flex-1">
           <RaidBuffs key={String(showBuffs)} missing={buffs.missing} present={buffs.present} placed={buffs.placed} blessings={buffs.blessings} open={showBuffs} onShow={(keys) => props.setBlink({ raidId: raid.id, keys, n: Date.now() })} />
