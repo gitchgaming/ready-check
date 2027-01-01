@@ -18,7 +18,7 @@ const T = text.lineup;
 
 const classesOf = (c: TokenCount) => GROUP_CLASSES[c.group].map(classWord).join(", ");
 
-function TokenHeader({ c, slots }: { c: TokenCount; slots: string }) {
+function TokenHeader({ c, slots, large }: { c: TokenCount; slots: string; large: boolean }) {
   const h = useHighlight();
   const on = h?.light?.kind === "token" && h.light.group === c.group;
   const who = `${T.tokenWho(T.tokenGroup[c.group], classesOf(c))} · ${slots}`;
@@ -30,7 +30,7 @@ function TokenHeader({ c, slots }: { c: TokenCount; slots: string }) {
       aria-pressed={on}
       aria-label={T.tokenLabel(words, who)}
       onClick={() => h?.toggle({ kind: "token", group: c.group })}
-      className={`inline-flex h-7 shrink-0 cursor-pointer flex-col items-stretch justify-center gap-[3px] rounded-[7px] px-[7px] text-xs leading-[14px] whitespace-nowrap pointer-coarse:h-11 ${on ? "bg-[#3f3f46] text-white" : "text-[#e4e4e7] hover:bg-zinc-800"}`}
+      className={`inline-flex ${large ? "h-11" : "h-7"} shrink-0 cursor-pointer flex-col items-stretch justify-center gap-[3px] rounded-[7px] px-[7px] text-xs leading-[14px] whitespace-nowrap pointer-coarse:h-11 ${on ? "bg-[#3f3f46] text-white" : "text-[#e4e4e7] hover:bg-zinc-800"}`}
     >
       {/* Room for a small icon before the words later (the owner asked; none yet). */}
       <span>{words}</span>
@@ -47,8 +47,9 @@ function TokenHeader({ c, slots }: { c: TokenCount; slots: string }) {
  * The slots and the three token headers, or nothing for a raid with no tokens.
  * `tight` puts the slots on two 11 px lines, for a card too narrow for one.
  * `oneLine` never wraps (the desktop row measures it); otherwise it wraps on a narrow phone.
+ * `large` makes each header a 44 px tap target, for the phone.
  */
-export function TokenHeaders({ slots, counts, tight = false, oneLine = false }: { slots: readonly TokenSlot[]; counts: TokenCount[]; tight?: boolean; oneLine?: boolean }) {
+export function TokenHeaders({ slots, counts, tight = false, oneLine = false, large = false }: { slots: readonly TokenSlot[]; counts: TokenCount[]; tight?: boolean; oneLine?: boolean; large?: boolean }) {
   if (slots.length === 0) return null;
   const slotWords = slots.map((s) => T.tokenSlot[s]).join(", ");
   return (
@@ -57,7 +58,7 @@ export function TokenHeaders({ slots, counts, tight = false, oneLine = false }: 
         {slotWords}
       </span>
       {counts.map((c) => (
-        <TokenHeader key={c.group} c={c} slots={slotWords} />
+        <TokenHeader key={c.group} c={c} slots={slotWords} large={large} />
       ))}
     </div>
   );

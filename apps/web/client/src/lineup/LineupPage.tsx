@@ -45,7 +45,7 @@ import { classBg, classText } from "../components/classColors.js";
 import { GroupBuffs, RaidBuffs } from "./Buffs.js";
 import { HighlightContext, lights, pressBench, sameLight, useHighlight, type BenchPick, type Light, type LightOf } from "./highlight.js";
 import { tokenCounts, tokenSlots } from "./tierTokens.js";
-import { RaidHeadRow, TokenHeaders } from "./TokenLine.js";
+import { RaidHeadRow } from "./TokenLine.js";
 import { canGive } from "./buffList.js";
 import { specIn } from "./sheet.js";
 import { ReadOnlyLineup } from "./ReadOnly.js";
@@ -1451,11 +1451,10 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
           })}
         </div>
       )}
-      {/* Until the phone's card and its Details panel arrive (the Lineup Builder's work): the role circles, then the tokens. */}
+      {/* The role circles; the phone's tier tokens arrive with its Details panel (the Lineup Builder's work, reusing TokenHeaders). */}
       <div className="flex items-center gap-1.5">
         <RoleCounts raid={raid} sheet={sheet} people={data.people} large />
       </div>
-      <TokenHeaders {...tokensOf(sheet, data.people, raid)} />
       <LockedLines {...props} raid={raid} />
       {/* The first section draws its own line above it, so this box has none (UX). */}
       <div className="flex flex-wrap items-start justify-between gap-2">
