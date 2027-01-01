@@ -157,18 +157,19 @@ const working = (d: SheetData): Sheet => ({ spots: d.spots, order: orderOf(d.car
  */
 type Kept = { person: string; version: number; sheet: Sheet; from: Spot[] };
 const spotsKey = (spots: readonly Spot[]) => spots.map((x) => `${x.raidId}:${x.group}:${x.slot}:${x.key}:${x.spec}`).sort().join("|");
-const unsavedKey = (night: string) => `lineup-unsaved:${night}`;
+// One key a person, so a leader's kept work and a test person's (View as) never touch.
+const unsavedKey = (night: string, me: string) => `lineup-unsaved:${night}:${me}`;
 function readUnsaved(d: SheetData, me: string): { sheet: Sheet | null; dropped: boolean; changed: string[] } {
   try {
-    const raw = sessionStorage.getItem(unsavedKey(d.night.id));
+    const raw = sessionStorage.getItem(unsavedKey(d.night.id, me));
     if (!raw) return { sheet: null, dropped: false, changed: [] };
     const kept = JSON.parse(raw) as Kept;
     if (kept.person !== me || !Array.isArray(kept.sheet?.spots) || !Array.isArray(kept.sheet?.order)) {
-      sessionStorage.removeItem(unsavedKey(d.night.id));
+      sessionStorage.removeItem(unsavedKey(d.night.id, me));
       return { sheet: null, dropped: false, changed: [] };
     }
     if (kept.version !== d.version) {
-      sessionStorage.removeItem(unsavedKey(d.night.id));
+      sessionStorage.removeItem(unsavedKey(d.night.id, me));
       return { sheet: null, dropped: true, changed: [] };
     }
     const now = new Set(d.raids.map((r) => r.id));
@@ -192,8 +193,8 @@ function readUnsaved(d: SheetData, me: string): { sheet: Sheet | null; dropped: 
 }
 function keepUnsaved(night: string, me: string, version: number, sheet: Sheet | null, from: Spot[] = []) {
   try {
-    if (sheet) sessionStorage.setItem(unsavedKey(night), JSON.stringify({ person: me, version, sheet, from } satisfies Kept));
-    else sessionStorage.removeItem(unsavedKey(night));
+    if (sheet) sessionStorage.setItem(unsavedKey(night, me), JSON.stringify({ person: me, version, sheet, from } satisfies Kept));
+    else sessionStorage.removeItem(unsavedKey(night, me));
   } catch {
     // Storage full or off: the sheet still works, it just isn't kept.
   }
