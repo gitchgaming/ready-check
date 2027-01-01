@@ -299,6 +299,20 @@ test("a lockout under way: results move raids on, and a cancelled night's raids 
   await expect(lockout.getByRole("button", { name: /^(Options for|Move|Night options)/ })).toHaveCount(0);
   await lockout.getByRole("link", { name: /(PM|AM)/ }).first().click();
   await expect(page.getByRole("region", { name: "Results" }).getByRole("combobox")).toHaveCount(0);
+
+  // Their own card names them in full on a coming night, beside In / Out or above it.
+  await page.getByRole("link", { name: "← Back to schedule" }).click();
+  await lockout.getByRole("link", { name: /(PM|AM)/ }).last().click();
+  const mine = page.getByText(/ · You$/);
+  await expect(mine).toBeVisible();
+  const fits = () => mine.evaluate((el) => (el as unknown as { scrollWidth: number; clientWidth: number }).scrollWidth <= (el as unknown as { clientWidth: number }).clientWidth);
+  expect(await fits()).toBe(true);
+  await shots(page, "raider-night");
+  await page.goto("/");
+  await expect(page.getByRole("heading", { level: 3 }).filter({ hasText: /(PM|AM)/ }).first()).toBeVisible();
+  await shots(page, "raider-home");
+  await page.goto("/settings");
+  await expect(page.getByText("Only officers can change settings.")).toBeVisible();
 });
 
 test("past lockouts, and moving a raid's usual night", async ({ page, request, baseURL }) => {

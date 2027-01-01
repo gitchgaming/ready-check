@@ -232,7 +232,7 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
           {raids}
           <div className="grid items-start gap-4 [--rail:300px] min-[1440px]:[--rail:330px] min-[2200px]:[--rail:400px] xl:grid-cols-[var(--rail)_minmax(0,1fr)]">
             <div className="flex flex-col gap-4 xl:sticky xl:top-20">
-              {me && <MyRow person={me} data={data} onSettle={settle} />}
+              {me && <MyRow person={me} data={data} onSettle={settle} rail />}
               {notInCard}
             </div>
             <div className="flex min-w-0 flex-col gap-4">
@@ -345,7 +345,7 @@ function RoleLine({ person }: { person: NightPerson }) {
 }
 
 /** The raider's own row, on top, with the In / Out switch one size up (full width under the words on phones). */
-function MyRow({ person, data, onSettle }: { person: NightPerson; data: NightData; onSettle: Settle }) {
+function MyRow({ person, data, onSettle, rail = false }: { person: NightPerson; data: NightData; onSettle: Settle; rail?: boolean }) {
   const n = data.night;
   const off = n.kind === "OFF_NIGHT";
   const yes = off ? person.signedUp : !person.out;
@@ -363,9 +363,9 @@ function MyRow({ person, data, onSettle }: { person: NightPerson; data: NightDat
         <RoleLine person={person} />
       </div>
       {canChange && (
-        // Inside the card, full width under the words on phones, never pinned over the page (UX).
-        <div className="max-lg:basis-full">
-          <StateSwitch person={person} data={data} onSettle={onSettle} mine />
+        // Inside the card, full width under the words on phones and in the narrow rail, never pinned over the page (UX).
+        <div className={rail ? "basis-full" : "max-lg:basis-full"}>
+          <StateSwitch person={person} data={data} onSettle={onSettle} mine fill={rail} />
         </div>
       )}
     </div>

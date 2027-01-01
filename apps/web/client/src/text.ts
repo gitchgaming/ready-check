@@ -1429,6 +1429,7 @@ export const text = {
   },
   settings: {
     title: "Settings",
+    officersOnly: "Only officers can change settings.",
     pickGuild: "Pick the guild to see its settings on the setup page.",
     toSetup: "Open setup",
     posts: "Discord posts",

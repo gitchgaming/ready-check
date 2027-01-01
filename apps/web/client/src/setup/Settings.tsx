@@ -62,6 +62,16 @@ function Settings({ control }: { control: GateControl }) {
       }
     />
   );
+  // No menu leads a raider here, only the address.
+  if (setup.data?.status === "ok" && setup.data.data.servers.length === 0)
+    return (
+      <>
+        <PageHeader title={S.title} intro={<p>{S.officersOnly}</p>} />
+        <Link to={PAGES.home} className={`${secondaryClass} self-start`}>
+          {text.backHome}
+        </Link>
+      </>
+    );
   if (setup.data && !guildChoice)
     return (
       <>

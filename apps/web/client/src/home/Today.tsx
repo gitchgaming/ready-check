@@ -9,9 +9,9 @@ import { useSetupBanner } from "../SetupBanner.js";
 import { PAGES } from "../pages.js";
 import { siteFeatures, type HomeToday, type HomeWarning, type Person } from "../session.js";
 import { text } from "../text.js";
-import { dayOf, fromNow, type PageNight } from "../schedule/api.js";
+import { fromNow, type PageNight } from "../schedule/api.js";
 import { MyNightRow, toggleMine } from "../schedule/MyNights.js";
-import { RaidTile, Range, Tag, ToastLine, raidTitle, useToast, type Toast } from "../schedule/parts.js";
+import { NightWhen, RaidTile, Tag, ToastLine, raidTitle, useToast, type Toast } from "../schedule/parts.js";
 import { InlineProblem, SavedFlash } from "../components/Saved.js";
 import type { WizardStep } from "../router.js";
 
@@ -119,7 +119,7 @@ function NextNight({ today, onToggle, saved }: { today: HomeToday; onToggle: (ni
           </span>
         </p>
         <h3 id={`${id}-h`} className="text-xl font-bold">
-          {dayOf(night.startsAt, zone)} · <Range startsAt={night.startsAt} endsAt={night.endsAt} zone={zone} />
+          <NightWhen startsAt={night.startsAt} endsAt={night.endsAt} zone={zone} />
         </h3>
       </div>
       {night.raids.length > 0 && (

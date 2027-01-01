@@ -66,7 +66,7 @@ export const specClass = (p: NightPerson) => [p.spec, p.wowClass ? (N.classes[p.
  * In and Out (or Signed up and Not signed up) as two native radios, 44 × 36 each. `mine` is
  * your own card's, one size up (56 × 40, 44 px tall filling the bar on phones), sent as your own.
  */
-export function StateSwitch({ person, data, onSettle, mine = false }: { person: NightPerson; data: NightData; onSettle: Settle; mine?: boolean }) {
+export function StateSwitch({ person, data, onSettle, mine = false, fill = false }: { person: NightPerson; data: NightData; onSettle: Settle; mine?: boolean; fill?: boolean }) {
   const name = useId();
   const off = data.night.kind === "OFF_NIGHT";
   const yes = off ? person.signedUp : !person.out;
@@ -80,7 +80,7 @@ export function StateSwitch({ person, data, onSettle, mine = false }: { person: 
         { value: false, label: N.states.out, on: "has-checked:bg-[#9a3412] has-checked:text-white" },
       ];
   return (
-    <fieldset className={`flex shrink-0 overflow-hidden rounded-[10px] border border-line-strong ${mine ? "max-lg:grid max-lg:w-full max-lg:grid-cols-2" : ""}`}>
+    <fieldset className={`flex shrink-0 overflow-hidden rounded-[10px] border border-line-strong ${fill ? "grid w-full grid-cols-2" : mine ? "max-lg:grid max-lg:w-full max-lg:grid-cols-2" : ""}`}>
       <legend className="sr-only">{mine ? (off ? N.mine.signUpLabel : N.mine.stateLabel) : off ? N.signUpLabel(nameOf(person)) : N.stateLabel(nameOf(person))}</legend>
       {options.map((o) => (
         <label
