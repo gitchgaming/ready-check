@@ -759,6 +759,9 @@ Vite 8 with Tailwind 4, in the bot's own process.
   card and Attendance give the words a set width with the switch after them, so
   a press never moves it. `e2e/bench.spec.ts` measures the gap (at most 200 px)
   from 390 to 3440 px.
+  A name wraps only between its words (owner, 2027-01-01): the words' column is
+  never narrower than its longest word (`NAME_ROW`, `NAME_WORDS`), so where one
+  doesn't fit, the button or the Roster's review date goes under it.
 - **Change type and Remove from the guild** (feature 4 slices 2 and 3, the
   site first; Discord's Manage doesn't have them yet). Change type takes the
   place's version, tells the person, and its Undo puts the old type and
