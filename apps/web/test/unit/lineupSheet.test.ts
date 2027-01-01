@@ -129,3 +129,13 @@ describe("the night's order and Fill from", () => {
     expect(sameSheet(a, { ...a, spots: [spot("Aldo", "h1", 1, 1, "OFF")] })).toBe(false);
   });
 });
+
+describe("someone no longer in (QA S5)", () => {
+  it("stays in the raid they were saved in: never moved to another, and a swap sends them to the Bench", () => {
+    const s: Sheet = { ...empty, spots: [spot("Dorn", "h1"), spot("Cedra", "h2", 2, 1)] };
+    expect(place(s, ctx, "Dorn", at("h2", 3)).label).toBe("");
+    expect(place(s, ctx, "Dorn", at("h1", 2)).sheet.spots).toContainEqual(spot("Dorn", "h1", 2));
+    const swapped = place(s, ctx, "Cedra", at("h1"));
+    expect(swapped.sheet.spots).toEqual([spot("Cedra", "h1")]);
+  });
+});

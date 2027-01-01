@@ -263,7 +263,15 @@ async function attendanceOf(night: StoredNight, personIds: readonly string[], no
   const from = DateTime.fromJSDate(weekStartOf(night.team.guild, now)).minus({ weeks: SIT_WEEKS - 1 }).toJSDate();
   const nights = await prisma.raidNight.findMany({
     where: { teamId: night.teamId, kind: "MANDATORY", removedAt: null, cancelledAt: null, weekStart: { gte: from }, startsAt: { lte: now } },
-    select: { id: true, startsAt: true, lineup: { select: { publishedAt: true } }, signUps: { where: { endedAt: null, broughtInAt: { not: null } }, select: { personId: true } } },
+    select: {
+      id: true,
+      startsAt: true,
+      lineup: { select: { publishedAt: true } },
+      signUps: { where: { endedAt: null, broughtInAt: { not: null } }, select: { personId: true } },
+      // Which raids ran there: on it and not off, or moved on after running (a RaidRun).
+      raids: { where: { removedAt: null }, select: { id: true, cancelledAt: true, closedAt: true, satOutNightId: true } },
+      runs: { select: { raidId: true } },
+    },
     orderBy: { startsAt: "asc" },
   });
   const ids = nights.map((n) => n.id);
@@ -293,7 +301,9 @@ async function attendanceOf(night: StoredNight, personIds: readonly string[], no
     const out = new Set(outs.filter((o) => o.raidNightId === n.id).map((o) => o.personId));
     const marked = new Set(marks.filter((m) => m.raidNightId === n.id).map((m) => m.personId));
     const present = new Set([...counted(n.startsAt).values(), ...n.signUps.map((u) => u.personId)]);
-    const here = spots.filter((s) => s.raidNightId === n.id);
+    // Only raids that ran that night count: one moved away or cancelled before it started sits nobody out.
+    const ran = new Set([...n.raids.filter((r) => !raidOff(r, n)).map((r) => r.id), ...n.runs.map((r) => r.raidId)]);
+    const here = spots.filter((s) => s.raidNightId === n.id && ran.has(s.raidId));
     const instances = new Set(here.map((s) => instanceOf.get(s.raidId)).filter((i): i is string => !!i));
     for (const instance of instances) {
       const placed = new Set(here.filter((s) => instanceOf.get(s.raidId) === instance).map((s) => s.personId));

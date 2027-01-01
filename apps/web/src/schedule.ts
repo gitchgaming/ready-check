@@ -36,7 +36,7 @@ const idParam = (c: Context, name: string) => {
 };
 
 export type SchedulePageResponse = Awaited<ReturnType<typeof schedulePage>>;
-export type NightPageResponse = Awaited<ReturnType<typeof nightPage>> & { lineup: NightLineupSummary };
+export type NightPageResponse = Awaited<ReturnType<typeof nightPage>> & { lineup: NightLineupSummary | null };
 
 const targets = {
   team: async (c: Context): Promise<Target> => {
@@ -137,7 +137,12 @@ export function scheduleRoutes(app: Hono): void {
     const page = await nightPage(directory, actor, { raidNightId });
     // The lineup's lines: officers get the draft's state, everyone what's published and their own place in it.
     const officer = await checkAccess(directory, actor, "lineup.manage", { teamId: page.teamId });
-    const answer: NightPageResponse = { ...page, lineup: await nightLineupSummary(raidNightId, actingPerson(actor)?.id, officer) };
+    // The lineup card is extra: if it fails, the night still loads, without it.
+    const lineup = await nightLineupSummary(raidNightId, actingPerson(actor)?.id, officer).catch((error: unknown) => {
+      console.error("The night's lineup lines failed:", error);
+      return null;
+    });
+    const answer: NightPageResponse = { ...page, lineup };
     return c.json(answer);
   }), { target: targets.night });
 

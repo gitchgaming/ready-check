@@ -105,7 +105,7 @@ export type NightData = {
   marks?: Record<string, "NO_SHOW" | "EXCUSED">;
   instances: { code: string; name: string; size: number }[];
   /** The night's lineup: officers get the draft's state; everyone what's published and their own place in it. */
-  lineup: NightLineupSummary;
+  lineup: NightLineupSummary | null;
 };
 
 export type Mark = "THERE" | "NO_SHOW" | "EXCUSED";

@@ -385,3 +385,20 @@ describe("many saves at once (QA B7)", () => {
     expect(results.filter((r) => r !== "passed").every((r) => r === "stale")).toBe(true);
   });
 });
+
+describe("Sat out (QA S3)", () => {
+  it("counts only raids that ran that night: one moved away before it started sits nobody out", async () => {
+    const [h1] = await hyjal();
+    const b = await barrow();
+    await save([spot(h1!.id, 0), spot(b.id, 1)], { publish: true });
+    const { night: fri } = await addRaid(directory, as(officer), { teamId: team.id, kind: "MANDATORY", date: "2027-01-08", hour: 19, minute: 0, instance: "BARROW" });
+    await moveRaid(directory, as(officer), { raidId: h1!.id, toNightId: fri.id });
+    vi.setSystemTime(new Date(wed.startsAt.getTime() + 3600_000));
+    const s = await sheet(fri);
+    const att = (i: number) => s.people.find((p) => p.key === raiders[i]!.member.id)!.attendance;
+    // Barrow ran: everyone but its one player sat it out. Hyjal never ran on Wednesday.
+    expect(att(1).satOut).toBe(0);
+    expect(att(0).satOut).toBe(1);
+    expect(att(2).satOut).toBe(1);
+  });
+});

@@ -13,6 +13,7 @@ const link = "inline-flex min-h-11 items-center justify-center rounded-[10px] bo
 
 export function LineupLines({ data }: { data: NightData }) {
   const l = data.lineup;
+  if (!l) return null;
   const officer = l.state !== null;
   const raids = data.night.raids.filter((r) => l.publishedRaidIds.includes(r.id));
   if (!officer && raids.length === 0) return null;
@@ -59,7 +60,7 @@ export function LineupLines({ data }: { data: NightData }) {
   );
 }
 
-type Mine = NonNullable<NightData["lineup"]["mine"]>[number];
+type Mine = NonNullable<NonNullable<NightData["lineup"]>["mine"]>[number];
 
 function MineLine({ line: m, night }: { line: Mine; night: string }) {
   if (m.state !== "placed") return <span className="flex min-h-11 items-center">{m.state === "not_placed" ? T.notPlaced(m.card) : T.noLineup(m.card)}</span>;

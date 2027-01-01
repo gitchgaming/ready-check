@@ -53,11 +53,15 @@ export function place(sheet: Sheet, ctx: { cards: readonly LineupCard[]; raids: 
   const person = ctx.people.find((p) => p.key === key);
   if (!person) return { sheet, label: "" };
   if (there?.key === key) return { sheet, label: "" };
+  // Someone no longer in keeps only the raid they were saved in; the save would refuse them anywhere else.
+  const isIn = (k: string) => ctx.people.find((p) => p.key === k)?.state === "IN";
+  if (!isIn(key) && at.raidId !== from?.raidId) return { sheet, label: "" };
   const name = (k: string) => firstName(ctx.people.find((p) => p.key === k));
   let spots = sheet.spots.filter((s) => s !== from && s !== there);
   spots = [...spots, { ...at, key, spec: playable(person, spec ?? from?.spec ?? "MAIN") }];
   let label: string;
-  if (there && from) {
+  if (there && from && !isIn(there.key) && there.raidId !== from.raidId) label = T.step.swap(name(key), name(there.key));
+  else if (there && from) {
     spots.push({ ...there, raidId: from.raidId, group: from.group, slot: from.slot });
     label = T.step.swapPlaces(name(key), name(there.key));
   } else if (there) label = T.step.swap(name(key), name(there.key));

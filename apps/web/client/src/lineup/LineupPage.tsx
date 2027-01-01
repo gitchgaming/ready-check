@@ -883,6 +883,7 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
   const nextOpen = Array.from({ length: raid.groups }, (_, i) => i + 1).find((n) => n !== g && openSlot(sheet, raid.id, n) !== undefined);
   const selected = pick?.at ? spotAt(sheet, pick.at) : undefined;
   const selectedPerson = selected ? personOf(selected.key) : undefined;
+  const twice = clashes(sheet, data.cards);
   function add(key: string, spec: SpotSpec = "MAIN") {
     // With someone selected, a Bench tap puts this person in for them.
     const slot = selected ? undefined : openSlot(sheet, raid.id, g);
@@ -988,7 +989,7 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
           return (
             <div key={slot} className={`relative ${plateClass({ person: p, spec: spot.spec, stale: p.state !== "IN", picked: isPicked, large: true })}`}>
               <button type="button" aria-pressed={isPicked} aria-label={T.selectPlate(p.name ?? T.noName)} onClick={() => setPick(isPicked ? null : { key: spot.key, at })} className="absolute inset-0 rounded-[5px]" />
-              <PlateBody person={p} spec={spot.spec} stale={p.state !== "IN"} large onSpec={(s) => apply(setSpec(sheet, data.people, spot, s))} />
+              <PlateBody person={p} spec={spot.spec} stale={p.state !== "IN" || twice.has(p.key)} clash={twice.has(p.key) && p.state === "IN"} large onSpec={(s) => apply(setSpec(sheet, data.people, spot, s))} />
             </div>
           );
         })}
