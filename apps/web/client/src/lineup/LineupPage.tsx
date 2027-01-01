@@ -1818,7 +1818,6 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
   const [full, setFull] = useState<string | null>(null);
   // The phone's panels (the owner's Version 3): the Bench for one spot of this group, or one placed person's choices.
   const [panel, setPanel] = useState<{ kind: "bench"; slot: number; swap?: boolean } | { kind: "person"; slot: number } | { kind: "swapin"; slot: number } | null>(null);
-  const [subSaid, setSubSaid] = useState("");
   const [filter, setFilter] = useState<BenchFilter>("ALL");
   const [cls, setCls] = useState<string | null>(null);
   const [moving, setMoving] = useState(false);
@@ -1864,9 +1863,8 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
     if (panel?.kind !== "swapin") return;
     const sub = spotAt(sheet, { raidId: raid.id, group: SUB_GROUP, slot: panel.slot });
     if (!sub) return;
-    const c = place(sheet, ctx, sub.key, at);
-    apply(c);
-    setSubSaid(c.label);
+    // The page says the change ("Fenna in for Brakka. Brakka is a sub."), as for every change.
+    apply(place(sheet, ctx, sub.key, at));
     setPanel(null);
     requestAnimationFrame(() => opener.current?.focus());
   }
@@ -1876,9 +1874,7 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
     const free = nextSubSlot(sheet, raid.id);
     if (!spot) return;
     if (free === undefined) return setFull(T.subsFull);
-    const c = place(sheet, ctx, spot.key, { raidId: raid.id, group: SUB_GROUP, slot: free });
-    apply(c);
-    setSubSaid(c.label);
+    apply(place(sheet, ctx, spot.key, { raidId: raid.id, group: SUB_GROUP, slot: free }));
     setPanel(null);
   }
   function tile(n: number) {
@@ -1943,9 +1939,6 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
       <p role="status" className={full ? "text-sm text-amber-200" : "sr-only"}>
         {full ?? ""}
       </p>
-      <p role="status" className="sr-only">
-        {subSaid}
-      </p>
       <section className="flex flex-col gap-2 rounded-[14px] border border-line bg-surface p-3" aria-label={subView ? T.subsStrip(raid.name, filled) : T.phoneStrip(raid.name, g, filled)}>
         {/* Under the Publish bar (z-30) as the page scrolls; raised above it only while its menu is open, so the menu's sheet covers the bar (UX). */}
         <div className="sticky top-14 z-10 has-[button[aria-expanded=true]]:z-[35] -mx-3 -mt-3 flex flex-col gap-0.5 rounded-t-[14px] bg-surface px-3 pt-3 pb-1">
@@ -1966,13 +1959,13 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
             <div role="group" aria-label={T.groupTiles} className={`flex min-w-0 flex-1 items-center ${many ? "" : "gap-0.5"}`}>
               {!many && <span className="pr-1 text-sm text-muted" aria-hidden="true">{T.groupWord}</span>}
               {Array.from({ length: raid.groups }, (_, i) => i + 1).map((n) => (
-                <button key={n} type="button" data-group-tab aria-pressed={n === g} aria-label={T.group(n)} onClick={() => tile(n)} className={`min-h-11 shrink-0 border-b-2 text-base font-semibold ${many ? "w-8 max-[379px]:w-7" : "min-w-11 px-2"} ${n === g ? "border-indigo-400 text-zinc-100" : "border-transparent text-muted"}`}>
+                <button key={n} type="button" data-group-tab aria-pressed={n === g} aria-label={T.group(n)} onClick={() => tile(n)} className={`min-h-11 shrink-0 border-b-2 text-base font-semibold ${many ? "w-8 max-[379px]:w-7" : raid.subs ? "w-9" : "min-w-11 px-2"} ${n === g ? "border-indigo-400 text-zinc-100" : "border-transparent text-muted"}`}>
                   {n}
                 </button>
               ))}
               {/* Subs after the groups, as "S" with no count; screen readers hear "Subs, 2" (owner, UX). */}
               {raid.subs && (
-                <button type="button" data-group-tab data-subs-tab aria-pressed={subView} aria-label={T.subsTabLabel(subsOf(sheet, raid.id).length)} onClick={() => tile(SUB_GROUP)} className={`min-h-11 shrink-0 border-b-2 text-base font-semibold ${many ? "ml-1 w-8 max-[379px]:w-7" : "ml-2 min-w-11 px-2"} ${subView ? "border-indigo-400 text-zinc-100" : "border-transparent text-muted"}`}>
+                <button type="button" data-group-tab data-subs-tab aria-pressed={subView} aria-label={T.subsTabLabel(subsOf(sheet, raid.id).length)} onClick={() => tile(SUB_GROUP)} className={`min-h-11 shrink-0 border-b-2 text-base font-semibold ${many ? "ml-1 w-8 max-[379px]:w-7" : "ml-2 w-9"} ${subView ? "border-indigo-400 text-zinc-100" : "border-transparent text-muted"}`}>
                   {T.subsTab}
                 </button>
               )}
