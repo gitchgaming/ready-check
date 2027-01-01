@@ -41,6 +41,7 @@ export const MY_TEXT = {
   // Every night starts with one mark, so they line up in a column (owner, 2027-01-01); the button says the rest.
   markIn: "✅",
   markOut: "❌",
+  markBench: "🟦", // not coming yet: it turns into ✅ once an officer brings them in
   markNotSignedUp: "⬜",
   markCancelled: "🚫",
   // Only what a mark can't say gets words, after the raids.
@@ -64,7 +65,7 @@ export const MY_TEXT = {
   nowOut: (when: string) => `❌ You're out for ${when}.`,
   nowIn: (when: string) => `✅ You're back in for ${when}.`,
   nowSignedUp: (when: string) => `✅ You're signed up for ${when}.`,
-  nowOnBench: (when: string) => `✅ You're signed up for ${when}, on the bench.`,
+  nowOnBench: (when: string) => `🟦 You're signed up for ${when}, on the bench.`,
   nowLeft: (when: string) => `You left ${when}.`,
   started: (when: string) => `${when} has started, so it can't change here. Tell an officer if your plans changed.`,
   nothingChanged: "Nothing changed.",
@@ -91,8 +92,9 @@ export function myNights(teams: MyTeam[]): { raid: Shown[]; off: Shown[]; later:
   const raid = teams.flatMap((team) => team.nights.filter((n) => live(n) || n.out || n.signedUp || n.cancelled).map((night) => {
     const ask = team.type === "FREE_LANCER";
     const isIn = ask ? night.broughtIn : !night.out;
-    const mark = isIn || (ask && night.signedUp) ? MY_TEXT.markIn : ask ? MY_TEXT.markNotSignedUp : MY_TEXT.markOut;
-    return { optional: false, team, night, ask, signedUp: night.signedUp, isIn, mark, ...(ask && night.signedUp && !night.broughtIn ? { note: MY_TEXT.onBench } : {}) };
+    const onBench = ask && night.signedUp && !night.broughtIn;
+    const mark = isIn ? MY_TEXT.markIn : onBench ? MY_TEXT.markBench : ask ? MY_TEXT.markNotSignedUp : MY_TEXT.markOut;
+    return { optional: false, team, night, ask, signedUp: night.signedUp, isIn, mark, ...(onBench ? { note: MY_TEXT.onBench } : {}) };
   })).sort(by);
   const off = teams.flatMap((team) => (team.offNights ?? []).filter((n) => live(n) || n.signedUp).map((night) => ({ optional: true, team, night, ask: true, signedUp: night.signedUp, isIn: night.signedUp, mark: night.signedUp ? MY_TEXT.markIn : MY_TEXT.markNotSignedUp }))).sort(by);
   const raidShown = Math.min(raid.length, MY_SHOWN - Math.min(off.length, OFF_KEPT));

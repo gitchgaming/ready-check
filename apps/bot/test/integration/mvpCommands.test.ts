@@ -163,11 +163,12 @@ describe("Call out and I'm in on the post", () => {
     const officer = { kind: "person" as const, person: await prisma.person.findFirstOrThrow({ where: { discordId: OFFICER } }) };
 
     const first = await press(`rc-att:in:${tonight!.id}`, STRANGER);
+    expect(said(reply(first))).toMatch(/^🟦 You're signed up for/);
     expect(said(reply(first))).toContain(CALLOUT_TEXT.benchMore);
     expect(buttonLabels(reply(first)).map((b) => b.label)).toEqual([CALLOUT_TEXT.undo]);
     expect(await post()).toContain("👥 **1/40**");
     expect(await post()).toContain("**+1 on the bench**: Fen");
-    expect(said(reply(await cmd("attendance", STRANGER)))).toMatch(/✅ \*\*<t:\d+:F>\*\*\n.* · On the bench/);
+    expect(said(reply(await cmd("attendance", STRANGER)))).toMatch(/🟦 \*\*<t:\d+:F>\*\*\n.* · On the bench/);
 
     await setBroughtIn(directory, officer, { raidNightId: tonight!.id, memberId: member.id, in: true });
     expect(await post()).toContain("👥 **2/40**");
@@ -284,7 +285,7 @@ describe("My attendance and /attendance", () => {
     expect(optional.length).toBeGreaterThan(0);
     const mandatory = later.find((o) => !optional.some((n) => n.id === o.value))!;
     const saved = updated(await run(fakeSelect(selectId(view), [mandatory.value, optional[0]!.id], base(STRANGER))));
-    expect(said(saved)).toMatch(/^✅ You're signed up for <t:\d+:F>\.\n✅ You're signed up for <t:\d+:F>, on the bench\./);
+    expect(said(saved)).toMatch(/^✅ You're signed up for <t:\d+:F>\.\n🟦 You're signed up for <t:\d+:F>, on the bench\./);
     expect(await prisma.signUp.count({ where: { endedAt: null } })).toBe(2);
     expect(said(updated(await run(fakeSelect(selectId(saved), [mandatory.value], base(STRANGER)))))).toMatch(/^You left /);
     expect(await prisma.signUp.findMany({ where: { endedAt: null }, select: { raidNightId: true } })).toEqual([{ raidNightId: mandatory.value }]);
