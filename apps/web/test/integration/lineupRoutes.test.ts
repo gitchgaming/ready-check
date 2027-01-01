@@ -166,3 +166,29 @@ describe("one raid published, one a draft, one final (Security)", () => {
     expect(await night2.json()).toMatchObject({ published: [barrow] });
   });
 });
+
+describe("Post to Discord now", () => {
+  const post = async (body: unknown, personId: string) =>
+    site().request(`/api/raid-nights/${night}/lineup/post-now`, { method: "POST", headers: { ...(await cookie(personId)), origin: "http://localhost", "content-type": "application/json" }, body: JSON.stringify(body) });
+
+  it("is officers' only, names why it can't, and the sheet says what Discord shows", async () => {
+    expect((await post({}, raider.personId)).status).toBe(403);
+    const unpublished = await post({ raidId: ony }, officer);
+    expect(unpublished.status).toBe(409);
+    expect(await unpublished.json()).toEqual({ error: "not_published" });
+    expect((await post({ raidId: "nope" }, officer)).status).toBe(400);
+    expect((await post([1], officer)).status).toBe(400);
+    const spots = [{ raidId: ony, group: 1, slot: 1, key: raider.memberId, spec: "MAIN" }];
+    expect((await put(`/api/raid-nights/${night}/lineup`, { version: 0, order: [ony], spots, publishRaids: [ony] }, officer)).status).toBe(200);
+    // The seeded team has no schedule post yet.
+    const nowhere = await post({ raidId: ony }, officer);
+    expect(await nowhere.json()).toEqual({ error: "no_schedule_post" });
+    await prisma.team.update({ where: { id: mainRaid }, data: { channelId: "400000000000000001", messageId: "400000000000000002" } });
+    const ok = await post({ raidId: ony }, officer);
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toMatchObject({ blocker: null, raids: [{ raidId: ony, state: "due", early: true }] });
+    const answer = (await (await get(`/api/raid-nights/${night}/lineup`, officer)).json()) as { discord: unknown };
+    expect(answer.discord).toMatchObject({ blocker: null, night: { early: false }, raids: [{ raidId: ony, state: "due" }] });
+    expect((await post({}, raider.personId)).status).toBe(403);
+  });
+});

@@ -1,7 +1,10 @@
 import { prisma } from "./db.js";
 import { featureOn } from "./features.js";
+import { authorize, type Actor, type MemberDirectory } from "./accessControl.js";
+import type { Tx } from "./audit.js";
+import { audited } from "./teams.js";
 import { lineupCards, loadNight, nameOf, nightPeople, POST_BEFORE_MS, sheetRaids } from "./lineups.js";
-import { endsAt, nightOver } from "./raidNights.js";
+import { endsAt, lockTeamForRaids, nightOver } from "./raidNights.js";
 import type { NightKind, SpecRole, SpecSlot, WowClass } from "./generated/prisma/client.js";
 
 // The Discord lineup posts (the Discord bot page's lineup-posts boards): once
@@ -78,6 +81,8 @@ export interface LineupPostRaid {
   bench: { label: string; people: Omit<PostPerson, "os">[] } | null;
   /** What the last publish that changed this raid changed. */
   changes: PostChange[];
+  /** When this raid was last published, and by whom (null: the night's). */
+  published: { at: Date; by: string | null } | null;
 }
 
 export interface StalePost {
@@ -152,19 +157,37 @@ export function lineupChanges(before: readonly PostedSpot[], after: readonly Pos
 }
 
 /** The night a team's channel shows now, if any: see the top of this file. */
-async function nightToShow(teamId: string, now: Date) {
-  const nights = await prisma.raidNight.findMany({
-    where: {
-      teamId,
-      removedAt: null,
-      cancelledAt: null,
-      startsAt: { lte: new Date(now.getTime() + POST_BEFORE_MS), gte: new Date(now.getTime() - 2 * 24 * 3600_000) },
-      lineup: { publishedAt: { not: null } },
-    },
+/** What decides whether a raid's post may go up: the night's lineup row. */
+interface DueLineup {
+  publishedOrder: string[];
+  finalRaidIds: string[];
+  postNightAt: Date | null;
+  postRaidIds: string[];
+  postedRaidIds: string[];
+}
+
+/**
+ * Whether a raid's post may go up (owner, 2027-01-01): it must be published,
+ * and then either an officer posted that raid now (final or not), or it's
+ * final and the night was posted now or is within POST_BEFORE_MS. One that
+ * has been up stays up, final or not.
+ */
+export function raidDue(l: DueLineup, raidId: string, startsAt: Date, now: Date): boolean {
+  if (!l.publishedOrder.includes(raidId)) return false;
+  if (l.postRaidIds.includes(raidId) || l.postedRaidIds.includes(raidId)) return true;
+  return l.finalRaidIds.includes(raidId) && (l.postNightAt !== null || now.getTime() >= startsAt.getTime() - POST_BEFORE_MS);
+}
+
+const DUE_SELECT = { publishedOrder: true, finalRaidIds: true, postNightAt: true, postRaidIds: true, postedRaidIds: true } as const;
+
+/** The night a team's channel shows now: the earliest with a raid due that isn't over, else the one that just ended. */
+async function nightToShow(teamId: string, now: Date, db: Tx | typeof prisma = prisma) {
+  const nights = await db.raidNight.findMany({
+    where: { teamId, removedAt: null, cancelledAt: null, startsAt: { gte: new Date(now.getTime() - 2 * 24 * 3600_000) }, lineup: { publishedAt: { not: null } } },
     orderBy: { startsAt: "asc" },
-    select: { id: true, startsAt: true, lengthMinutes: true },
+    select: { id: true, startsAt: true, lengthMinutes: true, lineup: { select: DUE_SELECT } },
   });
-  const open = nights.filter((n) => !nightOver(n, now));
+  const open = nights.filter((n) => !nightOver(n, now) && n.lineup!.publishedOrder.some((id) => raidDue(n.lineup!, id, n.startsAt, now)));
   return open.find((n) => endsAt(n) > now) ?? open.at(-1) ?? null;
 }
 
@@ -197,9 +220,12 @@ export async function prepareLineupPosts(teamId: string, now = new Date()): Prom
   const lineup = night.lineup;
   const inOrder = sheetRaids(night).filter((r) => lineup.publishedOrder.includes(r.id));
   const cards = lineupCards(inOrder, lineup.publishedOrder);
+  // Cards as the whole night groups them, drafts included: a card's bench waits for all of them.
+  const fullCards = lineupCards(sheetRaids(night), lineup.raidOrder);
+  const due = new Set(inOrder.map((r) => r.id).filter((id) => raidDue(lineup, id, night.startsAt, now)));
   const spots = await prisma.lineupSpot.findMany({ where: { raidNightId: night.id, raidId: { in: inOrder.map((r) => r.id) }, published: true } });
   // A raid published with nobody on it has nothing to post.
-  const ordered = cards.flatMap((c) => c.raidIds).filter((id) => spots.some((s) => s.raidId === id));
+  const ordered = cards.flatMap((c) => c.raidIds).filter((id) => due.has(id) && spots.some((s) => s.raidId === id));
   const planned = new Set(ordered);
   const isPlanned = (r: (typeof rows)[number]) => r.raidNightId === night.id && planned.has(r.raidId) && r.channelId === team.channelId && r.serverId === team.guild.serverId;
   const version = lineup.publishedVersion ?? lineup.version;
@@ -239,6 +265,7 @@ export async function prepareLineupPosts(teamId: string, now = new Date()): Prom
   );
   const nameIfHere = (personId: string) => (stillHere.has(personId) ? nameFor(personId) : null);
   const raidById = new Map(inOrder.map((r) => [r.id, r]));
+  const publishedOf = raidPublished(lineup.raidPublished);
   const raids: LineupPostRaid[] = [];
   for (const raidId of ordered) {
     const row = kept.get(raidId);
@@ -247,8 +274,12 @@ export async function prepareLineupPosts(teamId: string, now = new Date()): Prom
     const card = cards.find((c) => c.raidIds.includes(raidId))!;
     const lastOfCard = ordered.filter((id) => card.raidIds.includes(id)).at(-1) === raidId;
     let bench: LineupPostRaid["bench"] = null;
-    if (lastOfCard) {
-      const placed = new Set(spots.filter((s) => card.raidIds.includes(s.raidId)).map((s) => s.personId));
+    // The bench goes up only once every raid of its card is published and due,
+    // so nobody reads as benched while a raid still being built may have them.
+    const fullCard = fullCards.find((c) => c.raidIds.includes(raidId));
+    const cardDone = !!fullCard && fullCard.raidIds.every((id) => due.has(id));
+    if (lastOfCard && cardDone) {
+      const placed = new Set(spots.filter((s) => fullCard.raidIds.includes(s.raidId)).map((s) => s.personId));
       const people = [...byPerson.entries()]
         .filter(([personId]) => isIn(personId) && !placed.has(personId))
         .map(([, p]) => ({ name: p.person.name!, wowClass: p.person.wowClass, role: p.person.role }));
@@ -297,6 +328,7 @@ export async function prepareLineupPosts(teamId: string, now = new Date()): Prom
         }),
       bench,
       changes,
+      published: publishedOf.has(raidId) ? { at: publishedOf.get(raidId)!.at, by: await nameOf(team.guildId, publishedOf.get(raidId)!.byId) } : null,
     });
   }
   return {
@@ -307,6 +339,20 @@ export async function prepareLineupPosts(teamId: string, now = new Date()): Prom
     raids,
     stale: stale((r) => kept.get(r.raidId)?.id === r.id),
   };
+}
+
+/** NightLineup.raidPublished (raidId → { at, byId }), read defensively. */
+function raidPublished(raw: unknown): Map<string, { at: Date; byId: string | null }> {
+  const out = new Map<string, { at: Date; byId: string | null }>();
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+  for (const [raidId, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (!v || typeof v !== "object") continue;
+    const { at, byId } = v as { at?: unknown; byId?: unknown };
+    const when = typeof at === "string" ? new Date(at) : null;
+    if (!when || Number.isNaN(when.getTime())) continue;
+    out.set(raidId, { at: when, byId: typeof byId === "string" ? byId : null });
+  }
+  return out;
 }
 
 const EMPTY = {
@@ -331,8 +377,14 @@ export async function lineupPostTeams(guildId?: string): Promise<string[]> {
 
 /** Records a new post's message, only if the row still has none in that channel; false means delete it. */
 export async function recordLineupPost(rowId: string, channelId: string, messageId: string, drawn: string): Promise<boolean> {
-  const { count } = await prisma.lineupPost.updateMany({ where: { id: rowId, channelId, messageId: null }, data: { messageId, drawn, postedAt: new Date() } });
-  return count === 1;
+  return prisma.$transaction(async (tx) => {
+    const { count } = await tx.lineupPost.updateMany({ where: { id: rowId, channelId, messageId: null }, data: { messageId, drawn, postedAt: new Date() } });
+    if (count !== 1) return false;
+    // Once up, a raid stays due: un-finalling it never takes its post down.
+    await tx.$executeRaw`UPDATE "NightLineup" l SET "postedRaidIds" = array_append(l."postedRaidIds", p."raidId")
+      FROM "LineupPost" p WHERE p."id" = ${rowId}::uuid AND l."raidNightId" = p."raidNightId" AND NOT (p."raidId" = ANY(l."postedRaidIds"))`;
+    return true;
+  });
 }
 
 /** What a post's message holds now, after an edit. */
@@ -348,4 +400,129 @@ export async function forgetLineupPostMessage(rowId: string, messageId: string):
 /** Drops a stale post's row once its message is deleted. */
 export async function dropLineupPost(rowId: string, messageId: string | null): Promise<void> {
   await prisma.lineupPost.deleteMany({ where: { id: rowId, messageId } });
+}
+
+// ---------------------------------------------------------------------------
+// Post to Discord now (owner, 2027-01-01), and what the Lineup page says
+// about Discord.
+
+export const POST_NOW_REFUSALS = {
+  not_found: "That night isn't there any more.",
+  not_published: "Publish it first: only a published lineup goes to Discord.",
+  nothing_final: "None of this night's published raids are locked in yet. Lock one in, or post it by itself.",
+  no_schedule_post: "This team has no schedule post in Discord, so its lineups have nowhere to go. Choose a channel in Settings.",
+  other_night_up: "An earlier night's lineup is up in Discord until it ends. This one goes up after.",
+  cancelled: "This night is cancelled.",
+  over: "This night is over.",
+  bad_request: "That couldn't be read.",
+} as const;
+export type PostNowRefusalCode = keyof typeof POST_NOW_REFUSALS;
+
+export class PostNowRefused extends Error {
+  constructor(readonly code: PostNowRefusalCode) {
+    super(POST_NOW_REFUSALS[code]);
+    this.name = "PostNowRefused";
+  }
+}
+
+export type LineupDiscordBlocker = "no_schedule_post" | "other_night_up" | "cancelled" | "over";
+
+export interface LineupDiscord {
+  /** Why nothing of this night can go up now, whatever is published. */
+  blocker: LineupDiscordBlocker | null;
+  /** When final raids go up by themselves (POST_BEFORE_MS before the start), and whether the night was posted now. */
+  night: { postAt: Date; early: boolean };
+  /** In the night's order. draft: not published; waiting: published, not due yet; due: the bot is posting it; up: posted. */
+  raids: { raidId: string; state: "draft" | "waiting" | "due" | "up"; final: boolean; early: boolean }[];
+}
+
+async function discordState(db: Tx | typeof prisma, raidNightId: string, now: Date): Promise<LineupDiscord | null> {
+  const night = await loadNight(db, raidNightId);
+  if (!night || night.removedAt) return null;
+  const team = await db.team.findUnique({ where: { id: night.teamId }, select: { removedAt: true, channelId: true, messageId: true } });
+  const l = night.lineup;
+  const lineup: DueLineup = l ?? { publishedOrder: [], finalRaidIds: [], postNightAt: null, postRaidIds: [], postedRaidIds: [] };
+  const posted = new Set(
+    (await db.lineupPost.findMany({ where: { raidNightId, messageId: { not: null } }, select: { raidId: true } })).map((p) => p.raidId),
+  );
+  let blocker: LineupDiscordBlocker | null = null;
+  if (night.cancelledAt) blocker = "cancelled";
+  else if (nightOver(night, now)) blocker = "over";
+  else if (!team || team.removedAt || !team.channelId || !team.messageId) blocker = "no_schedule_post";
+  else {
+    const shown = await nightToShow(night.teamId, now, db);
+    if (shown && shown.id !== night.id && shown.startsAt < night.startsAt) blocker = "other_night_up";
+  }
+  const order = l?.raidOrder.length ? l.raidOrder : [];
+  const raids = lineupCards(sheetRaids(night), order).flatMap((c) => c.raidIds);
+  return {
+    blocker,
+    night: { postAt: new Date(night.startsAt.getTime() - POST_BEFORE_MS), early: lineup.postNightAt !== null },
+    raids: raids.map((raidId) => ({
+      raidId,
+      state: !lineup.publishedOrder.includes(raidId) ? "draft" : posted.has(raidId) ? "up" : raidDue(lineup, raidId, night.startsAt, now) ? "due" : "waiting",
+      final: lineup.finalRaidIds.includes(raidId),
+      early: lineup.postRaidIds.includes(raidId),
+    })),
+  };
+}
+
+/** What the Lineup page says about Discord for a night (officers: the caller has checked lineup.manage). */
+export async function lineupDiscord(raidNightId: string, now = new Date()): Promise<LineupDiscord | null> {
+  return discordState(prisma, raidNightId, now);
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Post to Discord now, for the whole night (its final raids, and any made
+ * final later) or for one raid (final or not). It only marks them due: the
+ * bot posts the last publish, never a draft, as it would at the 24 hours, and
+ * publishing again edits the same posts. Officers (lineup.manage, agent
+ * refused), audited as lineup.postNow.
+ */
+export async function postLineupNow(
+  directory: MemberDirectory,
+  actor: Actor,
+  input: { raidNightId: unknown; raidId?: unknown },
+  now = new Date(),
+): Promise<LineupDiscord> {
+  const id = typeof input.raidNightId === "string" && UUID.test(input.raidNightId) ? input.raidNightId.toLowerCase() : null;
+  if (!id) throw new PostNowRefused("not_found");
+  if (input.raidId !== undefined && input.raidId !== null && (typeof input.raidId !== "string" || !UUID.test(input.raidId))) throw new PostNowRefused("bad_request");
+  const raidId = typeof input.raidId === "string" ? input.raidId.toLowerCase() : null;
+  const found = await prisma.raidNight.findUnique({ where: { id }, select: { teamId: true } });
+  if (!found) throw new PostNowRefused("not_found");
+  await authorize(directory, actor, "lineup.manage", { teamId: found.teamId });
+  return audited(actor, async (tx) => {
+    const team = await lockTeamForRaids(tx, found.teamId);
+    await tx.$queryRaw`SELECT "id" FROM "NightLineup" WHERE "raidNightId" = ${id}::uuid FOR UPDATE`;
+    const night = await loadNight(tx, id);
+    if (!night || night.removedAt) throw new PostNowRefused("not_found");
+    if (night.cancelledAt) throw new PostNowRefused("cancelled");
+    if (nightOver(night, now)) throw new PostNowRefused("over");
+    const lineup = night.lineup;
+    if (!lineup?.publishedAt) throw new PostNowRefused("not_published");
+    if (raidId && !lineup.publishedOrder.includes(raidId)) throw new PostNowRefused("not_published");
+    if (!raidId && !lineup.publishedOrder.some((r) => lineup.finalRaidIds.includes(r))) throw new PostNowRefused("nothing_final");
+    const state = await discordState(tx, id, now);
+    if (state?.blocker === "no_schedule_post" || state?.blocker === "other_night_up") throw new PostNowRefused(state.blocker);
+    await tx.nightLineup.update({
+      where: { id: lineup.id },
+      data: raidId
+        ? { postRaidIds: lineup.postRaidIds.includes(raidId) ? lineup.postRaidIds : [...lineup.postRaidIds, raidId] }
+        : { postNightAt: lineup.postNightAt ?? now },
+    });
+    return {
+      result: (await discordState(tx, id, now))!,
+      entry: {
+        action: "lineup.postNow",
+        guildId: team.guildId,
+        teamId: team.id,
+        subjectIds: [],
+        targetIds: [id, lineup.id, ...(raidId ? [raidId] : [])],
+        change: { raid: raidId !== null },
+      },
+    };
+  });
 }

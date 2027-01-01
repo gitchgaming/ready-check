@@ -923,6 +923,12 @@ model NightLineup {
   raidFinal      Json      @default("{}")
   createdAt      DateTime  @default(now())
   version        Int       @default(1)
+  /// Post to Discord now for the whole night: its final raids go up before POST_BEFORE_MS (lineupPosts.ts).
+  postNightAt    DateTime?
+  /// Post to Discord now for single raids, final or not.
+  postRaidIds    String[]  @default([]) @db.Uuid
+  /// Raids whose post has been up in Discord, which stay due (un-finalling never takes one down).
+  postedRaidIds  String[]  @default([]) @db.Uuid
 
   guild Guild     @relation(fields: [guildId], references: [id], onDelete: Cascade)
   team  Team      @relation(fields: [teamId, guildId], references: [id, guildId], onDelete: Cascade)
