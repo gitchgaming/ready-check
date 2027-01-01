@@ -620,3 +620,22 @@ describe("no save time decides what a sheet shows (QA P1, P2)", () => {
     expect(await keysOf(wed, h1!.id)).toEqual(who(0, 1));
   });
 });
+
+describe("a published raid moved before it starts (QA S6)", () => {
+  it("tells officers on the new night that raiders can't see its lineup yet, until it's published there", async () => {
+    const [h1] = await hyjal();
+    await save([spot(h1!.id, 0)], { publish: true });
+    const { night: fri } = await addRaid(directory, as(officer), { teamId: team.id, kind: "MANDATORY", date: "2027-01-08", hour: 19, minute: 0, instance: "BARROW" });
+    expect((await nightLineupSummary(fri.id, officer.id, true)).unpublished).toEqual([]);
+    await moveRaid(directory, as(officer), { raidId: h1!.id, toNightId: fri.id });
+    const name = (await sheet(fri)).raids.find((r) => r.id === h1!.id)!.name;
+    expect((await nightLineupSummary(fri.id, officer.id, true)).unpublished).toEqual([name]);
+    expect((await nightLineupSummary(fri.id, raiders[0]!.person.id, false)).unpublished).toBeNull();
+    const s = await sheet(fri);
+    await save(s.spots, { night: fri, version: s.version, publish: true });
+    expect((await nightLineupSummary(fri.id, officer.id, true)).unpublished).toEqual([]);
+    // A raid added to a published night is named too.
+    await addRaid(directory, as(officer), { teamId: team.id, kind: "MANDATORY", date: "2027-01-08", hour: 19, minute: 0, instance: "ONY" });
+    expect((await nightLineupSummary(fri.id, officer.id, true)).unpublished).toHaveLength(1);
+  });
+});

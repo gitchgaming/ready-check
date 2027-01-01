@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { PAGES } from "../pages.js";
-import { text } from "../text.js";
+import { listNames, text } from "../text.js";
 import type { NightData } from "../schedule/api.js";
 
 // The Night page's lineup card: officers get one Open lineup button with the
@@ -34,6 +34,11 @@ export function LineupLines({ data }: { data: NightData }) {
           </span>
         )}
       </div>
+      {officer && !!l.unpublished?.length && (
+        <p role="note" className="rounded-[10px] border border-[#6b5a1f] bg-[#2a2413] px-3 py-2 text-[13px] text-[#ffe08a]">
+          {T.unpublished(listNames(l.unpublished))}
+        </p>
+      )}
       {l.mine && l.mine.length > 0 && (
         <div className="flex flex-col gap-0.5 rounded-[10px] border border-[#3f7a4f] bg-[#14251a] px-3 py-2.5 text-[13px]">
           <span className="font-semibold">{T.yours}</span>

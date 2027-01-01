@@ -211,8 +211,17 @@ function Builder({ first, refetch, control }: { first: SheetData; refetch: Refet
   const live = useLiveGuild(data.guildId);
   const draggingRef = useRef(dragging);
   draggingRef.current = dragging;
+  // Live updates skip our own save's echo for a moment, so a save of someone
+  // else's right after ours would wait for the next change: look once more.
+  const [recheck, setRecheck] = useState(0);
   useEffect(() => {
-    if (live.revision === 0) return;
+    if (recheck === 0) return;
+    const t = setTimeout(() => setLook((n) => n + 1), 3000);
+    return () => clearTimeout(t);
+  }, [recheck]);
+  const [look, setLook] = useState(0);
+  useEffect(() => {
+    if (live.revision === 0 && look === 0) return;
     void refetch().then((next) => {
       if (!next) return;
       if (next.version === version) return takeRaids(next);
@@ -223,7 +232,7 @@ function Builder({ first, refetch, control }: { first: SheetData; refetch: Refet
       }
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [live.revision]);
+  }, [live.revision, look]);
 
   /**
    * The night's raids changed under the sheet (a raid closed, cancelled, moved
@@ -328,6 +337,7 @@ function Builder({ first, refetch, control }: { first: SheetData; refetch: Refet
       setHistory([]);
       setData((d) => ({ ...d, carried: [], savedAt: answer.data.savedAt, publishedAt: answer.data.publishedAt ?? d.publishedAt }));
       dirtyRef.current = false;
+      setRecheck((n) => n + 1);
       // The state chip says it; a banner would push the sheet down.
       setBanner(null);
       setAnnounce(publish ? (data.raidersSee ? T.publishedToast : T.publishedToastOff) : T.savedToast);
@@ -534,7 +544,7 @@ function Builder({ first, refetch, control }: { first: SheetData; refetch: Refet
           onDragEnd={drop}
         >
           <Cards cards={cards} current={card!.key} onPick={(k) => { setCardKey(k); setPick(null); setFilter("ALL"); }} reorder={reorder} setReorder={setReorder} onMove={(k, by) => apply(moveCard(sheet, data.cards, k, by))} sheet={sheet} ctx={ctx} />
-          <div className="grid min-h-0 flex-1 grid-cols-[304px_minmax(0,1fr)] items-stretch gap-3 min-[2200px]:grid-cols-[560px_minmax(0,1fr)] min-[3000px]:grid-cols-[820px_minmax(0,1fr)]">
+          <div className="grid min-h-0 flex-1 grid-cols-[324px_minmax(0,1fr)] items-stretch gap-3 min-[2200px]:grid-cols-[560px_minmax(0,1fr)] min-[3000px]:grid-cols-[820px_minmax(0,1fr)]">
             <BenchPanel {...shared} filter={filter} setFilter={setFilter} outPeople={outPeople} when={when} />
             <CardArea {...shared} setClassColors={(on) => { setClassColors(on); localStorage.setItem(COLORS_KEY, on ? "1" : "0"); }} setShowBuffs={setShowBuffs} />
           </div>
@@ -709,6 +719,7 @@ function BenchPanel(props: Shared & { filter: BenchFilter; setFilter: (f: BenchF
   const { setNodeRef, isOver } = useDroppable({ id: "bench" });
   const picked = pick ? props.personOf(pick.key) : undefined;
   const emptyCard = !sheet.spots.some((s) => card.raidIds.includes(s.raidId));
+  const playsOs = sheet.spots.some((s) => card.raidIds.includes(s.raidId) && s.spec === "OFF");
   return (
     <section ref={setNodeRef} aria-label={T.benchLabel(card.short)} className={`flex min-h-0 flex-col gap-2.5 overflow-hidden rounded-[14px] border border-line bg-surface p-3 ${isOver && props.dragging?.at ? "bench-over" : ""}`}>
       <div className="flex items-baseline justify-between gap-2">
@@ -717,18 +728,19 @@ function BenchPanel(props: Shared & { filter: BenchFilter; setFilter: (f: BenchF
       </div>
       <div className="flex flex-wrap gap-1" role="group" aria-label={T.benchFilters}>
         {(["ALL", ...ROLES] as BenchFilter[]).map((f) => (
-          <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)} className={`min-h-8 rounded-full border px-2 text-xs font-semibold ${filter === f ? "border-indigo-400 bg-indigo-900 text-white" : `border-line-strong ${f === "ALL" ? "text-zinc-300" : ROLE_FILTER_TEXT[f]}`}`}>
+          <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)} className={`min-h-8 rounded-full border px-[7px] text-xs font-semibold ${filter === f ? "border-indigo-400 bg-indigo-900 text-white" : `border-line-strong ${f === "ALL" ? "text-zinc-300" : ROLE_FILTER_TEXT[f]}`}`}>
             {`${T.filter[f]} ${list.counts[f]}`}
           </button>
         ))}
       </div>
       {!picked && emptyCard && <p className="text-xs leading-normal text-muted">{T.howTo}</p>}
-      <p className="flex items-center gap-2 text-xs text-muted">
+      {/* The key shows once someone on this card plays their OS, where a ring can appear. */}
+      {playsOs && <p className="flex items-center gap-2 text-xs text-muted">
         <span className="os-ring inline-block size-4 shrink-0 rounded-[5px] bg-zinc-800" aria-hidden="true" />
         <span>
           <strong className="text-[#facc15]">{T.goldRing}</strong> {T.goldRingNote}
         </span>
-      </p>
+      </p>}
       {data.waiting > 0 && (
         <p className="text-xs text-sky-300">
           {T.waiting(data.waiting)}{" "}
@@ -774,7 +786,7 @@ function SelectionBox({ data, sheet, card, person, pick, setPick, apply, ctx, wh
   const a = person.attendance;
   const day = (iso: string | null) => (iso ? shortDate(iso, data.timezone) : "");
   return (
-    <div className="flex max-h-[45%] shrink-0 flex-col gap-2 overflow-y-auto rounded-[10px] border border-accent bg-indigo-950 p-2.5 text-[13px]" aria-live="polite">
+    <div className="flex max-h-[45%] shrink-0 flex-col gap-2 overflow-y-auto rounded-[10px] border border-accent bg-indigo-950 p-2.5 text-[13px] [@media(max-height:820px)]:max-h-[34%] [@media(max-height:820px)]:gap-1.5" aria-live="polite">
       <span>
         <strong>{person.name ?? T.noName}</strong> · {spot && raid ? T.where(raid.name, spot.group) : T.whereBench(card.short)}
         {others.length ? `. ${T.elsewhere(listNames(others))}` : ""}
@@ -800,7 +812,8 @@ function SelectionBox({ data, sheet, card, person, pick, setPick, apply, ctx, wh
           )}
         </div>
       )}
-      {spot && (person.offSpec ? <span className="text-indigo-200">{T.switchNote}</span> : <span className="text-indigo-200">{T.noOs}</span>)}
+      {/* On a short screen the Bench needs the room more than this hint does. */}
+      {spot && <span className="text-indigo-200 [@media(max-height:820px)]:hidden">{person.offSpec ? T.switchNote : T.noOs}</span>}
       <div className="flex flex-wrap gap-1.5">
         {spot && (
           <button type="button" className={btnSm} onClick={() => { apply(takeOut(sheet, ctx, spot)); setPick(null); }}>
@@ -811,7 +824,7 @@ function SelectionBox({ data, sheet, card, person, pick, setPick, apply, ctx, wh
           {T.done}
         </button>
       </div>
-      {!spot && <span className="text-indigo-200">{T.pickSpot(card.short)}</span>}
+      {!spot && <span className="text-indigo-200 [@media(max-height:820px)]:hidden">{T.pickSpot(card.short)}</span>}
       {void when}
     </div>
   );

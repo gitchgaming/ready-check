@@ -1690,7 +1690,7 @@ export const text = {
     fillTitle: "Copies the card above's groups into this card's raids, group after group, for everyone still in.",
     // A raid.
     full: "Full",
-    of: (n: number, size: number) => `${n}/${size}`,
+    of: (n: number, size: number) => (n >= size ? "Full" : `${n}/${size}`),
     roleCount: { TANK: (n: number) => `Tanks ${n}`, HEALER: (n: number) => `Healers ${n}`, DAMAGE: (n: number) => `Damage ${n}` },
     showWhere: { TANK: "Show where the tanks are", HEALER: "Show where the healers are", DAMAGE: "Show where the damage dealers are" },
     group: (n: number) => `Group ${n}`,
@@ -1763,6 +1763,7 @@ export const text = {
       view: (raid: string) => `View ${raid} lineup`,
       viewLabel: "View:",
       toFill: (n: number) => `${n} spot${n === 1 ? "" : "s"} to fill`,
+      unpublished: (raids: string) => `Raiders can't see a lineup for ${raids} on this night yet. Open the lineup and publish to show it.`,
       state: { NEW: "Not started", DRAFT: "Draft, not published", PUBLISHED: "Published", PUBLISHED_DRAFT: "Published · newer draft" },
       yours: "Your lineup",
       placed: (raid: string, group: number, os: string | null) => `${raid}: group ${group}${os ? ` · plays ${os}` : ""}`,

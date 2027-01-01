@@ -76,6 +76,7 @@ export type NightLineupSummary = {
   publishedRaidIds: string[];
   state: LineupState | null;
   toFill: number | null;
+  unpublished: string[] | null;
   mine: { card: string; raidId: string | null; raid: string | null; group: number | null; os: string | null; state: "placed" | "not_placed" | "no_lineup" }[] | null;
 };
 

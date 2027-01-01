@@ -95,6 +95,8 @@ test("Undo takes back each change, by button and by Ctrl+Z, and MS or OS switche
   await expect(page.getByText("2/40", { exact: true })).toBeVisible();
   await page.keyboard.press("Control+z");
   await expect(page.getByText("1/40", { exact: true })).toBeVisible();
+  // The gold-ring key shows only once someone here plays their OS.
+  await expect(page.getByText("Gold ring", { exact: true })).toHaveCount(0);
   // Someone with an OS: their grey badge plays it, with a gold ring.
   const osBadge = page.getByRole("button", { name: /^Play .+ instead$/ }).first();
   await expect(osBadge).toBeVisible();
@@ -102,6 +104,7 @@ test("Undo takes back each change, by button and by Ctrl+Z, and MS or OS switche
   await expect(page.getByText(/ plays /).first()).toBeVisible();
   // The badge now playing is ringed in gold.
   await expect(page.getByRole("button", { name: /^OS · .+ · playing$/ }).first()).toHaveClass(/os-ring/);
+  await expect(page.getByText("Gold ring", { exact: true })).toBeVisible();
 });
 
 test("on a phone, a selected person swaps with a Bench tap or moves to a group tile, and a grey badge adds them on OS", async ({ page, request, baseURL }) => {
@@ -300,6 +303,24 @@ test("at 1440 each Hyjal shows two groups side by side, and a 10's groups stay p
   await page.getByRole("button", { name: /^Hyjal Summit/ }).click();
   const top = (name: RegExp) => page.getByRole("button", { name }).first().evaluate((e) => (e as unknown as { getBoundingClientRect(): { top: number } }).getBoundingClientRect().top);
   expect(await top(/^Open spot 1, Hyjal Summit 1, group 2$/)).toBe(await top(/^Open spot 1, Hyjal Summit 1, group 1$/));
+});
+
+test("on a short 1280 × 720 screen, picking someone still leaves at least four people in view on the Bench", async ({ page, request, baseURL }) => {
+  test.skip(isPhone(page), "A desktop size.");
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  const { night } = await lineupNight(page, guildIds.main);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto(`/lineup?night=${night}`);
+  await page.locator("[data-bench-row]").first().click();
+  await expect(page.getByRole("button", { name: "Done" })).toBeVisible();
+  const scroller = page.getByRole("region", { name: /^Bench for/ }).locator("[data-bench-row]").first().locator("xpath=ancestor::div[@tabindex='0'][1]");
+  const box = (await scroller.boundingBox())!;
+  const rows = await page.locator("[data-bench-row]").evaluateAll((els, b) => els.filter((e) => {
+    const r = (e as unknown as { getBoundingClientRect(): { top: number; bottom: number } }).getBoundingClientRect();
+    return r.top >= b.y - 1 && r.bottom <= b.y + b.height + 1;
+  }).length, box);
+  expect(rows).toBeGreaterThanOrEqual(4);
 });
 
 test("on a desktop the page itself never scrolls: the Bench and the raids scroll in their own panes", async ({ page, request, baseURL }) => {

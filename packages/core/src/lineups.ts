@@ -698,6 +698,12 @@ export interface NightLineupSummary {
   state: LineupState | null;
   /** Officers only: published spots whose person isn't in any more ("1 spot to fill"). */
   toFill: number | null;
+  /**
+   * Officers only: raids on this night that raiders can't see a lineup for,
+   * though the night was published or the raid was published on another night
+   * before it moved here ("Not published here yet: Hyjal Summit 1").
+   */
+  unpublished: string[] | null;
   /** The viewer's own lines, one per card, once the night is published and they're in. */
   mine: { card: string; raidId: string | null; raid: string | null; group: number | null; os: string | null; state: "placed" | "not_placed" | "no_lineup" }[] | null;
 }
@@ -705,7 +711,17 @@ export interface NightLineupSummary {
 /** What the Night page shows of a night's lineup. Callers have checked night.view; `officer` is lineup.manage. */
 export async function nightLineupSummary(raidNightId: string, viewerPersonId: string | undefined, officer: boolean, now = new Date()): Promise<NightLineupSummary> {
   const night = await loadNight(prisma, raidNightId);
-  if (!night?.lineup) return { publishedRaidIds: [], state: officer ? "NEW" : null, toFill: officer ? 0 : null, mine: null };
+  const unpublishedHere = async (shown: string[]) => {
+    if (!officer || !night || night.cancelledAt || night.startsAt <= now) return officer ? [] : null;
+    const on = sheetRaids(night).filter((r) => night.raids.some((x) => x.id === r.id && !raidOff(x, night)) && !shown.includes(r.id));
+    if (!on.length) return [];
+    // Published with a raid left empty is a choice; a raid that came since isn't.
+    const lineup = night.lineup;
+    if (lineup?.publishedAt) return on.filter((r) => !lineup.publishedOrder.includes(r.id)).map((r) => r.name);
+    const elsewhere = await prisma.lineupSpot.findMany({ where: { raidId: { in: on.map((r) => r.id) }, raidNightId: { not: night.id }, published: true }, select: { raidId: true }, distinct: ["raidId"] });
+    return on.filter((r) => elsewhere.some((e) => e.raidId === r.id)).map((r) => r.name);
+  };
+  if (!night?.lineup) return { publishedRaidIds: [], state: officer ? "NEW" : null, toFill: officer ? 0 : null, unpublished: await unpublishedHere([]), mine: null };
   const raids = sheetRaids(night);
   let publishedIds = night.lineup.publishedAt && !night.cancelledAt ? raids.filter((r) => night.lineup!.publishedOrder.includes(r.id)).map((r) => r.id) : [];
   const spots = publishedIds.length ? await prisma.lineupSpot.findMany({ where: { raidNightId, raidId: { in: publishedIds }, published: true } }) : [];
@@ -733,7 +749,7 @@ export async function nightLineupSummary(raidNightId: string, viewerPersonId: st
       };
     });
   }
-  return { publishedRaidIds: publishedIds, state: officer ? stateOf(night.lineup) : null, toFill, mine };
+  return { publishedRaidIds: publishedIds, state: officer ? stateOf(night.lineup) : null, toFill, unpublished: await unpublishedHere(publishedIds), mine };
 }
 
 export { checkAccess };
