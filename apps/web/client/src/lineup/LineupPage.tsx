@@ -575,13 +575,16 @@ function BenchPanel(props: Shared & { filter: BenchFilter; setFilter: (f: BenchF
         </p>
       )}
       {/* Its own scroll, so the raids never move while picking (the canvas's full-height board). */}
-      <div tabIndex={0} aria-label={T.benchScroll} className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto overscroll-contain pr-1 min-[2200px]:grid min-[2200px]:grid-cols-2 min-[2200px]:content-start min-[3000px]:grid-cols-3">
+      <div tabIndex={0} aria-label={T.benchScroll} className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto overscroll-contain pr-1">
         {list.groups.map((g) => (
           <div key={`${g.role}${g.os}`} className="flex flex-col gap-[3px]">
             <h4 className="mt-1.5 mb-0.5 text-[11px] font-semibold tracking-[0.06em] text-zinc-400 uppercase">{g.os ? T.benchOs(T.roleWord[g.role], g.people.length) : T.benchMs(T.filter[g.role], g.people.length)}</h4>
-            {g.people.map((p) => (
-              <BenchRow key={p.key} person={p} shared={props} />
-            ))}
+            {/* A wide bench gets more columns of plates, never wider plates. */}
+            <div className="grid gap-[3px] [grid-template-columns:repeat(auto-fill,minmax(250px,1fr))]">
+              {g.people.map((p) => (
+                <BenchRow key={p.key} person={p} shared={props} />
+              ))}
+            </div>
           </div>
         ))}
         {list.total === 0 && <p className="text-xs text-muted">{T.benchEmpty(card.short)}</p>}
@@ -723,7 +726,7 @@ function RaidCard(props: Shared & { raid: LineupRaid }) {
         <span className={`${chip} ${count >= raid.size ? "bg-[#1f3a2c] text-[#b7f0cf]" : "bg-[#3d331a] text-[#ffe08a]"}`}>{count >= raid.size ? T.full : T.of(count, raid.size)}</span>
       </div>
       <RoleCounts raid={raid} sheet={sheet} people={data.people} setBlink={props.setBlink} />
-      <div className="grid gap-1.5 [grid-template-columns:repeat(auto-fill,minmax(220px,1fr))]">
+      <div className="grid gap-1.5 [grid-template-columns:repeat(auto-fit,minmax(220px,1fr))]">
         {Array.from({ length: raid.groups }, (_, g) => (
           <div key={g} className="flex min-w-0 flex-col gap-[3px] rounded-lg border border-line bg-bar p-[5px]">
             <h4 className="mb-px text-[10px] font-semibold tracking-[0.06em] text-zinc-400 uppercase">{T.group(g + 1)}</h4>
