@@ -16,7 +16,9 @@ export function LineupLines({ data }: { data: NightData }) {
   if (!l) return null;
   const officer = l.state !== null;
   const raids = data.night.raids.filter((r) => l.publishedRaidIds.includes(r.id));
-  if (!officer && raids.length === 0) return null;
+  const mine = l.mine ?? [];
+  // A night published with only subs still tells its subs (their lines alone, with no View).
+  if (!officer && raids.length === 0 && !mine.length) return null;
   if (data.night.raids.length === 0 || data.night.cancelled) return null;
   // Their own lines link to their raids; View offers the rest (officers get every raid).
   const linked = new Set(officer ? [] : (l.mine ?? []).flatMap((m) => (m.state === "placed" && m.raidId ? [m.raidId] : [])));
@@ -63,7 +65,7 @@ export function LineupLines({ data }: { data: NightData }) {
           </>
         )}
       </div>
-      {!officer && raids.length === 0 && <p className="text-[13px] text-muted">{T.none}</p>}
+      {!officer && raids.length === 0 && !mine.length && <p className="text-[13px] text-muted">{T.none}</p>}
     </section>
   );
 }

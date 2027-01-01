@@ -825,7 +825,6 @@ const STATUS_TONE: Record<RaidPublishState, string> = {
   CHANGED: "bg-[#3d331a] text-[#ffe08a]",
 };
 
-/** In a locked-in raid, someone who called out leaves a gap, said in one amber line (UX). */
 /** After a phone panel closes, focus goes back to what opened it, or, once that's gone (they moved), the group's tab, never the page (QA). */
 function focusBack(back: { current: HTMLElement | null }) {
   requestAnimationFrame(() => {
@@ -834,6 +833,7 @@ function focusBack(back: { current: HTMLElement | null }) {
   });
 }
 
+/** In a locked-in raid, someone who called out leaves a gap, said in one amber line (UX). */
 function LockedLines(props: Shared & { raid: LineupRaid }) {
   const { raid, data, sheet } = props;
   if (!data.final.includes(raid.id)) return null;

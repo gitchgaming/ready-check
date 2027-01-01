@@ -114,6 +114,21 @@ test("published, a sub sees their line and the raid's Subs", async ({ page, requ
   await expect(page.getByText(/group 0/i)).toHaveCount(0);
 });
 
+test("a night published with only subs still tells its subs", async ({ page, request, baseURL }) => {
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  expect(await send(page, `/api/guilds/${guildIds.main}/raider-sign-in`, "PUT", { on: true })).toBe(200);
+  const { night, sheet } = await lineupNight(page, guildIds.main);
+  const h1 = sheet.raids.find((r) => r.instance === "HYJAL")!;
+  const member = sheet.people.find((p) => p.name.startsWith(`${MEMBER.character.firstName} `))!;
+  const spots = [{ raidId: h1.id, group: 0, slot: 1, key: member.key, spec: "MAIN" }];
+  expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: 0, order: sheet.raids.map((r) => r.id), spots, publishRaids: sheet.raids.map((r) => r.id) })).toBe(200);
+  await signInAsMember(page, `/night?id=${night}`);
+  await expect(page.getByText("Hyjal Summit 1: sub")).toBeVisible();
+  // No lineup page to link to: nobody is placed.
+  await expect(page.getByRole("link", { name: /^Hyjal Summit 1: sub/ })).toHaveCount(0);
+});
+
 test("screenshots of subs, for review", async ({ page, request, baseURL }) => {
   test.skip(!SHOTS, "Only when LINEUP_SHOTS names a folder.");
   const { guildIds } = await reset(request, baseURL!);
