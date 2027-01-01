@@ -61,10 +61,10 @@ const primary = "inline-flex min-h-10 items-center justify-center rounded-[10px]
 const chip = "rounded-full px-2 py-0.5 text-xs whitespace-nowrap";
 
 export function LineupPage() {
-  return <Gate focus wide open={(_person, control) => <Lineup control={control} />} />;
+  return <Gate focus wide open={(person, control) => <Lineup control={control} me={person.id} />} />;
 }
 
-function Lineup({ control }: { control: GateControl }) {
+function Lineup({ control, me }: { control: GateControl; me: string }) {
   const search = useSearch({ from: "/lineup" });
   const id = search.night ?? "00000000-0000-0000-0000-000000000000";
   const query = useQuery({ queryKey: ["lineup", id], queryFn: () => getSheet(id), enabled: search.night !== undefined && !search.raid, refetchOnWindowFocus: false });
@@ -81,7 +81,7 @@ function Lineup({ control }: { control: GateControl }) {
   if (result.status === "notFound") return <Gone />;
   if (result.status === "closed") return result.reason === "not_allowed" ? <Notice back={id}>{T.noAccess}</Notice> : <p role="status">{T.loading}</p>;
   if (result.status !== "ok") return <p role="alert">{text.unreachable}</p>;
-  return <Builder key={id} first={result.data} refetch={() => query.refetch().then((r) => (r.data?.status === "ok" ? r.data.data : undefined))} control={control} />;
+  return <Builder key={id} me={me} first={result.data} refetch={() => query.refetch().then((r) => (r.data?.status === "ok" ? r.data.data : undefined))} control={control} />;
 }
 
 function Gone() {
@@ -147,45 +147,59 @@ const saved = (d: SheetData): Sheet => ({ spots: d.spots.filter((s) => !d.carrie
 const working = (d: SheetData): Sheet => ({ spots: d.spots, order: orderOf(d.cards) });
 
 /**
- * Unsaved work is kept in this tab's session storage, so being signed out (or
- * a reload) never loses it. It comes back only over the same save it started
- * from; over someone's newer save it would quietly undo theirs.
+ * Unsaved work is kept in this tab's session storage, with who made it, so
+ * being signed out (or a reload) never loses it. It comes back only for the
+ * same officer and over the same save it started from; over someone's newer
+ * save it would quietly undo theirs. Raids that have come since it was kept
+ * open with what's stored for them, and raids that left drop out, so a
+ * restored sheet never empties a raid it didn't know.
  */
+type Kept = { person: string; version: number; sheet: Sheet };
 const unsavedKey = (night: string) => `lineup-unsaved:${night}`;
-function readUnsaved(d: SheetData): { sheet: Sheet | null; dropped: boolean } {
+function readUnsaved(d: SheetData, me: string): { sheet: Sheet | null; dropped: boolean } {
   try {
     const raw = sessionStorage.getItem(unsavedKey(d.night.id));
     if (!raw) return { sheet: null, dropped: false };
-    const kept = JSON.parse(raw) as { version: number; sheet: Sheet };
-    const raids = new Set(d.raids.map((r) => r.id));
-    if (kept.version !== d.version || !Array.isArray(kept.sheet?.spots) || kept.sheet.spots.some((x) => !raids.has(x.raidId))) {
+    const kept = JSON.parse(raw) as Kept;
+    if (kept.person !== me || !Array.isArray(kept.sheet?.spots) || !Array.isArray(kept.sheet?.order)) {
+      sessionStorage.removeItem(unsavedKey(d.night.id));
+      return { sheet: null, dropped: false };
+    }
+    if (kept.version !== d.version) {
       sessionStorage.removeItem(unsavedKey(d.night.id));
       return { sheet: null, dropped: true };
     }
+    const now = new Set(d.raids.map((r) => r.id));
+    const knew = new Set(kept.sheet.order);
     const people = new Set(d.people.map((p) => p.key));
-    return { sheet: { spots: kept.sheet.spots.filter((x) => people.has(x.key)), order: orderOf(d.cards) }, dropped: false };
+    const spots = [
+      ...kept.sheet.spots.filter((x) => now.has(x.raidId) && knew.has(x.raidId) && people.has(x.key)),
+      ...working(d).spots.filter((x) => !knew.has(x.raidId)),
+    ];
+    const order = [...kept.sheet.order.filter((id) => now.has(id)), ...orderOf(d.cards).filter((id) => !knew.has(id))];
+    return { sheet: { spots, order }, dropped: false };
   } catch {
     return { sheet: null, dropped: false };
   }
 }
-function keepUnsaved(night: string, version: number, sheet: Sheet | null) {
+function keepUnsaved(night: string, me: string, version: number, sheet: Sheet | null) {
   try {
-    if (sheet) sessionStorage.setItem(unsavedKey(night), JSON.stringify({ version, sheet }));
+    if (sheet) sessionStorage.setItem(unsavedKey(night), JSON.stringify({ person: me, version, sheet } satisfies Kept));
     else sessionStorage.removeItem(unsavedKey(night));
   } catch {
     // Storage full or off: the sheet still works, it just isn't kept.
   }
 }
 
-function Builder({ first, refetch, control }: { first: SheetData; refetch: Refetch; control: GateControl }) {
-  const [restored] = useState(() => readUnsaved(first));
+function Builder({ first, refetch, control, me }: { first: SheetData; refetch: Refetch; control: GateControl; me: string }) {
+  const [restored] = useState(() => readUnsaved(first, me));
   const [data, setData] = useState(first);
   const [base, setBase] = useState(() => saved(first));
   const [sheet, setSheet] = useState(() => restored.sheet ?? working(first));
   const [history, setHistory] = useState<Step[]>([]);
   const [version, setVersion] = useState(first.version);
   const [lineupState, setLineupState] = useState(first.state);
-  const [cardKey, setCardKey] = useState(() => orderedCards(first.cards, working(first).order)[0]?.key ?? "");
+  const [cardKey, setCardKey] = useState(() => orderedCards(first.cards, (restored.sheet ?? working(first)).order)[0]?.key ?? "");
   const [pick, setPick] = useState<Pick>(null);
   const [filter, setFilter] = useState<BenchFilter>("ALL");
   const [classColors, setClassColors] = useState(() => typeof localStorage !== "undefined" && localStorage.getItem(COLORS_KEY) === "1");
@@ -203,7 +217,7 @@ function Builder({ first, refetch, control }: { first: SheetData; refetch: Refet
   const dirty = !sameSheet(sheet, base);
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
-  useEffect(() => keepUnsaved(data.night.id, version, dirty ? sheet : null), [data.night.id, version, dirty, sheet]);
+  useEffect(() => keepUnsaved(data.night.id, me, version, dirty ? sheet : null), [data.night.id, me, version, dirty, sheet]);
   const ctx = useMemo(() => ({ cards: data.cards, raids: data.raids, people: data.people }), [data]);
   const personOf = useCallback((key: string) => data.people.find((p) => p.key === key), [data.people]);
 
@@ -528,7 +542,7 @@ function Builder({ first, refetch, control }: { first: SheetData; refetch: Refet
       {bannerLine}
       {/* Always one line tall, so the sheet never jumps at the first change. */}
       {desktop && <p className="-mt-1 h-5 truncate text-right text-[13px] text-muted">{lastStep ? T.lastChange(lastStep.label) : ""}</p>}
-      {leaving.status === "blocked" && <LeaveDialog T={T} btn={btn} primary={primary} onSave={() => void save(false).then((ok) => (ok ? leaving.proceed() : stay()))} onLeave={() => { keepUnsaved(data.night.id, version, null); leaving.proceed(); }} onStay={stay} />}
+      {leaving.status === "blocked" && <LeaveDialog T={T} btn={btn} primary={primary} onSave={() => void save(false).then((ok) => (ok ? leaving.proceed() : stay()))} onLeave={() => { keepUnsaved(data.night.id, me, version, null); leaving.proceed(); }} onStay={stay} />}
       {copiedNote && (
         <p role="note" className="rounded-xl border border-accent-line bg-accent-soft px-3 py-2 text-sm">
           {T.copied(listNames(data.carried.map((id) => data.raids.find((r) => r.id === id)?.name ?? "").filter(Boolean)))}

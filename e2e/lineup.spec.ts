@@ -249,6 +249,74 @@ test("being signed out keeps unsaved changes: signing in again in the same tab b
   await expect(page.getByRole("status").filter({ hasText: "from before are back" })).toHaveCount(0);
 });
 
+test("kept unsaved work never empties a raid that left and came back while it was kept, and keeps a changed order", async ({ page, request, baseURL }) => {
+  test.skip(isPhone(page), "The same handling at both sizes.");
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  const { night } = await lineupNight(page, guildIds.main);
+  const sheet = (await apiGet(page, `/api/raid-nights/${night}/lineup`)).body as { raids: { id: string; instance: string }[]; people: { key: string }[] };
+  const h1 = sheet.raids.find((r) => r.instance === "HYJAL")!;
+  const spots = [0, 1, 2].map((i) => ({ raidId: h1.id, group: 1, slot: i + 1, key: sheet.people[i + 10]!.key, spec: "MAIN" }));
+  expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: 0, order: sheet.raids.map((r) => r.id), spots, publish: false })).toBe(200);
+  await page.goto(`/lineup?night=${night}`);
+  // An unsaved change on Onyxia and a new card order.
+  await page.locator("[data-bench-row]").first().focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Change order" }).click();
+  await page.getByRole("button", { name: "Move Barrow up" }).click();
+  // Hyjal 1 closes while the sheet is open, then reopens while the officer is away.
+  expect(await send(page, `/api/dated-raids/${h1.id}/close`, "POST", {})).toBe(200);
+  await expect(page.getByRole("status").filter({ hasText: "left this night" })).toBeVisible();
+  page.on("dialog", (d) => void d.accept());
+  await page.goto("/");
+  expect(await send(page, `/api/dated-raids/${h1.id}/reopen`, "POST", {})).toBe(200);
+  await page.goto(`/lineup?night=${night}`);
+  await expect(page.getByRole("status").filter({ hasText: "from before are back" })).toBeVisible();
+  await page.getByRole("button", { name: "Save draft" }).click();
+  await expect(page.getByRole("status").filter({ hasText: /^Draft saved$/ })).toBeVisible();
+  const after = (await apiGet(page, `/api/raid-nights/${night}/lineup`)).body as { spots: { raidId: string }[]; cards: { instance: string }[] };
+  expect(after.spots.filter((x) => x.raidId === h1.id)).toHaveLength(3);
+  expect(after.spots.length).toBe(4);
+  // The order changed before it was kept is the order saved.
+  expect(after.cards.map((c) => c.instance)).toEqual(["ONY", "BARROW", "HYJAL"]);
+});
+
+test("kept unsaved work is only offered to the officer who made it", async ({ page, request, baseURL }) => {
+  test.skip(isPhone(page), "The same handling at both sizes.");
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  const { night } = await lineupNight(page, guildIds.main);
+  await page.goto(`/lineup?night=${night}`);
+  await page.locator("[data-bench-row]").first().focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Unsaved changes", { exact: true })).toBeVisible();
+  await page.context().clearCookies();
+  page.on("dialog", (d) => void d.accept());
+  await signInAs(page, "leader");
+  await page.goto(`/lineup?night=${night}`);
+  await expect(page.getByText("Nothing saved yet", { exact: true })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "from before are back" })).toHaveCount(0);
+});
+
+test("a change by someone else straight after this sheet's save still shows, within a few seconds", async ({ page, request, baseURL, browser }) => {
+  test.skip(isPhone(page), "The same handling at both sizes.");
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  const { night } = await lineupNight(page, guildIds.main);
+  const sheet = (await apiGet(page, `/api/raid-nights/${night}/lineup`)).body as { raids: { id: string; instance: string }[] };
+  const leader = await (await browser.newContext({ baseURL })).newPage();
+  await signInAs(leader, "leader");
+  await page.goto(`/lineup?night=${night}`);
+  await page.locator("[data-bench-row]").first().focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Save draft" }).click();
+  await expect(page.getByRole("status").filter({ hasText: /^Draft saved$/ })).toBeVisible();
+  const ony = sheet.raids.find((r) => r.instance === "ONY")!;
+  expect(await send(leader, `/api/dated-raids/${ony.id}/close`, "POST", {})).toBe(200);
+  await expect(page.getByRole("button", { name: /^Onyxia's Lair/ })).toHaveCount(0, { timeout: 6000 });
+  await leader.context().close();
+});
+
 test("leaving by a link with unsaved changes asks: Stay keeps them, Save draft and leave saves them", async ({ page, request, baseURL }) => {
   const { guildIds } = await reset(request, baseURL!);
   await signInAs(page, "officer");
