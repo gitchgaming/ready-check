@@ -104,6 +104,16 @@ const inTonight = (people: readonly LineupPerson[]) => new Set(people.filter((p)
  * this card already are copied, each playing the same spec, into open spots.
  * (The split is the spec's; the boards mark it "To confirm".)
  */
+/**
+ * Fill is offered from a 40 onto a card of 20s or 40s (the owner, 2027-01-01):
+ * a 40's groups split into two 20s. A 10 never offers it, where it does little.
+ */
+export function fillOffered(raids: readonly LineupRaid[], from: LineupCard | undefined, to: LineupCard): boolean {
+  if (!from) return false;
+  const size = (c: LineupCard) => Math.min(...c.raidIds.map((id) => raids.find((r) => r.id === id)?.size ?? 0));
+  return size(from) >= 40 && size(to) > 10;
+}
+
 export function fill(sheet: Sheet, ctx: { raids: readonly LineupRaid[]; people: readonly LineupPerson[] }, from: LineupCard, to: LineupCard): Change {
   const raid = (id: string) => ctx.raids.find((r) => r.id === id)!;
   const groups: Spot[][] = [];

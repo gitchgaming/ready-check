@@ -3,7 +3,7 @@
 // the counts that leave out anyone no longer in.
 import { describe, expect, it } from "vitest";
 import type { LineupCard, LineupPerson, LineupRaid, Spot } from "../../client/src/lineup/api.js";
-import { alsoIn, bench, buffsOf, cardFill, clashes, fill, moveCard, orderOf, orderedCards, place, roleCounts, sameSheet, setSpec, takeOut, type Sheet } from "../../client/src/lineup/sheet.js";
+import { alsoIn, bench, buffsOf, cardFill, clashes, fill, fillOffered, moveCard, orderOf, orderedCards, place, roleCounts, sameSheet, setSpec, takeOut, type Sheet } from "../../client/src/lineup/sheet.js";
 
 const person = (key: string, over: Partial<LineupPerson> = {}): LineupPerson => ({
   key,
@@ -115,6 +115,14 @@ describe("the card's numbers", () => {
 });
 
 describe("the night's order and Fill from", () => {
+  it("offers Fill from a 40 onto 20s or a 40, never onto a 10 or from a smaller raid", () => {
+    expect(fillOffered(raids, cards[0], cards[1]!)).toBe(true);
+    expect(fillOffered(raids, cards[0], cards[2]!)).toBe(false);
+    expect(fillOffered(raids, cards[1], cards[2]!)).toBe(false);
+    expect(fillOffered(raids, cards[2], cards[1]!)).toBe(false);
+    expect(fillOffered(raids, undefined, cards[1]!)).toBe(false);
+  });
+
   it("moves whole cards, and the order sent keeps each card's raids together", () => {
     const c = moveCard(empty, cards, "b", -1);
     expect(orderedCards(cards, c.sheet.order).map((x) => x.key)).toEqual(["o", "b", "h1"]);
