@@ -286,7 +286,7 @@ function TeamRoster({ guildId, teamId, control, picker }: { guildId: string; tea
               type="button"
               aria-pressed={on}
               onClick={() => setTile(on ? "everyone" : t)}
-              className={`@container relative flex min-h-16 min-w-0 flex-col items-start justify-center rounded-xl border px-2.5 py-2 text-left sm:px-3 ${t === "everyone" ? (on ? "border-indigo-400 bg-indigo-950" : "border-line bg-surface hover:bg-zinc-900") : TILE_TINT[t][on ? "on" : "rest"]}`}
+              className={`@container relative flex min-h-16 min-w-0 flex-col items-start justify-center rounded-xl border px-2.5 py-2 text-left sm:px-3 ${t === "everyone" ? (on ? "border-indigo-400 bg-indigo-950 ring-1 ring-indigo-400 ring-inset" : "border-line bg-surface hover:bg-zinc-900") : TILE_TINT[t][on ? "on" : "rest"]}`}
             >
               <span className="text-xl leading-tight font-semibold sm:text-2xl">{n}</span>{" "}
               <span className={`max-w-full text-xs leading-tight sm:text-[13px] ${role ? ROLE_STYLE[role].words : rank ? RANK_STYLE[rank].words : "text-muted"}`}>{T.tiles[t](n)}</span>
@@ -314,7 +314,7 @@ function TeamRoster({ guildId, teamId, control, picker }: { guildId: string; tea
                 type="button"
                 aria-pressed={on}
                 onClick={() => setCls(c)}
-                className={`inline-flex h-11 shrink-0 items-center gap-2 rounded-full border px-3.5 text-sm whitespace-nowrap ${c === null || !CLASS_TINT[c] ? (on ? "border-[#818cf8] bg-[#1e1b4b]" : "border-line-strong bg-surface hover:bg-zinc-900") : CLASS_TINT[c][on ? "on" : "rest"]}`}
+                className={`inline-flex h-11 shrink-0 items-center gap-2 rounded-full border px-3.5 text-sm whitespace-nowrap ${c === null || !CLASS_TINT[c] ? (on ? "border-[#818cf8] bg-[#1e1b4b] ring-1 ring-[#818cf8] ring-inset" : "border-line-strong bg-surface hover:bg-zinc-900") : CLASS_TINT[c][on ? "on" : "rest"]}`}
               >
                 {c !== null && <span aria-hidden="true" className={`size-2.5 rounded-full ${classBg(c)}`} />}
                 <span className={c === null ? "text-zinc-100" : classText(c)}>{name}</span>{" "}

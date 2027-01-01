@@ -5,13 +5,14 @@
 
 /**
  * The Roster tiles' icon and its glyph, shared with RankIcon: it grows with
- * its tile (an @container), 22 px in a narrow one, 30 px from 120 px wide
- * and 38 px from 160 px, so it never reaches the tile's label.
+ * its tile (an @container, which measures the tile inside its padding and
+ * border): 22 px in a narrow one, 30 px from 120 px inside and 38 px from
+ * 136 px, so it never reaches the tile's label.
  */
-export const ICON_LARGE = "size-[22px] rounded-md @[7.5rem]:size-[30px] @[7.5rem]:rounded-lg @[10rem]:size-[38px]";
-export const GLYPH_LARGE = "size-[13px] @[7.5rem]:size-[18px] @[10rem]:size-6";
+export const ICON_LARGE = "size-[22px] rounded-md @[7.5rem]:size-[30px] @[7.5rem]:rounded-lg @[8.5rem]:size-[38px]";
+export const GLYPH_LARGE = "size-[13px] @[7.5rem]:size-[18px] @[8.5rem]:size-6";
 /** Where that icon sits in its tile, at the same widths. */
-export const ICON_LARGE_SPOT = "absolute top-2 right-2 @[7.5rem]:top-1.5 @[7.5rem]:right-1.5 @[10rem]:top-3 @[10rem]:right-3";
+export const ICON_LARGE_SPOT = "absolute top-2 right-2 @[7.5rem]:top-1.5 @[7.5rem]:right-1.5 @[8.5rem]:top-3 @[8.5rem]:right-3";
 
 export type SpecRole = "TANK" | "HEALER" | "DAMAGE";
 
