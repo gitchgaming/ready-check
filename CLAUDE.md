@@ -838,8 +838,11 @@ Vite 8 with Tailwind 4, in the bot's own process.
   `drawSchedulePost` drops what's least missed until it fits (`FITS`: the
   bar's custom squares, then titles, then role marks and class icons, then
   names past 10 and later nights), never the counts. An Optional night in Next
-  up names who signed up instead, a line a role (`signedUpText`; owner,
-  2026-12-31), as its Night page leads with them. In a channel it
+  up names who signed up instead (`signedUpText`; owner, 2026-12-31), as its Night page
+  leads with them: the role counts beside the total, then between two dividers a
+  line a role, starting with only its icon, each name after its class icon (option A;
+  owner, 2027-01-01). Without class icons, names are kept apart by commas; 40
+  people with every icon fit. In a channel it
   shares with the Ask to join post, the Join post is posted first
   (`schedulePostsBelowJoin` reposts a schedule post left above it). Coming
   up shows each night's "👥 38/40". Its site links show only while
