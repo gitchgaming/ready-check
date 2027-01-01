@@ -6,7 +6,7 @@ import { classText } from "../components/classColors.js";
 import { text } from "../text.js";
 import { addRaidCall, clockOf, localDate, localTime, mineCall, personCall, resultCall, rowKey, shortDate, zoneName, type NightData, type NightPerson, type PageRaid, type Settle, type SpecRole } from "./api.js";
 import { RaidButtons, RaidName, RaidSub, ResultTag, type RaidControls } from "./Lockout.js";
-import { RaidTile, raidLabel, raidTitle, sizeTile, Tag } from "./parts.js";
+import { RaidTile, raidLabel, raidTitle, sizeTile, Tag, TOAST_UNDO } from "./parts.js";
 
 // The Night page's option D (owner and UX, 2026-12-30; the MVP canvas's
 // "Night page on wide screens" boards): the raids along the top, who called
@@ -143,9 +143,17 @@ export function PersonLine({ person, data, expects, onSettle, q, out }: { person
         </span>
       </div>
       {person.left && <span className="text-xs text-muted">{N.left}</span>}
-      {!person.placeEnded && data.can.attendance && expects && (person.broughtIn && !off ? <MoveButton person={person} data={data} onSettle={onSettle} to="bench" /> : <StateSwitch person={person} data={data} onSettle={onSettle} />)}
+      {!person.placeEnded && data.can.attendance && expects && <PersonControl person={person} data={data} onSettle={onSettle} />}
     </div>
   );
+}
+
+/** What an officer changes on a row: a Freelancer's one button (they move, or leave), or anyone else's switch. */
+function PersonControl(row: { person: NightPerson; data: NightData; onSettle: Settle }) {
+  const { memberId, broughtIn } = row.person;
+  if (memberId && row.data.night.kind === "OFF_NIGHT") return <RemoveButton {...row} />;
+  if (broughtIn) return <MoveButton {...row} to="bench" />;
+  return <StateSwitch {...row} />;
 }
 
 /** The name filter: "/" focuses it from anywhere on the page. */
@@ -289,6 +297,31 @@ function MoveButton({ person: p, data, onSettle, to }: { person: NightPerson; da
       className="inline-flex h-9 shrink-0 items-center rounded-[10px] border border-[#0284c7] bg-[#0b2233] px-2.5 text-[13px] font-semibold text-sky-50 hover:bg-[#0c4a6e] pointer-coarse:h-11"
     >
       {to === "in" ? N.bench.bringIn : N.bench.title}
+    </button>
+  );
+}
+
+/**
+ * An Optional night has no bench, so a Freelancer taken off it leaves the page: one Remove button,
+ * with an Undo, since there's no row left to put them back from. By keyboard, focus goes to that Undo.
+ */
+function RemoveButton({ person: p, data, onSettle }: { person: NightPerson; data: NightData; onSettle: Settle }) {
+  const [busy, setBusy] = useState(false);
+  const remove = async (byKeyboard: boolean) => {
+    setBusy(true);
+    await onSettle(await personCall(data.night.id, p, { signedUp: false }), N.signUpRemoved(nameOf(p)), () => personCall(data.night.id, p, { signedUp: true }));
+    setBusy(false);
+    if (byKeyboard) requestAnimationFrame(() => document.getElementById(TOAST_UNDO)?.focus({ preventScroll: true }));
+  };
+  return (
+    <button
+      type="button"
+      disabled={busy}
+      aria-label={N.removeSignUpName(nameOf(p))}
+      onClick={(e) => void remove(e.detail === 0)}
+      className="inline-flex h-9 shrink-0 items-center rounded-[10px] border border-line-strong px-2.5 text-[13px] font-semibold text-zinc-100 hover:bg-zinc-800 pointer-coarse:h-11"
+    >
+      {N.removeSignUp}
     </button>
   );
 }

@@ -1200,6 +1200,10 @@ export const text = {
     nobody: "Nobody here.",
     stateLabel: (name: string) => `${name}'s attendance`,
     signUpLabel: (name: string) => `${name}'s sign-up`,
+    /** A Freelancer on an Optional night. */
+    removeSignUp: "Remove",
+    removeSignUpName: (name: string) => `Remove ${name}'s sign-up`,
+    signUpRemoved: (name: string) => `Removed ${name}'s sign-up.`,
     you: "You",
     /** `not` is the switch's short word for notUp, which screen readers get in full. */
     states: { in: "In", out: "Out", up: "Signed up", not: "Not", notUp: "Not signed up" },
