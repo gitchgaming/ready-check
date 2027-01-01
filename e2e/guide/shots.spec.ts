@@ -250,8 +250,21 @@ test("site-lineup", async ({ page, request, baseURL }, info) => {
   await signInAs(page, "officer");
   const { night } = await lineupNight(page, await teamOf(page, guildIds.main));
   await page.goto(`/lineup?night=${night}`);
-  await expect(page.getByText("Locked in").first()).toBeVisible();
+  await expect(page.locator("[data-locked-in]").first()).toBeVisible();
   await take(page, info, "site-lineup");
+});
+// A phone's sheet at either size: tapping an open spot opens the Bench.
+test("site-lineup-phone", async ({ page, request, baseURL }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { guildIds } = await world(page, request, baseURL!);
+  await signInAs(page, "officer");
+  const { night } = await lineupNight(page, await teamOf(page, guildIds.main));
+  await page.goto(`/lineup?night=${night}`);
+  await page.getByRole("tab", { name: /^Hyjal 2/ }).click();
+  await page.getByRole("button", { name: "Group 3", exact: true }).click();
+  await page.getByRole("button", { name: /^Open spot|^Add to group/ }).first().click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await take(page, info, "site-lineup-phone");
 });
 
 test("site-lineup-view", async ({ page, request, baseURL }, info) => {

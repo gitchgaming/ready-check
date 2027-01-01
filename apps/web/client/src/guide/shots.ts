@@ -115,6 +115,14 @@ export const SHOTS: Record<string, { w: number; h: number; phone?: { w: number; 
       "h": 844
     }
   },
+  "site-lineup-phone": {
+    "w": 390,
+    "h": 844,
+    "phone": {
+      "w": 390,
+      "h": 844
+    }
+  },
   "site-lineup-view": {
     "w": 1280,
     "h": 800,
