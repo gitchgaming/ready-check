@@ -421,9 +421,16 @@ async function sheetSpots(db: Tx | typeof prisma, night: StoredNight, raidIds: r
   });
   const carried: { raidId: string; personId: string; group: number; slot: number; spec: SpecSlot }[] = [];
   const keep = new Set<string>();
+  const started = night.startsAt <= now;
   for (const raidId of raidIds) {
     const mine = savedHere.has(raidId) ? night.lineup!.savedAt!.getTime() : -Infinity;
-    const theirs = others.filter((s) => s.raidId === raidId);
+    // A night that has started keeps who it had: its own spots once it has
+    // any, and a later night's work never reaches back into it.
+    if (started && (mine > -Infinity || stored.some((x) => x.raidId === raidId))) {
+      keep.add(raidId);
+      continue;
+    }
+    const theirs = others.filter((s) => s.raidId === raidId && (!started || s.night.startsAt < night.startsAt));
     const savedOf = (s: (typeof theirs)[number]) => s.night.lineup?.savedAt?.getTime() ?? -Infinity;
     const best = theirs.reduce<(typeof theirs)[number] | null>((a, b) => (!a || savedOf(b) > savedOf(a) ? b : a), null);
     // Nothing saved here for it, and nothing elsewhere: whatever rows are here stay (none, usually).
@@ -559,6 +566,11 @@ export async function saveLineup(
     await tx.lineupSpot.deleteMany({ where: { raidNightId: id, raidId: { in: raidIds }, published: false } });
     const rows = spots.map((s) => ({ guildId: team.guildId, teamId: team.id, raidNightId: id, raidId: s.raidId, personId: personOf.get(s.key)!, group: s.group, slot: s.slot, spec: s.spec }));
     if (rows.length) await tx.lineupSpot.createMany({ data: rows.map((r) => ({ ...r, published: false })) });
+    // A raid on this night that left another before it ran leaves nothing
+    // behind there: this save is its lineup now, so an older draft elsewhere
+    // can never come back over it.
+    const onHere = night.raids.filter((r) => !raidOff(r, night)).map((r) => r.id);
+    if (onHere.length) await tx.lineupSpot.deleteMany({ where: { raidId: { in: onHere }, raidNightId: { not: id }, published: false, night: { startsAt: { gt: now } } } });
     if (publish) {
       await tx.lineupSpot.deleteMany({ where: { raidNightId: id, raidId: { in: raidIds }, published: true } });
       if (rows.length) await tx.lineupSpot.createMany({ data: rows.map((r) => ({ ...r, published: true })) });
