@@ -33,6 +33,7 @@ export const LINEUP_REFUSALS = {
   not_found: "That raid night doesn't exist any more.",
   cancelled: "That night is cancelled, so its lineup can't change.",
   stale: "Someone else saved this lineup since you opened it.",
+  raids_changed: "The night's raids changed since the sheet was opened.",
   bad_spot: "One of those spots isn't in a raid on this night any more. Reload to see the night's raids.",
   slot_taken: "Two people are in one spot.",
   twice: "Someone has two spots on one card. A person plays once per card a night.",
@@ -224,12 +225,12 @@ function sheetRaids(night: StoredNight): LineupRaid[] {
 }
 
 /** Who's in on a night, as people: everyone the sheet may list, by person, with their state. */
-async function nightPeople(night: StoredNight, extraPersonIds: readonly string[], now: Date) {
+async function nightPeople(night: StoredNight, extraPersonIds: readonly string[], now: Date, db: Tx | typeof prisma = prisma) {
   const started = night.startsAt <= now;
   const at = started ? night.startsAt : undefined;
-  const places = await countedPlaces(night.teamId, night.guildId, at);
+  const places = await countedPlaces(night.teamId, night.guildId, at, db);
   const counted = new Map(places.map((p) => [p.teamMemberId, p.personId]));
-  const free = await freelancerCheck(prisma, night.guildId, night.signUps.map((u) => u.personId));
+  const free = await freelancerCheck(db, night.guildId, night.signUps.map((u) => u.personId));
   const answers = { kind: night.kind, callOuts: night.kind === "MANDATORY" ? night.callOuts : [], signUps: night.signUps };
   const who = whosIn(answers, counted, (personId) => free(personId, at));
   const mandatory = night.kind === "MANDATORY";
@@ -245,14 +246,14 @@ async function nightPeople(night: StoredNight, extraPersonIds: readonly string[]
     byPerson.set(p.personId, { person: { ...p, type: p.type === "TRIAL" ? "TRIAL" : "RAIDER" }, state, outAt: state === "OUT" ? (outAt.get(p.teamMemberId) ?? null) : null });
   }
   const freeIds = [...inFree, ...extraPersonIds.filter((id) => !byPerson.has(id) && !inFree.has(id))];
-  for (const f of await freelancerPeople(night.guildId, freeIds)) {
+  for (const f of await freelancerPeople(night.guildId, freeIds, db)) {
     if (byPerson.get(f.personId)?.state === "IN") continue;
     byPerson.set(f.personId, { person: { ...f, type: "FREE_LANCER" }, state: inFree.has(f.personId) ? "IN" : "GONE", outAt: null });
   }
   const forgotten = new Set(
-    (await prisma.person.findMany({ where: { id: { in: [...byPerson.keys()] }, forgottenAt: { not: null } }, select: { id: true } })).map((p) => p.id),
+    (await db.person.findMany({ where: { id: { in: [...byPerson.keys()] }, forgottenAt: { not: null } }, select: { id: true } })).map((p) => p.id),
   );
-  const members = await prisma.guildMember.findMany({ where: { guildId: night.guildId, personId: { in: [...byPerson.keys()] } }, select: { id: true, personId: true } });
+  const members = await db.guildMember.findMany({ where: { guildId: night.guildId, personId: { in: [...byPerson.keys()] } }, select: { id: true, personId: true } });
   const keyOf = new Map(members.map((m) => [m.personId, m.id]));
   return { byPerson, forgotten, keyOf, waiting: mandatory ? who.bench.length : 0 };
 }
@@ -308,9 +309,9 @@ async function attendanceOf(night: StoredNight, personIds: readonly string[], no
 }
 
 /** An officer's name as the sheet shows it: their oldest character claimed in this guild; null with none or once forgotten. */
-async function nameOf(guildId: string, personId: string | null): Promise<string | null> {
+async function nameOf(guildId: string, personId: string | null, db: Tx | typeof prisma = prisma): Promise<string | null> {
   if (!personId) return null;
-  const c = await prisma.character.findFirst({
+  const c = await db.character.findFirst({
     where: { personId, removedAt: null, person: { forgottenAt: null }, claims: { some: { guildId } } },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: { firstName: true },
@@ -331,11 +332,7 @@ export async function lineupSheet(directory: MemberDirectory, actor: Actor, inpu
   if (!night || night.removedAt || night.team.removedAt) throw new LineupRefused("not_found");
   const raids = sheetRaids(night);
   const raidIds = raids.map((r) => r.id);
-  const stored = await prisma.lineupSpot.findMany({ where: { raidNightId: id, raidId: { in: raidIds }, published: false }, orderBy: [{ raidId: "asc" }, { group: "asc" }, { slot: "asc" }] });
-  // A raid moved here with no spots here yet starts from the night it ran on last, as a draft.
-  const have = new Set(stored.map((s) => s.raidId));
-  const movedHere = night.raids.filter((r) => !have.has(r.id) && raidIds.includes(r.id)).map((r) => r.id);
-  const carriedSpots = movedHere.length === 0 ? [] : await carriedFrom(night, movedHere);
+  const { stored, carried: carriedSpots } = await sheetSpots(prisma, night, raidIds, now);
   const carried = [...new Set(carriedSpots.map((s) => s.raidId))];
   const all = [...stored, ...carriedSpots];
   const { byPerson, forgotten, keyOf, waiting } = await nightPeople(night, [...new Set(all.map((s) => s.personId))], now);
@@ -395,22 +392,41 @@ export async function lineupSheet(directory: MemberDirectory, actor: Actor, inpu
   };
 }
 
-/** Spots for raids moved here, from the latest earlier night each ran on: published if it was, else the draft. */
-async function carriedFrom(night: StoredNight, raidIds: string[]) {
-  const earlier = await prisma.lineupSpot.findMany({
-    where: { raidId: { in: raidIds }, raidNightId: { not: night.id }, night: { startsAt: { lt: night.startsAt } } },
-    select: { raidId: true, raidNightId: true, personId: true, group: true, slot: true, spec: true, published: true, night: { select: { startsAt: true } } },
+/**
+ * The spots a night's sheet starts from, raid by raid: this night's own draft,
+ * or, where another night worked on that raid more recently, a copy of that
+ * night's (`carried`, not saved here until the sheet is). The other night is
+ * one it ran on before (a raid that continues: its published lineup if it had
+ * one) or one that hasn't started (a raid moved here before it ran, so its
+ * spots come with it). A sheet saved here with a raid on it, even empty,
+ * keeps that raid as this night's from then on, until another night saves it
+ * later.
+ */
+async function sheetSpots(db: Tx | typeof prisma, night: StoredNight, raidIds: readonly string[], now: Date) {
+  const stored = await db.lineupSpot.findMany({ where: { raidNightId: night.id, raidId: { in: [...raidIds] }, published: false }, orderBy: [{ raidId: "asc" }, { group: "asc" }, { slot: "asc" }] });
+  const savedHere = night.lineup?.savedAt ? new Set(night.lineup.raidOrder) : new Set<string>();
+  const others = raidIds.length === 0 ? [] : await db.lineupSpot.findMany({
+    where: { raidId: { in: [...raidIds] }, raidNightId: { not: night.id }, night: { removedAt: null, OR: [{ startsAt: { lt: night.startsAt } }, { startsAt: { gt: now } }] } },
+    select: { raidId: true, raidNightId: true, personId: true, group: true, slot: true, spec: true, published: true, night: { select: { startsAt: true, lineup: { select: { savedAt: true } } } } },
   });
-  const out: { raidId: string; personId: string; group: number; slot: number; spec: SpecSlot }[] = [];
+  const carried: { raidId: string; personId: string; group: number; slot: number; spec: SpecSlot }[] = [];
+  const keep = new Set<string>();
   for (const raidId of raidIds) {
-    const mine = earlier.filter((s) => s.raidId === raidId);
-    if (mine.length === 0) continue;
-    const latest = mine.reduce((a, b) => (b.night.startsAt > a.night.startsAt ? b : a)).raidNightId;
-    const fromNight = mine.filter((s) => s.raidNightId === latest);
-    const pick = fromNight.some((s) => s.published) ? fromNight.filter((s) => s.published) : fromNight;
-    for (const s of pick) out.push({ raidId, personId: s.personId, group: s.group, slot: s.slot, spec: s.spec });
+    const mine = savedHere.has(raidId) ? night.lineup!.savedAt!.getTime() : -Infinity;
+    const theirs = others.filter((s) => s.raidId === raidId);
+    const savedOf = (s: (typeof theirs)[number]) => s.night.lineup?.savedAt?.getTime() ?? -Infinity;
+    const best = theirs.reduce<(typeof theirs)[number] | null>((a, b) => (!a || savedOf(b) > savedOf(a) ? b : a), null);
+    // Nothing saved here for it, and nothing elsewhere: whatever rows are here stay (none, usually).
+    if (!best || (savedOf(best) <= mine && mine > -Infinity) || (mine === -Infinity && savedOf(best) === -Infinity && stored.some((x) => x.raidId === raidId))) {
+      keep.add(raidId);
+      continue;
+    }
+    const fromNight = theirs.filter((x) => x.raidNightId === best.raidNightId);
+    const ran = best.night.startsAt <= now;
+    const pick = ran && fromNight.some((x) => x.published) ? fromNight.filter((x) => x.published) : fromNight.filter((x) => !x.published);
+    for (const x of pick) carried.push({ raidId, personId: x.personId, group: x.group, slot: x.slot, spec: x.spec });
   }
-  return out;
+  return { stored: stored.filter((x) => keep.has(x.raidId)), carried };
 }
 
 export interface SaveResult {
@@ -472,11 +488,15 @@ export async function saveLineup(
     if (!night || night.removedAt) throw new LineupRefused("not_found");
     const lineup = night.lineup!;
     if (lineup.version !== version) {
-      throw new LineupRefused("stale", { savedBy: await nameOf(team.guildId, lineup.savedById), savedAt: lineup.savedAt, version: lineup.version });
+      throw new LineupRefused("stale", { savedBy: await nameOf(team.guildId, lineup.savedById, tx), savedAt: lineup.savedAt, version: lineup.version });
     }
     if (night.cancelledAt) throw new LineupRefused("cancelled");
     const raids = sheetRaids(night);
     const raidById = new Map(raids.map((r) => [r.id, r]));
+    // The order lists the raids the sheet knew: saving over a raid it never
+    // saw would wipe that raid's lineup, so the raids must be tonight's.
+    const knew = new Set(order);
+    if (knew.size !== raids.length || raids.some((r) => !knew.has(r.id))) throw new LineupRefused("raids_changed");
     // Keys are memberships in this guild.
     const members = await tx.guildMember.findMany({ where: { guildId: team.guildId, id: { in: [...new Set(spots.map((s) => s.key))] } }, select: { id: true, personId: true } });
     const personOf = new Map(members.map((m) => [m.id, m.personId]));
@@ -488,10 +508,12 @@ export async function saveLineup(
       if (seen.has(at)) throw new LineupRefused("slot_taken");
       seen.add(at);
     }
-    const before = await tx.lineupSpot.findMany({ where: { raidNightId: id, raidId: { in: raids.map((r) => r.id) }, published: false } });
+    // What the sheet opened with, copied spots included, so saving it as it opened always works.
+    const opened = await sheetSpots(tx, night, raids.map((r) => r.id), now);
+    const before = [...opened.stored, ...opened.carried];
     const had = new Set(before.map((b) => `${b.raidId}:${b.personId}`));
     const hadSpec = new Map(before.map((b) => [`${b.raidId}:${b.personId}`, b.spec]));
-    const { byPerson } = await nightPeople(night, [...new Set(spots.map((s) => personOf.get(s.key)!))], now);
+    const { byPerson } = await nightPeople(night, [...new Set(spots.map((s) => personOf.get(s.key)!))], now, tx);
     const nameFor = (personId: string) => byPerson.get(personId)?.person.name ?? "Someone";
     // Someone placed who isn't in: only if they already held that raid's spot (it stays marked).
     const notIn = spots.filter((s) => {
@@ -506,7 +528,7 @@ export async function saveLineup(
     });
     if (noOs.length) throw new LineupRefused("no_os", { names: [...new Set(noOs.map((s) => nameFor(personOf.get(s.key)!)))] });
     // Once per card: a clash the stored draft already had is kept (and marked); a new one is refused.
-    const cards = lineupCards(raids, order.length ? order : lineup.raidOrder);
+    const cards = lineupCards(raids, order);
     const card = cardOf(cards);
     const clashes = (list: readonly { raidId: string; personId: string }[]) => {
       const count = new Map<string, number>();
@@ -588,7 +610,8 @@ export async function publishedRaid(directory: MemberDirectory, actor: Actor, in
   if (!found) throw new LineupRefused("not_found");
   await authorize(directory, actor, "night.view", { teamId: found.teamId });
   const night = await loadNight(prisma, id);
-  if (!night || night.removedAt || night.team.removedAt || !night.lineup?.publishedAt) throw new LineupRefused("not_found");
+  // A cancelled night gives out no lineup; restored, it's back as it was.
+  if (!night || night.removedAt || night.cancelledAt || night.team.removedAt || !night.lineup?.publishedAt) throw new LineupRefused("not_found");
   const raids = sheetRaids(night);
   const raid = raids.find((r) => r.id === raidId);
   if (!raid || !night.lineup.publishedOrder.includes(raidId)) throw new LineupRefused("not_found");
@@ -642,7 +665,7 @@ export async function nightLineupSummary(raidNightId: string, viewerPersonId: st
   const night = await loadNight(prisma, raidNightId);
   if (!night?.lineup) return { publishedRaidIds: [], state: officer ? "NEW" : null, toFill: officer ? 0 : null, mine: null };
   const raids = sheetRaids(night);
-  let publishedIds = night.lineup.publishedAt ? raids.filter((r) => night.lineup!.publishedOrder.includes(r.id)).map((r) => r.id) : [];
+  let publishedIds = night.lineup.publishedAt && !night.cancelledAt ? raids.filter((r) => night.lineup!.publishedOrder.includes(r.id)).map((r) => r.id) : [];
   const spots = publishedIds.length ? await prisma.lineupSpot.findMany({ where: { raidNightId, raidId: { in: publishedIds }, published: true } }) : [];
   // A raid published with nobody on it has no lineup to view.
   publishedIds = publishedIds.filter((id) => spots.some((s) => s.raidId === id));

@@ -1604,6 +1604,7 @@ export const text = {
     // A save refused, or someone else's save.
     refusal: {
       stale: (who: string | null, when: string | null) => `${who ?? "Someone"} saved this lineup${when ? ` at ${when}` : ""} since you opened it. Your changes are still here.`,
+      raids_changed: "Tonight's raids changed since you opened the sheet. The sheet now has them as they are, with your other changes kept. Check it and save again.",
       not_in: (names: string) => `${names} isn't in tonight any more. Take them out, then save again.`,
       twice: (names: string) => `${names} has two spots on one card. Take one out, then save again.`,
       no_os: (names: string) => `${names} has no OS now. Switch them to MS, then save again.`,
@@ -1616,6 +1617,8 @@ export const text = {
     },
     seeTheirs: "See theirs",
     saveMineOver: "Save mine over it",
+    raidsGone: (names: string) => `${names} left this night, so its spots are off this sheet.`,
+    raidsCame: (names: string) => `${names} joined this night.`,
     theirsNewer: (who: string | null) => `${who ?? "Someone"} saved a newer version of this lineup.`,
     savedToast: "Draft saved.",
     publishedToast: "Published. Raiders can see it now.",

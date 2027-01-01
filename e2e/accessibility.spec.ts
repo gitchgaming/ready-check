@@ -4,7 +4,20 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { PAGES } from "../apps/web/client/src/pages.js";
-import { PEOPLE, ROLE_NAME, SERVER, discord, requestItems, reset, signInAs, type Who } from "./helpers.js";
+import { PEOPLE, ROLE_NAME, SERVER, apiGet, discord, requestItems, reset, signInAs, type Who } from "./helpers.js";
+
+/** A Mandatory night in three days with Onyxia, two Hyjals and a Barrow, made as the officer on this page; its sheet's raids, people and id. */
+async function lineupNight(page: Page, guildId: string) {
+  const send = (path: string, method: string, body: unknown) =>
+    page.evaluate(async ([p, m, b]) => (await fetch(p!, { method: m!, headers: { "Content-Type": "application/json" }, body: b! })).status, [path, method, JSON.stringify(body)] as const);
+  const { teams } = (await apiGet(page, `/api/guilds/${guildId}/teams`)).body as { teams: { id: string }[] };
+  const date = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+  for (const instance of ["ONY", "HYJAL", "HYJAL", "BARROW"]) await send(`/api/teams/${teams[0]!.id}/raids`, "POST", { kind: "MANDATORY", date, hour: 20, minute: 0, lengthMinutes: 180, instance });
+  const { weeks } = (await apiGet(page, `/api/teams/${teams[0]!.id}/schedule`)).body as { weeks: { nights: { id: string; raids: unknown[] }[] }[] };
+  const night = weeks.flatMap((w) => w.nights).find((n) => n.raids.length === 4)!.id;
+  const sheet = (await apiGet(page, `/api/raid-nights/${night}/lineup`)).body as { raids: { id: string; instance: string }[]; people: { key: string }[] };
+  return { night, sheet, send };
+}
 
 type State = {
   name: string;
@@ -206,6 +219,43 @@ const states = (guild: string): State[] => [
     },
     after: async (page) => {
       await expect(page.getByText("Live updates paused. Reconnecting…")).toBeVisible({ timeout: 20_000 });
+    },
+  },
+  // The lineup builder: no night, a part-filled sheet with someone picked and buffs shown, and the read-only raid.
+  { name: "officer lineup, gone", who: "officer", path: "/lineup", ready: "That night isn't there any more." },
+  {
+    name: "officer lineup, sheet",
+    who: "officer",
+    path: "/lineup",
+    ready: "That night isn't there any more.",
+    smallTargetsFine: true,
+    after: async (page) => {
+      const { night, sheet, send } = await lineupNight(page, guild);
+      const ony = sheet.raids.find((r) => r.instance === "ONY")!;
+      const spots = sheet.people.slice(0, 12).map((p, i) => ({ raidId: ony.id, group: Math.floor(i / 5) + 1, slot: (i % 5) + 1, key: p.key, spec: "MAIN" }));
+      await send(`/api/raid-nights/${night}/lineup`, "PUT", { version: 0, order: sheet.raids.map((r) => r.id), spots, publish: false });
+      await page.goto(`/lineup?night=${night}`);
+      await expect(page.getByText("Draft saved", { exact: true }).first()).toBeVisible();
+      const desktop = (page.viewportSize()?.width ?? 0) >= 1024;
+      if (desktop) {
+        await page.getByRole("region", { name: /^Bench for/ }).getByRole("button", { pressed: false }).first().click();
+        await page.getByRole("button", { name: "Show buffs" }).click();
+      } else await page.getByRole("button", { name: /^Select / }).first().click();
+    },
+  },
+  {
+    name: "officer lineup, read-only",
+    who: "officer",
+    path: "/lineup",
+    ready: "That night isn't there any more.",
+    smallTargetsFine: true,
+    after: async (page) => {
+      const { night, sheet, send } = await lineupNight(page, guild);
+      const ony = sheet.raids.find((r) => r.instance === "ONY")!;
+      const spots = sheet.people.slice(0, 38).map((p, i) => ({ raidId: ony.id, group: Math.floor(i / 5) + 1, slot: (i % 5) + 1, key: p.key, spec: "MAIN" }));
+      await send(`/api/raid-nights/${night}/lineup`, "PUT", { version: 0, order: sheet.raids.map((r) => r.id), spots, publish: true });
+      await page.goto(`/lineup?night=${night}&raid=${ony.id}`);
+      await expect(page.getByText(/^Published /)).toBeVisible();
     },
   },
   {

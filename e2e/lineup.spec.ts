@@ -97,10 +97,11 @@ test("Undo takes back each change, by button and by Ctrl+Z, and MS or OS switche
   await expect(page.getByText("1/40", { exact: true })).toBeVisible();
   // Someone with an OS: their grey badge plays it, with a gold ring.
   const osBadge = page.getByRole("button", { name: /^Play .+ instead$/ }).first();
-  if (await osBadge.count()) {
-    await osBadge.click();
-    await expect(page.getByText(/ plays /).first()).toBeVisible();
-  }
+  await expect(osBadge).toBeVisible();
+  await osBadge.click();
+  await expect(page.getByText(/ plays /).first()).toBeVisible();
+  // The badge now playing is ringed in gold.
+  await expect(page.getByRole("button", { name: /^OS · .+ · playing$/ }).first()).toHaveClass(/os-ring/);
 });
 
 test("on a phone, a selected person swaps with a Bench tap or moves to a group tile, and a grey badge adds them on OS", async ({ page, request, baseURL }) => {
@@ -131,11 +132,10 @@ test("on a phone, a selected person swaps with a Bench tap or moves to a group t
   await expect(page.getByText("5 open")).toBeVisible();
   // A grey OS badge on the Bench adds them playing their OS.
   const os = page.getByRole("button", { name: /^Play .+ instead$/ });
-  if (await os.count()) {
-    await os.first().click();
-    await expect(page.getByText("4 open")).toBeVisible();
-    await expect(page.getByRole("button", { name: /^OS · .+ · playing$/ }).first()).toBeVisible();
-  }
+  await expect(os.first()).toBeVisible();
+  await os.first().click();
+  await expect(page.getByText("4 open")).toBeVisible();
+  await expect(page.getByRole("button", { name: /^OS · .+ · playing$/ }).first()).toBeVisible();
 });
 
 test("leaving by a link with unsaved changes asks: Stay keeps them, Save draft and leave saves them", async ({ page, request, baseURL }) => {
@@ -192,6 +192,55 @@ test("on a desktop the page itself never scrolls: the Bench and the raids scroll
   }
 });
 
+test("a raid closed by someone else while the sheet is open leaves the sheet, the other placements stay, and Save works", async ({ page, request, baseURL }) => {
+  test.skip(isPhone(page), "The same handling at both sizes.");
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  const { night } = await lineupNight(page, guildIds.main);
+  const sheet = (await apiGet(page, `/api/raid-nights/${night}/lineup`)).body as { raids: { id: string; instance: string }[]; people: { key: string }[] };
+  const ony = sheet.raids.find((r) => r.instance === "ONY")!;
+  expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: 0, order: sheet.raids.map((r) => r.id), spots: [{ raidId: ony.id, group: 1, slot: 1, key: sheet.people[0]!.key, spec: "MAIN" }], publish: false })).toBe(200);
+  await page.goto(`/lineup?night=${night}`);
+  await page.getByRole("button", { name: /^Hyjal Summit/ }).click();
+  await page.getByRole("region", { name: /^Bench for/ }).getByRole("button", { pressed: false }).nth(6).click();
+  await page.getByRole("button", { name: /^Place / }).first().click();
+  await expect(page.getByText("Unsaved changes")).toBeVisible();
+  expect(await send(page, `/api/dated-raids/${ony.id}/close`, "POST", {})).toBe(200);
+  await expect(page.getByRole("status").filter({ hasText: "left this night" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Onyxia's Lair/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "Save draft" }).click();
+  await expect(page.getByRole("status").filter({ hasText: /^Draft saved$/ })).toBeVisible();
+  const saved = (await apiGet(page, `/api/raid-nights/${night}/lineup`)).body as { spots: { raidId: string }[] };
+  expect(saved.spots).toHaveLength(1);
+  expect(saved.spots[0]!.raidId).not.toBe(ony.id);
+});
+
+test("on a phone Publish is fully on screen at every width, and pressing it publishes", async ({ page, request, baseURL }) => {
+  test.skip(!isPhone(page), "The phone's bottom bar.");
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  const { night } = await lineupNight(page, guildIds.main);
+  await page.goto(`/lineup?night=${night}`);
+  const publish = page.getByRole("button", { name: "Publish", exact: true });
+  const fits = async () => {
+    for (const width of [320, 360, 390, 430]) {
+      await page.setViewportSize({ width, height: 800 });
+      const box = (await publish.boundingBox())!;
+      expect(box.x + box.width, `${width}px`).toBeLessThanOrEqual(width);
+    }
+  };
+  await fits();
+  await page.getByRole("button", { name: /^Add to group 1: / }).first().click();
+  await expect(page.getByText("Unsaved changes")).toBeVisible();
+  await fits();
+  await publish.click();
+  await expect(page.getByRole("status").filter({ hasText: /^Published$/ })).toBeVisible();
+  await page.getByRole("button", { name: /^Add to group 1: / }).first().click();
+  await fits();
+  const sheet = (await apiGet(page, `/api/raid-nights/${night}/lineup`)).body as { state: string };
+  expect(sheet.state).toBe("PUBLISHED");
+});
+
 test("published, a raider sees their line and the raid's lineup, never a newer draft", async ({ page, request, baseURL }) => {
   const { guildIds } = await reset(request, baseURL!);
   await signInAs(page, "officer");
@@ -200,9 +249,9 @@ test("published, a raider sees their line and the raid's lineup, never a newer d
   const sheet = (await apiGet(page, `/api/raid-nights/${night}/lineup`)).body as { raids: { id: string; instance: string }[]; people: { key: string; name: string }[]; version: number };
   const ony = sheet.raids.find((r) => r.instance === "ONY")!;
   const spots = sheet.people.slice(0, 40).map((p, i) => ({ raidId: ony.id, group: Math.floor(i / 5) + 1, slot: (i % 5) + 1, key: p.key, spec: "MAIN" }));
-  expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: 0, order: [], spots, publish: true })).toBe(200);
+  expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: 0, order: sheet.raids.map((r) => r.id), spots, publish: true })).toBe(200);
   // A newer draft moves nobody raiders can see.
-  expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: 1, order: [], spots: spots.slice(1), publish: false })).toBe(200);
+  expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: 1, order: sheet.raids.map((r) => r.id), spots: spots.slice(1), publish: false })).toBe(200);
   await signInAsMember(page, `/night?id=${night}`);
   await expect(page.getByText("Your lineup")).toBeVisible();
   await expect(page.getByRole("link", { name: "Open lineup" })).toHaveCount(0);
@@ -229,7 +278,7 @@ test("someone else's save since is refused, keeps this sheet, and See theirs sho
   await page.getByRole("button", { name: /^Place / }).nth(3).click();
   await expect(page.getByText("Unsaved changes")).toBeVisible();
   // Another officer's save lands: the live update says so and keeps this sheet.
-  expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: 0, order: [], spots: [{ raidId: ony.id, group: 1, slot: 1, key: sheet.people[0]!.key, spec: "MAIN" }], publish: false })).toBe(200);
+  expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: 0, order: sheet.raids.map((r) => r.id), spots: [{ raidId: ony.id, group: 1, slot: 1, key: sheet.people[0]!.key, spec: "MAIN" }], publish: false })).toBe(200);
   await expect(page.getByRole("status").filter({ hasText: "saved a newer version" })).toBeVisible();
   // Saving anyway is refused, since the sheet was opened before theirs.
   await page.getByRole("button", { name: "Save draft" }).click();
@@ -264,7 +313,7 @@ test("screenshots for review", async ({ page, request, baseURL }) => {
   order.slice(0, 40).forEach((p, i) => spots.push({ raidId: ony.id, group: Math.floor(i / 5) + 1, slot: (i % 5) + 1, key: p.key, spec: "MAIN" }));
   order.slice(0, 18).forEach((p, i) => spots.push({ raidId: h1!.id, group: Math.floor(i / 5) + 1, slot: (i % 5) + 1, key: p.key, spec: p.offRole && i % 7 === 3 ? "OFF" : "MAIN" }));
   order.slice(18, 28).forEach((p, i) => spots.push({ raidId: h2!.id, group: Math.floor(i / 5) + 1, slot: (i % 5) + 1, key: p.key, spec: "MAIN" }));
-  expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: 0, order: [], spots, publish: false })).toBe(200);
+  expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: 0, order: sheet.raids.map((r) => r.id), spots, publish: false })).toBe(200);
   const sizes = isPhone(page) ? [{ w: 390, h: 844, n: "phone-390" }] : [{ w: 1280, h: 800, n: "desktop-1280" }, { w: 1440, h: 900, n: "desktop-1440" }, { w: 1920, h: 1080, n: "desktop-1920" }, { w: 3440, h: 1440, n: "ultrawide-3440" }];
   for (const s of sizes) {
     await page.setViewportSize({ width: s.w, height: s.h });
@@ -286,7 +335,7 @@ test("screenshots for review", async ({ page, request, baseURL }) => {
     }
   }
   // The read-only lineup everyone sees once it's published.
-  expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: 1, order: [], spots, publish: true })).toBe(200);
+  expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: 1, order: sheet.raids.map((r) => r.id), spots, publish: true })).toBe(200);
   await page.setViewportSize(isPhone(page) ? { width: 390, height: 844 } : { width: 1440, height: 900 });
   await page.goto(`/lineup?night=${night}&raid=${h1!.id}`);
   await page.waitForTimeout(300);

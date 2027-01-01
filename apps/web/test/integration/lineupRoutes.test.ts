@@ -63,15 +63,15 @@ describe("the sheet", () => {
     expect((await get(`/api/raid-nights/${night}/lineup`, officer)).status).toBe(200);
     expect((await get(`/api/raid-nights/${night}/lineup`, raider.personId)).status).toBe(403);
     const spots = [{ raidId: ony, group: 1, slot: 1, key: raider.memberId, spec: "MAIN" }];
-    expect((await put(`/api/raid-nights/${night}/lineup`, { version: 0, order: [], spots, publish: true }, raider.personId)).status).toBe(403);
+    expect((await put(`/api/raid-nights/${night}/lineup`, { version: 0, order: [ony], spots, publish: true }, raider.personId)).status).toBe(403);
     expect(await prisma.nightLineup.count()).toBe(0);
   });
 
   it("refuses a body that isn't an object, a stale version and someone not in", async () => {
     expect((await put(`/api/raid-nights/${night}/lineup`, [1], officer)).status).toBe(400);
     const spots = [{ raidId: ony, group: 1, slot: 1, key: raider.memberId, spec: "MAIN" }];
-    expect((await put(`/api/raid-nights/${night}/lineup`, { version: 0, order: [], spots, publish: false }, officer)).status).toBe(200);
-    const stale = await put(`/api/raid-nights/${night}/lineup`, { version: 0, order: [], spots, publish: false }, officer);
+    expect((await put(`/api/raid-nights/${night}/lineup`, { version: 0, order: [ony], spots, publish: false }, officer)).status).toBe(200);
+    const stale = await put(`/api/raid-nights/${night}/lineup`, { version: 0, order: [ony], spots, publish: false }, officer);
     expect(stale.status).toBe(409);
     expect(await stale.json()).toMatchObject({ error: "stale", version: 1 });
     // Someone who called out: a new spot for them is refused by name, while a
@@ -79,7 +79,7 @@ describe("the sheet", () => {
     const gone = await prisma.teamMember.findFirstOrThrow({ where: { teamId: mainRaid, type: "RAIDER", endedAt: null, personId: { not: raider.personId } } });
     const goneKey = (await prisma.guildMember.findFirstOrThrow({ where: { guildId: seeded.guildIds.main, personId: gone.personId } })).id;
     expect((await put(`/api/raid-nights/${night}/me`, { out: true }, gone.personId)).status).toBe(200);
-    const out = await put(`/api/raid-nights/${night}/lineup`, { version: 1, order: [], spots: [...spots, { raidId: ony, group: 1, slot: 2, key: goneKey, spec: "MAIN" }], publish: false }, officer);
+    const out = await put(`/api/raid-nights/${night}/lineup`, { version: 1, order: [ony], spots: [...spots, { raidId: ony, group: 1, slot: 2, key: goneKey, spec: "MAIN" }], publish: false }, officer);
     expect(out.status).toBe(409);
     expect(await out.json()).toMatchObject({ error: "not_in" });
   });
@@ -97,13 +97,13 @@ describe("a published raid", () => {
     const other = (await sheet()).people.find((p) => p.key !== raider.memberId)!;
     const published = [{ raidId: ony, group: 1, slot: 1, key: raider.memberId, spec: "MAIN" }];
     // Before publishing, a raider sees no lineup at all.
-    expect((await put(`/api/raid-nights/${night}/lineup`, { version: 0, order: [], spots: published, publish: false }, officer)).status).toBe(200);
+    expect((await put(`/api/raid-nights/${night}/lineup`, { version: 0, order: [ony], spots: published, publish: false }, officer)).status).toBe(200);
     expect((await get(`/api/raid-nights/${night}/raids/${ony}/lineup`, raider.personId)).status).toBe(404);
     let page = (await (await get(`/api/raid-nights/${night}`, raider.personId)).json()) as { lineup: { publishedRaidIds: string[]; mine: unknown[]; state: unknown; toFill: unknown } };
     expect(page.lineup).toMatchObject({ publishedRaidIds: [], mine: null, state: null, toFill: null });
     // Published, then a newer draft with someone else in their spot.
-    expect((await put(`/api/raid-nights/${night}/lineup`, { version: 1, order: [], spots: published, publish: true }, officer)).status).toBe(200);
-    expect((await put(`/api/raid-nights/${night}/lineup`, { version: 2, order: [], spots: [{ raidId: ony, group: 1, slot: 1, key: other.key, spec: "MAIN" }], publish: false }, officer)).status).toBe(200);
+    expect((await put(`/api/raid-nights/${night}/lineup`, { version: 1, order: [ony], spots: published, publish: true }, officer)).status).toBe(200);
+    expect((await put(`/api/raid-nights/${night}/lineup`, { version: 2, order: [ony], spots: [{ raidId: ony, group: 1, slot: 1, key: other.key, spec: "MAIN" }], publish: false }, officer)).status).toBe(200);
     const res = await get(`/api/raid-nights/${night}/raids/${ony}/lineup`, raider.personId);
     expect(res.status).toBe(200);
     const raw = await res.text();
@@ -119,7 +119,7 @@ describe("a published raid", () => {
 
   it("someone who called out after publishing shows as an open spot, not by name", async () => {
     const published = [{ raidId: ony, group: 1, slot: 1, key: raider.memberId, spec: "MAIN" }];
-    expect((await put(`/api/raid-nights/${night}/lineup`, { version: 0, order: [], spots: published, publish: true }, officer)).status).toBe(200);
+    expect((await put(`/api/raid-nights/${night}/lineup`, { version: 0, order: [ony], spots: published, publish: true }, officer)).status).toBe(200);
     expect((await put(`/api/raid-nights/${night}/me`, { out: true }, raider.personId)).status).toBe(200);
     const other = await prisma.teamMember.findFirstOrThrow({ where: { teamId: mainRaid, type: "RAIDER", endedAt: null, personId: { not: raider.personId } } });
     const body = (await (await get(`/api/raid-nights/${night}/raids/${ony}/lineup`, other.personId)).json()) as { spots: { person: unknown }[] };

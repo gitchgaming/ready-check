@@ -22,7 +22,7 @@ export function RoleGlyph({ role, size = 12 }: { role: SpecRole; size?: number }
 }
 
 function Badge({ role, on, os, label, onPick, large }: { role: SpecRole; on: boolean; os: boolean; label: string; onPick?: () => void; large: boolean }) {
-  const box = `inline-flex shrink-0 items-center justify-center rounded-[5px] border ${large ? "size-11 rounded-lg" : "size-[22px]"} ${on ? OS_STYLE[role].box : GREY} ${on && os ? "os-ring" : ""}`;
+  const box = `inline-flex shrink-0 items-center justify-center rounded-[5px] border ${large ? "size-11 rounded-lg" : "size-6"} ${on ? OS_STYLE[role].box : GREY} ${on && os ? "os-ring" : ""}`;
   if (!onPick)
     return (
       <span className={box} title={label}>
@@ -89,7 +89,7 @@ export function PlateBody({ person: p, spec, stale, onSpec, large = false, clash
         {p.offRole ? (
           <Badge role={p.offRole} on={os} os large={large} label={T.osBadge(p.offSpec ?? "", T.roleWord[p.offRole], os)} onPick={onSpec ? () => onSpec("OFF") : undefined} />
         ) : (
-          <span className={`invisible ${large ? "size-11" : "size-[22px]"}`} aria-hidden="true" />
+          <span className={`invisible ${large ? "size-11" : "size-6"}`} aria-hidden="true" />
         )}
       </span>
       <span className="sr-only">{T.plate(firstName(p), specName, T.roleWord[role]) + (os ? `, ${T.plateOs}` : "")}</span>

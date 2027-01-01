@@ -1,11 +1,13 @@
 // The lineup builder's core: a night's sheet, saving and publishing it, the
 // rules a save is checked against, what raiders see, and the Night page's lines.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { prisma } from "@ready-check/core/db.js";
 import { AccessDenied, type Actor } from "@ready-check/core/accessControl.js";
 import { addRaid, addWeeklyNight, addWeeklyRaid } from "@ready-check/core/raidNights.js";
 import { setAttendance, setSignUp, setBroughtIn } from "@ready-check/core/callOuts.js";
 import { moveRaid } from "@ready-check/core/raidMoves.js";
+import { cancelNight, restoreNight } from "@ready-check/core/raidNights.js";
+import { closeRaid, reopenRaid } from "@ready-check/core/raidResults.js";
 import { lineupCards, lineupSheet, LineupRefused, nightLineupSummary, publishedRaid, saveLineup, type LineupRaid, type SheetSpot } from "@ready-check/core/lineups.js";
 import { endPlace } from "@ready-check/core/teams.js";
 import type { Guild, GuildMember, Person, RaidNight, Team, TeamMember } from "@ready-check/core/generated/prisma/client.js";
@@ -35,8 +37,10 @@ const refused = async (p: Promise<unknown>) => {
   return "passed";
 };
 const sheet = (night = wed, who = officer) => lineupSheet(directory, as(who), { raidNightId: night.id });
-const save = (spots: SheetSpot[], opts: { version?: number; publish?: boolean; night?: RaidNight; who?: Person; order?: string[] } = {}) =>
-  saveLineup(directory, as(opts.who ?? officer), { raidNightId: (opts.night ?? wed).id, version: opts.version ?? 0, order: opts.order ?? [], spots, publish: opts.publish });
+/** The night's raids as a sheet opened now knows them: what a save sends as its order. */
+const raidsNow = async (night = wed) => (await sheet(night)).raids.map((r) => r.id);
+const save = async (spots: SheetSpot[], opts: { version?: number; publish?: boolean; night?: RaidNight; who?: Person; order?: string[] } = {}) =>
+  saveLineup(directory, as(opts.who ?? officer), { raidNightId: (opts.night ?? wed).id, version: opts.version ?? 0, order: opts.order ?? (await raidsNow(opts.night ?? wed)), spots, publish: opts.publish });
 const spot = (raidId: string, i: number, group = 1, slot = i + 1, spec: "MAIN" | "OFF" = "MAIN"): SheetSpot => ({ raidId, group, slot, key: raiders[i]!.member.id, spec });
 
 beforeEach(async () => {
@@ -280,5 +284,104 @@ describe("a raid that continues", () => {
     const first = await sheet(wed);
     expect(first.raids.map((r) => r.id)).toContain(h1!.id);
     expect(first.spots.filter((s) => s.raidId === h1!.id)).toHaveLength(2);
+  });
+});
+
+describe("the night's raids changing under a sheet", () => {
+  it("a save never touches a raid the sheet didn't know (QA B1)", async () => {
+    const [h1] = await hyjal();
+    const b = await barrow();
+    await save([spot(h1!.id, 0), spot(h1!.id, 1), spot(b.id, 2)]);
+    const { night: fri } = await addRaid(directory, as(officer), { teamId: team.id, kind: "MANDATORY", date: "2027-01-08", hour: 19, minute: 0, instance: "BARROW" });
+    await moveRaid(directory, as(officer), { raidId: h1!.id, toNightId: fri.id });
+    const opened = await sheet();
+    await moveRaid(directory, as(officer), { raidId: h1!.id, toNightId: wed.id });
+    const order = opened.raids.map((r) => r.id);
+    expect(await refused(save([spot(b.id, 2)], { version: 1, order }))).toBe("raids_changed");
+    expect(await prisma.lineupSpot.count({ where: { raidNightId: wed.id, published: false } })).toBe(3);
+  });
+
+  it("a raid closed while the sheet is open: saving the night's raids as they are now works, and reopening brings its spots back", async () => {
+    const [h1, h2] = await hyjal();
+    await save([spot(h1!.id, 0), spot(h2!.id, 1)]);
+    await closeRaid(directory, as(officer), h1!.id);
+    expect((await raidsNow()).includes(h1!.id)).toBe(false);
+    await save([spot(h2!.id, 1), spot(h2!.id, 2, 1, 3)], { version: 1 });
+    await reopenRaid(directory, as(officer), h1!.id);
+    const back = await sheet();
+    expect(back.spots.filter((x) => x.raidId === h1!.id)).toHaveLength(1);
+    expect(back.spots.filter((x) => x.raidId === h2!.id)).toHaveLength(2);
+  });
+
+  it("a raid moved to another night before it ran takes its spots there, to an earlier night too (QA S1)", async () => {
+    const { night: tue } = await addRaid(directory, as(officer), { teamId: team.id, kind: "MANDATORY", date: "2027-01-05", hour: 19, minute: 0, instance: "BARROW" });
+    const [h1] = await hyjal();
+    await save([spot(h1!.id, 0), spot(h1!.id, 1)]);
+    await moveRaid(directory, as(officer), { raidId: h1!.id, toNightId: tue.id });
+    const there = await sheet(tue);
+    expect(there.carried).toEqual([h1!.id]);
+    expect(there.spots.filter((x) => x.raidId === h1!.id)).toHaveLength(2);
+    // Edited there, then moved back: the later work comes with it (QA S2).
+    const tueOrder = there.raids.map((r) => r.id);
+    vi.setSystemTime(new Date(NOW.getTime() + 60_000));
+    await save([...there.spots.filter((x) => x.raidId === h1!.id).map((x) => ({ ...x })), spot(h1!.id, 2, 1, 3)], { night: tue, order: tueOrder });
+    await moveRaid(directory, as(officer), { raidId: h1!.id, toNightId: wed.id });
+    const home = await sheet();
+    expect(home.spots.filter((x) => x.raidId === h1!.id)).toHaveLength(3);
+  });
+
+  it("a cancelled night gives out no lineup, and restoring brings it back (QA S4)", async () => {
+    await prisma.guild.update({ where: { id: guild.id }, data: { raidersSignIn: true } });
+    const { setFeatures } = await import("@ready-check/core/features.js");
+    setFeatures({ raidersOnSite: true });
+    onTestFinished(() => setFeatures());
+    const [h1] = await hyjal();
+    const me = raiders[1]!.person;
+    await save([spot(h1!.id, 1)], { publish: true });
+    await cancelNight(directory, as(officer), wed.id);
+    expect(await refused(publishedRaid(directory, as(me), { raidNightId: wed.id, raidId: h1!.id }))).toBe("not_found");
+    expect(await nightLineupSummary(wed.id, me.id, false)).toMatchObject({ publishedRaidIds: [], mine: null });
+    await restoreNight(directory, as(officer), wed.id);
+    expect((await publishedRaid(directory, as(me), { raidNightId: wed.id, raidId: h1!.id })).spots).toHaveLength(1);
+  });
+});
+
+describe("a continued raid's copied lineup (QA B5)", () => {
+  async function continued() {
+    const [h1] = await hyjal();
+    await save([spot(h1!.id, 0), spot(h1!.id, 1)], { publish: true });
+    const { night: fri } = await addRaid(directory, as(officer), { teamId: team.id, kind: "MANDATORY", date: "2027-01-08", hour: 19, minute: 0, instance: "BARROW" });
+    vi.setSystemTime(new Date(wed.startsAt.getTime() + 3600_000));
+    await moveRaid(directory, as(officer), { raidId: h1!.id, toNightId: fri.id });
+    return { h1: h1!, fri };
+  }
+
+  it("saves as it opened when someone in it is out that night", async () => {
+    const { fri } = await continued();
+    await setAttendance(directory, as(raiders[0]!.person), { raidNightId: fri.id, out: true });
+    const opened = await sheet(fri);
+    expect(opened.people.find((p) => p.key === raiders[0]!.member.id)?.state).toBe("OUT");
+    expect(await refused(save(opened.spots, { night: fri }))).toBe("passed");
+  });
+
+  it("cleared and saved, it stays cleared", async () => {
+    const { h1, fri } = await continued();
+    await save([], { night: fri });
+    const again = await sheet(fri);
+    expect(again.carried).toEqual([]);
+    expect(again.spots.filter((x) => x.raidId === h1.id)).toEqual([]);
+  });
+});
+
+describe("many saves at once (QA B7)", () => {
+  it("ten saves at once each answer within a second, and exactly one wins", async () => {
+    const [h1] = await hyjal();
+    const order = await raidsNow();
+    vi.useRealTimers();
+    const started = Date.now();
+    const results = await Promise.all(Array.from({ length: 10 }, (_, i) => refused(save([spot(h1!.id, i % 12)], { order }))));
+    expect(Date.now() - started).toBeLessThan(3000);
+    expect(results.filter((r) => r === "passed")).toHaveLength(1);
+    expect(results.filter((r) => r !== "passed").every((r) => r === "stale")).toBe(true);
   });
 });

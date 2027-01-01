@@ -9,7 +9,7 @@ import type { Buff, BuffCount } from "./buffList.js";
 const T = text.lineup;
 
 const Caret = ({ open }: { open: boolean }) => (
-  <span className="w-2.5 shrink-0 text-[10px] text-zinc-500" aria-hidden="true">
+  <span className="w-2.5 shrink-0 text-[10px] text-zinc-400" aria-hidden="true">
     {open ? "▾" : "▸"}
   </span>
 );
@@ -30,17 +30,17 @@ export function GroupBuffs({ buffs, open: forced }: { buffs: BuffCount[]; open: 
   const id = useId();
   if (buffs.length === 0)
     return (
-      <p className="mt-0.5 flex min-h-5 items-center gap-1.5 rounded-[5px] bg-[#131316] px-1.5 py-[3px] text-[11px] text-zinc-500">
+      <p className="mt-0.5 flex min-h-5 items-center gap-1.5 rounded-[5px] bg-[#131316] px-1.5 py-[3px] text-[11px] text-zinc-400">
         <Caret open={false} />
         {T.noGroupBuffs}
       </p>
     );
   return (
     <div>
-      <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setMine(!open)} className="mt-0.5 flex min-h-5 w-full cursor-pointer flex-wrap items-center gap-1.5 rounded-[5px] bg-[#131316] px-1.5 py-[3px] text-left text-[11px] text-zinc-400 hover:text-zinc-100">
+      <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setMine(!open)} className="mt-0.5 flex min-h-6 pointer-coarse:min-h-11 w-full cursor-pointer flex-wrap items-center gap-1.5 rounded-[5px] bg-[#131316] px-1.5 py-[3px] text-left text-[11px] text-zinc-400 hover:text-zinc-100">
         <Caret open={open} />
         {T.groupBuffs(buffs.length)}
-        {!open && <span className="truncate text-zinc-500">{buffs.map((b) => b.buff.name).slice(0, 2).join(" · ")}</span>}
+        {!open && <span className="truncate text-zinc-400">{buffs.map((b) => b.buff.name).slice(0, 2).join(" · ")}</span>}
       </button>
       {open && (
         <div id={id} className="mt-1 flex flex-wrap gap-1">
@@ -63,7 +63,7 @@ export function RaidBuffs({ missing, present, placed, open: forced }: { missing:
   const firstTwo = missing.slice(0, 2).map((b) => b.name).join(", ");
   return (
     <div className="border-t border-line pt-1.5 text-xs">
-      <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setMine(!open)} className="flex min-h-7 w-full cursor-pointer flex-wrap items-center gap-1.5 text-left text-zinc-300 hover:text-zinc-100">
+      <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setMine(!open)} className="flex min-h-7 pointer-coarse:min-h-11 w-full cursor-pointer flex-wrap items-center gap-1.5 text-left text-zinc-300 hover:text-zinc-100">
         <Caret open={open} />
         <span className="font-semibold">{T.raidBuffs}</span>
         <span className={`rounded-full px-2 py-0.5 text-xs ${chip}`}>{words}</span>

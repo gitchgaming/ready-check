@@ -55,7 +55,7 @@ const COLORS_KEY = "rc-lineup-class-colors";
 const ROLE_CHIP: Record<SpecRole, string> = { TANK: "bg-[#3b1414] text-[#fca5a5]", HEALER: "bg-[#0f2e1a] text-[#86efac]", DAMAGE: "bg-[#10223f] text-[#93c5fd]" };
 const ROLE_FILTER_TEXT: Record<SpecRole, string> = { TANK: "text-[#fca5a5]", HEALER: "text-[#86efac]", DAMAGE: "text-[#93c5fd]" };
 const btn = "inline-flex min-h-10 items-center justify-center gap-1.5 rounded-[10px] border border-line-strong px-3.5 text-sm font-semibold whitespace-nowrap text-zinc-100 hover:bg-zinc-800 disabled:cursor-default disabled:opacity-45";
-const btnSm = "inline-flex min-h-8 items-center justify-center gap-1.5 rounded-lg border border-line-strong px-2.5 text-[13px] font-semibold whitespace-nowrap text-zinc-100 hover:bg-zinc-800 disabled:cursor-default disabled:opacity-45";
+const btnSm = "inline-flex min-h-8 pointer-coarse:min-h-11 items-center justify-center gap-1.5 rounded-lg border border-line-strong px-2.5 text-[13px] font-semibold whitespace-nowrap text-zinc-100 hover:bg-zinc-800 disabled:cursor-default disabled:opacity-45";
 const primary = "inline-flex min-h-10 items-center justify-center rounded-[10px] border border-accent bg-accent px-3.5 text-sm font-semibold whitespace-nowrap text-white hover:bg-indigo-500 disabled:opacity-60";
 const chip = "rounded-full px-2 py-0.5 text-xs whitespace-nowrap";
 
@@ -147,15 +147,42 @@ function Builder({ first, refetch, control }: { first: SheetData; refetch: Refet
   useEffect(() => {
     if (live.revision === 0) return;
     void refetch().then((next) => {
-      if (!next || next.version === version) {
-        if (next) setData((d) => ({ ...next, spots: d.spots }));
-        return;
-      }
+      if (!next) return;
+      if (next.version === version) return takeRaids(next);
       if (!dirty && !draggingRef.current) adopt(next);
-      else setBanner({ tone: "info", words: T.theirsNewer(next.savedBy), theirs: true, over: next.version });
+      else {
+        takeRaids(next);
+        setBanner({ tone: "info", words: T.theirsNewer(next.savedBy), theirs: true, over: next.version });
+      }
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [live.revision]);
+
+  /**
+   * The night's raids changed under the sheet (a raid closed, cancelled, moved
+   * away or here): spots of raids gone leave the sheet, its saved copy and
+   * every Undo step; a raid that arrived brings its stored spots. The rest of
+   * the work stays, and saving then sends the night's raids as they are now.
+   * Their stored rows aren't touched, so a reopened raid brings them back.
+   */
+  function takeRaids(next: SheetData) {
+    const now = new Set(next.raids.map((r) => r.id));
+    const was = new Set(data.raids.map((r) => r.id));
+    const gone = data.raids.filter((r) => !now.has(r.id));
+    const came = next.raids.filter((r) => !was.has(r.id));
+    setData((d) => ({ ...next, spots: d.spots }));
+    if (gone.length === 0 && came.length === 0) return;
+    const arrived = next.spots.filter((s) => !was.has(s.raidId));
+    const fitWith = (add: Spot[]) => (x: Sheet): Sheet => ({ spots: [...x.spots.filter((s) => now.has(s.raidId)), ...add], order: [...x.order.filter((id) => now.has(id)), ...came.map((r) => r.id)] });
+    const fit = fitWith(arrived);
+    setSheet(fit);
+    // A copied lineup isn't saved yet, so it counts as a change.
+    setBase(fitWith(arrived.filter((s) => !next.carried.includes(s.raidId))));
+    setHistory((h) => h.map((step) => ({ ...step, sheet: fit(step.sheet) })));
+    setPick((p) => (p?.at && !now.has(p.at.raidId) ? null : p));
+    const words = [gone.length ? T.raidsGone(listNames(gone.map((r) => r.name))) : "", came.length ? T.raidsCame(listNames(came.map((r) => r.name))) : ""].filter(Boolean).join(" ");
+    setBanner({ tone: "info", words });
+  }
 
   function adopt(next: SheetData) {
     setData(next);
@@ -242,6 +269,12 @@ function Builder({ first, refetch, control }: { first: SheetData; refetch: Refet
     }
     if (answer.status !== "refused") {
       setBanner({ tone: "problem", words: T.refusal.other });
+      return false;
+    }
+    if (answer.code === "raids_changed") {
+      const next = await refetch();
+      if (next) takeRaids(next);
+      setBanner({ tone: "problem", words: T.refusal.raids_changed });
       return false;
     }
     const names = listNames(answer.names ?? []);
@@ -357,7 +390,7 @@ function Builder({ first, refetch, control }: { first: SheetData; refetch: Refet
   const header = (
     <div className="flex flex-wrap items-end justify-between gap-2.5">
       <div className="flex min-w-0 flex-col gap-0.5">
-        <Link to={PAGES.night} search={{ id: data.night.id }} className="mb-1 text-sm text-indigo-300 hover:underline">
+        <Link to={PAGES.night} search={{ id: data.night.id }} className="mb-1 inline-flex min-h-6 items-center self-start text-sm text-indigo-300 pointer-coarse:min-h-11 hover:underline">
           {T.back}
         </Link>
         <span className="text-xs font-semibold tracking-[0.06em] text-indigo-300 uppercase">{T.eyebrow(data.teamName)}</span>
@@ -805,7 +838,7 @@ function Slot(props: Shared & { at: At; raid: LineupRaid; clash: Set<string> }) 
         type="button"
         onClick={() => pick && props.placeAt(at)}
         aria-label={picked ? T.placeHere(firstName(picked)) : T.openSpot(raid.name, at.group, at.slot)}
-        className={`flex min-h-[30px] w-full items-center rounded-[5px] border border-dashed px-2 text-left text-xs ${pick ? "border-indigo-400 text-indigo-200" : "border-zinc-700 text-zinc-500"} ${drop.isOver ? "drop-over" : ""}`}
+        className={`flex min-h-[30px] w-full items-center rounded-[5px] border border-dashed px-2 text-left text-xs ${pick ? "border-indigo-400 text-indigo-200" : "border-zinc-700 text-zinc-400"} ${drop.isOver ? "drop-over" : ""}`}
       >
         {picked ? T.placeHere(firstName(picked)) : T.open}
       </button>
@@ -944,7 +977,7 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
           const p = spot ? personOf(spot.key) : undefined;
           if (!spot || !p) {
             return (
-              <div key={slot} className="flex min-h-12 items-center rounded-lg border border-dashed border-zinc-700 px-3 text-sm text-zinc-500">
+              <div key={slot} className="flex min-h-12 items-center rounded-lg border border-dashed border-zinc-700 px-3 text-sm text-zinc-400">
                 {T.open}
               </div>
             );

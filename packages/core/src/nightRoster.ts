@@ -55,8 +55,8 @@ export async function coveredStart(tx: Tx, teamMemberId: string, startsAt: Date)
  * place), with their mains. With `at`, those who counted then, for a night
  * that has started: people who left since are in it, and new ones aren't.
  */
-export async function countedPlaces(teamId: string, guildId: string, at?: Date): Promise<(RosterPerson & { left: boolean; placeEnded: boolean })[]> {
-  const places = await prisma.teamMember.findMany({
+export async function countedPlaces(teamId: string, guildId: string, at?: Date, db: Tx | typeof prisma = prisma): Promise<(RosterPerson & { left: boolean; placeEnded: boolean })[]> {
+  const places = await db.teamMember.findMany({
     where: {
       teamId,
       type: { in: ["RAIDER", "TRIAL"] },
@@ -200,9 +200,9 @@ export const countsOf = (w: WhosIn) => ({ in: w.in.length + w.broughtIn.length, 
  * shows, unless they've been in another guild: then no name, as that
  * character may be one this guild never saw.
  */
-export async function freelancerPeople(guildId: string, personIds: readonly string[]): Promise<NightFreelancer[]> {
+export async function freelancerPeople(guildId: string, personIds: readonly string[], db: Tx | typeof prisma = prisma): Promise<NightFreelancer[]> {
   if (personIds.length === 0) return [];
-  const members = await prisma.guildMember.findMany({
+  const members = await db.guildMember.findMany({
     where: { guildId, personId: { in: [...personIds] } },
     select: {
       id: true,

@@ -72,7 +72,7 @@ function Board({ data, nightId }: { data: PublishedData; nightId: string }) {
     <div className={`flex flex-col gap-3 ${classColors ? "class-plates" : ""}`}>
       <div className="flex flex-wrap items-end justify-between gap-2.5">
         <div className="flex min-w-0 flex-col gap-0.5">
-          <Link to={PAGES.night} search={{ id: nightId }} className="mb-1 text-sm text-indigo-300 hover:underline">
+          <Link to={PAGES.night} search={{ id: nightId }} className="mb-1 inline-flex min-h-6 items-center self-start text-sm text-indigo-300 pointer-coarse:min-h-11 hover:underline">
             {T.readOnly.back}
           </Link>
           <span className="text-xs font-semibold tracking-[0.06em] text-indigo-300 uppercase">{T.readOnly.eyebrow(data.teamName)}</span>
@@ -112,7 +112,7 @@ function Board({ data, nightId }: { data: PublishedData; nightId: string }) {
               const s = data.spots.find((x) => x.group === g + 1 && x.slot === slot);
               if (!s?.person)
                 return (
-                  <div key={slot} className="flex min-h-[30px] items-center rounded-[5px] border border-dashed border-zinc-700 px-2 text-xs text-zinc-500">
+                  <div key={slot} className="flex min-h-[30px] items-center rounded-[5px] border border-dashed border-zinc-700 px-2 text-xs text-zinc-400">
                     {T.open}
                   </div>
                 );
