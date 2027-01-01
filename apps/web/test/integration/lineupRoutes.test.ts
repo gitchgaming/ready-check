@@ -143,9 +143,9 @@ describe("one raid published, one a draft, one final (Security)", () => {
       { raidId: barrow, group: 1, slot: 1, key: b!.key, spec: "MAIN" },
     ];
     const order = s.raids.map((r) => r.id);
-    const first = await put(`/api/raid-nights/${night}/lineup`, { version: 0, order, spots, publishRaids: [ony], finalOn: [barrow] }, officer);
+    const first = await put(`/api/raid-nights/${night}/lineup`, { version: 0, order, spots, publishRaids: [ony] }, officer);
     expect(first.status).toBe(200);
-    expect(await first.json()).toMatchObject({ published: [ony], final: [barrow] });
+    expect(await first.json()).toMatchObject({ published: [ony], final: [] });
     // A draft raid can't be read by direct link.
     for (const r of [hyjal, barrow]) expect((await get(`/api/raid-nights/${night}/raids/${r}/lineup`, raider.personId)).status).toBe(404);
     // The Night page names who's in tonight anyway, so its lineup part is what's checked there.
@@ -158,12 +158,13 @@ describe("one raid published, one a draft, one final (Security)", () => {
     const officerPage = (await (await get(`/api/raid-nights/${night}`, officer)).json()) as { lineup: { unpublished: string[]; state: string } };
     expect(officerPage.lineup.state).toBe("PUBLISHED_DRAFT");
     expect(officerPage.lineup.unpublished).toHaveLength(2);
-    // Changing the final raid is refused, naming it; Publish night publishes only it.
-    const changed = await put(`/api/raid-nights/${night}/lineup`, { version: 1, order, spots: spots.slice(0, 2), publish: false }, officer);
+    // Locking a raid in publishes it (the owner, 2027-01-01); changing it then is refused, naming it.
+    const locked = await put(`/api/raid-nights/${night}/lineup`, { version: 1, order, spots, finalOn: [barrow] }, officer);
+    expect(await locked.json()).toMatchObject({ published: [barrow], final: [barrow] });
+    expect((await get(`/api/raid-nights/${night}/raids/${barrow}/lineup`, raider.personId)).status).toBe(200);
+    const changed = await put(`/api/raid-nights/${night}/lineup`, { version: 2, order, spots: spots.slice(0, 2) }, officer);
     expect(changed.status).toBe(409);
     expect(await changed.json()).toMatchObject({ error: "final", raidIds: [barrow] });
-    const night2 = await put(`/api/raid-nights/${night}/lineup`, { version: 1, order, spots, publish: true }, officer);
-    expect(await night2.json()).toMatchObject({ published: [barrow] });
   });
 });
 

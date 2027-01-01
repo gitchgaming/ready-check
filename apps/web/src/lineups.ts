@@ -2,7 +2,7 @@ import type { Context, Hono } from "hono";
 import { z } from "zod";
 import { prisma } from "@ready-check/core/db.js";
 import { AccessDenied, type Target } from "@ready-check/core/accessControl.js";
-import { lineupSheet, LineupRefused, publishedRaid, saveLineup } from "@ready-check/core/lineups.js";
+import { lineupSheet, LineupRefused, publishedRaid, saveLineup, undoLock } from "@ready-check/core/lineups.js";
 import { lineupDiscord, type LineupDiscord } from "@ready-check/core/lineupPosts.js";
 import { TeamRemoved } from "@ready-check/core/teams.js";
 import { actorFor, guardedRoute, signedIn, siteContext, siteReason } from "./access.js";
@@ -60,6 +60,16 @@ export function lineupRoutes(app: Hono): void {
     const b = body as Record<string, unknown>;
     const { directory, actor } = ctx(c);
     const answer: SaveLineupResponse = await saveLineup(directory, actor, { raidNightId: idParam(c, "raidNightId"), version: b.version, order: b.order, spots: b.spots, publish: b.publish, publishRaids: b.publishRaids, finalOn: b.finalOn, finalOff: b.finalOff });
+    return c.json(answer);
+  }), { target: nightTarget });
+
+  // Undo a lock-in: raiders see again what they saw before it, and the raid is unlocked (UX).
+  guardedRoute(app, "POST", "/api/raid-nights/:raidNightId/lineup/undo-lock", run(async (c) => {
+    const body: unknown = await c.req.json().catch(() => undefined);
+    if (!body || typeof body !== "object" || Array.isArray(body)) return c.json({ error: "bad_request" }, 400);
+    const b = body as Record<string, unknown>;
+    const { directory, actor } = ctx(c);
+    const answer: SaveLineupResponse = await undoLock(directory, actor, { raidNightId: idParam(c, "raidNightId"), raidId: b.raidId, version: b.version });
     return c.json(answer);
   }), { target: nightTarget });
 

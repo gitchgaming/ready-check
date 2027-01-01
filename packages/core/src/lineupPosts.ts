@@ -3,7 +3,7 @@ import { featureOn } from "./features.js";
 import { authorize, type Actor, type MemberDirectory } from "./accessControl.js";
 import type { Tx } from "./audit.js";
 import { audited } from "./teams.js";
-import { isSub, lineupCards, loadNight, nameOf, nightPeople, POST_BEFORE_MS, sheetRaids } from "./lineups.js";
+import { isSub, LOCK_HOLD_MS, lineupCards, loadNight, lockUndos, nameOf, nightPeople, POST_BEFORE_MS, sheetRaids } from "./lineups.js";
 import { endsAt, lockTeamForRaids, nightOver } from "./raidNights.js";
 import type { NightKind, SpecRole, SpecSlot, WowClass } from "./generated/prisma/client.js";
 
@@ -169,6 +169,8 @@ interface DueLineup {
   postNightAt: Date | null;
   postRaidIds: string[];
   postedRaidIds: string[];
+  /** Raids just locked in (and so published), which wait LOCK_HOLD_MS for an Undo before going up by themselves. */
+  lockUndo?: unknown;
 }
 
 /**
@@ -180,10 +182,12 @@ interface DueLineup {
 export function raidDue(l: DueLineup, raidId: string, startsAt: Date, now: Date): boolean {
   if (!l.publishedOrder.includes(raidId)) return false;
   if (l.postRaidIds.includes(raidId) || l.postedRaidIds.includes(raidId)) return true;
+  const locked = lockUndos(l.lockUndo)[raidId];
+  if (locked && now.getTime() - new Date(locked.at).getTime() < LOCK_HOLD_MS) return false;
   return l.finalRaidIds.includes(raidId) && (l.postNightAt !== null || now.getTime() >= startsAt.getTime() - POST_BEFORE_MS);
 }
 
-const DUE_SELECT = { publishedOrder: true, finalRaidIds: true, postNightAt: true, postRaidIds: true, postedRaidIds: true } as const;
+const DUE_SELECT = { publishedOrder: true, finalRaidIds: true, postNightAt: true, postRaidIds: true, postedRaidIds: true, lockUndo: true } as const;
 
 /** The night a team's channel shows now: the earliest with a raid due that isn't over, else the one that just ended. */
 async function nightToShow(teamId: string, now: Date, db: Tx | typeof prisma = prisma) {

@@ -9,7 +9,7 @@ import { text, listNames } from "../text.js";
 import { clockOf, dayOf, rangeOf, shortDate, zoneName } from "../schedule/api.js";
 import { sizeTile } from "../schedule/parts.js";
 import { useMedia } from "../schedule/NightWho.js";
-import { getSheet, isSub, postNow, saveSheet, SUB_GROUP, type LineupCard, type LineupPerson, type LineupRaid, type Refetch, type SavedTo, type RaidPublishState, type SaveMode, type SheetData, type SpecRole, type Spot, type SpotSpec } from "./api.js";
+import { getSheet, isSub, postNow, saveSheet, SUB_GROUP, undoLockSheet, type LineupCard, type LineupPerson, type LineupRaid, type Refetch, type SavedTo, type RaidPublishState, type SaveMode, type SheetData, type SpecRole, type Spot, type SpotSpec } from "./api.js";
 import {
   bench,
   buffsOf,
@@ -154,7 +154,7 @@ function Notice({ back, children }: { back: string; children: ReactNode }) {
 type Step = { sheet: Sheet; label: string };
 type Pick = { key: string; at?: At } | null;
 /** `retry`: a save to offer again with more raids (Publish both); `unlock`: a locked-in raid to offer Unlock for. */
-type Banner = { tone: "problem" | "done" | "info"; words: string; theirs?: boolean; over?: number; retry?: SaveMode; unlock?: string; who?: SavedTo } | null;
+type Banner = { tone: "problem" | "done" | "info"; words: string; theirs?: boolean; over?: number; retry?: SaveMode; unlock?: string; who?: SavedTo; undoLock?: string } | null;
 
 /** A raid's name as the phone's tabs write it: "Barrow 1" for "Barrow Deeps 1". */
 const shortRaid = (name: string, cardShort: string) => name.replace(/^[^ ]+ [^ ]+ /, `${cardShort.split(" ")[0]} `);
@@ -474,6 +474,14 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
         const words = r.published.length ? T.publishedNight(names(r.published), names(left)) : T.nothingNew;
         setBanner({ tone: "done", words });
         setAnnounce(words);
+      } else if (mode.finalOn?.length && r.published.some((id) => mode.finalOn!.includes(id))) {
+        // The lock publishes (the owner): say so, what's open, when Discord gets it, with an Undo that really undoes (UX).
+        const done = mode.finalOn.filter((id) => r.published.includes(id));
+        const open = done.reduce((n, id) => n + openSpots(id), 0);
+        const postAt = data.postAt && new Date(data.postAt).getTime() > Date.now() ? T.lockedDiscordAt(when(data.postAt) ?? "") : T.lockedDiscordSoon;
+        const words = T.lockedPublished(names(done), data.raidersSee, open, postAt);
+        setBanner({ tone: "done", words, ...(done.length === 1 ? { undoLock: done[0]! } : {}) });
+        setAnnounce(words);
       } else if (publishing) setAnnounce(r.published.length === 1 ? T.publishedRaid(raidName(r.published[0]!)) : data.raidersSee ? T.publishedToast : T.publishedToastOff);
       else if (mode.finalOn?.length) setAnnounce(T.lockedToast(names(mode.finalOn)));
       else if (mode.finalOff?.length) setAnnounce(T.unlockedToast(names(mode.finalOff)));
@@ -516,7 +524,7 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
     }
     if (answer.code === "published_clash") {
       const more = answer.raidIds ?? [];
-      setBanner({ tone: "problem", words: T.refusal.published_clash(listNames(answer.names ?? []), listNames(more.map(raidName))), retry: { ...mode, publishRaids: [...(mode.publishRaids ?? []), ...more] }, ...(over !== undefined ? { over } : {}) });
+      setBanner({ tone: "problem", words: T.refusal.published_clash(listNames(answer.names ?? []), listNames(more.map(raidName))), retry: mode.finalOn?.length ? { ...mode, finalOn: [...mode.finalOn, ...more.filter((x) => !mode.finalOn!.includes(x))] } : { ...mode, publishRaids: [...(mode.publishRaids ?? []), ...more] }, ...(over !== undefined ? { over } : {}) });
       return false;
     }
     const names = listNames(answer.names ?? []);
@@ -541,18 +549,47 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
     return false;
   }
 
-  /** A raid's own controls (its ··· menu): publish it now, lock it in, unlock it. */
-  const raidAction = (raidId: string, what: "publish" | "lock" | "unlock") => {
+  /** A raid's own controls: the lock (which publishes), and its ··· menu's Lock in and post now, or Post to Discord now once locked. */
+  const raidAction = (raidId: string, what: "lockPost" | "post" | "lock" | "unlock") => {
     setLockedHit(null);
-    void save(what === "publish" ? { publishRaids: [raidId] } : what === "lock" ? { finalOn: [raidId] } : { finalOff: [raidId] }).then(async (ok) => {
-      // Publish and post now: once it's published, it goes to Discord.
-      if (!ok || what !== "publish") return;
+    const saved = what === "post" ? Promise.resolve(true) : save(what === "unlock" ? { finalOff: [raidId] } : { finalOn: [raidId] });
+    void saved.then(async (ok) => {
+      // Lock in and post now: once it's locked in (so published), it goes to Discord.
+      if (!ok || what === "lock" || what === "unlock") return;
       const sent = await postNow(data.night.id, raidId);
       if (sent.ok) setAnnounce(T.postingNow(raidName(raidId)));
       else setBanner({ tone: "problem", words: T.postNowRefusal[sent.error] ?? T.postNowRefusal.other! });
       setRecheck((n) => n + 1);
     });
   };
+
+  /** Undo a lock-in: raiders see what they saw before it, and the raid is unlocked with its draft as it is (UX). */
+  async function undoLock(raidId: string) {
+    setSaving("raid");
+    const answer = await undoLockSheet(data.night.id, data.guildId, { version, raidId });
+    setSaving(null);
+    if (answer.status === "ok") {
+      const r = answer.data;
+      setVersion(r.version);
+      setLineupState(r.state);
+      setData((d) => ({ ...d, raidStatus: r.raidStatus, final: r.final, publishedAt: r.publishedAt }));
+      setRecheck((n) => n + 1);
+      const words = T.undoneLock(raidName(raidId));
+      setBanner({ tone: "info", words });
+      setAnnounce(words);
+      return;
+    }
+    if (answer.status === "signedOut") return control.signedOut();
+    if (answer.status === "closed") return control.reload();
+    setBanner({ tone: "problem", words: answer.status === "refused" && answer.code === "undo_gone" ? T.refusal.undo_gone : answer.status === "refused" && answer.code === "stale" ? T.refusal.stale(answer.savedBy ?? null, when(answer.savedAt ?? null)) : T.refusal.other, ...(answer.status === "refused" && answer.code === "stale" ? { theirs: true } : {}) });
+  }
+
+  /** Empty spots a raid has now (subs aside), for the lock's message. */
+  function openSpots(raidId: string) {
+    const raid = data.raids.find((x) => x.id === raidId);
+    if (!raid) return 0;
+    return raid.groups * 5 - sheet.spots.filter((x) => x.raidId === raidId && !isSub(x)).length;
+  }
 
   async function seeTheirs() {
     const next = await refetch();
@@ -620,8 +657,9 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
   // Some raids published and none changed since reads "1/4 published", not "newer draft" (QA review 7).
   const raidIds = data.raids.map((r) => r.id);
   const partly = lineupState === "PUBLISHED_DRAFT" && raidIds.every((id) => data.raidStatus[id] !== "CHANGED");
-  const stateWords = saving ? T.state.saving : dirty ? T.state.unsaved : lineupState === "PUBLISHED" ? T.state.published : partly ? T.cardPublished(raidIds.filter((id) => data.raidStatus[id] === "PUBLISHED").length, raidIds.length) : lineupState === "PUBLISHED_DRAFT" ? T.state.newer : lineupState === "DRAFT" ? T.state.saved : T.state.nothing;
-  const stateTone = dirty ? "bg-[#3d331a] text-[#ffe08a]" : lineupState === "PUBLISHED" ? "bg-[#1f3a2c] text-[#b7f0cf]" : "bg-zinc-800 text-zinc-300";
+  // The chip is the draft's alone; the publish line beside the buttons says what raiders see (the lock publishes).
+  const stateWords = saving ? T.state.saving : dirty ? T.state.unsaved : lineupState === "NEW" ? T.state.nothing : T.state.saved;
+  const stateTone = dirty ? "bg-[#3d331a] text-[#ffe08a]" : "bg-zinc-800 text-zinc-300";
   const published = lineupState === "PUBLISHED" || lineupState === "PUBLISHED_DRAFT";
   const inCount = data.people.filter((p) => p.state === "IN").length;
   const outPeople = data.people.filter((p) => p.state === "OUT");
@@ -637,6 +675,12 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
       {stateWords}
     </span>
   );
+  // No Publish button: the lock publishes (the owner, 2027-01-01). On a phone one muted line says how far it's got; a desktop's raid tabs say it (UX).
+  const publishLine = (
+    <span className="ml-auto text-sm whitespace-nowrap text-muted" data-publish-line>
+      {T.publishLine(raidIds.filter((id) => data.raidStatus[id] && data.raidStatus[id] !== "NONE").length, raidIds.length)}
+    </span>
+  );
   const buttons = (
     <>
       <button type="button" className={btn} onClick={undo} disabled={!lastStep} title={lastStep ? T.undoTitle(lastStep.label) : T.undoNone}>
@@ -649,9 +693,6 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
       <button type="button" className={btn} onClick={() => void save()} disabled={saving !== null || data.night.cancelled}>
         {T.saveDraft}
       </button>
-      <button type="button" className={primary} onClick={() => void save({ publish: true })} disabled={saving !== null || data.night.cancelled}>
-        {desktop ? (published ? T.publishChanges : T.publish) : T.publishPhone}
-      </button>
     </>
   );
 
@@ -659,6 +700,11 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
     <div role={banner.tone === "problem" ? "alert" : "status"} className={`flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2 text-sm ${banner.tone === "problem" ? "border-red-500 bg-[#2a1515]" : banner.tone === "done" ? "border-green-800 bg-[#0f2e1a] text-green-200" : "border-accent-line bg-accent-soft"}`}>
       <span className="grow">{banner.words}</span>
       {banner.who && <WhoLink saved={banner.who} />}
+      {banner.undoLock && (
+        <button type="button" className={btnSm} onClick={() => void undoLock(banner.undoLock!)} disabled={saving !== null} aria-label={T.undoLockLabel(raidName(banner.undoLock))}>
+          {T.undoLock}
+        </button>
+      )}
       {banner.theirs && (
         <>
           <button type="button" className={btnSm} onClick={() => void seeTheirs()}>
@@ -781,6 +827,7 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
           <div className="flex items-center gap-2 text-xs">
             {stateChip}
             {lastStep && <span className="min-w-0 truncate text-muted">{lastStep.label}</span>}
+            {publishLine}
           </div>
           <div className="flex items-center gap-2 [&>button]:min-h-11 [&>button]:grow">{buttons}</div>
         </div>
@@ -841,7 +888,7 @@ type Shared = {
   /** The sheet as last saved, to tell a published raid with unsaved changes. */
   base: Sheet;
   busy: boolean;
-  raidAction: (raidId: string, what: "publish" | "lock" | "unlock") => void;
+  raidAction: (raidId: string, what: "lockPost" | "post" | "lock" | "unlock") => void;
   /** The phone's layout: 44 px controls. */
   phone: boolean;
   when: (iso: string | null) => string | null;
@@ -915,10 +962,10 @@ function RaidControls(props: Shared & { raid: LineupRaid; before?: ReactNode; no
         small={!props.phone}
         label={T.raidMenu(raid.name)}
         items={[
-          // Published as it stands but not up in Discord (a failed post, or Publish night's waiting for its time): Post now (QA F3).
-          upToDate && !posted
-            ? { label: T.postRaidNow, sub: T.postRaidNowSub, disabled: off, onPick: () => props.raidAction(raid.id, "publish") }
-            : { label: T.publishRaid, sub: upToDate ? T.publishRaidNone : T.publishRaidSub, disabled: off || upToDate, onPick: () => props.raidAction(raid.id, "publish") },
+          // Nothing but the lock publishes (UX): unlocked, Lock in and post now; locked, Post to Discord now, unless it's up.
+          isLocked
+            ? { label: T.postToDiscord, sub: posted && post === "up" ? T.postToDiscordUp : T.postToDiscordSub, disabled: off || post === "up", onPick: () => props.raidAction(raid.id, "post") }
+            : { label: T.lockAndPost, sub: T.lockAndPostSub, disabled: off, onPick: () => props.raidAction(raid.id, "lockPost") },
         ]}
       />
       {/* The lock is last in the heading, after the ···: gray and open, or gold and closed; one press locks or unlocks, and nothing moves (the owner's L1). */}
@@ -926,7 +973,7 @@ function RaidControls(props: Shared & { raid: LineupRaid; before?: ReactNode; no
         type="button"
         aria-pressed={isLocked}
         aria-label={T.lockTab(raid.name)}
-        title={T.lockTabTitle(isLocked, stamp?.by ?? null)}
+        title={T.lockTabTitle(isLocked, stamp?.by ?? null, raid.name)}
         disabled={off}
         onClick={() => props.raidAction(raid.id, isLocked ? "unlock" : "lock")}
         data-lock-tab

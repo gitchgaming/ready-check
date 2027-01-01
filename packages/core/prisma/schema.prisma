@@ -965,6 +965,9 @@ model NightLineup {
   postRaidIds    String[]  @default([]) @db.Uuid
   /// Raids whose post has been up in Discord, which stay due (un-finalling never takes one down).
   postedRaidIds  String[]  @default([]) @db.Uuid
+  /// Locking a raid in publishes it; for a short while Undo puts back what raiders saw before:
+  /// raidId → { at, byId, before: null (never published) | { spots, stamp } } (lineups.ts, LOCK_UNDO_MS).
+  lockUndo       Json      @default("{}")
 
   guild Guild     @relation(fields: [guildId], references: [id], onDelete: Cascade)
   team  Team      @relation(fields: [teamId, guildId], references: [id, guildId], onDelete: Cascade)
