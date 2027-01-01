@@ -120,15 +120,15 @@ export async function subPeople(db: Db, raidNightId: string, raidId: string): Pr
   return [...new Set((await listSpots(db, raidNightId, raidId)).filter((s) => s.group === 0).map((s) => s.personId))];
 }
 
+/** Why someone in a lineup wasn't there: called out, marked, or not in that night at all. */
+export type Away = "CALLED_OUT" | "NO_SHOW" | "EXCUSED" | "NOT_IN";
+
 /**
  * Who was there on a started night, by person: the team's who were in (who
  * didn't call out, or signed up on an Optional night) and the Freelancers
  * brought in or signed up, less anyone marked No-show or Excused. `freelancers`
  * is those Freelancers, whom Who was in may add.
  */
-/** Why someone in a lineup wasn't there: called out, marked, or not in that night at all. */
-export type Away = "CALLED_OUT" | "NO_SHOW" | "EXCUSED" | "NOT_IN";
-
 export async function thereOn(db: Db, raidNightId: string): Promise<{ there: Set<string>; freelancers: string[]; away: (personId: string) => Away | null }> {
   const night = await db.raidNight.findUnique({
     where: { id: raidNightId },
