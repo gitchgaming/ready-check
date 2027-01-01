@@ -1,8 +1,10 @@
-import { createContext, useContext, useId, useState } from "react";
+import { useId, useState } from "react";
 import { text } from "../text.js";
 import { alternatives, type BlessingPlan, type Buff, type BuffCount } from "./buffList.js";
 import { buffTitle, classWord } from "./buffWords.js";
 import { classText } from "../components/classColors.js";
+import { useHighlight } from "./highlight.js";
+import { GROUP_CLASSES, type TokenCount, type TokenSlot } from "./tierTokens.js";
 
 // The buff lines under each group and each raid (the canvas's buffs board):
 // closed, one line says how many; open, missing ones are dashed red chips and
@@ -15,10 +17,13 @@ const Caret = ({ open }: { open: boolean }) => (
   </span>
 );
 
-/** The buff pill selected on the sheet: everyone who could bring it stays lit, on the Bench and in every raid, until it's pressed again (the owner). */
-export type BuffFocus = { id: string; n: number } | null;
-export const BuffFocusContext = createContext<{ focus: BuffFocus; toggle: (id: string) => void; count: (id: string) => number } | null>(null);
-export const useBuffFocus = () => useContext(BuffFocusContext);
+/** The buff pill selected on the sheet: everyone who could bring it stays lit, on the Bench and in every raid, until it's pressed again (the owner). It's the page's one highlight (highlight.ts). */
+const useBuffFocus = () => {
+  const h = useHighlight();
+  if (!h) return null;
+  const light = h.light?.kind === "buff" ? h.light : null;
+  return { focus: light ? { id: light.id, n: light.n } : null, toggle: (id: string) => h.toggle({ kind: "buff", id }), count: h.count };
+};
 /** Kept for the callers' props; selecting goes through the context. */
 export type ShowGivers = (keys: string[]) => void;
 
@@ -107,7 +112,7 @@ function BuffSection({ title, missing, present, placed, open: forced, onShow, bl
         )}
       </button>
       {open && (
-        <div id={id} className="mt-1.5 flex flex-col gap-1.5">
+        <div id={id} className="mt-1.5 mb-2 flex flex-col gap-1.5">
           {missing.length > 0 && (
             <div className="flex flex-wrap items-center gap-1">
               <span className="mr-1 text-[10px] font-semibold tracking-[0.06em] text-zinc-400 uppercase">{T.missingHeading}</span>
@@ -131,11 +136,53 @@ function BuffSection({ title, missing, present, placed, open: forced, onShow, bl
   );
 }
 
-/** A raid's buffs in three foldable sections (the owner): raid buffs, boss debuffs and utility; Show buffs opens them all. */
-export function RaidBuffs({ missing, present, placed, open, onShow, blessings }: { missing: Buff[]; present: BuffCount[]; placed: number; open: boolean; onShow?: ShowGivers; blessings?: BlessingPlan }) {
+/** A raid's tier tokens, first of its foldable sections (UX): the slots it drops, then a pill per token group with how many placed can use it, which lights them like a buff pill. */
+function TokenSection({ slots, counts, open: forced }: { slots: readonly TokenSlot[]; counts: TokenCount[]; open: boolean }) {
+  const [mine, setMine] = useState<boolean | null>(null);
+  const open = mine ?? forced;
+  const id = useId();
+  const h = useHighlight();
+  const lit = h?.light?.kind === "token" ? h.light.group : null;
+  const most = counts.filter((c) => c.most);
+  const who = (c: TokenCount) => T.tokenWho(T.tokenGroup[c.group], GROUP_CLASSES[c.group].map(classWord).join(", "));
+  return (
+    <div className="border-t border-line pt-1.5 text-xs">
+      <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setMine(!open)} className="flex min-h-7 pointer-coarse:min-h-11 w-full cursor-pointer flex-wrap items-center gap-x-1.5 text-left text-zinc-300 hover:text-zinc-100">
+        <Caret open={open} />
+        <span className="font-semibold">{T.tierTokens}</span>
+        <span className="text-zinc-400">{`· ${slots.map((s) => T.tokenSlot[s]).join(", ")}`}</span>
+        {lit && (
+          <span className="font-semibold text-white" role="status">
+            {`· ${who(counts.find((c) => c.group === lit)!)}`}
+          </span>
+        )}
+        {!open && !lit && most.length > 0 && <span className="truncate text-zinc-400">{`· ${T.mostContested(most.map((c) => T.tokenGroup[c.group]).join(", "))}`}</span>}
+      </button>
+      {open && (
+        <div id={id} className="mt-1.5 mb-2 flex flex-wrap items-center gap-1">
+          {counts.map((c) => {
+            const on = lit === c.group;
+            const label = T.tokenPill(T.tokenGroup[c.group], c.count, c.most);
+            // "Most contested" is bold on a grey pill: some group always is, and amber here means something to fix (UX).
+            return (
+              <button key={c.group} type="button" title={who(c)} aria-pressed={on} aria-label={T.tokenLabel(label, who(c))} onClick={() => h?.toggle({ kind: "token", group: c.group })} className={`min-h-6 cursor-pointer rounded-full border px-[7px] py-0.5 text-[11px] pointer-coarse:min-h-11 border-transparent bg-zinc-800 text-zinc-300 hover:border-zinc-500 hover:text-zinc-100 ${on ? "buff-on" : ""}`}>
+                {T.tokenPill(T.tokenGroup[c.group], c.count, false)}
+                {c.most && <strong className="font-semibold text-zinc-100">{T.mostContestedTag}</strong>}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** A raid's buffs in foldable sections (the owner): its tier tokens, raid buffs, boss debuffs and utility; Show buffs opens them all. */
+export function RaidBuffs({ missing, present, placed, open, onShow, blessings, tokens }: { missing: Buff[]; present: BuffCount[]; placed: number; open: boolean; onShow?: ShowGivers; blessings?: BlessingPlan; tokens?: { slots: readonly TokenSlot[]; counts: TokenCount[] } }) {
   const of = (scopes: string[]) => ({ missing: missing.filter((b) => scopes.includes(b.scope)), present: present.filter((c) => scopes.includes(c.buff.scope)) });
   return (
     <div className="flex flex-col">
+      {tokens && tokens.slots.length > 0 && <TokenSection slots={tokens.slots} counts={tokens.counts} open={open} />}
       <BuffSection title={T.raidBuffs} {...of(["raid", "resist"])} placed={placed} open={open} onShow={onShow} blessings={blessings} />
       <BuffSection title={T.bossDebuffs} {...of(["boss"])} placed={placed} open={open} onShow={onShow} />
       <BuffSection title={T.utility} {...of(["target"])} placed={placed} open={open} onShow={onShow} utility />

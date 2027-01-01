@@ -114,15 +114,6 @@ button {
 .plate-bar { background: var(--cc); }
 .os-ring { box-shadow: 0 0 0 2px #facc15; }
 
-/* A role count pressed: its plates blink three times over about three seconds; a steady outline under Reduce Motion. */
-@keyframes plate-blink {
-  0%, 100% { outline-color: transparent; box-shadow: 0 0 0 0 transparent; }
-  50% { outline-color: #fff; box-shadow: 0 0 0 4px rgb(255 255 255 / 0.28); filter: brightness(1.5); }
-}
-.plate.blink { outline: 2px solid transparent; outline-offset: -1px; position: relative; z-index: 1; animation: plate-blink 0.9s ease-in-out 3; }
-@media (prefers-reduced-motion: reduce) {
-  .plate.blink { animation: none; outline-color: #fff; }
-}
 /* A selected pill (buff, debuff, utility, token, role or class): everyone who gives it wears a
    3 px ring just outside their plate, flowing between white and their class colour with a soft
    glow where it's white, two waves each moving half way round in 2.2 s; everyone else dims to
