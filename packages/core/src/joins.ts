@@ -10,6 +10,7 @@ import {
   lockPersonCharacters,
   prepareCharacter,
   releaseNamesInGuild,
+  releaseNamesSinceArchive,
   type NewCharacter,
   type PreparedCharacter,
 } from "./characters.js";
@@ -459,8 +460,9 @@ export async function withdrawRequest(directory: MemberDirectory, actor: Actor, 
         where: { id: row.id },
         data: { status: "WITHDRAWN", decidedAt: new Date(), decidedById: null, version: { increment: 1 } },
       });
-      // Asked from the Archive: still there, names kept.
+      // Asked from the Archive: still there, with the names they had then.
       if (row.archivedAt === null) await releaseNamesInGuild(tx, personId, guildId);
+      else await releaseNamesSinceArchive(tx, personId, guildId, row.archivedAt);
       return updated;
     },
   );
@@ -733,8 +735,9 @@ export async function declineRequest(directory: MemberDirectory, actor: Actor, i
           mayAskAgainAt: askAgain === "week" ? new Date(now.getTime() + COOLDOWN_DAYS * DAY) : null,
         },
       });
-      // Asked from the Archive: still there, names kept.
+      // Asked from the Archive: still there, with the names they had then.
       if (row.archivedAt === null) await releaseNamesInGuild(tx, row.personId, row.guildId);
+      else await releaseNamesSinceArchive(tx, row.personId, row.guildId, row.archivedAt);
       return updated;
     },
   );

@@ -317,7 +317,10 @@ async function sync(client: Client, memberId: string, notify: boolean): Promise<
     if (r.status !== "PENDING") return;
   }
 
-  const fresh = r.status === "PENDING" || (r.status === "APPROVED" && r.auto) || (r.status !== "WITHDRAWN" && Date.now() - r.requestedAt.getTime() < HOUR);
+  // An approved row with no decision of its own was reinstated from the Archive after a request that ended
+  // (archive.ts): that request's post is done with, so it's never posted again as an approval.
+  const reinstated = r.status === "APPROVED" && r.decidedType === null;
+  const fresh = !reinstated && (r.status === "PENDING" || (r.status === "APPROVED" && r.auto) || (r.status !== "WITHDRAWN" && Date.now() - r.requestedAt.getTime() < HOUR));
   if (!fresh || !r.alertsChannelId) return;
   const channel = await sendableChannel(client, r.alertsChannelId);
   // The channel must be the guild's own server's (security): else nothing is posted.

@@ -779,13 +779,18 @@ Vite 8 with Tailwind 4, in the bot's own process.
   `archive.ts`, the site's `archive.ts` and `roster/ArchivedPlayer.tsx`). An
   officer's Remove from the guild of an approved member sets `ARCHIVED`
   (`archivedAt`, `archivedById`, with `leftAt` and `removedById`): places and
-  coming sign-ups end as before, but their names stay claimed here
-  (`KEEPS_NAMES` in `characters.ts`). A waiting request removed is still
+  coming sign-ups end as before, but the names they had stay claimed here;
+  characters they make later claim nothing in this guild, a rename leaves this
+  guild's claim on the old name (`CLAIMS_NEW_NAMES` in `characters.ts`;
+  Security), and a request from the Archive that ends releases the names of
+  characters made since (`releaseNamesSinceArchive`). Officers see only
+  characters with a name kept here, by that kept name. The Privacy page says so. A waiting request removed is still
   `LEFT`, names freed; someone who leaves by themselves is never archived, and
   asks to join again. An archived person may also ask again (the row resets to
   `PENDING`, out of the Archive while it waits, `archivedAt` kept); withdrawn,
   declined or removed, they're back in the Archive with their names
-  (`IN_ARCHIVE`), and only an approval or Reinstate clears `archivedAt` (rule
+  (`IN_ARCHIVE`; its post is never sent again as an approval after a
+  Reinstate), and only an approval or Reinstate clears `archivedAt` (rule
   `guild_member_archived`). Reinstate (`member.reinstate`, officers, agent
   refused; site only, owner) is on their player page (`/player?member=`),
   reached from the Roster's Archive card: the places the archive ended (ended
