@@ -261,6 +261,22 @@ test("a raid closed by someone else while the sheet is open leaves the sheet, th
   expect(saved.spots[0]!.raidId).not.toBe(ony.id);
 });
 
+test("a cancelled night's sheet says so and nothing on it changes", async ({ page, request, baseURL }) => {
+  test.skip(isPhone(page), "The same handling at both sizes.");
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  const { night } = await lineupNight(page, guildIds.main);
+  expect(await send(page, `/api/raid-nights/${night}/cancel`, "POST", {})).toBe(200);
+  await page.goto(`/lineup?night=${night}`);
+  await expect(page.getByRole("note").filter({ hasText: "cancelled, so its lineup can't change" })).toBeVisible();
+  await expect(page.getByText(/^Publishing shows it|Raiders can't see lineups/)).toHaveCount(0);
+  await page.getByRole("region", { name: /^Bench for/ }).getByRole("button", { pressed: false }).nth(6).click();
+  const place = page.getByRole("button", { name: /^Place / }).first();
+  if (await place.count()) await place.click();
+  await expect(page.getByText("Unsaved changes")).toHaveCount(0);
+  await expect(page.getByText("0/40", { exact: true })).toBeVisible();
+});
+
 test("on a phone Publish is fully on screen at every width, and pressing it publishes", async ({ page, request, baseURL }) => {
   test.skip(!isPhone(page), "The phone's bottom bar.");
   const { guildIds } = await reset(request, baseURL!);

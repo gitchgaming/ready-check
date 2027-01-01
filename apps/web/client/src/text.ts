@@ -1617,6 +1617,7 @@ export const text = {
     },
     seeTheirs: "See theirs",
     saveMineOver: "Save mine over it",
+    copied: (raids: string) => `${raids} continues from an earlier night, so its lineup was copied from there. Save or publish to keep it.`,
     raidsGone: (names: string) => `${names} left this night, so its spots are off this sheet.`,
     raidsCame: (names: string) => `${names} joined this night.`,
     theirsNewer: (who: string | null) => `${who ?? "Someone"} saved a newer version of this lineup.`,

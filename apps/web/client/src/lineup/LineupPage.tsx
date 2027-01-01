@@ -230,13 +230,14 @@ function Builder({ first, refetch, control }: { first: SheetData; refetch: Refet
 
   const apply = useCallback(
     (change: Change) => {
-      if (!change.label) return;
+      // A cancelled night's lineup can't change, so nothing on the sheet moves.
+      if (!change.label || data.night.cancelled) return;
       setHistory((h) => [...h, { sheet, label: change.label }]);
       setSheet(change.sheet);
       setAnnounce(change.label);
       setBanner((b) => (b?.tone === "done" ? null : b));
     },
-    [sheet],
+    [sheet, data.night.cancelled],
   );
   const undo = useCallback(() => {
     setHistory((h) => {
@@ -379,6 +380,7 @@ function Builder({ first, refetch, control }: { first: SheetData; refetch: Refet
   const endsAt = new Date(new Date(data.night.startsAt).getTime() + data.night.lengthMinutes * 60_000).toISOString();
   const title = T.title(dayOf(data.night.startsAt, zone), `${rangeOf(data.night.startsAt, endsAt, zone)} ${zoneName(zone)}`);
   const lastStep = history.at(-1);
+  const copiedNote = data.carried.length > 0 && !data.night.cancelled;
 
   if (data.raids.length === 0) return <Notice back={data.night.id}>{T.noRaids}</Notice>;
 
@@ -442,7 +444,7 @@ function Builder({ first, refetch, control }: { first: SheetData; refetch: Refet
             {stateChip}
             {buttons}
           </div>
-          <PublishHint data={data} published={published} when={when(data.publishedAt)} />
+          {!data.night.cancelled && <PublishHint data={data} published={published} when={when(data.publishedAt)} />}
         </div>
       )}
     </div>
@@ -460,6 +462,11 @@ function Builder({ first, refetch, control }: { first: SheetData; refetch: Refet
       {/* Always one line tall, so the sheet never jumps at the first change. */}
       {desktop && <p className="-mt-1 h-5 truncate text-right text-[13px] text-muted">{lastStep ? T.lastChange(lastStep.label) : ""}</p>}
       {leaving.status === "blocked" && <LeaveDialog T={T} btn={btn} primary={primary} onSave={() => void save(false).then((ok) => (ok ? leaving.proceed() : stay()))} onLeave={() => leaving.proceed()} onStay={stay} />}
+      {copiedNote && (
+        <p role="note" className="rounded-xl border border-accent-line bg-accent-soft px-3 py-2 text-sm">
+          {T.copied(listNames(data.carried.map((id) => data.raids.find((r) => r.id === id)?.name ?? "").filter(Boolean)))}
+        </p>
+      )}
       {data.night.cancelled && <p role="note" className="rounded-xl border border-line-strong bg-surface px-3 py-2 text-sm text-zinc-300">{T.cancelled}</p>}
       {desktop ? (
         <DndContext
@@ -491,7 +498,7 @@ function Builder({ first, refetch, control }: { first: SheetData; refetch: Refet
           <div className="flex items-center gap-2 [&>button]:min-h-11 [&>button]:grow">{buttons}</div>
         </div>
       )}
-      {!desktop && <PublishHint data={data} published={published} when={when(data.publishedAt)} />}
+      {!desktop && !data.night.cancelled && <PublishHint data={data} published={published} when={when(data.publishedAt)} />}
     </div>
   );
 }
