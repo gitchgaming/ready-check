@@ -369,10 +369,20 @@ test("selecting a buff pill lights everyone who can bring it, on the Bench and i
   await expect(bench.locator("[data-bench-row].lit").first()).toBeVisible();
   expect(await bench.locator("[data-bench-row].lit").count()).toBeGreaterThanOrEqual(1);
   expect(await bench.locator("[data-bench-row].lit").count()).toBeLessThanOrEqual(await priests.count());
+  // The owner's pick: a moving ring on those lit, everyone else dimmed to 30%, no blink.
+  const lit = bench.locator("[data-bench-row].lit").first();
+  const ring = await lit.evaluate((el) => {
+    const g = globalThis as unknown as { getComputedStyle(e: unknown, p?: string): { animationName: string; content: string; opacity: string } };
+    return { name: g.getComputedStyle(el, "::after").animationName, content: g.getComputedStyle(el, "::after").content, opacity: g.getComputedStyle(el).opacity };
+  });
+  expect(ring).toEqual({ name: "ring-turn", content: '""', opacity: "1" });
+  const other = bench.locator("[data-bench-row]:not(.lit)").first();
+  await expect(other).toHaveCSS("opacity", "0.3");
   // Pressed again, everything goes back.
   await pill.click();
   await expect(pill).toHaveAttribute("aria-pressed", "false");
   await expect(page.locator(".plate.lit")).toHaveCount(0);
+  await expect(other).toHaveCSS("opacity", "1");
 });
 
 test("being signed out keeps unsaved changes: signing in again in the same tab brings them back", async ({ page, request, baseURL }) => {
@@ -732,6 +742,42 @@ test("on a phone Publish is fully on screen at every width, and pressing it publ
   expect(Object.values(sheet.raidStatus).filter((x) => x === "PUBLISHED")).toHaveLength(1);
 });
 
+test("on a phone nothing covers Undo, Save draft or Publish as the page scrolls (UX)", async ({ page, request, baseURL }) => {
+  test.skip(!isPhone(page), "The phone's bottom bar.");
+  test.setTimeout(120_000);
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  const { night } = await lineupNight(page, guildIds.main);
+  // With a raid locked in, as its heading then holds the most (QA review 7: 360 × 740 and 390 × 664 too).
+  const sheet = (await apiGet(page, `/api/raid-nights/${night}/lineup`)).body as { raids: { id: string; instance: string }[] };
+  const barrowId = sheet.raids.find((r) => r.instance === "BARROW")!.id;
+  expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: 0, order: sheet.raids.map((r) => r.id), spots: [], finalOn: [barrowId] })).toBe(200);
+  for (const [w, h] of [[390, 844], [360, 740], [390, 664], [320, 568]] as const) {
+  await page.setViewportSize({ width: w, height: h });
+  await page.goto(`/lineup?night=${night}`);
+  await page.getByRole("tab", { name: /^Barrow/ }).click();
+  await expect(page.getByRole("heading", { name: /^Barrow.* · Group 1$/ })).toBeVisible();
+  const height = await page.evaluate(() => (globalThis as unknown as { document: { documentElement: { scrollHeight: number } } }).document.documentElement.scrollHeight);
+  for (let y = 0; y <= height; y += 40) {
+    await page.mouse.wheel(0, 40);
+    await page.waitForTimeout(50);
+    for (const name of ["Undo", "Save draft", "Publish"]) {
+      const button = page.getByRole("button", { name, exact: true });
+      const box = (await button.boundingBox())!;
+      // The button itself is what's on top at its top edge and its middle.
+      for (const at of [box.y + 2, box.y + box.height / 2]) {
+        const top = await button.evaluate((el, p) => {
+          const doc = (globalThis as unknown as { document: { elementFromPoint(x: number, y: number): unknown } }).document;
+          const hit = doc.elementFromPoint(p.x, p.y) as { closest?: (s: string) => unknown } | null;
+          return hit === el || (hit?.closest?.("button") ?? null) === el;
+        }, { x: box.x + box.width / 2, y: at });
+        expect(top, `${name} at ${w} × ${h}, scroll ${y}`).toBe(true);
+      }
+    }
+  }
+  }
+});
+
 test("published, a raider sees their line and the raid's lineup, never a newer draft", async ({ page, request, baseURL }) => {
   const { guildIds } = await reset(request, baseURL!);
   await signInAs(page, "officer");
@@ -810,8 +856,12 @@ test("each raid publishes by itself, locks in and unlocks, and Publish night pub
     await page.getByRole("region", { name: /^Bench for/ }).locator("[data-bench-row]").first().click();
     const open = page.getByRole("button", { name: /^Open spot 1, Onyxia's Lair, group 1$/ });
     await expect(open).toHaveText("Open");
+    // The line shows in the picked person's space: nothing on the sheet moves (UX, the owner).
+    const where = async () => [await page.getByRole("region", { name: /^Bench for/ }).boundingBox(), await page.getByRole("region", { name: /^Onyxia's Lair \(40\)$/ }).boundingBox()];
+    const still = await where();
     await open.click();
-    await expect(page.getByRole("status").filter({ hasText: "Onyxia's Lair is locked in." }).first()).toBeVisible();
+    await expect(page.locator("[data-locked-note]")).toContainText("Onyxia's Lair is locked in.");
+    expect(await where()).toEqual(still);
     await expect(page.getByText("0/40", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Unlock", exact: true }).click();
     await expect(ony.locator("[data-locked-in]")).toHaveCount(0);
@@ -883,4 +933,105 @@ test("screenshots for review", async ({ page, request, baseURL }) => {
     await page.goto(`/night?id=${night}`);
     await page.screenshot({ path: `${SHOTS}/night-page-officer.png`, fullPage: true });
   }
+});
+
+test("screenshots of publishing per raid and Locked in, for review", async ({ page, request, baseURL }) => {
+  test.skip(!SHOTS, "Only when LINEUP_SHOTS names a folder.");
+  test.setTimeout(180_000);
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  const { night, teamId } = await lineupNight(page, guildIds.main);
+  const date = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+  for (let i = 0; i < 3; i++) expect(await send(page, `/api/teams/${teamId}/raids`, "POST", { kind: "MANDATORY", date, hour: 20, minute: 0, lengthMinutes: 180, instance: "BARROW" })).toBe(201);
+  type S = { version: number; raids: { id: string; instance: string }[]; people: { key: string; role: string; name: string }[] };
+  const read = async () => (await apiGet(page, `/api/raid-nights/${night}/lineup`)).body as S;
+  let sheet = await read();
+  const order = sheet.raids.map((r) => r.id);
+  const ony = sheet.raids.find((r) => r.instance === "ONY")!;
+  const [h1, h2] = sheet.raids.filter((r) => r.instance === "HYJAL");
+  const barrows = sheet.raids.filter((r) => r.instance === "BARROW");
+  const ppl = sheet.people;
+  const spots: { raidId: string; group: number; slot: number; key: string; spec: string }[] = [];
+  const fill = (raidId: string, from: number, n: number) => ppl.slice(from, from + n).forEach((p, i) => spots.push({ raidId, group: Math.floor(i / 5) + 1, slot: (i % 5) + 1, key: p.key, spec: "MAIN" }));
+  fill(ony.id, 0, 38);
+  fill(h1!.id, 0, 18);
+  fill(h2!.id, 18, 12);
+  barrows.forEach((b, i) => fill(b.id, i * 10, 10));
+  // Onyxia published; Hyjal 1 published then changed; Barrow 1 locked in with someone who then calls out.
+  expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: 0, order, spots, publishRaids: [ony.id, h1!.id], finalOn: [barrows[0]!.id] })).toBe(200);
+  const changed = spots.filter((s) => !(s.raidId === h1!.id && s.group === 4));
+  expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: 1, order, spots: changed })).toBe(200);
+  const outKey = spots.find((s) => s.raidId === barrows[0]!.id)!.key;
+  const out = ppl.find((p) => p.key === outKey)!;
+  void out;
+  const shot = async (name: string, full = false) => {
+    await page.waitForTimeout(250);
+    await page.screenshot({ path: `${SHOTS}/per-raid-${name}.png`, fullPage: full });
+  };
+  const sizes = isPhone(page) ? [{ w: 390, h: 844, n: "390" }] : [{ w: 1280, h: 800, n: "1280" }, { w: 1440, h: 900, n: "1440" }];
+  for (const s of sizes) {
+    await page.setViewportSize({ width: s.w, height: s.h });
+    await page.goto(`/lineup?night=${night}`);
+    await expect(page.locator("[data-raid-controls]").first()).toBeVisible();
+    await shot(`${s.n}-onyxia`);
+    if (!isPhone(page)) {
+      await page.getByRole("button", { name: /^Hyjal Summit/ }).click();
+      await shot(`${s.n}-hyjal-published-changed-notpublished`);
+      await page.getByRole("button", { name: /^Barrow Deeps/ }).click();
+      await shot(`${s.n}-barrow-locked`);
+      await page.getByRole("button", { name: /^Barrow Deeps 1 options$/ }).click();
+      await shot(`${s.n}-menu-open`);
+      await page.keyboard.press("Escape");
+      // Pick someone from another Barrow, then press a spot in the locked-in one: the line shows in the picked person's space.
+      await page.getByRole("region", { name: /^Barrow Deeps 2 \(10\)$/ }).getByRole("button", { name: /^Select / }).first().click();
+      await page.getByRole("region", { name: /^Barrow Deeps 1 \(10\)$/ }).getByRole("button", { name: /^Select / }).first().click();
+      await expect(page.locator("[data-locked-note]")).toBeVisible();
+      await shot(`${s.n}-locked-press`);
+      await page.locator("[data-locked-note]").getByRole("button", { name: "Close" }).click();
+    } else {
+      await page.getByRole("tab", { name: /^Barrow/ }).click();
+      await shot(`${s.n}-barrow-locked`, true);
+      await page.getByRole("button", { name: /options$/ }).first().click();
+      await shot(`${s.n}-menu-open`);
+      await page.keyboard.press("Escape");
+    }
+  }
+  // The selected-pill highlight: rings on who gives it, everyone else dimmed (the owner's S3).
+  if (!isPhone(page)) {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/lineup?night=${night}`);
+    await page.getByRole("button", { name: "Show buffs" }).click();
+    await page.getByRole("button", { name: /^Power Word: Fortitude: light everyone/ }).first().click();
+    await page.waitForTimeout(700);
+    await shot("1440-highlight-fortitude");
+    await page.getByRole("button", { name: "Class colors" }).click();
+    await page.waitForTimeout(400);
+    await shot("1440-highlight-fortitude-class-colors");
+    await page.getByRole("button", { name: "Role colors" }).click();
+  }
+  // Publish night: what it published and left out.
+  await page.goto(`/lineup?night=${night}`);
+  await page.getByRole("button", { name: isPhone(page) ? "Publish" : /^Publish (night|changes)$/ }).click();
+  await expect(page.getByRole("status").filter({ hasText: /^Published|Nothing new/ }).first()).toBeVisible();
+  await shot(`${isPhone(page) ? "390" : "1440"}-publish-night-some-locked`);
+  // Nothing locked in.
+  sheet = await read();
+  expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: sheet.version, order, spots: changed, finalOff: [barrows[0]!.id] })).toBe(200);
+  await page.goto(`/lineup?night=${night}`);
+  await page.getByRole("button", { name: isPhone(page) ? "Publish" : /^Publish (night|changes)$/ }).click();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await shot(`${isPhone(page) ? "390" : "1440"}-publish-night-none-locked`);
+  // Publish both: Hyjal 1's published person moved to Hyjal 2.
+  sheet = await read();
+  const moved = spots.find((s) => s.raidId === h1!.id)!;
+  const next = changed.filter((s) => s !== moved).concat([{ ...moved, raidId: h2!.id, group: 4, slot: 1 }]);
+  expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: sheet.version, order, spots: next })).toBe(200);
+  await page.goto(`/lineup?night=${night}`);
+  if (!isPhone(page)) await page.getByRole("button", { name: /^Hyjal Summit/ }).click();
+  else await page.getByRole("tab", { name: /^Hyjal/ }).click();
+  if (isPhone(page)) await page.getByRole("tab", { name: /Hyjal 2/ }).click().catch(() => {});
+  await page.getByRole("button", { name: /^Hyjal Summit 2 options$/ }).first().click();
+  await page.getByRole("menuitem", { name: /^Publish and post now/ }).click();
+  await expect(page.getByRole("alert")).toContainText("Publish both?");
+  await shot(`${isPhone(page) ? "390" : "1440"}-publish-both`);
 });

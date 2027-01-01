@@ -55,6 +55,8 @@ export type SheetData = {
   final: string[];
   finalBy: Record<string, RaidStamp>;
   postAt: string;
+  /** Where each raid's Discord post stands (the Discord post's own answer); null where there's none to say. */
+  discord?: { blocker: string | null; raids: { raidId: string; state: "draft" | "waiting" | "due" | "up"; final: boolean; early: boolean }[] } | null;
   raidersSee: boolean;
   waiting: number;
 };
@@ -149,7 +151,8 @@ export async function postNow(nightId: string, raidId?: string): Promise<{ ok: t
       headers: { Accept: "application/json", "Content-Type": "application/json" },
       body: JSON.stringify(raidId ? { raidId } : {}),
     });
-    if (res.ok) return { ok: true };
+    // Kept while an earlier night is up: it goes up once that night's posts come down.
+    if (res.ok) return ((await res.json().catch(() => ({}))) as { blocker?: unknown }).blocker === "other_night_up" ? { ok: false, error: "other_night_up" } : { ok: true };
     const json = (await res.json().catch(() => ({}))) as { error?: unknown };
     return { ok: false, error: typeof json.error === "string" ? json.error : "other" };
   } catch {

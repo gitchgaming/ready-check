@@ -58,8 +58,6 @@ import { Menu } from "../components/Menu.js";
 // takes back one change at a time. On a phone it's one group at a time.
 
 const T = text.lineup;
-/** Plates that blink for a moment: a role's, from its count, or the people who bring a pressed buff (in one group, for a group buff). */
-type Blink = { raidId: string; n: number; keys: string[]; group?: number };
 const CLASS_WORD: Record<string, string> = text.roster.className;
 const ROLES: SpecRole[] = ["TANK", "HEALER", "DAMAGE"];
 const COLORS_KEY = "rc-lineup-class-colors";
@@ -155,6 +153,9 @@ type Pick = { key: string; at?: At } | null;
 /** `retry`: a save to offer again with more raids (Publish both); `unlock`: a locked-in raid to offer Unlock for. */
 type Banner = { tone: "problem" | "done" | "info"; words: string; theirs?: boolean; over?: number; retry?: SaveMode; unlock?: string } | null;
 
+/** A raid's name as the phone's tabs write it: "Barrow 1" for "Barrow Deeps 1". */
+const shortRaid = (name: string, cardShort: string) => name.replace(/^[^ ]+ [^ ]+ /, `${cardShort.split(" ")[0]} `);
+
 /** The first locked-in raid whose spots differ between two sheets, if any. */
 function touchedLocked(from: Sheet, to: Sheet, final: readonly string[]): string | undefined {
   const key = (x: Sheet, id: string) => spotsKey(x.spots.filter((s) => s.raidId === id));
@@ -242,7 +243,6 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
   const [saving, setSaving] = useState<"draft" | "publish" | "raid" | null>(null);
   const [banner, setBanner] = useState<Banner>(() => (restored.sheet ? { tone: "info", words: restored.changed.length ? `${T.restored} ${T.restoredChanged(listNames(restored.changed))}` : T.restored } : restored.dropped ? { tone: "info", words: T.restoreDropped } : null));
   const [announce, setAnnounce] = useState("");
-  const [blink, setBlink] = useState<Blink | null>(null);
   const highlight = useMemo(
     () => ({
       light,
@@ -342,6 +342,7 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
     setBanner(null);
   }
 
+  const [lockedHit, setLockedHit] = useState<string | null>(null);
   const finalRef = useRef(data.final);
   finalRef.current = data.final;
   const apply = useCallback(
@@ -351,10 +352,12 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
       // Nor does a locked-in raid's: one line says so, with Unlock (UX).
       const hit = touchedLocked(sheet, change.sheet, data.final);
       if (hit) {
-        setBanner({ tone: "info", words: T.lockedNote(data.raids.find((r) => r.id === hit)?.name ?? ""), unlock: hit });
+        // In the picked person's space (desktop) or over the Publish bar (phone), never a banner that moves the sheet (UX).
+        setLockedHit(hit);
         setAnnounce(T.lockedNote(data.raids.find((r) => r.id === hit)?.name ?? ""));
         return;
       }
+      setLockedHit(null);
       setHistory((h) => [...h, { sheet, label: change.label }]);
       setSheet(change.sheet);
       setAnnounce(change.label);
@@ -398,13 +401,6 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
     requestAnimationFrame(() => backRef.current?.focus());
   }
 
-  useEffect(() => {
-    if (!blink) return;
-    const t = setTimeout(() => setBlink(null), 2800);
-    // A buff's givers may be out of view: bring the first into sight.
-    requestAnimationFrame(() => findEl(".plate.blink")?.scrollIntoView({ block: "nearest", inline: "nearest" }));
-    return () => clearTimeout(t);
-  }, [blink]);
 
   const zone = data.timezone;
   const when = (iso: string | null) => (iso ? `${shortDate(iso, zone)}, ${clockOf(iso, zone)} ${zoneName(zone)}` : null);
@@ -470,7 +466,9 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
         setHistory((h) => h.map((step) => ({ ...step, sheet: back(step.sheet) })));
         setData((d) => ({ ...d, final: next.final, finalBy: next.finalBy, raidStatus: next.raidStatus }));
         setPick(null);
-        setBanner({ tone: "problem", words: T.refusal.final(listNames((answer.raidIds ?? []).map(raidName))), ...(next.version !== version ? { theirs: true, over: next.version } : {}) });
+        // After "Save mine over it" they've chosen theirs over the newer save, so the next save goes over it too (QA review 7).
+        if (over !== undefined) setVersion(next.version);
+        setBanner({ tone: "problem", words: T.refusal.final(listNames((answer.raidIds ?? []).map(raidName))), ...(over === undefined && next.version !== version ? { theirs: true, over: next.version } : {}) });
       } else setBanner({ tone: "problem", words: T.refusal.other });
       return false;
     }
@@ -500,7 +498,8 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
   }
 
   /** A raid's own controls (its ··· menu): publish it now, lock it in, unlock it. */
-  const raidAction = (raidId: string, what: "publish" | "lock" | "unlock") =>
+  const raidAction = (raidId: string, what: "publish" | "lock" | "unlock") => {
+    setLockedHit(null);
     void save(what === "publish" ? { publishRaids: [raidId] } : what === "lock" ? { finalOn: [raidId] } : { finalOff: [raidId] }).then(async (ok) => {
       // Publish and post now: once it's published, it goes to Discord.
       if (!ok || what !== "publish") return;
@@ -509,6 +508,7 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
       else setBanner({ tone: "problem", words: T.postNowRefusal[sent.error] ?? T.postNowRefusal.other! });
       setRecheck((n) => n + 1);
     });
+  };
 
   async function seeTheirs() {
     const next = await refetch();
@@ -571,7 +571,10 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
   }
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
 
-  const stateWords = saving ? T.state.saving : dirty ? T.state.unsaved : lineupState === "PUBLISHED" ? T.state.published : lineupState === "PUBLISHED_DRAFT" ? T.state.newer : lineupState === "DRAFT" ? T.state.saved : T.state.nothing;
+  // Some raids published and none changed since reads "1/4 published", not "newer draft" (QA review 7).
+  const raidIds = data.raids.map((r) => r.id);
+  const partly = lineupState === "PUBLISHED_DRAFT" && raidIds.every((id) => data.raidStatus[id] !== "CHANGED");
+  const stateWords = saving ? T.state.saving : dirty ? T.state.unsaved : lineupState === "PUBLISHED" ? T.state.published : partly ? T.cardPublished(raidIds.filter((id) => data.raidStatus[id] === "PUBLISHED").length, raidIds.length) : lineupState === "PUBLISHED_DRAFT" ? T.state.newer : lineupState === "DRAFT" ? T.state.saved : T.state.nothing;
   const stateTone = dirty ? "bg-[#3d331a] text-[#ffe08a]" : lineupState === "PUBLISHED" ? "bg-[#1f3a2c] text-[#b7f0cf]" : "bg-zinc-800 text-zinc-300";
   const published = lineupState === "PUBLISHED" || lineupState === "PUBLISHED_DRAFT";
   const inCount = data.people.filter((p) => p.state === "IN").length;
@@ -667,11 +670,27 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
   );
 
   const pickedPerson = pick ? personOf(pick.key) : undefined;
-  const shared = { data, sheet, cards, card: card!, ctx, pick, setPick, pickPerson, placeAt, placeFirstOpen, apply, personOf, classColors, showBuffs, blink, setBlink, dragging, say: (words: string) => setBanner({ tone: "info", words }), base, busy: saving !== null, raidAction, when, phone: !desktop };
+  const lockedName = lockedHit ? raidName(lockedHit) : "";
+  const lockedLine = lockedHit && (
+    <div role="status" data-locked-note className="flex items-center gap-2 rounded-xl border border-indigo-400 bg-indigo-950 px-3 py-1.5 text-sm">
+      <span className="grow">{T.lockedNote(lockedName)}</span>
+      <button type="button" className={btnSm} onClick={() => raidAction(lockedHit, "unlock")}>
+        {T.unlock}
+      </button>
+      <button type="button" className={btnSm} onClick={() => setLockedHit(null)}>
+        {text.close}
+      </button>
+    </div>
+  );
+  const shared = { data, sheet, cards, card: card!, ctx, pick, setPick, pickPerson, placeAt, placeFirstOpen, apply, personOf, classColors, showBuffs, dragging, say: (words: string) => setBanner({ tone: "info", words }), base, busy: saving !== null, raidAction, when, phone: !desktop };
+  // The top row's right: the locked-in line, the picked person's box, or the hint (always there, so nothing moves).
+  const lockedAside = <div className="flex w-[320px] shrink-0 items-center min-[1440px]:w-[440px]">{lockedLine}</div>;
+  const pickedAside = pickedPerson ? <SelectionBox {...shared} person={pickedPerson} when={when} /> : null;
+  const aside = lockedLine ? lockedAside : (pickedAside ?? <p className="flex w-[320px] shrink-0 items-center px-3 text-[13px] text-muted min-[1440px]:w-[440px]">{T.pickHint}</p>);
 
   return (
     <HighlightContext.Provider value={highlight}>
-    <div className={`flex flex-col gap-3 ${desktop ? "-mb-10 h-[calc(100dvh-7.5rem)] min-h-[560px]" : "pb-[calc(5.5rem+env(safe-area-inset-bottom))]"} ${classColors ? "class-plates" : ""}`}>
+    <div className={`flex flex-col gap-3 ${desktop ? "-mb-10 h-[calc(100dvh-7.5rem)] min-h-[560px]" : "pb-[calc(5.5rem+env(safe-area-inset-bottom))]"} ${classColors ? "class-plates" : ""} ${light ? "focusing" : ""}`}>
       <p className="sr-only" role="status" aria-live="polite">
         {announce}
       </p>
@@ -699,7 +718,7 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
         >
           <Cards cards={cards} current={card!.key} onPick={(k) => { setCardKey(k); setPick(null); setBenchPick({ filter: "ALL", cls: null }); setLight((l) => (l?.kind === "bench" ? null : l)); }} reorder={reorder} setReorder={setReorder} onMove={(k, by) => apply(moveCard(sheet, data.cards, k, by))} sheet={sheet} ctx={ctx}
             statusFor={(id) => statusOf({ data, sheet, base }, id)}
-            aside={pickedPerson ? <SelectionBox {...shared} person={pickedPerson} when={when} /> : <p className="flex w-[320px] shrink-0 items-center px-3 text-[13px] text-muted min-[1440px]:w-[440px]">{T.pickHint}</p>} />
+            aside={aside} />
           <div className="grid min-h-0 flex-1 grid-cols-[324px_minmax(0,1fr)] items-stretch gap-3 min-[2200px]:grid-cols-[560px_minmax(0,1fr)] min-[3000px]:grid-cols-[820px_minmax(0,1fr)]">
             <BenchPanel {...shared} filter={filter} cls={cls} press={pressBenchPill} outPeople={outPeople} when={when} />
             <CardArea {...shared} setClassColors={(on) => { setClassColors(on); localStorage.setItem(COLORS_KEY, on ? "1" : "0"); }} setShowBuffs={setShowBuffs} />
@@ -711,6 +730,7 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
       )}
       {!desktop && (
         <div className="fixed inset-x-0 bottom-0 z-30 flex flex-col gap-1.5 border-t border-line bg-ground px-4 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
+          {lockedLine}
           <div className="flex items-center gap-2 text-xs">
             {stateChip}
             {lastStep && <span className="min-w-0 truncate text-muted">{lastStep.label}</span>}
@@ -765,8 +785,6 @@ type Shared = {
   personOf: (key: string) => LineupPerson | undefined;
   classColors: boolean;
   showBuffs: boolean;
-  blink: Blink | null;
-  setBlink: (b: Blink | null) => void;
   dragging: { key: string; at?: At } | null;
   /** A short note above the sheet, such as "Group 2 is full". */
   say: (words: string) => void;
@@ -802,7 +820,7 @@ function LockedLines(props: Shared & { raid: LineupRaid }) {
   if (!gone.length) return null;
   return (
     <p role="note" className="rounded-lg border border-[#6b5518] bg-[#2a2210] px-2 py-1 text-[13px] text-[#ffe08a]">
-      {T.lockedGap(listNames(gone.map((p) => p.name ?? T.noName)), raid.name)}
+      {gone.every((p) => p.state === "OUT") ? T.lockedGap(listNames(gone.map((p) => p.name ?? T.noName)), raid.name) : T.lockedGapGone(listNames(gone.map((p) => p.name ?? T.noName)), raid.name)}
     </p>
   );
 }
@@ -814,14 +832,16 @@ function RaidControls(props: Shared & { raid: LineupRaid }) {
   const isLocked = data.final.includes(raid.id);
   const stamp = data.finalBy[raid.id];
   const upToDate = status === "PUBLISHED";
+  const post = data.discord?.raids.find((r) => r.raidId === raid.id)?.state;
+  const posted = !data.discord || post === "up" || post === "due";
   const off = props.busy || data.night.cancelled;
   return (
     <span className="flex items-center gap-1.5" data-raid-controls={raid.id}>
-      <span className={`${chip} ${STATUS_TONE[status]}`} title={T.raidStatusTitle[status]} data-raid-status={status}>
+      <span className={`${chip} whitespace-nowrap ${STATUS_TONE[status]}`} title={T.raidStatusTitle[status]} data-raid-status={status}>
         {T.raidStatus[status]}
       </span>
       {isLocked && (
-        <span className={`${chip} gap-1 border border-indigo-400 bg-indigo-950 text-indigo-100`} title={T.lockedInBy(stamp?.by ?? null, props.when(stamp?.at ?? null))} data-locked-in>
+        <span className={`${chip} inline-flex items-center gap-1 border border-indigo-400 bg-indigo-950 whitespace-nowrap text-indigo-100`} title={T.lockedInBy(stamp?.by ?? null, props.when(stamp?.at ?? null))} data-locked-in>
           <svg viewBox="0 0 20 20" width="11" height="11" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M4 10.5l4 4 8-9" />
           </svg>
@@ -832,7 +852,10 @@ function RaidControls(props: Shared & { raid: LineupRaid }) {
         small={!props.phone}
         label={T.raidMenu(raid.name)}
         items={[
-          { label: T.publishRaid, sub: upToDate ? T.publishRaidNone : T.publishRaidSub, disabled: off || upToDate, onPick: () => props.raidAction(raid.id, "publish") },
+          // Published as it stands but not up in Discord (a failed post, or Publish night's waiting for its time): Post now (QA F3).
+          upToDate && !posted
+            ? { label: T.postRaidNow, sub: T.postRaidNowSub, disabled: off, onPick: () => props.raidAction(raid.id, "publish") }
+            : { label: T.publishRaid, sub: upToDate ? T.publishRaidNone : T.publishRaidSub, disabled: off || upToDate, onPick: () => props.raidAction(raid.id, "publish") },
           isLocked
             ? { label: T.unlock, sub: T.unlockSub, disabled: off, onPick: () => props.raidAction(raid.id, "unlock") }
             : { label: T.lockIn, sub: T.lockInSub, disabled: off, onPick: () => props.raidAction(raid.id, "lock") },
@@ -950,7 +973,6 @@ function BenchRow({ person, shared }: { person: LineupPerson; shared: Shared }) 
   const { attributes: _a, listeners, setNodeRef, isDragging } = useDraggable({ id: `bench:${person.key}`, data: { key: person.key } });
   const picked = shared.pick?.key === person.key && !shared.pick.at;
   const lit = useLit(person);
-  const f = useHighlight()?.light;
   return (
     <button
       ref={setNodeRef}
@@ -965,7 +987,6 @@ function BenchRow({ person, shared }: { person: LineupPerson; shared: Shared }) 
       }}
       data-bench-row={person.key}
       aria-pressed={picked}
-      key={lit ? f?.n : undefined}
       className={plateClass({ person, spec: "MAIN", picked, lifted: isDragging, lit })}
     >
       <PlateBody person={person} spec="MAIN" />
@@ -1211,11 +1232,11 @@ function RaidCard(props: Shared & { raid: LineupRaid }) {
             {[1, 2, 3, 4, 5].map((slot) => (
               <Slot key={slot} {...props} at={{ raidId: raid.id, group: g + 1, slot }} raid={raid} clash={twice} />
             ))}
-            <GroupBuffs buffs={buffs.groups[g] ?? []} open={showBuffs} onShow={(keys) => props.setBlink({ raidId: raid.id, keys, group: g + 1, n: Date.now() })} />
+            <GroupBuffs buffs={buffs.groups[g] ?? []} open={showBuffs} />
           </div>
         ))}
       </div>
-      <RaidBuffs missing={buffs.missing} present={buffs.present} placed={buffs.placed} blessings={buffs.blessings} tokens={tokensOf(sheet, data.people, raid)} open={showBuffs} onShow={(keys) => props.setBlink({ raidId: raid.id, keys, n: Date.now() })} />
+      <RaidBuffs missing={buffs.missing} present={buffs.present} placed={buffs.placed} blessings={buffs.blessings} tokens={tokensOf(sheet, data.people, raid)} open={showBuffs} />
     </section>
   );
 }
@@ -1292,7 +1313,7 @@ function PhoneMenu({ items }: { items: { label: string; run: () => void }[] }) {
 }
 
 function Slot(props: Shared & { at: At; raid: LineupRaid; clash: Set<string> }) {
-  const { at, sheet, pick, personOf, raid, blink, apply, data } = props;
+  const { at, sheet, pick, personOf, raid, apply, data } = props;
   const spot = spotAt(sheet, at);
   const id = `spot:${at.raidId}:${at.group}:${at.slot}`;
   const drop = useDroppable({ id });
@@ -1304,7 +1325,6 @@ function Slot(props: Shared & { at: At; raid: LineupRaid; clash: Set<string> }) 
     drag.setNodeRef(el);
   };
   const h = useHighlight();
-  const focus = h?.light;
   const lit = !!h && !!spot && !!person && lights(h.light, h.bench, person, spotPlays(person, spot));
   // A locked-in raid's open spots stay "Open", never "Place Ansel"; pressing one says it's locked in (UX).
   const held = props.data.final.includes(at.raidId);
@@ -1324,15 +1344,13 @@ function Slot(props: Shared & { at: At; raid: LineupRaid; clash: Set<string> }) 
   }
   const stale = person.state !== "IN" || props.clash.has(person.key);
   const isPicked = !!pick?.at && same(pick.at, at);
-  const blinking = !!blink && blink.raidId === at.raidId && person.state === "IN" && blink.keys.includes(person.key) && (!blink.group || blink.group === at.group);
   // A plain box that drags: one button to pick them, and the MS and OS badges as
   // their own buttons beside it, never a button inside a button.
   return (
     <div
       ref={ref}
       {...drag.listeners}
-      className={`relative ${plateClass({ person, spec: spot.spec, stale, picked: isPicked, lifted: drag.isDragging, blink: blinking, lit })} ${drop.isOver && !drag.isDragging ? "drop-over" : ""}`}
-      key={blinking ? blink!.n : lit ? `lit${focus!.n}` : undefined}
+      className={`relative ${plateClass({ person, spec: spot.spec, stale, picked: isPicked, lifted: drag.isDragging, lit })} ${drop.isOver && !drag.isDragging ? "drop-over" : ""}`}
     >
       <button type="button" onClick={() => props.pickPerson(spot.key, at)} aria-pressed={isPicked} aria-label={T.selectPlate(person.name ?? T.noName)} data-spot={spotKey(at)} className="absolute inset-0 rounded-[5px]" />
       <PlateBody person={person} spec={spot.spec} stale={stale} clash={props.clash.has(person.key) && person.state === "IN" ? alsoIn(sheet, data.raids, data.cards, props.at, person.key) : undefined} onSpec={(spec) => apply(setSpec(sheet, data.people, spot, spec))} />
@@ -1418,7 +1436,7 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
             const n = sheet.spots.filter((s) => s.raidId === r.id && personOf(s.key)?.state === "IN").length;
             return (
               <button key={r.id} type="button" role="tab" aria-selected={r.id === raid.id} className={tab(r.id === raid.id)} onClick={() => { setRaidId(r.id); setGroup(1); setPick(null); }}>
-                {`${r.name.replace(/^[^ ]+ [^ ]+ /, `${card.short.split(" ")[0]} `)} · ${n}/${r.size}`}
+                {`${shortRaid(r.name, card.short)} · ${n}/${r.size}`}
               </button>
             );
           })}
@@ -1431,7 +1449,7 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
       {/* The first section draws its own line above it, so this box has none (UX). */}
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
-          <RaidBuffs key={String(showBuffs)} missing={buffs.missing} present={buffs.present} placed={buffs.placed} blessings={buffs.blessings} tokens={tokensOf(sheet, data.people, raid)} open={showBuffs} onShow={(keys) => props.setBlink({ raidId: raid.id, keys, n: Date.now() })} />
+          <RaidBuffs key={String(showBuffs)} missing={buffs.missing} present={buffs.present} placed={buffs.placed} blessings={buffs.blessings} tokens={tokensOf(sheet, data.people, raid)} open={showBuffs} />
         </div>
       </div>
       <div role="group" aria-label={T.groupTiles} className="grid grid-cols-4 gap-1.5">
@@ -1455,11 +1473,12 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
         {full ?? ""}
       </p>
       <section className="flex flex-col gap-2 rounded-[14px] border border-line bg-surface p-3" aria-label={T.phoneStrip(raid.name, g, filled)}>
-        {/* Above the bottom bar (z-30), so the raid menu's sheet opened from here covers it. */}
-        <div className="sticky top-14 z-[35] -mx-3 -mt-3 flex flex-col gap-0.5 rounded-t-[14px] bg-surface px-3 pt-3 pb-1">
+        {/* Under the Publish bar (z-30) as the page scrolls; raised above it only while its menu is open, so the menu's sheet covers the bar (UX). */}
+        <div className="sticky top-14 z-10 has-[button[aria-expanded=true]]:z-[35] -mx-3 -mt-3 flex flex-col gap-0.5 rounded-t-[14px] bg-surface px-3 pt-3 pb-1">
           {/* The raid's own heading carries its status, Locked in and its options, apart from the night's ··· (UX). */}
-          <div className="-my-1.5 flex items-center justify-between gap-2">
-            <h3 className="min-w-0 text-lg font-bold">{`${raid.name} · ${T.group(g)}`}</h3>
+          {/* The name stays whole on one line; the controls drop below it when both don't fit. */}
+          <div className="-my-1.5 flex flex-wrap items-center justify-between gap-x-2">
+            <h3 className="text-lg font-bold whitespace-nowrap">{`${shortRaid(raid.name, card.short)} · ${T.group(g)}`}</h3>
             <RaidControls {...props} raid={raid} />
           </div>
           {filled < 5 && <span className="text-[13px] text-muted">{T.openCount(5 - filled)}</span>}
@@ -1537,7 +1556,7 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
             </div>
           )
         )}
-        <GroupBuffs key={String(showBuffs)} buffs={buffs.groups[g - 1] ?? []} open={showBuffs} onShow={(keys) => props.setBlink({ raidId: raid.id, keys, group: g, n: Date.now() })} />
+        <GroupBuffs key={String(showBuffs)} buffs={buffs.groups[g - 1] ?? []} open={showBuffs} />
       </section>
     </div>
   );

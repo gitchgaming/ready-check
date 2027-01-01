@@ -55,7 +55,6 @@ export type PlateProps = {
   stale?: boolean;
   picked?: boolean;
   lifted?: boolean;
-  blink?: boolean;
   /** Could bring the selected buff: lit until it's unselected. */
   lit?: boolean;
   /** The phone's 48 px rows and 44 px badges. */
@@ -106,8 +105,8 @@ export function PlateBody({ person: p, spec, stale, onSpec, large = false, clash
   );
 }
 
-/** A plate's own classes: its role's tint (or its class's, with Class colors on), picked, stale, lifted, blinking. */
-export function plateClass({ person: p, spec, stale, picked, lifted, blink, lit, large }: PlateProps): string {
+/** A plate's own classes: its role's tint (or its class's, with Class colors on), picked, stale, lifted, lit. */
+export function plateClass({ person: p, spec, stale, picked, lifted, lit, large }: PlateProps): string {
   const os = spec === "OFF" && !!p.offSpec;
   const role = os ? p.offRole! : p.role;
   return [
@@ -119,7 +118,6 @@ export function plateClass({ person: p, spec, stale, picked, lifted, blink, lit,
     stale ? "stale" : "",
     picked ? "picked" : "",
     lifted ? "lifted" : "",
-    blink ? "blink" : "",
     lit ? "lit" : "",
   ].join(" ");
 }

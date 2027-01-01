@@ -856,6 +856,31 @@ describe("Final (the owner's locked in)", () => {
     expect(forced.state).toBe("PUBLISHED");
   });
 
+  it("drops a raid's lock where a save elsewhere took its draft, so it never blocks saves when it comes back (QA review 7, F2)", async () => {
+    const [h1] = await hyjal();
+    const m = await save([spot(h1!.id, 0)], { finalOn: [h1!.id] });
+    expect(m.final).toEqual([h1!.id]);
+    const { night: fri } = await addRaid(directory, as(officer), { teamId: team.id, kind: "MANDATORY", date: "2027-01-08", hour: 19, minute: 0, instance: "BARROW" });
+    await moveRaid(directory, as(officer), { raidId: h1!.id, toNightId: fri.id });
+    const f = await sheet(fri);
+    expect(f.final).toEqual([]);
+    await save([spot(h1!.id, 1), spot(h1!.id, 2)], { night: fri, version: f.version });
+    await moveRaid(directory, as(officer), { raidId: h1!.id, toNightId: wed.id });
+    const back = await sheet();
+    expect(back.final).toEqual([]);
+    expect(await refused(save(back.spots, { version: back.version }))).toBe("passed");
+  });
+
+  it("keeps a closed raid's lock for when it's reopened", async () => {
+    const [h1, h2] = await hyjal();
+    const m = await save([spot(h1!.id, 0)], { finalOn: [h1!.id] });
+    await closeRaid(directory, as(officer), h1!.id);
+    const s = await sheet();
+    await save(s.spots.filter((x) => x.raidId !== h1!.id).concat([spot(h2!.id, 3)]), { version: m.version });
+    await reopenRaid(directory, as(officer), h1!.id);
+    expect((await sheet()).final).toEqual([h1!.id]);
+  });
+
   it("can be undone after the night starts, for swaps made on the night", async () => {
     const [h1] = await hyjal();
     const m = await save([spot(h1!.id, 0)], { finalOn: [h1!.id] });

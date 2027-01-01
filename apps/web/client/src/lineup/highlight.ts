@@ -7,13 +7,13 @@ import { groupOf, type TokenGroup } from "./tierTokens.js";
 // The one highlight on the lineup page (the owner: "only one thing on the page
 // can ever provide highlights at any given time"). A buff pill, a tier token
 // group, a raid card's role count or the Bench's filter lights the people it
-// names, everywhere on the page: they blink once, then stay lit until it's
-// pressed again or something else is lit. The Bench's role and class pills
+// names, everywhere on the page: a moving ring on them and everyone else
+// dimmed (styles.css), until it's pressed again or something else is lit. The Bench's role and class pills
 // filter the Bench too; their filter stays when something else is lit, and
 // only its light goes (UX, 2027-01-01).
 
 export type LightOf = { kind: "buff"; id: string } | { kind: "token"; group: TokenGroup } | { kind: "role"; role: SpecRole } | { kind: "bench" };
-/** A light and when it was lit, so the plates blink once each time. */
+/** A light and when it was lit. */
 export type Light = LightOf & { n: number };
 
 /** The Bench's filter: a role (or All) and a class. */
