@@ -1086,7 +1086,8 @@ test("screenshots of publishing per raid and Locked in, for review", async ({ pa
       await page.getByRole("button", { name: /^Select / }).first().click();
       await shot(`${s.n}-person-panel`);
       await page.getByRole("dialog").getByRole("button", { name: "Done" }).click();
-      await page.getByRole("tab", { name: /^Hyjal 2,/ }).click();
+      await page.getByRole("tab", { name: /^Hyjal 1,/ }).click();
+      await page.getByRole("button", { name: "Group 4", exact: true }).click();
       await page.getByRole("button", { name: /^Open spot/ }).first().click();
       await shot(`${s.n}-bench-panel`);
       await page.getByRole("dialog").getByRole("button", { name: /^Add to group/ }).first().click();
@@ -1098,7 +1099,8 @@ test("screenshots of publishing per raid and Locked in, for review", async ({ pa
     // A short phone with the Bench open: the card's top row stays in sight above it.
     await page.setViewportSize({ width: 360, height: 640 });
     await page.goto(`/lineup?night=${night}`);
-    await page.getByRole("tab", { name: /^Hyjal 2,/ }).click();
+    await page.getByRole("tab", { name: /^Hyjal 1,/ }).click();
+    await page.getByRole("button", { name: "Group 4", exact: true }).click();
     await page.mouse.wheel(0, 600);
     await page.getByRole("button", { name: /^Open spot/ }).last().click();
     await shot("360x640-bench-panel");

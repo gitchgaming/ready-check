@@ -1644,7 +1644,7 @@ export function BottomSheet({ open, title, sub, aside, onClose, back, top, close
           </h2>
           <span className="flex shrink-0 items-center gap-3">
             {aside}
-            <button type="button" data-sheet-done onClick={close} className="min-h-11 px-1 text-sm font-semibold text-indigo-300">
+            <button type="button" data-sheet-done onClick={close} className="min-h-11 min-w-11 px-1 text-sm font-semibold text-indigo-300">
               {T.done}
             </button>
           </span>
@@ -1800,11 +1800,11 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
             <RaidControls {...props} raid={raid} noStatus before={<span className="mr-1"><RoleTotals raid={raid} sheet={sheet} people={data.people} wide /></span>} />
           </div>
           {/* Groups as number tabs (with someone selected, a tab moves them there), then what's lit and Details (the owner's Version 3). */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1">
             <div role="group" aria-label={T.groupTiles} className="flex min-w-0 flex-1 items-center gap-0.5">
               {!many && <span className="pr-1 text-sm text-muted" aria-hidden="true">{T.groupWord}</span>}
               {Array.from({ length: raid.groups }, (_, i) => i + 1).map((n) => (
-                <button key={n} type="button" aria-pressed={n === g} aria-label={T.group(n)} onClick={() => tile(n)} className={`min-h-11 shrink-0 border-b-2 text-base font-semibold ${many ? "relative w-11 -mx-[5px] first:ml-0 max-[379px]:-mx-[7px] max-[379px]:first:ml-0 focus-visible:z-10" : "min-w-11 px-2"} ${n === g ? "border-indigo-400 text-zinc-100" : "border-transparent text-muted"}`}>
+                <button key={n} type="button" aria-pressed={n === g} aria-label={T.group(n)} onClick={() => tile(n)} className={`min-h-11 shrink-0 border-b-2 text-base font-semibold ${many ? "relative w-11 -mx-[6px] first:ml-0 max-[379px]:-mx-[8px] max-[379px]:first:ml-0 focus-visible:z-10" : "min-w-11 px-2"} ${n === g ? "border-indigo-400 text-zinc-100" : "border-transparent text-muted"}`}>
                   {n}
                 </button>
               ))}
@@ -1814,7 +1814,7 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
                 {`${lit} ✕`}
               </button>
             )}
-            <button ref={detailsButton} type="button" aria-haspopup="dialog" aria-expanded={details} onClick={() => setDetails(true)} className="min-h-11 shrink-0 px-1 text-sm font-semibold text-indigo-300">
+            <button ref={detailsButton} type="button" aria-haspopup="dialog" aria-expanded={details} onClick={() => setDetails(true)} className="relative z-10 min-h-11 shrink-0 text-sm font-semibold text-indigo-300">
               {T.details}
             </button>
           </div>
