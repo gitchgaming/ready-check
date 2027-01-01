@@ -229,3 +229,29 @@ describe("View as, live updates", () => {
     await s.next((e) => e.event === "closed" && (e.json as { reason?: string }).reason === "restarting");
   });
 });
+
+describe("View as and lineups (Security review 1)", () => {
+  it("a leader viewing as a test Raider can't open or save the sheet, and sees only the published lineup", async () => {
+    const date = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+    expect((await send("POST", `/api/teams/${mainRaid}/raids`, { kind: "MANDATORY", date, hour: 20, minute: 0, lengthMinutes: 180, instance: "ONY" })).status).toBe(201);
+    const { weeks } = (await (await get(`/api/teams/${mainRaid}/schedule`)).json()) as { weeks: { nights: { id: string; raids: unknown[] }[] }[] };
+    const night = weeks.flatMap((w) => w.nights).find((n) => n.raids.length > 0)!.id;
+    const sheet = (await (await get(`/api/raid-nights/${night}/lineup`)).json()) as { raids: { id: string }[]; people: { key: string }[] };
+    const order = sheet.raids.map((r) => r.id);
+    const raidId = order[0]!;
+    const spot = (i: number) => ({ raidId, group: 1, slot: i + 1, key: sheet.people[i]!.key, spec: "MAIN" });
+    expect((await send("PUT", `/api/raid-nights/${night}/lineup`, { version: 0, order, spots: [spot(0)], publish: true })).status).toBe(200);
+    expect((await send("PUT", `/api/raid-nights/${night}/lineup`, { version: 1, order, spots: [spot(0), spot(1)], publish: false })).status).toBe(200);
+    expect((await viewAs(ghost.id)).status).toBe(200);
+    expect((await get(`/api/raid-nights/${night}/lineup`)).status).toBe(403);
+    expect((await send("PUT", `/api/raid-nights/${night}/lineup`, { version: 2, order, spots: [], publish: true })).status).toBe(403);
+    const answer = await get(`/api/raid-nights/${night}/raids/${raidId}/lineup`);
+    expect(answer.status).toBe(200);
+    const filled = JSON.stringify(await answer.json()).match(/"person":\{/g)?.length ?? 0;
+    expect(filled).toBe(1);
+    const nightPage = (await (await get(`/api/raid-nights/${night}`)).json()) as { lineup: { state: unknown; toFill: unknown; unpublished: unknown } | null };
+    expect(nightPage.lineup?.state).toBeNull();
+    expect(nightPage.lineup?.toFill).toBeNull();
+    expect(nightPage.lineup?.unpublished).toBeNull();
+  });
+});
