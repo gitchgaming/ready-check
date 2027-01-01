@@ -8,6 +8,8 @@ export type SpecRole = "TANK" | "HEALER" | "DAMAGE";
 export type SpotSpec = "MAIN" | "OFF";
 export type PersonState = "IN" | "OUT" | "GONE" | "FORGOTTEN";
 export type LineupState = "NEW" | "DRAFT" | "PUBLISHED" | "PUBLISHED_DRAFT";
+export type RaidPublishState = "NONE" | "PUBLISHED" | "CHANGED";
+export type RaidStamp = { at: string; by: string | null };
 
 export type LineupRaid = { id: string; instance: string; size: number; name: string; label: string; groups: number };
 export type LineupCard = { key: string; instance: string; name: string; short: string; raidIds: string[] };
@@ -47,6 +49,11 @@ export type SheetData = {
   savedBy: string | null;
   publishedAt: string | null;
   publishedBy: string | null;
+  raidStatus: Record<string, RaidPublishState>;
+  raidPublished: Record<string, RaidStamp>;
+  /** The raids locked in (core's "final"), in the night's order. */
+  final: string[];
+  finalBy: Record<string, RaidStamp>;
   postAt: string;
   raidersSee: boolean;
   waiting: number;
@@ -86,16 +93,20 @@ export type Refetch = () => Promise<SheetData | undefined>;
 export const getSheet = (nightId: string) => fetchApiOrMissing<SheetData>(`/api/raid-nights/${nightId}/lineup`);
 export const getPublished = (nightId: string, raidId: string) => fetchApiOrMissing<PublishedData>(`/api/raid-nights/${nightId}/raids/${raidId}/lineup`);
 
+export type SaveResult = { version: number; state: LineupState; savedAt: string; publishedAt: string | null; published: string[]; raidStatus: Record<string, RaidPublishState>; final: string[] };
 export type SaveAnswer =
-  | { status: "ok"; data: { version: number; state: LineupState; savedAt: string; publishedAt: string | null } }
-  | { status: "refused"; code: string; names?: string[]; savedBy?: string | null; savedAt?: string | null; version?: number }
+  | { status: "ok"; data: SaveResult }
+  | { status: "refused"; code: string; names?: string[]; raidIds?: string[]; savedBy?: string | null; savedAt?: string | null; version?: number }
   | { status: "signedOut" }
   | { status: "closed"; reason: ClosedReason }
   | { status: "busy" }
   | { status: "unreachable" };
 
-/** Save draft, or Publish night: the refusal keeps core's detail (who's in the way, who saved). */
-export async function saveSheet(nightId: string, guildId: string, body: { version: number; order: string[]; spots: Spot[]; publish: boolean }): Promise<SaveAnswer> {
+/** What a save does besides saving the draft: Publish night, publishing raids by name, locking in and unlocking. */
+export type SaveMode = { publish?: boolean; publishRaids?: string[]; finalOn?: string[]; finalOff?: string[] };
+
+/** Save draft, Publish night, one raid's Publish, Lock in or Unlock: the refusal keeps core's detail (who's in the way, who saved). */
+export async function saveSheet(nightId: string, guildId: string, body: { version: number; order: string[]; spots: Spot[] } & SaveMode): Promise<SaveAnswer> {
   let res: Response;
   try {
     res = await fetch(`/api/raid-nights/${nightId}/lineup`, {
@@ -113,13 +124,14 @@ export async function saveSheet(nightId: string, guildId: string, body: { versio
   if (res.status === 429) return { status: "busy" };
   if (res.ok) {
     noteOwnChange(guildId);
-    return { status: "ok", data: json as { version: number; state: LineupState; savedAt: string; publishedAt: string | null } };
+    return { status: "ok", data: json as SaveResult };
   }
   if (typeof json.error === "string") {
     return {
       status: "refused",
       code: json.error,
       ...(Array.isArray(json.names) ? { names: json.names.map(String) } : {}),
+      ...(Array.isArray(json.raidIds) ? { raidIds: json.raidIds.map(String) } : {}),
       ...("savedBy" in json ? { savedBy: (json.savedBy as string | null) ?? null } : {}),
       ...("savedAt" in json ? { savedAt: (json.savedAt as string | null) ?? null } : {}),
       ...(typeof json.version === "number" ? { version: json.version } : {}),
