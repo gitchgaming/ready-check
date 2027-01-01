@@ -59,7 +59,8 @@ function Highlight({ words, q }: { words: string; q: string }) {
   );
 }
 
-const specClass = (p: NightPerson) => [p.spec, p.wowClass ? (N.classes[p.wowClass] ?? p.wowClass) : null].filter(Boolean).join(" ");
+/** "Protection Paladin", or the class alone with no spec chosen. */
+export const specClass = (p: NightPerson) => [p.spec, p.wowClass ? (N.classes[p.wowClass] ?? p.wowClass) : null].filter(Boolean).join(" ");
 
 /**
  * In and Out (or Signed up and Not signed up) as two native radios, 44 × 36 each. `mine` is

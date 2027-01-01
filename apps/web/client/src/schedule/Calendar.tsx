@@ -86,11 +86,14 @@ export function CalendarWeeks({ data, onAdd, onSettle }: { data: ScheduleData; o
             {lockoutTitle(i, weekStart, zone)} {i === 0 && <span className="font-normal text-muted">{`· ${lockoutReset(weekStart, zone)}`}</span>}
           </h3>
           {!busy && (
+            // Equal days once each can have 150 px (7 of them and the gaps), so the weeks line up.
+            <div className="@container/week">
             <ol className="hidden gap-1.5 lg:flex">
               {days.map((d) => (
                 <DesktopDay key={d.date} data={data} date={d.date} nights={d.nights} today={d.date === today} past={d.date.localeCompare(today) < 0} onAdd={onAdd} />
               ))}
             </ol>
+            </div>
           )}
           <PhoneWeek data={data} days={days} today={today} onAdd={onAdd} always={busy} />
           <Waiting data={data} week={week} onSettle={onSettle} />
@@ -118,7 +121,7 @@ function DesktopDay({ data, date, nights, today, past, onAdd }: { data: Schedule
   // The spec's day: today has a solid indigo border; an empty day is darker, with a dashed + filling it.
   const ring = today ? "border-[1.5px] border-indigo-600" : "border border-line";
   return (
-    <li className={`flex min-h-[196px] flex-col gap-1.5 rounded-xl p-2 ${ring} ${empty ? "min-w-14 flex-[1_1_0%] bg-[#0f0f12] min-[1600px]:flex-[2_1_0%]" : "min-w-[150px] flex-[3_1_0%] bg-surface"}`}>
+    <li className={`flex min-h-[196px] flex-col gap-1.5 rounded-xl p-2 ${ring} ${empty ? "min-w-14 flex-[1_1_0%] bg-[#0f0f12]" : "min-w-[150px] flex-[3_1_0%] bg-surface"} @min-[1098px]/week:flex-[1_1_0%]`}>
       <div className="flex min-h-6 items-center gap-1">
         <span className="flex min-w-0 grow flex-wrap items-baseline gap-x-1 text-xs">
           <span className={`font-semibold whitespace-nowrap ${today ? "text-indigo-300" : "text-zinc-300"}`}>{today ? C.today : shortDay(date)}</span>
