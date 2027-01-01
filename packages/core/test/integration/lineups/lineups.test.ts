@@ -926,6 +926,21 @@ describe("subs (owner, 2027-01-01)", () => {
     expect((await nightLineupSummary(wed.id, officer.id, true)).toFill).toBe(0);
   });
 
+  it("tells a sub of a raid published with only subs that they're a sub, with no lineup page to link", async () => {
+    const [h1, h2] = await hyjal();
+    await save([spot(h1!.id, 0), sub(h2!.id, 1)], { publish: true });
+    expect((await nightLineupSummary(wed.id, raiders[1]!.person.id, false)).mine).toEqual([
+      { card: "Hyjal Summit", raidId: null, raid: h2!.name, group: null, os: null, state: "sub" },
+    ]);
+    expect((await nightLineupSummary(wed.id, raiders[1]!.person.id, false)).publishedRaidIds).toEqual([h1!.id]);
+    // Only subs on the whole night: still a sub, and nobody else hears of a lineup.
+    await save([sub(h2!.id, 1)], { publish: true, version: 1 });
+    expect((await nightLineupSummary(wed.id, raiders[1]!.person.id, false)).mine).toEqual([
+      { card: "Hyjal Summit", raidId: null, raid: h2!.name, group: null, os: null, state: "sub" },
+    ]);
+    expect((await nightLineupSummary(wed.id, raiders[2]!.person.id, false)).mine).toBeNull();
+  });
+
   it("takes the person's one place on the card: not placed and a sub, nor a sub for two raids of it", async () => {
     const [h1, h2] = await hyjal();
     expect(await refused(save([spot(h1!.id, 0), sub(h1!.id, 0)]))).toBe("twice");

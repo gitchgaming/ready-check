@@ -60,6 +60,10 @@ test("an officer adds subs, who leave the Bench and never count, and swaps one i
     await expect(page.getByRole("status").filter({ hasText: `${first} in for ${placed}. ${placed} is a sub.` })).toHaveCount(1);
     // Still on the S tab, with the one who sat out as a sub now.
     await expect(page.getByRole("button", { name: new RegExp(`^Select ${placed}`) })).toBeVisible();
+    // Taken out of subs, their plate goes, and focus lands on the S tab, never the page (QA).
+    await page.getByRole("button", { name: new RegExp(`^Select ${placed}`) }).click();
+    await page.getByRole("dialog").getByRole("button", { name: /^Take out of subs/ }).click();
+    await expect(page.locator("[data-subs-tab]")).toBeFocused();
   } else {
     await expect(page.locator(`[data-subs="${sheet.raids.find((r) => r.instance === "ONY")!.id}"]`)).toHaveCount(0);
     await page.getByRole("button", { name: /^Hyjal Summit/ }).click();
@@ -83,7 +87,7 @@ test("an officer adds subs, who leave the Bench and never count, and swaps one i
   await page.getByRole("button", { name: "Save draft" }).click();
   await expect(page.getByText("Draft saved").first()).toBeVisible();
   const saved = (await apiGet(page, `/api/raid-nights/${night}/lineup`)).body as { spots: { group: number; key: string }[] };
-  expect(saved.spots.filter((s) => s.group === 0).length).toBe(isPhone(page) ? 2 : 1);
+  expect(saved.spots.filter((s) => s.group === 0).length).toBe(1);
 });
 
 test("published, a sub sees their line and the raid's Subs", async ({ page, request, baseURL }) => {
