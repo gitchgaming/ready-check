@@ -173,7 +173,7 @@ export const text = {
           "Raiders never see officers' notes, join requests, decline reasons or attendance marks.",
           "Anyone who can read the schedule channel sees who signed up for or called out of a raid night, and the posted lineup, by character name and class.",
           "Each guild chooses whether its raiders can sign in to the website. Where they can, everyone in the guild sees its rosters, raid nights and sign-ups by character name, class and spec, and changes only their own.",
-          "Officers see your Discord name on your join request. Everyone else sees your character's name.",
+          "Officers see your Discord name on your join request, on your player page, in the Archive and when they search the roster. Everyone else sees your character's name.",
           "Nobody else. Ready Check doesn't share or sell what it keeps.",
         ],
       },
@@ -182,7 +182,7 @@ export const text = {
         points: [
           "You never need to sign in: everything a raider does works in Discord.",
           "Signing in sets one cookie that keeps you signed in. It lasts 30 days from when you last used the site, and 90 days at most. Signing out deletes it. A second cookie lasts only the few minutes it takes to sign in.",
-          "Your browser also remembers a few choices on this device, which are never sent to Ready Check: whether lineups show class colours, and which parts of a night's page you folded. A lineup you haven't saved is kept until you close the tab.",
+          "Your browser also remembers a few choices on this device, which are never sent to Ready Check: whether lineups show class colours, which parts of a night's page you folded, and which guide you last read (raider, Freelancer, officer or guild leader, for Discord or the website). A lineup you haven't saved is kept until you close the tab.",
           "Your IP address is used for a moment, in memory, to limit how fast requests come in. It isn't saved, and nothing records the pages you visit.",
           "Everything the website uses, fonts included, comes from Ready Check itself, so no other company learns you visited.",
         ],
