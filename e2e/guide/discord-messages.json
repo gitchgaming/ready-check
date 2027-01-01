@@ -1,0 +1,889 @@
+{
+  "capturedAt": "2027-01-01T19:21:05.361Z",
+  "names": {
+    "920000000000000055": "Maelis"
+  },
+  "messages": {
+    "discord-schedule-post": {
+      "payload": {
+        "flags": 32768,
+        "components": [
+          {
+            "type": 17,
+            "accent_color": 5793266,
+            "components": [
+              {
+                "type": 10,
+                "content": "-# **MAIN RAID · NEXT UP**\n## <t:1799028000:F> – <t:1799038800:t>\n<t:1799028000:R> · last before reset · Barrow Deeps 1 (10) · Barrow Deeps 2 (10)\n<:seg_green:9026><:seg_green:9026><:seg_green:9026><:seg_green:9026><:seg_green:9026><:seg_green:9026><:seg_green:9026><:seg_green:9026><:seg_green:9026><:seg_yellow:9028>\n**36/40** ready · 3 called out\n<:tank:9030> Tanks 6   <:healer:9010> Healers 10   <:dps:9008> Damage 20"
+              },
+              {
+                "type": 14,
+                "divider": true,
+                "spacing": 1
+              },
+              {
+                "type": 10,
+                "content": "-# **CALLED OUT · 3**\n<:druid:9009> Tamsin <:mark_healer:9014>\n<:hunter:9011> Rook <:mark_dps:9013>, Tarn <:mark_dps:9013>"
+              },
+              {
+                "type": 1,
+                "components": [
+                  {
+                    "type": 2,
+                    "emoji": {
+                      "name": "mark_out",
+                      "animated": false
+                    },
+                    "custom_id": "rc-att:out:07af255a-0838-453d-acd7-5bc8dd97b807",
+                    "label": "Call out",
+                    "style": 2
+                  },
+                  {
+                    "type": 2,
+                    "emoji": {
+                      "name": "mark_in",
+                      "animated": false
+                    },
+                    "custom_id": "rc-att:in:07af255a-0838-453d-acd7-5bc8dd97b807",
+                    "label": "I'm in",
+                    "style": 2
+                  },
+                  {
+                    "type": 2,
+                    "url": "https://readycheck.example/night?id=07af255a-0838-453d-acd7-5bc8dd97b807",
+                    "label": "Open the night",
+                    "style": 5
+                  }
+                ]
+              },
+              {
+                "type": 14,
+                "divider": true,
+                "spacing": 1
+              },
+              {
+                "type": 10,
+                "content": "-# **COMING UP**"
+              },
+              {
+                "type": 10,
+                "content": "**<t:1799373600:F>**\n-# **39/40** ready · Onyxia's Lair (40) · Hyjal Summit (20) ×2"
+              },
+              {
+                "type": 10,
+                "content": "**<t:1799632800:F>**\n-# **39/40** ready · Barrow Deeps (10) ×2"
+              },
+              {
+                "type": 10,
+                "content": "**<t:1799978400:F>**\n-# **39/40** ready · Onyxia's Lair (40) · Hyjal Summit (20) ×2"
+              },
+              {
+                "type": 10,
+                "content": "**<t:1800237600:F>**\n-# **39/40** ready · Barrow Deeps (10) ×2"
+              },
+              {
+                "type": 14,
+                "divider": true,
+                "spacing": 1
+              },
+              {
+                "type": 9,
+                "components": [
+                  {
+                    "type": 10,
+                    "content": "**Your nights, with your status**\nCall out, come back in or sign up, just for you."
+                  }
+                ],
+                "accessory": {
+                  "type": 2,
+                  "emoji": {
+                    "name": "📅",
+                    "animated": false
+                  },
+                  "custom_id": "rc-att:my:537eeeed-793a-4294-81ba-ba193342eed7",
+                  "label": "My attendance",
+                  "style": 1
+                }
+              },
+              {
+                "type": 14,
+                "divider": true,
+                "spacing": 1
+              },
+              {
+                "type": 10,
+                "content": "-# Everyone on Main Raid is in unless they call out. Times show in your own timezone."
+              },
+              {
+                "type": 1,
+                "components": [
+                  {
+                    "type": 2,
+                    "emoji": {
+                      "name": "mark_help",
+                      "animated": false
+                    },
+                    "custom_id": "rc-help:post",
+                    "label": "How it works",
+                    "style": 2
+                  },
+                  {
+                    "type": 2,
+                    "url": "https://readycheck.example/",
+                    "label": "Open the site",
+                    "style": 5
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "allowedMentions": {
+          "parse": []
+        }
+      }
+    },
+    "discord-my-attendance": {
+      "payload": {
+        "components": [
+          {
+            "type": 17,
+            "accent_color": 5793266,
+            "components": [
+              {
+                "type": 10,
+                "content": "-# **YOUR ATTENDANCE**\nYou're in for **7 of the next 7** raid nights."
+              },
+              {
+                "type": 14,
+                "divider": true,
+                "spacing": 1
+              },
+              {
+                "type": 9,
+                "components": [
+                  {
+                    "type": 10,
+                    "content": "✅ **Main Raid · <t:1799028000:F>**\nBarrow Deeps (10) ×2"
+                  }
+                ],
+                "accessory": {
+                  "type": 2,
+                  "custom_id": "rc-att:mset:all:07af255a-0838-453d-acd7-5bc8dd97b807:out",
+                  "label": "Call out",
+                  "style": 2
+                }
+              },
+              {
+                "type": 9,
+                "components": [
+                  {
+                    "type": 10,
+                    "content": "✅ **Main Raid · <t:1799373600:F>**\nOnyxia's Lair (40) · Hyjal Summit (20) ×2"
+                  }
+                ],
+                "accessory": {
+                  "type": 2,
+                  "custom_id": "rc-att:mset:all:30a7fd3e-2bf6-4a7b-a14e-024bf7d045b7:out",
+                  "label": "Call out",
+                  "style": 2
+                }
+              },
+              {
+                "type": 9,
+                "components": [
+                  {
+                    "type": 10,
+                    "content": "✅ **Main Raid · <t:1799632800:F>**\nBarrow Deeps (10) ×2"
+                  }
+                ],
+                "accessory": {
+                  "type": 2,
+                  "custom_id": "rc-att:mset:all:7590c1e3-1f17-4298-b26b-c918c6f7f53b:out",
+                  "label": "Call out",
+                  "style": 2
+                }
+              },
+              {
+                "type": 9,
+                "components": [
+                  {
+                    "type": 10,
+                    "content": "✅ **Main Raid · <t:1799978400:F>**\nOnyxia's Lair (40) · Hyjal Summit (20) ×2"
+                  }
+                ],
+                "accessory": {
+                  "type": 2,
+                  "custom_id": "rc-att:mset:all:15906248-9027-4db6-b1f7-8f7afc9ac3c0:out",
+                  "label": "Call out",
+                  "style": 2
+                }
+              },
+              {
+                "type": 9,
+                "components": [
+                  {
+                    "type": 10,
+                    "content": "✅ **Main Raid · <t:1800237600:F>**\nBarrow Deeps (10) ×2"
+                  }
+                ],
+                "accessory": {
+                  "type": 2,
+                  "custom_id": "rc-att:mset:all:42b7ee05-5c99-4211-a3b2-4abbdc719ade:out",
+                  "label": "Call out",
+                  "style": 2
+                }
+              },
+              {
+                "type": 9,
+                "components": [
+                  {
+                    "type": 10,
+                    "content": "✅ **Main Raid · <t:1800583200:F>**\nOnyxia's Lair (40) · Hyjal Summit (20) ×2"
+                  }
+                ],
+                "accessory": {
+                  "type": 2,
+                  "custom_id": "rc-att:mset:all:deb4c7f7-485c-43d7-8ea5-35d0141d74d3:out",
+                  "label": "Call out",
+                  "style": 2
+                }
+              },
+              {
+                "type": 9,
+                "components": [
+                  {
+                    "type": 10,
+                    "content": "✅ **Main Raid · <t:1800842400:F>**\nBarrow Deeps (10) ×2"
+                  }
+                ],
+                "accessory": {
+                  "type": 2,
+                  "custom_id": "rc-att:mset:all:a6f12139-825e-4ee3-8c47-830d39753b62:out",
+                  "label": "Call out",
+                  "style": 2
+                }
+              },
+              {
+                "type": 14,
+                "divider": true,
+                "spacing": 1
+              },
+              {
+                "type": 10,
+                "content": "-# Changes show on the schedule post straight away. Times show in your own timezone."
+              },
+              {
+                "type": 1,
+                "components": [
+                  {
+                    "type": 2,
+                    "custom_id": "rc-help:post",
+                    "label": "How it works",
+                    "style": 2
+                  },
+                  {
+                    "type": 2,
+                    "url": "https://readycheck.example/",
+                    "label": "Open the site",
+                    "style": 5
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "flags": 32832,
+        "allowedMentions": {
+          "parse": []
+        }
+      },
+      "user": "Brakka",
+      "ephemeral": true
+    },
+    "discord-join-post": {
+      "payload": {
+        "components": [
+          {
+            "type": 17,
+            "accent_color": 5793266,
+            "components": [
+              {
+                "type": 10,
+                "content": "## Join Test Guild"
+              },
+              {
+                "type": 10,
+                "content": "We raid Thursdays and Sundays at 8 PM Central. Tell us about yourself!"
+              },
+              {
+                "type": 10,
+                "content": "-# Ready Check keeps Test Guild's roster. Asking sends your character and a note to the officers. You never need to sign in anywhere."
+              },
+              {
+                "type": 1,
+                "components": [
+                  {
+                    "type": 2,
+                    "custom_id": "rc-join:start:c41672ec-a8b1-4807-ae7c-87b3e495d85c",
+                    "label": "Ask to join",
+                    "style": 1
+                  },
+                  {
+                    "type": 2,
+                    "url": "https://readycheck.example/privacy",
+                    "label": "Privacy",
+                    "style": 5
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "flags": 32768,
+        "allowedMentions": {
+          "parse": []
+        }
+      }
+    },
+    "discord-join-step-1": {
+      "payload": {
+        "components": [
+          {
+            "type": 17,
+            "components": [
+              {
+                "type": 10,
+                "content": "-# **TEST GUILD · ASK TO JOIN · STEP 1 OF 2**"
+              },
+              {
+                "type": 10,
+                "content": "**Your character**\nPick your main character's class and specs. You'll type the name next.\n-# [What Ready Check keeps about you](https://readycheck.example/privacy)"
+              },
+              {
+                "type": 1,
+                "components": [
+                  {
+                    "type": 3,
+                    "custom_id": "rc-join:cls:c41672ec-a8b1-4807-ae7c-87b3e495d85c:n.-.-.-.r.0",
+                    "placeholder": "Pick a class",
+                    "options": [
+                      {
+                        "label": "Druid",
+                        "value": "0",
+                        "default": false
+                      },
+                      {
+                        "label": "Hunter",
+                        "value": "1",
+                        "default": false
+                      },
+                      {
+                        "label": "Mage",
+                        "value": "2",
+                        "default": false
+                      },
+                      {
+                        "label": "Paladin",
+                        "value": "3",
+                        "default": false
+                      },
+                      {
+                        "label": "Priest",
+                        "value": "4",
+                        "default": false
+                      },
+                      {
+                        "label": "Rogue",
+                        "value": "5",
+                        "default": false
+                      },
+                      {
+                        "label": "Shaman",
+                        "value": "6",
+                        "default": false
+                      },
+                      {
+                        "label": "Warlock",
+                        "value": "7",
+                        "default": false
+                      },
+                      {
+                        "label": "Warrior",
+                        "value": "8",
+                        "default": false
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": 10,
+                "content": "**How often can you raid?**"
+              },
+              {
+                "type": 10,
+                "content": "✓ **Raider** (picked)\n-# Every raid. You're expected at every mandatory raid and call out when you can't."
+              },
+              {
+                "type": 9,
+                "components": [
+                  {
+                    "type": 10,
+                    "content": "Freelancer\n-# Fill in when free. You sign up for the raids that suit you."
+                  }
+                ],
+                "accessory": {
+                  "type": 2,
+                  "custom_id": "rc-join:pick:c41672ec-a8b1-4807-ae7c-87b3e495d85c:n.-.-.-.f.0",
+                  "label": "Pick",
+                  "style": 2
+                }
+              },
+              {
+                "type": 10,
+                "content": "-# Raiders get spots first. Freelancers fill the rest."
+              },
+              {
+                "type": 14
+              },
+              {
+                "type": 1,
+                "components": [
+                  {
+                    "type": 2,
+                    "custom_id": "rc-join:next:c41672ec-a8b1-4807-ae7c-87b3e495d85c:n.-.-.-.r.0",
+                    "label": "Next: your name",
+                    "style": 1,
+                    "disabled": true
+                  },
+                  {
+                    "type": 2,
+                    "custom_id": "rc-join:cancel:c41672ec-a8b1-4807-ae7c-87b3e495d85c",
+                    "label": "Cancel",
+                    "style": 2
+                  }
+                ]
+              },
+              {
+                "type": 10,
+                "content": "-# Pick a class and a main spec to go on."
+              }
+            ]
+          }
+        ],
+        "flags": 32832,
+        "allowedMentions": {
+          "parse": []
+        }
+      },
+      "user": "Extra Raider 1",
+      "command": "join",
+      "ephemeral": true
+    },
+    "discord-call-out": {
+      "payload": {
+        "content": "❌ You're out for **<t:1799028000:F>**.\n-# Officers see it straight away. Changed your mind? Undo, or I'm in on the post.",
+        "components": [
+          {
+            "type": 1,
+            "components": [
+              {
+                "type": 2,
+                "custom_id": "rc-att:set:07af255a-0838-453d-acd7-5bc8dd97b807:in",
+                "label": "Undo",
+                "style": 2
+              }
+            ]
+          }
+        ],
+        "flags": 64,
+        "allowedMentions": {
+          "parse": []
+        }
+      },
+      "user": "Brakka",
+      "ephemeral": true
+    },
+    "discord-character": {
+      "payload": {
+        "components": [
+          {
+            "type": 17,
+            "accent_color": 5793266,
+            "components": [
+              {
+                "type": 10,
+                "content": "-# **TEST GUILD · YOUR CHARACTER**\n## Brakka Ironhelm\nWarrior · Raider on Main Raid\n**MS** Protection · Tank\n**OS** Fury · Damage"
+              },
+              {
+                "type": 10,
+                "content": "-# Class can't change while you're on a roster. Ask an officer if you're switching class."
+              },
+              {
+                "type": 1,
+                "components": [
+                  {
+                    "type": 2,
+                    "custom_id": "rc-char:specs:3fd5f8cd-b90b-473e-a4fa-a94491392613",
+                    "label": "Change specs",
+                    "style": 1
+                  },
+                  {
+                    "type": 2,
+                    "custom_id": "rc-char:rename:3fd5f8cd-b90b-473e-a4fa-a94491392613",
+                    "label": "Rename",
+                    "style": 2
+                  },
+                  {
+                    "type": 2,
+                    "url": "https://readycheck.example/me",
+                    "label": "Open the site",
+                    "style": 5
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "flags": 32832,
+        "allowedMentions": {
+          "parse": []
+        }
+      },
+      "user": "Brakka",
+      "command": "character",
+      "ephemeral": true
+    },
+    "discord-help": {
+      "payload": {
+        "flags": 32832,
+        "components": [
+          {
+            "type": 17,
+            "accent_color": 5793266,
+            "components": [
+              {
+                "type": 10,
+                "content": "### How Ready Check works\n**Raid nights:** Attendance is required for Raiders and Trials. Can't make it? Press **Call out** on the post in <#700000000000000704>.\n**Planning ahead:** Press **My attendance** or use `/attendance` to see your nights and call out of later ones.\n**Optional nights:** These don't count toward attendance. Press **Sign up** to join one.\n**Freelancers:** Not on a team? Press **I'm in** or **Sign up** for any night, and officers bring people in.\n**Your character:** Use `/character` to change your name or specs.\n-# Everything works right here in Discord, no sign-in needed."
+              },
+              {
+                "type": 1,
+                "components": [
+                  {
+                    "type": 2,
+                    "url": "https://readycheck.example/",
+                    "label": "Open the site",
+                    "style": 5
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "allowedMentions": {
+          "parse": []
+        }
+      },
+      "user": "Brakka",
+      "command": "help",
+      "ephemeral": true
+    },
+    "discord-results": {
+      "payload": {
+        "components": [
+          {
+            "type": 17,
+            "accent_color": 5793266,
+            "components": [
+              {
+                "type": 10,
+                "content": "**Results · this lockout (Dec 29 – Jan 4)**"
+              },
+              {
+                "type": 1,
+                "components": [
+                  {
+                    "type": 3,
+                    "custom_id": "rc-res:team",
+                    "options": [
+                      {
+                        "label": "Main Raid",
+                        "value": "537eeeed-793a-4294-81ba-ba193342eed7",
+                        "default": true
+                      },
+                      {
+                        "label": "Alt Raid",
+                        "value": "e944692b-fcb3-4e5e-8751-89275c89dbc4",
+                        "default": false
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": 10,
+                "content": "-# Onyxia's Lair · Thu"
+              },
+              {
+                "type": 1,
+                "components": [
+                  {
+                    "type": 3,
+                    "custom_id": "rc-res:set:76346af0-e6e6-4b17-b0e7-5f7481e53a7c:979cebec-ee97-4627-97a9-553e2560238e:0:0",
+                    "placeholder": "Not filled in",
+                    "options": [
+                      {
+                        "label": "1/1 boss · Cleared",
+                        "value": "1",
+                        "default": false
+                      },
+                      {
+                        "label": "0/1 boss · No kills",
+                        "value": "0",
+                        "default": false
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": 10,
+                "content": "-# Hyjal Summit 1 · Thu"
+              },
+              {
+                "type": 1,
+                "components": [
+                  {
+                    "type": 3,
+                    "custom_id": "rc-res:set:8d95e15f-1d84-4a9b-9bee-89aec2a16cc6:979cebec-ee97-4627-97a9-553e2560238e:0:0",
+                    "placeholder": "Not filled in",
+                    "options": [
+                      {
+                        "label": "13/13 bosses · Cleared",
+                        "value": "13",
+                        "default": false
+                      },
+                      {
+                        "label": "12/13 bosses",
+                        "value": "12",
+                        "default": false
+                      },
+                      {
+                        "label": "11/13 bosses",
+                        "value": "11",
+                        "default": false
+                      },
+                      {
+                        "label": "10/13 bosses",
+                        "value": "10",
+                        "default": false
+                      },
+                      {
+                        "label": "9/13 bosses",
+                        "value": "9",
+                        "default": false
+                      },
+                      {
+                        "label": "8/13 bosses",
+                        "value": "8",
+                        "default": false
+                      },
+                      {
+                        "label": "7/13 bosses",
+                        "value": "7",
+                        "default": false
+                      },
+                      {
+                        "label": "6/13 bosses",
+                        "value": "6",
+                        "default": false
+                      },
+                      {
+                        "label": "5/13 bosses",
+                        "value": "5",
+                        "default": false
+                      },
+                      {
+                        "label": "4/13 bosses",
+                        "value": "4",
+                        "default": false
+                      },
+                      {
+                        "label": "3/13 bosses",
+                        "value": "3",
+                        "default": false
+                      },
+                      {
+                        "label": "2/13 bosses",
+                        "value": "2",
+                        "default": false
+                      },
+                      {
+                        "label": "1/13 bosses",
+                        "value": "1",
+                        "default": false
+                      },
+                      {
+                        "label": "0/13 bosses · No kills",
+                        "value": "0",
+                        "default": false
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": 10,
+                "content": "-# Hyjal Summit 2 · Thu"
+              },
+              {
+                "type": 1,
+                "components": [
+                  {
+                    "type": 3,
+                    "custom_id": "rc-res:set:92b271e1-9f96-49ed-b7c2-ac807a3bf597:979cebec-ee97-4627-97a9-553e2560238e:0:0",
+                    "placeholder": "Not filled in",
+                    "options": [
+                      {
+                        "label": "13/13 bosses · Cleared",
+                        "value": "13",
+                        "default": false
+                      },
+                      {
+                        "label": "12/13 bosses",
+                        "value": "12",
+                        "default": false
+                      },
+                      {
+                        "label": "11/13 bosses",
+                        "value": "11",
+                        "default": false
+                      },
+                      {
+                        "label": "10/13 bosses",
+                        "value": "10",
+                        "default": false
+                      },
+                      {
+                        "label": "9/13 bosses",
+                        "value": "9",
+                        "default": false
+                      },
+                      {
+                        "label": "8/13 bosses",
+                        "value": "8",
+                        "default": false
+                      },
+                      {
+                        "label": "7/13 bosses",
+                        "value": "7",
+                        "default": false
+                      },
+                      {
+                        "label": "6/13 bosses",
+                        "value": "6",
+                        "default": false
+                      },
+                      {
+                        "label": "5/13 bosses",
+                        "value": "5",
+                        "default": false
+                      },
+                      {
+                        "label": "4/13 bosses",
+                        "value": "4",
+                        "default": false
+                      },
+                      {
+                        "label": "3/13 bosses",
+                        "value": "3",
+                        "default": false
+                      },
+                      {
+                        "label": "2/13 bosses",
+                        "value": "2",
+                        "default": false
+                      },
+                      {
+                        "label": "1/13 bosses",
+                        "value": "1",
+                        "default": false
+                      },
+                      {
+                        "label": "0/13 bosses · No kills",
+                        "value": "0",
+                        "default": false
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": 1,
+                "components": [
+                  {
+                    "type": 2,
+                    "url": "https://readycheck.example/schedule?guild=c41672ec-a8b1-4807-ae7c-87b3e495d85c&team=537eeeed-793a-4294-81ba-ba193342eed7",
+                    "label": "More on the site",
+                    "style": 5
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "flags": 32832,
+        "allowedMentions": {
+          "parse": []
+        }
+      },
+      "user": "Olivia Officer",
+      "command": "results",
+      "ephemeral": true
+    },
+    "discord-request-post": {
+      "payload": {
+        "components": [
+          {
+            "type": 17,
+            "accent_color": 5793266,
+            "components": [
+              {
+                "type": 10,
+                "content": "## Join request · Test Guild\n**Maelis Hopeful**, Druid · Feral (bear), OS Restoration\nWants to join as a Raider\n**Note:**\n> Hello officers! A bit about me.\n> I raided as a main tank for two tiers.\n> I can play feral or restoration.\n> Free Tuesdays, Thursdays and most Sundays.\n> Consumables farmed, attunements done.\n> A friend in your guild told me you are great.\n> Thanks for reading! I hope to see you in a raid soon. Cheers, Maelis.\n-# Discord: <@920000000000000055> · in the server since <t:1795375265:R>\n-# Asked <t:1798831264:R> · 6 waiting"
+              },
+              {
+                "type": 1,
+                "components": [
+                  {
+                    "type": 2,
+                    "custom_id": "rc-req:approve:06d04dfc-af8a-454a-b70e-2d322db083b4:1798831264948",
+                    "label": "Approve",
+                    "style": 3
+                  },
+                  {
+                    "type": 2,
+                    "custom_id": "rc-req:decline:06d04dfc-af8a-454a-b70e-2d322db083b4:1798831264948",
+                    "label": "Decline",
+                    "style": 4
+                  },
+                  {
+                    "type": 2,
+                    "url": "https://readycheck.example/requests/06d04dfc-af8a-454a-b70e-2d322db083b4",
+                    "label": "Requests",
+                    "style": 5
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "flags": 32768,
+        "allowedMentions": {
+          "parse": []
+        }
+      }
+    }
+  }
+}
