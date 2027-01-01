@@ -46,12 +46,13 @@ function TokenHeader({ c, slots }: { c: TokenCount; slots: string }) {
 /**
  * The slots and the three token headers, or nothing for a raid with no tokens.
  * `tight` puts the slots on two 11 px lines, for a card too narrow for one.
+ * `oneLine` never wraps (the desktop row measures it); otherwise it wraps on a narrow phone.
  */
-export function TokenHeaders({ slots, counts, tight = false }: { slots: readonly TokenSlot[]; counts: TokenCount[]; tight?: boolean }) {
+export function TokenHeaders({ slots, counts, tight = false, oneLine = false }: { slots: readonly TokenSlot[]; counts: TokenCount[]; tight?: boolean; oneLine?: boolean }) {
   if (slots.length === 0) return null;
   const slotWords = slots.map((s) => T.tokenSlot[s]).join(", ");
   return (
-    <div role="group" aria-label={T.tokenLine(slotWords)} className="flex shrink-0 items-center gap-1">
+    <div role="group" aria-label={T.tokenLine(slotWords)} className={`flex items-center gap-1 ${oneLine ? "shrink-0" : "min-w-0 flex-wrap"}`}>
       <span aria-hidden="true" className={`mr-1 shrink-0 text-zinc-400 ${tight ? "max-w-[6.5rem] text-[11px] leading-[13px]" : "text-xs whitespace-nowrap"}`}>
         {slotWords}
       </span>
@@ -87,7 +88,7 @@ export function RaidHeadRow({ roles, slots, counts }: { roles: ReactNode; slots:
   }, [slotWords, counts]);
   return (
     <div ref={row} className="relative flex min-h-7 min-w-0 items-center gap-3">
-      <TokenHeaders slots={slots} counts={counts} tight={tight} />
+      <TokenHeaders slots={slots} counts={counts} tight={tight} oneLine />
       <span className="flex-1" />
       <span data-roles className="flex shrink-0 items-center gap-1">
         {roles}
