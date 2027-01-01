@@ -72,6 +72,7 @@ export const ROUTE_ACTIONS: Readonly<Record<string, RouteAction>> = Object.freez
   "GET /api/raid-nights/:raidNightId/lineup": "lineup.manage",
   "PUT /api/raid-nights/:raidNightId/lineup": "lineup.manage",
   "GET /api/raid-nights/:raidNightId/raids/:raidId/lineup": "night.view",
+  "POST /api/raid-nights/:raidNightId/lineup/post-now": "lineup.manage",
   "PATCH /api/raid-nights/:raidNightId": "raid.manage",
   "POST /api/raid-nights/:raidNightId/cancel": "raid.manage",
   "POST /api/raid-nights/:raidNightId/restore": "raid.manage",

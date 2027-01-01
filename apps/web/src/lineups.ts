@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@ready-check/core/db.js";
 import { AccessDenied, type Target } from "@ready-check/core/accessControl.js";
 import { lineupSheet, LineupRefused, publishedRaid, saveLineup } from "@ready-check/core/lineups.js";
+import { lineupDiscord, type LineupDiscord } from "@ready-check/core/lineupPosts.js";
 import { TeamRemoved } from "@ready-check/core/teams.js";
 import { actorFor, guardedRoute, signedIn, siteContext, siteReason } from "./access.js";
 
@@ -17,7 +18,8 @@ const idParam = (c: Context, name: string) => {
   return parsed.success ? parsed.data : NIL_UUID;
 };
 
-export type LineupSheetResponse = Awaited<ReturnType<typeof lineupSheet>>;
+/** The sheet, with what Discord shows of it (lineupPosts.ts's routes post it now). */
+export type LineupSheetResponse = Awaited<ReturnType<typeof lineupSheet>> & { discord: LineupDiscord | null };
 export type PublishedRaidResponse = Awaited<ReturnType<typeof publishedRaid>>;
 export type SaveLineupResponse = Awaited<ReturnType<typeof saveLineup>>;
 
@@ -47,7 +49,8 @@ export function lineupRoutes(app: Hono): void {
 
   guardedRoute(app, "GET", "/api/raid-nights/:raidNightId/lineup", run(async (c) => {
     const { directory, actor } = ctx(c);
-    const answer: LineupSheetResponse = await lineupSheet(directory, actor, { raidNightId: idParam(c, "raidNightId") });
+    const sheet = await lineupSheet(directory, actor, { raidNightId: idParam(c, "raidNightId") });
+    const answer: LineupSheetResponse = { ...sheet, discord: await lineupDiscord(sheet.night.id) };
     return c.json(answer);
   }), { target: nightTarget });
 

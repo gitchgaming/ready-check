@@ -230,6 +230,9 @@ Vite 8 with Tailwind 4, in the bot's own process.
   moving, cancelling, the sync `syncTeam`/`syncAll`, and `retimeNightsInTx`
   for a timezone change), `schedulePost.ts` (what the schedule post shows:
   `schedulePostState`),
+  `lineupPosts.ts` (the Discord lineup posts' bookkeeping:
+  `prepareLineupPosts`, which night a team's channel shows and what each
+  raid's post holds, from published spots only, and `lineupChanges`),
   `callOuts.ts` (piece 6: `setAttendance`, `setAttendanceFor`,
   `setSignUp`, `setBroughtIn`, `myAttendance`), `nightMarks.ts` (piece 8: Take attendance's
   `setNightMark` and the officers-only `attendanceCard`), `nightRoster.ts`
@@ -275,6 +278,8 @@ Vite 8 with Tailwind 4, in the bot's own process.
   only the owner may, such as emptying the audit tables. Their tests are in
   `packages/core/test/integration/audit/`.
 - `apps/bot/src/lib/` — `memberDirectory.ts` (also `siteDirectory`),
+  `lineupPosts.ts` (each raid's lineup post below the schedule post,
+  `drawLineupPost`; see Decisions → Lineup posts),
   `schedulePosts.ts` (piece 5: each team's schedule post, drawn by
   `drawSchedulePost`, redrawn per team on changes in its guild, batched to
   one edit per `REDRAW_MS` and every `TICK_MS`; an unchanged text isn't
@@ -631,6 +636,41 @@ Vite 8 with Tailwind 4, in the bot's own process.
   ghost shows like anyone and a forgotten person not at all. Counts are
   `countedPlaces`: active Raider and Trial places of approved, unforgotten
   members.
+- **Lineup posts** (the Discord bot page's lineup-posts boards; core's
+  `lineupPosts.ts`, the bot's `lib/lineupPosts.ts`, table `LineupPost`,
+  migration `20270117000000_lineup_posts`). Once a night is published and
+  from `POST_BEFORE_MS` (24 hours) before it, each raid with a published spot
+  gets a classic embed below the team's schedule post (Components V2 has no
+  columns), in the published order: the size's colour, "MAIN RAID · LINEUP",
+  the raid, the night as a timestamp, "4/20 · Tanks 1 · Healers 1 · Damage
+  2", one inline field per group (tanks, healers, damage; the class icon, the
+  first name, a tank or healer mark for what they play, OS on their OS), a
+  card's one bench ("Bench for Hyjal", who's in and on none of its raids) on
+  its last post, "Published by" with the publish time, and Full lineup
+  (`/lineup?night=&raid=`) only while raiders can sign in. Only published
+  spots are read; a spot whose person isn't in any more is *Open*, never
+  named, and a forgotten person is never named anywhere. Publishing again
+  edits in place with "Changed:" (up to `CHANGES_SHOWN`, ids stored on the
+  row, names drawn when posted; a publish that left a raid alone keeps its
+  line). One night per team at a time: the earliest published one not ended,
+  else one ended under an hour ago, so the night before's posts come down
+  first. A new order, a new raid, a reposted schedule post or a post deleted
+  by hand posts again from the first out of place on (message ids count up);
+  a cancelled night, a raid left out, a changed channel or no schedule post
+  deletes them. A raid goes up only once it's published and either final
+  (`NightLineup.finalRaidIds`) within the 24 hours or after the night's Post
+  to Discord now (`postNightAt`), or posted now by itself (`postRaidIds`,
+  final or not; `postLineupNow`, `lineup.manage`, audited `lineup.postNow`,
+  `POST /api/raid-nights/:id/lineup/post-now`; owner, 2027-01-01); once up
+  (`postedRaidIds`) it stays up, final or not. A card's bench goes up only
+  once all of its raids, drafts included, are due. The sheet's `discord`
+  (`lineupDiscord`) says each raid's state and why nothing can go up
+  (`no_schedule_post`, `other_night_up`). Each post's footer names who
+  published that raid (`raidPublished`). Rows have no links to nights, raids or teams, so a post
+  outlives what it showed until the bot deletes it; every change in the
+  guild, a one-minute tick and the boot sweep run a round (each `TICK_MS`
+  fetches every post). Nothing pings. It needs no new permission: a bot
+  deletes its own messages.
 - **Discord posts** (core's `discordPosts.ts`, the bot's `lib/discordPosts.ts`,
   the site's `posts.ts` and the wizard's `PostCards` in `setup/WizardSteps.tsx`). The bot
   posts by itself: officers choose where on the site (`PUT

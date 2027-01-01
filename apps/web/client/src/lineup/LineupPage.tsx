@@ -9,7 +9,7 @@ import { text, listNames } from "../text.js";
 import { clockOf, dayOf, rangeOf, shortDate, zoneName } from "../schedule/api.js";
 import { sizeTile } from "../schedule/parts.js";
 import { useMedia } from "../schedule/NightWho.js";
-import { getSheet, saveSheet, type LineupCard, type LineupPerson, type LineupRaid, type Refetch, type RaidPublishState, type SaveMode, type SheetData, type SpecRole, type Spot, type SpotSpec } from "./api.js";
+import { getSheet, postNow, saveSheet, type LineupCard, type LineupPerson, type LineupRaid, type Refetch, type RaidPublishState, type SaveMode, type SheetData, type SpecRole, type Spot, type SpotSpec } from "./api.js";
 import {
   bench,
   buffsOf,
@@ -501,7 +501,14 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
 
   /** A raid's own controls (its ··· menu): publish it now, lock it in, unlock it. */
   const raidAction = (raidId: string, what: "publish" | "lock" | "unlock") =>
-    void save(what === "publish" ? { publishRaids: [raidId] } : what === "lock" ? { finalOn: [raidId] } : { finalOff: [raidId] });
+    void save(what === "publish" ? { publishRaids: [raidId] } : what === "lock" ? { finalOn: [raidId] } : { finalOff: [raidId] }).then(async (ok) => {
+      // Publish and post now: once it's published, it goes to Discord.
+      if (!ok || what !== "publish") return;
+      const sent = await postNow(data.night.id, raidId);
+      if (sent.ok) setAnnounce(T.postingNow(raidName(raidId)));
+      else setBanner({ tone: "problem", words: T.postNowRefusal[sent.error] ?? T.postNowRefusal.other! });
+      setRecheck((n) => n + 1);
+    });
 
   async function seeTheirs() {
     const next = await refetch();
@@ -660,7 +667,7 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
   );
 
   const pickedPerson = pick ? personOf(pick.key) : undefined;
-  const shared = { data, sheet, cards, card: card!, ctx, pick, setPick, pickPerson, placeAt, placeFirstOpen, apply, personOf, classColors, showBuffs, blink, setBlink, dragging, say: (words: string) => setBanner({ tone: "info", words }), base, busy: saving !== null, raidAction, when };
+  const shared = { data, sheet, cards, card: card!, ctx, pick, setPick, pickPerson, placeAt, placeFirstOpen, apply, personOf, classColors, showBuffs, blink, setBlink, dragging, say: (words: string) => setBanner({ tone: "info", words }), base, busy: saving !== null, raidAction, when, phone: !desktop };
 
   return (
     <HighlightContext.Provider value={highlight}>
@@ -767,6 +774,8 @@ type Shared = {
   base: Sheet;
   busy: boolean;
   raidAction: (raidId: string, what: "publish" | "lock" | "unlock") => void;
+  /** The phone's layout: 44 px controls. */
+  phone: boolean;
   when: (iso: string | null) => string | null;
 };
 
@@ -820,7 +829,7 @@ function RaidControls(props: Shared & { raid: LineupRaid }) {
         </span>
       )}
       <Menu
-        small
+        small={!props.phone}
         label={T.raidMenu(raid.name)}
         items={[
           { label: T.publishRaid, sub: upToDate ? T.publishRaidNone : T.publishRaidSub, disabled: off || upToDate, onPick: () => props.raidAction(raid.id, "publish") },
@@ -1417,9 +1426,6 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
       )}
       <div className="flex flex-wrap items-center gap-2">
         <RoleCounts raid={raid} sheet={sheet} people={data.people} large />
-        <span className="ml-auto">
-          <RaidControls {...props} raid={raid} />
-        </span>
       </div>
       <LockedLines {...props} raid={raid} />
       <div className="flex flex-wrap items-start justify-between gap-2 border-t border-line pt-2">
@@ -1448,8 +1454,13 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
         {full ?? ""}
       </p>
       <section className="flex flex-col gap-2 rounded-[14px] border border-line bg-surface p-3" aria-label={T.phoneStrip(raid.name, g, filled)}>
-        <div className="sticky top-14 z-10 -mx-3 -mt-3 flex flex-col gap-0.5 rounded-t-[14px] bg-surface px-3 pt-3 pb-1">
-          <h3 className="text-lg font-bold">{`${raid.name} · ${T.group(g)}`}</h3>
+        {/* Above the bottom bar (z-30), so the raid menu's sheet opened from here covers it. */}
+        <div className="sticky top-14 z-[35] -mx-3 -mt-3 flex flex-col gap-0.5 rounded-t-[14px] bg-surface px-3 pt-3 pb-1">
+          {/* The raid's own heading carries its status, Locked in and its options, apart from the night's ··· (UX). */}
+          <div className="-my-1.5 flex items-center justify-between gap-2">
+            <h3 className="min-w-0 text-lg font-bold">{`${raid.name} · ${T.group(g)}`}</h3>
+            <RaidControls {...props} raid={raid} />
+          </div>
           {filled < 5 && <span className="text-[13px] text-muted">{T.openCount(5 - filled)}</span>}
         </div>
         {spots.map(({ slot, spot }) => {

@@ -219,9 +219,10 @@ const joinAnd = (xs: readonly string[]) => (xs.length <= 1 ? xs.join("") : `${xs
 /** Which card each raid is on. */
 const cardOf = (cards: readonly LineupCard[]) => new Map(cards.flatMap((c) => c.raidIds.map((id) => [id, c.key] as const)));
 
-type StoredNight = NonNullable<Awaited<ReturnType<typeof loadNight>>>;
+export type StoredNight = NonNullable<Awaited<ReturnType<typeof loadNight>>>;
 
-async function loadNight(db: Tx | typeof prisma, id: string) {
+/** A night with what its sheet and posts read (lineupPosts.ts too). */
+export async function loadNight(db: Tx | typeof prisma, id: string) {
   return db.raidNight.findUnique({
     where: { id },
     include: {
@@ -236,7 +237,7 @@ async function loadNight(db: Tx | typeof prisma, id: string) {
 }
 
 /** The raids a night's sheet holds: those on it that are on, and those that ran on it and moved on since (their lineup here is kept). */
-function sheetRaids(night: StoredNight): LineupRaid[] {
+export function sheetRaids(night: StoredNight): LineupRaid[] {
   const on = night.raids.filter((r) => !raidOff(r, night));
   const onIds = new Set(on.map((r) => r.id));
   const ran = night.runs.map((r) => r.raid).filter((r) => r.removedAt === null && !onIds.has(r.id));
@@ -245,7 +246,7 @@ function sheetRaids(night: StoredNight): LineupRaid[] {
 }
 
 /** Who's in on a night, as people: everyone the sheet may list, by person, with their state. */
-async function nightPeople(night: StoredNight, extraPersonIds: readonly string[], now: Date, db: Tx | typeof prisma = prisma) {
+export async function nightPeople(night: StoredNight, extraPersonIds: readonly string[], now: Date, db: Tx | typeof prisma = prisma) {
   const started = night.startsAt <= now;
   const at = started ? night.startsAt : undefined;
   const places = await countedPlaces(night.teamId, night.guildId, at, db);
@@ -341,7 +342,7 @@ async function attendanceOf(night: StoredNight, personIds: readonly string[], no
 }
 
 /** An officer's name as the sheet shows it: their oldest character claimed in this guild; null with none or once forgotten. */
-async function nameOf(guildId: string, personId: string | null, db: Tx | typeof prisma = prisma): Promise<string | null> {
+export async function nameOf(guildId: string, personId: string | null, db: Tx | typeof prisma = prisma): Promise<string | null> {
   if (!personId) return null;
   const c = await db.character.findFirst({
     where: { personId, removedAt: null, person: { forgottenAt: null }, claims: { some: { guildId } } },

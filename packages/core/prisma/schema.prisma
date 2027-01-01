@@ -138,6 +138,7 @@ model Guild {
   raidRuns       RaidRun[]
   nightLineups   NightLineup[]
   lineupSpots    LineupSpot[]
+  lineupPosts    LineupPost[]
 
   @@unique([serverId, name])
 }
@@ -922,6 +923,12 @@ model NightLineup {
   raidFinal      Json      @default("{}")
   createdAt      DateTime  @default(now())
   version        Int       @default(1)
+  /// Post to Discord now for the whole night: its final raids go up before POST_BEFORE_MS (lineupPosts.ts).
+  postNightAt    DateTime?
+  /// Post to Discord now for single raids, final or not.
+  postRaidIds    String[]  @default([]) @db.Uuid
+  /// Raids whose post has been up in Discord, which stay due (un-finalling never takes one down).
+  postedRaidIds  String[]  @default([]) @db.Uuid
 
   guild Guild     @relation(fields: [guildId], references: [id], onDelete: Cascade)
   team  Team      @relation(fields: [teamId, guildId], references: [id, guildId], onDelete: Cascade)
@@ -962,4 +969,34 @@ model LineupSpot {
   @@unique([raidNightId, raidId, published, personId])
   @@index([raidId])
   @@index([personId])
+}
+
+// A Discord lineup post (the bot's lib/lineupPosts.ts): one per raid of the
+// night a team's schedule channel shows, below its schedule post. The row
+// outlives its night, raid and channel (no links to them), so the bot can
+// still delete the message once they're gone. spots is the published lineup
+// the post last took in (ids, group, slot and spec only), at version, the
+// NightLineup's publishedVersion; changes is what that publish changed from
+// the one before (ids only: names are drawn when posted). drawn is a hash of
+// what the message holds, so an unchanged post isn't edited again.
+model LineupPost {
+  id          String    @id @default(uuid()) @db.Uuid
+  guildId     String    @db.Uuid
+  teamId      String    @db.Uuid
+  raidNightId String    @db.Uuid
+  raidId      String    @db.Uuid
+  serverId    String
+  channelId   String
+  messageId   String?
+  version     Int
+  spots       Json      @default("[]")
+  changes     Json      @default("[]")
+  drawn       String?
+  postedAt    DateTime?
+  createdAt   DateTime  @default(now())
+
+  guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  @@unique([raidNightId, raidId])
+  @@index([teamId])
 }
