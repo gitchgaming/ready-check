@@ -1186,3 +1186,37 @@ test("screenshots of publishing per raid and Locked in, for review", async ({ pa
   await expect(page.getByRole("alert")).toContainText("Publish both?");
   await shot(`${isPhone(page) ? "390" : "1440"}-publish-both`);
 });
+
+test("on a phone, nothing covers a group tab, lit or not, from 320 to 430 px (QA M1)", async ({ page, request, baseURL }) => {
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  const { night } = await lineupNight(page, guildIds.main);
+  test.skip(!isPhone(page), "The phone's group tabs.");
+  test.setTimeout(90_000);
+  // Each tab takes a press where it shows: Playwright's trial click fails if anything else would get it.
+  const reachable = async () => {
+    const tabs = page.locator("[data-group-tab]");
+    const details = (await page.getByRole("button", { name: "Details" }).boundingBox())!;
+    for (let i = 0; i < (await tabs.count()); i++) {
+      // Whole and in sight without scrolling the row, left of Details.
+      const box = (await tabs.nth(i).boundingBox())!;
+      expect(box.x + box.width, `tab ${i + 1}`).toBeLessThanOrEqual(details.x + 1);
+      await tabs.nth(i).click({ trial: true, timeout: 2000 });
+    }
+  };
+  for (const width of [320, 335, 360, 390, 430]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(`/lineup?night=${night}`);
+    for (const tab of [/^Onyxia/, /^Hyjal 1,/]) {
+      await page.getByRole("tab", { name: tab }).first().click();
+      await reachable();
+      await page.getByRole("button", { name: "Details" }).click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByRole("button", { name: /^Warden/ }).first().click();
+      await expect(dialog).toHaveCount(0);
+      await expect(page.getByRole("button", { name: /^Stop highlighting/ }).first()).toBeVisible();
+      await reachable();
+      await page.getByRole("button", { name: /^Stop highlighting/ }).first().click();
+    }
+  }
+});
