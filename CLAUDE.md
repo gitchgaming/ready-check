@@ -2,7 +2,7 @@
 
 Discord bot (and, from phase 0c, a website) for WoW raid rosters and
 attendance, being rebuilt for Forever raiding: guilds with mapped officer
-and guild leader roles, teams of Raiders, Trials and Free Lancers, and each
+and guild leader roles, teams of Raiders and Trials, Freelancers on no team, and each
 player's characters. The plan is the "Forever raiding: attendance and
 roster rework" doc (linked from `docs/future-features.md`). Phase 0 removed
 today's raid commands and views (C4). The bot MVP (`/mnt/project-files/discord-bot/mvp-handoff.md`,
@@ -92,9 +92,9 @@ Vite 8 with Tailwind 4, in the bot's own process.
   call E4's core functions, so the post redraw and the DM follow as from
   Discord; refusals are core's `DECISION_REFUSALS` codes, worded the same
   on both doors (`text.requests.refusal`, the bot's `REQ_TEXT.refusal`).
-  `manage.ts` is feature 4's Add, Take off, Make and Remove a Freelancer
+  `manage.ts` is feature 4's Add and Take off
   and their Undos (`client/src/roster/Manage.tsx`, words in
-  `text.manage`), behind `roster.manage` and `freelancer.manage`, with
+  `text.manage`), behind `roster.manage`, with
   `GET …/undo` answering whether an Undo would still work (core's dry run);
   slice 2's Change between Raider and Trial and its Undo
   (`POST /api/places/:id/type|undo-type`, `kind=type` for the check) and
@@ -125,16 +125,19 @@ Vite 8 with Tailwind 4, in the bot's own process.
   remove a night, a raid's `move`, `close`, `reopen` and `result` under
   `/api/dated-raids/:raidId`, a weekly
   night's time and length (`PATCH /api/nights/:id`), and call-outs and
-  sign-ups (`PUT …/me`, `PUT …/people/:teamMemberId`).
+  sign-ups (`PUT …/me`, `PUT …/people/:teamMemberId`; a Freelancer by their
+  membership, `PUT …/members/:memberId`, which also brings them in, and
+  `…/members/:memberId/mark`).
   `players.ts` is the player page's API (`client/src/roster/PlayerPage.tsx`,
-  words in `text.player`): `GET /api/places/:teamMemberId/player` (core's
+  words in `text.player`): `GET /api/places/:teamMemberId/player`, or
+  `/api/members/:memberId/player` for a Freelancer (core's
   `players.ts`, `roster.manage`, so officers only) and the officer note,
   `PUT …/note` (`note.write`; the text only in `AuditText`). `me.ts` is My
   character (`client/src/me/`, `text.me`): `GET /api/me` (core's `mePage.ts`,
   their own characters, specs and nights) and `PATCH /api/characters/:id`
   (rename, Main spec and Off-spec). `/api/home` also answers `today` (Home's
   greeting team, next night, their next four, and for officers Needs you:
-  waiting, Trials due, Freelancers with no team, setup warnings; counts only),
+  waiting, Trials due, setup warnings; counts only),
   drawn by `client/src/home/Today.tsx`. `/settings` (`setup/Settings.tsx`,
   `text.settings`) is the wizard's Done rows with Edit, then the Discord
   posts card; the menu's Settings goes there.
@@ -206,10 +209,9 @@ Vite 8 with Tailwind 4, in the bot's own process.
   changes), `characters.ts` (E1: a person's own characters and timezone,
   the name rules, `NAME_LETTERS`, and the per-guild name claims with
   `claimNamesInGuild`/`releaseNamesInGuild` under a per-person lock), `teams.ts` (E2:
-  teams, places as Raider, Trial or Freelancer, roster characters, a
+  teams, places as Raider or Trial, roster characters, a
   Trial's review date, `removeFromGuild`, and the roster page's reads
-  `listTeams`/`getRoster`), `freelancers.ts` (feature 3: guild Freelancer places,
-  `addFreelancer`, `endFreelancer`, `restoreFreelancer`), `joins.ts` (E3: `requestToJoin`,
+  `listTeams`/`getRoster`), `joins.ts` (E3: `requestToJoin`,
   `withdrawRequest`, `joinState` and the requests page's
   `listJoinRequests`, oldest first; E4's `approveRequest`, `declineRequest`,
   `markOutcomeSeen`, and the bot post's system-job helpers
@@ -225,9 +227,10 @@ Vite 8 with Tailwind 4, in the bot's own process.
   for a timezone change), `schedulePost.ts` (what the schedule post shows:
   `schedulePostState`),
   `callOuts.ts` (piece 6: `setAttendance`, `setAttendanceFor`,
-  `myAttendance`), `nightMarks.ts` (piece 8: After the night's
+  `setSignUp`, `setBroughtIn`, `myAttendance`), `nightMarks.ts` (piece 8: After the night's
   `setNightMark` and the officers-only `attendanceCard`), `nightRoster.ts` (`nightRoster`,
-  `countedPlaces`),
+  `countedPlaces`, who's a Freelancer: `freelancerWhere`/`freelancerCheck`, and
+  who's in: `whosIn`/`countsOf`),
   `specs.ts` (each class's specs and their roles), `emojis.ts`
   (loads application emojis by name) and `time.ts` (Discord timestamps,
   time parsing, zone names; kept for phase 2).
@@ -323,7 +326,7 @@ Vite 8 with Tailwind 4, in the bot's own process.
   matters only for the approved-member role the bot hands out, which must
   sit below the bot's own.
 - **Teams and rosters.** A `Team` belongs to a guild. A player's place on it
-  is one `TeamMember` (Raider, Trial or Free Lancer; ended rows keep
+  is one `TeamMember` (Raider or Trial; ended rows keep
   history, and at most one is active per person per team), and their
   characters on it are `RosterCharacter`s, one active roster main plus alts.
   Sign-ups, call-outs and attendance will point at the `TeamMember`, so a
@@ -346,44 +349,33 @@ Vite 8 with Tailwind 4, in the bot's own process.
   touches Discord roles. The agent may not remove people or teams
   (`member.remove`, `team.remove` in `AGENT_REFUSED`). Ghosts are placed
   through `placeGhostInTx`, which refuses real people.
-- **Guild Freelancers** (feature 3, `freelancers.ts`,
-  `/mnt/project-files/rework/guild-freelancers-contract.md`). A Freelancer
-  belongs to the guild, not a team: one active `GuildFreelancer` row per
-  person and guild (`addedById` null means Ready Check), ended rows kept,
-  behind `freelancer.manage` (officers; the agent is refused). A team
-  place is only Raider or Trial (`InvalidPlaceType`; rule
-  `team_member_not_freelancer`), and a character is the active roster main
-  on at most one team of a guild (`RosterCharacter.guildId`, rule
-  `roster_main_per_guild`; `MainElsewhere` with the team's name, from the
-  check after the person's lock or that index's P2002 only). Approving as
-  Freelancer makes the guild place, and with a team is refused
-  (`freelancer_no_team`); auto-approve makes one too. Placing a guild
-  Freelancer on a team keeps their guild place (feature 4 adds the
-  choice). `removeFromGuild` ends it, and `restoreTeam` switches a main
-  that's the main elsewhere to a free character or leaves the person out,
-  and says who. Rosters list the guild's Freelancers not placed on the team
-  last (folded on the site), with `alsoOn` for this guild's other teams;
-  `listTeams`' `freelancers` counts them, and a team's own headcount is
-  Raiders and Trials. **Team limit** (`approve-team-checkboxes-contract.md`,
-  migration `20261229000000_freelancer_team_limits`): `approveRequest`'s
-  `teams` is `"all"` or team ids (Freelancer only, else `bad_request`;
-  duplicates count once, at most `TEAMS_MAX`). A list is a limit
-  (`GuildFreelancer.limited`, one active `GuildFreelancerTeam` per team)
-  even when it names every team; an empty list or a gone team is
-  `team_removed`. Each door sends `"all"` exactly when every team it showed
-  is still selected, or there were none; no `teams` is any team. A limited Freelancer shows only on their chosen teams'
-  rosters and counts, with `limitedTo` (live names, A to Z; "Freelancer ·
-  Main Raid and Alt Raid only" on both doors). Removing a team ends its rows
-  (`TEAM_REMOVED`) and `restoreTeam` reopens them for still-active limited
-  Freelancers; ending a Freelancer ends theirs (`FREELANCER_ENDED`), and
-  `restoreFreelancer` copies only teams still live, staying limited even
-  with none. `limited = false` means no active rows. Lock order: guild row, then teams in sorted order,
-  then the person, then the rows; every Freelancer check and write comes
-  after the person's lock. Migration `20261228010000_guild_freelancers`
-  moved Freelancer team places to the guild and cleaned up duplicate mains
-  through two owner-only SQL functions (`freelancers_move_to_guild`,
-  `freelancers_cleanup_duplicate_mains`), tested in
-  `test/integration/schema/freelancerMigration.test.ts`.
+- **Freelancers** (owner, 2026-12-31; `nightRoster.ts`, `callOuts.ts`,
+  `/mnt/project-files/rework/freelancers-no-team-plan.md`). A Freelancer is
+  anyone approved in the guild with no Raider or Trial place on any of its live
+  teams. Nothing stores it: `freelancerWhere` and `freelancerCheck` read it, so
+  Take off makes one and Add ends it. Where a team's own person is named by
+  their place, a Freelancer is named by their `GuildMember` id (`memberId`). They sign up
+  for any team's night of either kind (`SignUp`, one live row per person and
+  night, keyed to `(guildId, personId)`). On a Mandatory night they wait on the
+  **bench** until an officer brings them in (`setBroughtIn`, `attendance.manage`,
+  agent refused; `SignUp.broughtInAt`, `broughtInById`, rule
+  `sign_up_brought_in`), and then they count and look like anyone else, their
+  rank badge the only difference; an Optional night has no bench. Bring in
+  sends no message (owner: that waits for published lineups); it shows on the
+  site and in /attendance. `whosIn` and `countsOf` are the one counting rule for
+  every reader. Joining a team clears what was chosen, and leaving the guild
+  ends coming sign-ups. A started night goes by who they were when it began.
+  `broughtInById` never leaves core, and `raidersOnSite.test.ts` checks every
+  raider-visible answer for it. The old per-team Freelancer places and their
+  team limits went with `20270114000000_drop_freelancer_places`.
+- **One main per guild.** A character is the active roster main on at most one
+  team of a guild (`RosterCharacter.guildId`, rule `roster_main_per_guild`;
+  `MainElsewhere` with the team's name, from the check after the person's lock
+  or that index's P2002 only). A team place is only Raider or Trial
+  (`InvalidPlaceType`; rule `team_member_not_freelancer`). `restoreTeam`
+  switches a main that's the main elsewhere to a free character or leaves the
+  person out, and says who. Rosters list the guild's Freelancers after the
+  team's own, with either team, and `alsoOn` names this guild's other teams.
 - **Asking to join** (E3, `joins.ts`, `commands/join.ts`). Only a visitor
   (never joined, declined, left, withdrawn or removed; not forgotten) asks,
   with their live characters, or their first one made in the same
@@ -424,8 +416,10 @@ Vite 8 with Tailwind 4, in the bot's own process.
   transaction. Declining frees names and sets `mayAskAgainAt` (7 days, or
   none if the officer waives it), which `requestToJoin` checks before the
   attempts limiter; the reason is only in `AuditText`. Auto-approve
-  (`Guild.autoApprove`) approves in the request's own transaction, Trial
-  or Freelancer with no team, one `join.request` row with `auto: true`.
+  (`Guild.autoApprove`) approves a Raider request in its own transaction, as a
+  Trial, one `join.request` row with `auto: true`; a Freelancer request always
+  waits for an officer (owner, 2026-12-31), except from someone holding a
+  mapped role.
   The outcome is a DM; when that fails `outcomeUnseen` stays set and the
   router puts it on their next private reply, then clears it. A ghost is
   never DMed. A request that ends with no decision (an officer removes the
@@ -436,44 +430,45 @@ Vite 8 with Tailwind 4, in the bot's own process.
   they're forgotten); a forgotten person's post shows no name, note,
   character or mention (`FORGOTTEN_POST`; `discordId` comes back blank), and
   the boot sweep redraws the last day's.
-  **Approve is option B** (`approve-team-checkboxes-contract.md` → Option
-  B): Place (Raider, Trial, Freelancer) and Teams (A to Z) as boxes, on
-  both doors; a Raider or Trial takes one team, a
-  Freelancer any number, at least one, all to start. The rules are
-  `client/src/requests/approveTeams.ts` on the site (native radios and
-  checkboxes drawn as chips) and `lib/approvePicker.ts` on Discord, which a
-  test runs as one table; the words are `text.requests` and `PICKER_TEXT`.
-  On Discord, Approve answers with one private message that each tap
-  updates (from the list, the list message itself); its state lives in the
-  ids, `rc-req:c<tap>:<memberId>:<ms>:<place><mode><hex mask>:<fingerprint>[:list:<page>]`,
-  the mask over the live teams sorted by id and the fingerprint 6 hex of
-  their ids' SHA-256, so changed teams reset the picks (the site does the same: teams that change while the panel is open reset it with the same notice, and it rechecks the teams just before sending, so a limit never becomes `"all"`). A second Approve tap by the officer who approved shows the result line again. **Pick now or Decide later** (the same contract, its last sections): after Place, every place chooses Pick now (the team boxes, today's rules) or Decide later (no team; a Freelancer is `teams: "later"`, limited with no team rows, on no roster, never any team); until the officer chooses, a place switch moves to that place's start; Approve is `aria-disabled` on the site and disabled on Discord with Pick now and no team. Discord's ids are `rc-req:c…` with state `<place><mode><mask>`; an old `rc-req:b…` press redraws from the start and decides nothing. `GuildFreelancer.version` goes up in every write to the row or its team rows, and `limitSetAt` keeps `restoreTeam` from widening a newer pick. Freelancers with no team to sign up for (decided later, or every team removed) are one state: listed last on every roster (site: a fold with Pick their teams, `setFreelancerTeams`, behind `freelancer.manage`, only for them; Discord points officers to the site), counted on the home page. Every tap reruns
-  every check. Up to 20 teams fit Discord's 40 components; above that,
-  teams are chosen on the site. The post changes only from core's
-  announcement; `rc-req:approve-free:` (old posts) says it was replaced.
+  **Approve** has Place (Raider, Trial, Freelancer) and, for a Raider or Trial
+  when the guild has several teams, Team (A to Z), on both doors; a Raider or
+  Trial needs a team (`team_needed`) and a Freelancer has none
+  (`freelancer_no_team`). The rules are `client/src/requests/approveTeams.ts` on
+  the site and `lib/approvePicker.ts` on Discord, which a test runs as one
+  table; the words are `text.requests` and `PICKER_TEXT`. On Discord, Approve
+  answers with one private message that each tap updates; its state lives in
+  the ids, `rc-req:e<tap>:<memberId>:<ms>:<place><team or ->:<fingerprint>`, the
+  team by its number among the live teams sorted by id and the fingerprint 6
+  hex of their ids' SHA-256, so changed teams reset the pick (the site does the
+  same, and rechecks the teams just before sending). An older picker's press
+  (`rc-req:b…`, `rc-req:c…`) redraws from the start and decides nothing. A
+  second Approve tap by the officer who approved shows the result line again.
+  Every tap reruns every check. Up to 20 teams fit Discord's 40 components;
+  above that, a Raider or Trial is approved on the site. The post changes only
+  from core's announcement; `rc-req:approve-free:` (old posts) says it was
+  replaced.
   The line after a decision comes only from core's answer, in the site's
   words (`lib/requestsView.ts`, which a test checks). Discord's requests
   list (E6.4) went with `/raidlead`; officers use the Requests page.
 - **Add and Take off, with Undo** (feature 4 slice 1,
-  `/mnt/project-files/rework/e6-5-manage-people-contract.md`). `TeamMember`,
-  `GuildFreelancer` and `GuildMember` carry an integer `version` that every
+  `/mnt/project-files/rework/e6-5-manage-people-contract.md`). `TeamMember`
+  and `GuildMember` carry an integer `version` that every
   write bumps in the same update; Undo and Take off buttons carry it, and a
   mismatch is `StalePlace` ("Their place changed since."). `addToTeam`'s
-  main defaults to their oldest free live character, alts are optional, and
-  `alsoFreelances: false` ends a guild Freelancer place (`NOW_ON_TEAM`,
-  `endedFreelancerId` in the audit entry). `restorePlace` restores only a
-  `REMOVED_FROM_TEAM` place; `undoAdd` ends it `ADD_UNDONE` (never restored)
-  and brings back a guild place the Add ended, live teams only. Undos work
+  main defaults to their oldest free live character, alts are optional.
+  `restorePlace` restores only a
+  `REMOVED_FROM_TEAM` place; `undoAdd` ends it `ADD_UNDONE` (never restored).
+  Undos work
   for 24 hours from the change's audit row. Locks: guild row FOR SHARE,
   teams sorted FOR SHARE, the person, then rows. `roster.manage` is in
   `AGENT_REFUSED`. Officers' changes write a `PersonNotice` (no text; the
-  words are drawn when sent) for Add, Take off and Remove as Freelancer; an
+  words are drawn when sent) for Add, Take off and Remove from the guild; an
   Undo cancels an unsent one and says "That change was undone." only if they
   heard; the bot DMs them in order (claimed first, so never twice), and a
   failed DM rides on their next private reply. A ghost gets none.
 - **Switches** (`features.ts`, the first release's "Starting small"):
-  Freelancers, several guilds in a server, several teams in a guild and alts,
-  each a deployment variable (`FEATURE_FREELANCERS`, `FEATURE_MULTIPLE_GUILDS`,
+  several guilds in a server, several teams in a guild and alts,
+  each a deployment variable (`FEATURE_MULTIPLE_GUILDS`,
   `FEATURE_MULTIPLE_TEAMS`, `FEATURE_ALTS`; "1" or "true"), read once at boot,
   so changing one needs a restart; missing means off. Off, core refuses what would make a new one
   (`FeatureOff`, code `feature_off`, worded the same on both doors), and both
@@ -484,10 +479,10 @@ Vite 8 with Tailwind 4, in the bot's own process.
   (`refreshJoinPost`). A switch is meant to go only from off to on, and nothing
   handles turning one back off: off over data that has it just hides it
   again, with a boot warning (`featureChecks.ts`), never a stop.
-  Tests and the browser tests run with all four on (`vitest.config.ts`,
+  Freelancers have no switch (`FEATURE_FREELANCERS` is no longer read).
+  Tests and the browser tests run with all of them on (`vitest.config.ts`,
   `playwright.config.ts`); each switch's own tests turn it off with
-  `setFeatures`. Any new way to make someone a Freelancer calls
-  `requireFeature("freelancers")` in core (Change type included); the
+  `setFeatures`. The
   session's `features` is for screens only. While several teams is off, the
   guild's one team can't be removed (`LastTeam`; rename it instead), and
   removing or restoring a team locks the guild row before the team, as
@@ -522,7 +517,7 @@ Vite 8 with Tailwind 4, in the bot's own process.
   `raid.removeOneOff` (agent refused) are officers'.
 - **Raid nights and off-night raids** (`raid-kinds-build-notes.md`). A
   `RaidNight` is `MANDATORY` (counts for attendance; everyone is in unless
-  they call out) or `OFF_NIGHT` (opt-in `SignUp`s, no spot limit, never
+  they call out) or `OFF_NIGHT` (opt-in `SignUp`s, by person, no spot limit, never
   counted); weekly dates start mandatory and an officer can switch
   one. Call-outs are refused on off-nights and sign-ups on
   raid nights. Nights have a `lengthMinutes` (30 to 720 in 15-minute steps,
@@ -636,11 +631,11 @@ Vite 8 with Tailwind 4, in the bot's own process.
   they call out (`CallOut`, one live row per place and night, ended rows
   kept); one call-out covers every raid that night, and it points at the
   place, so a new place starts in. A raider changes their own until the
-  night starts (`signup.own`, agent refused); a cancelled night or one with
+  night starts (`callout.own`, agent refused); a cancelled night or one with
   no raids can't be called out of, but someone out can come back in. An
   officer (`attendance.manage`, agent refused) can change someone's even
   after it starts, audited with the officer as actor. Freelancers don't call
-  out; they'll sign up. Every change answers privately with an Undo that
+  out; they sign up (`signup.own`). Every change answers privately with an Undo that
   sets the state it names, except My attendance, whose row button flips
   back (owner, 2026-12-30).
 - **After the night and the attendance card** (piece 8, `nightMarks.ts`,
@@ -657,8 +652,8 @@ Vite 8 with Tailwind 4, in the bot's own process.
   (mandatory, uncancelled, with a live raid, started) in the order no-show,
   excused, called out, there; Showed up is there ÷ held. Sat out waits for
   published lineups, so it's left out rather than shown as zero.
-- **What raiders see** (piece 6). `night.view` (rule `teamMemberOrOfficer`)
-  lets a team's own people and officers see its schedule and a night's
+- **What raiders see** (piece 6). `night.view` (rule `officerOrSiteMember`)
+  lets the guild's approved members, where raiders may sign in, and officers see its schedule and a night's
   roster (on the site): who's in by role, then class, by roster
   main's name, and who called out. Never the whole server, and nothing
   officers-only (notes, join notes, decline reasons, waiting requests,
@@ -681,8 +676,8 @@ Vite 8 with Tailwind 4, in the bot's own process.
   review date back (`undoChangeType`, from the audit row's `reviewByBefore`,
   24 hours, latest change only). Remove is offered only where
   `removalBlock` passes, lists what it ends, and Confirm sends the
-  membership's version and a fingerprint of their places and Freelancer
-  place: a change since does nothing (`removal_changed` or `stale`) and the
+  membership's version and a fingerprint of their
+  places: a change since does nothing (`removal_changed` or `stale`) and the
   new list shows. Locks go guild, their teams sorted, the person, then the
   rows. Every `GuildMember` write bumps its `version`. The person hears
   "You were removed from Ascend." with the reason; they drop out of coming
@@ -787,8 +782,8 @@ Vite 8 with Tailwind 4, in the bot's own process.
   permissions (`channelList.ts`: join requests start with officers' own,
   the posts with everyone's; can't-post last, disabled with the reason).
 - **The Roster page** (the canvas's Roster boards, option A, role
-  columns): eight tiles (Everyone, Guild Leader, Officers, Raiders, Trials,
-  Tanks, Healers, Damage), class chips and a name search filter one list,
+  columns): nine tiles (Everyone, Guild Leader, Officers, Raiders, Trials,
+  Freelancers, Tanks, Healers, Damage), class chips and a name search filter one list,
   grouped Tanks, Healers, Damage, each person a card (name with rank mark,
   "Restoration Druid · OS Damage", a Trial's review chip; review due edged
   amber). From 1280 px (`Gate wide`) a rail holds Trial reviews (soonest
@@ -796,8 +791,8 @@ Vite 8 with Tailwind 4, in the bot's own process.
   columns; below that it's one column with a sticky Tanks, Healers, Damage
   jump bar, and each role folds.
 - **Undo only where a change is hard to put back** (UX's rule,
-  2026-12-30): cancelling a night or raid, Take off and Remove as
-  Freelancer. Everything else that saves at once shows "Saved ✓" beside
+  2026-12-30): cancelling a night or raid, and Take off.
+  Everything else that saves at once shows "Saved ✓" beside
   its heading for two seconds (`components/Saved.tsx`, a `quiet` toast:
   words for screen readers only). Toasts that stay close after 8 seconds,
   paused on hover or focus. The bot keeps its Undo buttons.
@@ -812,11 +807,12 @@ Vite 8 with Tailwind 4, in the bot's own process.
 - **Rank badges** (owner, 2026-12-30; `components/RankBadge.tsx`, words in
   `text.rank`): Guild Leader (gold crown), Officer (slate pip), Raider
   (fuchsia chevrons), Trial (teal sprout, solid edge like the rest, owner
-  2026-12-30; the sprout tells it from Healers' green), beside every person's name the site shows (owner,
+  2026-12-30; the sprout tells it from Healers' green), Freelancer (sky arrow, owner
+  2026-12-31), beside every person's name the site shows (owner,
   2026-12-30): roster rows, the player page, join requests, Approve's Place
   chips, the Night page (`RankMark`), My character and Home's greeting (their
-  own, `HomeToday.rank`). A Freelancer has none unless they hold a mapped
-  role; a list that is all one rank (Home's Trials due) needn't repeat it. Leader and officer come only
+  own, `HomeToday.rank`). A mapped role's badge replaces
+  Freelancer too; a list that is all one rank (Home's Trials due) needn't repeat it. Leader and officer come only
   from the guild's mapped roles (core's `mappedLevels`, Guild Leader over
   Officer; `RosterEntry.lead`, `PlayerPage.lead`, `WaitingRequest.lead`),
   replace the Raider pill, count as Raiders, and have their own Roster tiles (Guild Leader, Officers).

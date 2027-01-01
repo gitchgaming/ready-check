@@ -33,20 +33,17 @@ test("a place added elsewhere shows by itself, without moving focus", async ({ p
   await expect(page.getByLabel("Team")).toBeFocused();
 });
 
-// Feature 3: the guild's Freelancers, last on every team, folded with their count.
-test("the guild's Freelancers are last on every team, folded, and open to show who and where else they raid", async ({ page, request, baseURL }) => {
+// Owner, 2026-12-31: a Freelancer is a normal card with their own rank badge, in their role's group.
+test("Freelancers are cards like anyone's, with either team, and their tile shows them alone", async ({ page, request, baseURL }) => {
   await reset(request, baseURL!);
   await signInAs(page, "officer", "/roster");
-  const fold = page.locator("details").filter({ has: page.locator("summary", { hasText: "Freelancers (6)" }) });
-  await expect(fold).toBeVisible();
-  await expect(fold).not.toHaveAttribute("open", "");
-  await expect(fold.getByText("Guild Freelancers who can sign up for this team.")).toBeHidden();
-  await fold.locator("summary").click();
-  await expect(fold.getByText("Guild Freelancers who can sign up for this team.")).toBeVisible();
-  await expect(fold.getByText(/^Also Raider on Alt Raid \(/).first()).toBeVisible();
-  await expect(fold.locator("li")).toHaveCount(6);
+  await expect(tile(page, "Freelancers")).toHaveAccessibleName("7 Freelancers");
+  await tile(page, "Freelancers").click();
+  const cards = page.getByRole("list", { name: /^(Tanks|Healers|Damage) · / }).getByRole("link");
+  await expect(cards).toHaveCount(7);
+  for (const card of await cards.all()) await expect(card).toHaveAttribute("href", /\/player\?member=/);
   await page.getByLabel("Team").selectOption({ label: "Alt Raid (9)" });
-  await expect(page.locator("summary", { hasText: "Freelancers (4)" })).toBeVisible();
+  await expect(tile(page, "Freelancers")).toHaveAccessibleName("7 Freelancers");
 });
 
 test("the owner who's no officer has no Roster in the menu, and the page says why", async ({ page, request, baseURL }) => {
@@ -90,7 +87,7 @@ test("the tiles filter the list, search narrows it, and the header says what it 
   await expect(page.getByRole("heading", { name: "Trials on Main Raid 5" })).toBeVisible();
   await tile(page, "Trials").click();
   await expect(tile(page, "Everyone")).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByRole("heading", { name: "Everyone on Main Raid 39" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Everyone 46" })).toBeVisible();
   await page.getByLabel("Search by name").fill("zzzz");
   await expect(page.getByText("No one matches.")).toBeVisible();
   // No Manage buttons: each row is one link to the player page.
@@ -99,11 +96,11 @@ test("the tiles filter the list, search narrows it, and the header says what it 
   await expect(page.getByRole("button", { name: "Add player" })).toBeVisible();
   // Class chips: one class at a time, together with the tiles.
   const classes = page.getByRole("group", { name: "Class" });
-  await expect(classes.getByRole("button", { name: "All classes 39" })).toHaveAttribute("aria-pressed", "true");
+  await expect(classes.getByRole("button", { name: "All classes 46" })).toHaveAttribute("aria-pressed", "true");
   await classes.getByRole("button", { name: /^Priest \d+$/ }).click();
-  await expect(page.getByRole("heading", { name: /^Priests on Main Raid \d+$/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^Priests \d+$/ })).toBeVisible();
   await tile(page, "Healers").click();
-  await expect(page.getByRole("heading", { name: /^Healers, Priests on Main Raid \d+$/ })).toBeVisible();
-  await classes.getByRole("button", { name: "All classes 39" }).click();
-  await expect(page.getByRole("heading", { name: /^Healers on Main Raid \d+$/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^Healers, Priests \d+$/ })).toBeVisible();
+  await classes.getByRole("button", { name: "All classes 46" }).click();
+  await expect(page.getByRole("heading", { name: /^Healers \d+$/ })).toBeVisible();
 });

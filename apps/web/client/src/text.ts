@@ -396,7 +396,7 @@ export const text = {
       healers: (n: number) => (n === 1 ? "Healer" : "Healers"),
       damage: (_n: number) => "Damage",
     },
-    /** The roster panel's heading: "Everyone on Main Raid", "Healers on Main Raid". */
+    /** The roster panel's heading where only the team's own are listed: "Trials on Main Raid". The rest list Freelancers too. */
     panelTitle: (label: string, team: string) => `${label} on ${team}`,
     jumpLabel: "Jump to a role",
     trialReviews: "Trial reviews",

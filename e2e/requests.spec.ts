@@ -26,8 +26,7 @@ test("approve onto Main Raid as a Trial: the line takes focus, and the roster ga
   await signInAs(page, "officer", "/requests");
   const card = (await openRequest(page));
   await card.getByRole("group", { name: "Place" }).getByRole("radio", { name: "Trial" }).check();
-  await card.getByRole("radio", { name: "Pick now" }).check();
-  await card.getByRole("group", { name: "Teams" }).getByRole("radio", { name: "Main Raid" }).check();
+  await card.getByRole("group", { name: "Team" }).getByRole("radio", { name: "Main Raid" }).check();
   await expect(card.getByText(/^Joins Main Raid as a Trial, up for review on /)).toBeVisible();
   await card.getByRole("group", { name: /^Approve / }).getByRole("button", { name: /^Approve / }).click();
   const name = (await card.getByRole("heading", { level: 4 }).textContent())!.split(" · ")[0]!;
@@ -42,84 +41,74 @@ test("approve onto Main Raid as a Trial: the line takes focus, and the roster ga
   await expect(tile(page, "Trials")).toHaveAccessibleName("6 Trials");
 });
 
-// Option B: a Freelancer starts with every team selected; unselecting one limits them.
-test("approve as Freelancer for any team: every team starts selected, and the folded Freelancers gain one", async ({ page, request, baseURL }) => {
+// A Freelancer is in the guild with no team, so there's nothing to pick.
+test("approve as Freelancer: no team to pick, and the Roster gains one", async ({ page, request, baseURL }) => {
   await reset(request, baseURL!);
   await signInAs(page, "officer", "/requests");
-  const card = (await openRequest(page));
+  const card = await openRequest(page);
   await card.getByRole("group", { name: "Place" }).getByRole("radio", { name: "Freelancer" }).check();
-  const teams = card.getByRole("group", { name: "Teams" });
-  for (const box of await teams.getByRole("checkbox").all()) await expect(box).toBeChecked();
-  await expect(card.getByText("Can sign up for any team, including teams added later.")).toBeVisible();
+  await expect(card.getByRole("group", { name: "Team" })).toHaveCount(0);
+  await expect(card.getByText("In the guild, on no team. They can sign up for any raid.")).toBeVisible();
+  const sent: unknown[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "POST" && r.url().includes("/approve")) sent.push(r.postDataJSON());
+  });
   await card.getByRole("group", { name: /^Approve / }).getByRole("button", { name: /^Approve / }).click();
   const name = (await card.getByRole("heading", { level: 4 }).textContent())!.split(" · ")[0]!;
-  await expect(page.getByText(new RegExp(`^${name} approved as Freelancer for any team\\. We'll let them know\\.$`))).toBeVisible();
+  await expect(page.getByText(`${name} approved as Freelancer. We'll let them know.`)).toBeVisible();
+  expect(sent[0]).toMatchObject({ type: "FREE_LANCER", teamId: null });
   await (await menuLink(page, "Roster")).click();
-  await expect(page.locator("summary", { hasText: "Freelancers (7)" })).toBeVisible();
+  await expect(tile(page, "Freelancers")).toHaveAccessibleName("8 Freelancers");
 });
 
-test("approve as Freelancer for one team, by keyboard: Space unselects, the last one stays", async ({ page, request, baseURL }) => {
+test("a Trial with no team picked: Approve says why, sends nothing and moves focus to the teams", async ({ page, request, baseURL }) => {
   await reset(request, baseURL!);
   await signInAs(page, "officer", "/requests");
-  const card = (await openRequest(page));
-  await card.getByRole("group", { name: "Place" }).getByRole("radio", { name: "Freelancer" }).check();
-  const teams = card.getByRole("group", { name: "Teams" });
-  const boxes = await teams.getByRole("checkbox").all();
-  expect(boxes.length).toBeGreaterThan(1);
-  const keep = (await boxes.at(-1)!.evaluate((el) => el.closest("label")!.textContent!.replace("✓", "").trim()))!;
-  for (const box of boxes.slice(0, -1)) {
-    await box.focus();
-    await page.keyboard.press("Space");
-    await expect(box).not.toBeChecked();
-  }
-  await expect(card.getByText(`Can sign up for ${keep} only.`)).toBeVisible();
-  await expect(card.getByText("At least one team stays selected.")).toBeVisible();
-  // The last one stays selected.
-  await boxes.at(-1)!.focus();
-  await page.keyboard.press("Space");
-  await expect(boxes.at(-1)!).toBeChecked();
-  await card.getByRole("group", { name: /^Approve / }).getByRole("button", { name: /^Approve / }).click();
-  const name = (await card.getByRole("heading", { level: 4 }).textContent())!.split(" · ")[0]!;
-  await expect(page.getByText(`${name} approved as Freelancer for ${keep} only. We'll let them know.`)).toBeVisible();
+  const card = await openRequest(page);
+  await card.getByRole("group", { name: "Place" }).getByRole("radio", { name: "Trial" }).check();
+  const submit = card.getByRole("group", { name: /^Approve / }).getByRole("button", { name: /^Approve / });
+  await expect(submit).toHaveAttribute("aria-disabled", "true");
+  await expect(submit).toHaveAccessibleDescription("Pick a team.");
+  const sent: unknown[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "POST" && r.url().includes("/approve")) sent.push(r.postDataJSON());
+  });
+  // aria-disabled keeps it focusable and pressable; pressing it sends nothing and moves to the teams.
+  await submit.focus();
+  await page.keyboard.press("Enter");
+  await expect(card.getByRole("group", { name: "Team" }).getByRole("radio", { name: "Alt Raid" })).toBeFocused();
+  expect(sent).toEqual([]);
 });
 
-// Review blocker: a limit must never become "any team" because an unchecked team was removed meanwhile.
-test("teams changing while the panel is open reset the picks and send nothing", async ({ page, request, baseURL }) => {
+test("a Trial's team removed just before Approve, with no live update yet: nothing is sent, the pick resets", async ({ page, request, baseURL }) => {
+  // No stream, so only the submit's own check can notice.
+  await page.route("**/api/events", (r) => r.abort());
   await reset(request, baseURL!);
   await signInAs(page, "officer", "/requests");
-  const card = (await openRequest(page));
-  const name = (await card.getByRole("heading", { level: 4 }).textContent())!.split(" · ")[0]!;
-  await card.getByRole("group", { name: "Place" }).getByRole("radio", { name: "Freelancer" }).check();
-  const teams = card.getByRole("group", { name: "Teams" });
-  await teams.getByRole("checkbox", { name: "Alt Raid" }).uncheck();
+  const card = await openRequest(page);
+  await card.getByRole("group", { name: "Place" }).getByRole("radio", { name: "Trial" }).check();
+  await card.getByRole("group", { name: "Team" }).getByRole("radio", { name: "Alt Raid" }).check();
   const sent: unknown[] = [];
   page.on("request", (r) => {
     if (r.method() === "POST" && r.url().includes("/approve")) sent.push(r.postDataJSON());
   });
   await discord(request, baseURL!, { op: "removeAltRaid" });
-  await expect(card.getByText("The guild's teams changed, so the picks were reset.")).toBeVisible();
-  await expect(teams.getByRole("checkbox", { name: "Alt Raid" })).toHaveCount(0);
-  expect(sent).toEqual([]);
-  // Picking again and approving sends what is picked now.
-  await card.getByRole("group", { name: "Place" }).getByRole("radio", { name: "Freelancer" }).check();
   await card.getByRole("group", { name: /^Approve / }).getByRole("button", { name: /^Approve / }).click();
-  await expect(page.getByText(new RegExp(`^${name} approved as Freelancer for any team\\. We'll let them know\\.$`))).toBeVisible();
-  expect(sent).toHaveLength(1);
-  expect(sent[0]).toMatchObject({ type: "FREE_LANCER", teams: "all" });
+  await expect(card.getByText("The guild's teams changed, so the pick was reset.")).toBeVisible();
+  expect(sent).toEqual([]);
 });
 
-// QA: a Trial's picked team removed meanwhile must not quietly become Team to be decided.
-test("a Trial's picked team removed while the panel is open resets the picks with the notice", async ({ page, request, baseURL }) => {
+// QA: a Trial's picked team removed meanwhile is never swapped for another without saying so.
+test("a Trial's picked team removed while the panel is open resets the pick with the notice", async ({ page, request, baseURL }) => {
   await reset(request, baseURL!);
   await signInAs(page, "officer", "/requests");
   const card = (await openRequest(page));
   await card.getByRole("group", { name: "Place" }).getByRole("radio", { name: "Trial" }).check();
-  await card.getByRole("radio", { name: "Pick now" }).check();
-  const teams = card.getByRole("group", { name: "Teams" });
+  const teams = card.getByRole("group", { name: "Team" });
   await teams.getByRole("radio", { name: "Alt Raid" }).check();
   await expect(card.getByText(/^Joins Alt Raid as a Trial, up for review on /)).toBeVisible();
   await discord(request, baseURL!, { op: "removeAltRaid" });
-  await expect(card.getByText("The guild's teams changed, so the picks were reset.")).toBeVisible();
+  await expect(card.getByText("The guild's teams changed, so the pick was reset.")).toBeVisible();
   await expect(teams.getByRole("radio", { name: "Alt Raid" })).toHaveCount(0);
 });
 
@@ -207,6 +196,7 @@ test("asked again while a panel is open: submitting says it was replaced, and de
   await reset(request, baseURL!);
   await signInAs(page, "officer", "/requests");
   const first = (await openRequest(page));
+  await first.getByRole("group", { name: "Place" }).getByRole("radio", { name: "Freelancer" }).check();
   await discord(request, baseURL!, { op: "reaskOldest" });
   // The new request goes to the end of the queue; the held card stays open, as it was.
   await first.getByRole("group", { name: /^Approve / }).getByRole("button", { name: /^Approve / }).click();
@@ -223,15 +213,6 @@ test("request times name the time zone", async ({ page, request, baseURL }) => {
   await signInAs(page, "officer", "/requests");
   // The world's guild is in America/Chicago.
   await expect((await openRequest(page)).locator("time")).toHaveAttribute("title", /\bC[SD]T$/);
-});
-
-test("with two teams a Trial starts on Decide later, and the line says what that means", async ({ page, request, baseURL }) => {
-  await reset(request, baseURL!);
-  await signInAs(page, "officer", "/requests");
-  const card = (await openRequest(page));
-  await expect(card.getByRole("group", { name: "Teams" }).getByRole("radio", { name: "Decide later" })).toBeChecked();
-  await expect(card.getByRole("group", { name: "Teams" }).getByRole("radio", { name: "Main Raid" })).toHaveCount(0);
-  await expect(card.getByText("Welcome in the guild now. The officers pick a team soon.")).toBeVisible();
 });
 
 test("no officer channel: the line links to Setup; no post, no link", async ({ page, request, baseURL }) => {

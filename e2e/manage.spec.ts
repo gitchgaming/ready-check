@@ -1,6 +1,6 @@
 // Feature 4 on the site, from the spec's Roster: Add player on the roster,
 // and the player page's Place, Take off and Remove from guild, with Undo, at
-// both sizes. The Freelancers' fold keeps its Manage.
+// both sizes; and a Freelancer's page, with Add to team.
 import { expect, test } from "@playwright/test";
 import { openPlayer, reset, signInAs, tile } from "./helpers.js";
 
@@ -82,21 +82,26 @@ test("Take off with a reason, then Undo puts them back", async ({ page, request,
   await expect(line.getByText("Undone.")).toBeVisible();
 });
 
-test("Remove as Freelancer says it's for every team, and Undo brings them back", async ({ page, request, baseURL }) => {
+test("a Freelancer's page: Add to a team makes them a Trial there, and Take off makes them a Freelancer again", async ({ page, request, baseURL }) => {
   await reset(request, baseURL!);
   await signInAs(page, "officer", "/roster");
-  await page.locator("summary", { hasText: "Freelancers (6)" }).click();
-  const fold = page.locator("details").filter({ has: page.locator("summary", { hasText: "Freelancers (6)" }) });
-  await fold.getByRole("button", { name: /^Manage / }).first().click();
-  const form = page.getByRole("form", { name: /^Manage / });
-  await expect(form.getByText("Ends their Freelancer place for every team in")).toBeVisible();
-  await form.getByRole("button", { name: "Remove as Freelancer" }).click();
-  const line = page.getByRole("status").filter({ hasText: /removed as Freelancer just now/ });
-  await expect(line).toBeVisible();
-  await expect(page.locator("summary", { hasText: "Freelancers (5)" })).toBeVisible();
-  await line.getByRole("button", { name: "Undo" }).click();
-  await expect(line.getByText("Undone.")).toBeVisible();
-  await expect(page.locator("summary", { hasText: "Freelancers (6)" })).toBeVisible();
+  await tile(page, "Freelancers").click();
+  const name = await openPlayer(page);
+  await expect(page.getByText("In the guild, on no team. They can sign up for any raid.")).toBeVisible();
+  for (const card of ["Place", "Sign-ups", "Coming nights", "Character", "Officer note", "Leave the guild"]) {
+    await expect(page.getByRole("heading", { name: card, level: 3 })).toBeVisible();
+  }
+  await page.getByRole("button", { name: "Add to Main Raid" }).click();
+  const form = page.getByRole("form", { name: /Main Raid/ });
+  await form.getByRole("radio", { name: "Trial" }).check();
+  await form.getByRole("button", { name: /^Add / }).click();
+  await expect(page.getByRole("heading", { name: "Place on Main Raid", level: 3 })).toBeVisible();
+  await expect(page.getByRole("heading", { name, level: 2 })).toBeVisible();
+
+  await page.getByRole("button", { name: "Take off Main Raid" }).click();
+  await page.getByRole("form", { name: /^Take .* off$/ }).getByRole("button", { name: /^Take .* off$/ }).click();
+  await page.getByRole("link", { name: "Open their player page" }).click();
+  await expect(page.getByRole("button", { name: "Add to Main Raid" })).toBeVisible();
 });
 
 test("Remove from guild lists what it ends first, then removes them", async ({ page, request, baseURL }) => {

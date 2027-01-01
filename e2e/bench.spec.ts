@@ -1,0 +1,54 @@
+// The bench (a Mandatory night's signed-up Freelancers) and Bring in on the
+// Night page, at both sizes, and what the Freelancer and a Raider see.
+import { expect, test, type Page } from "@playwright/test";
+import { apiGet, reset, signInAs, signInAsMember } from "./helpers.js";
+
+const send = (page: Page, path: string, method: string, body: unknown) =>
+  page.evaluate(
+    async ([p, m, b]) => (await fetch(p!, { method: m!, headers: { "Content-Type": "application/json" }, body: b! })).status,
+    [path, method, JSON.stringify(body)] as const,
+  );
+
+/** A Mandatory night in three days with three Freelancers signed up, as the officer signed in on this page. */
+async function nightWithBench(page: Page, guildId: string): Promise<string> {
+  const { teams } = (await apiGet(page, `/api/guilds/${guildId}/teams`)).body as { teams: { id: string }[] };
+  const teamId = teams[0]!.id;
+  const date = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+  expect(await send(page, `/api/teams/${teamId}/raids`, "POST", { kind: "MANDATORY", date, hour: 20, minute: 0, lengthMinutes: 180, instance: "ONY" })).toBe(201);
+  const { weeks } = (await apiGet(page, `/api/teams/${teamId}/schedule`)).body as { weeks: { nights: { id: string }[] }[] };
+  const night = weeks.flatMap((w) => w.nights)[0]!.id;
+  const { roster } = (await apiGet(page, `/api/teams/${teamId}/roster`)).body as { roster: { memberId: string | null }[] };
+  for (const f of roster.filter((r) => r.memberId).slice(0, 3)) expect(await send(page, `/api/raid-nights/${night}/members/${f.memberId}`, "PUT", { signedUp: true })).toBe(200);
+  return night;
+}
+
+test("Bring in moves a Freelancer from the bench into their role, and the switch sends them back", async ({ page, request, baseURL }) => {
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  await page.goto(`/night?id=${await nightWithBench(page, guildIds.main)}`);
+  const bring = page.getByRole("button", { name: /^Bring in / });
+  await expect(bring).toHaveCount(3);
+  await expect(page.getByText("+3 on the bench").filter({ visible: true }).first()).toBeVisible();
+  const name = (await bring.first().getAttribute("aria-label"))!.replace("Bring in ", "");
+  await bring.first().click();
+  await expect(bring).toHaveCount(2);
+  await expect(page.getByText("+2 on the bench").filter({ visible: true }).first()).toBeVisible();
+  // They're a normal card now: only the rank badge tells them apart.
+  const row = page.getByRole("listitem").filter({ hasText: name }).filter({ visible: true }).first();
+  await expect(row).toBeVisible();
+  await page.reload();
+  await expect(bring).toHaveCount(2);
+  // Out on their card puts them back on the bench.
+  await page.getByRole("group", { name: `${name}'s attendance` }).filter({ visible: true }).getByText("Out", { exact: true }).click();
+  await expect(bring).toHaveCount(3);
+});
+
+test("a Raider sees the bench, with nothing to press on it", async ({ page, request, baseURL }) => {
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "leader");
+  expect(await send(page, `/api/guilds/${guildIds.main}/raider-sign-in`, "PUT", { on: true })).toBe(200);
+  const night = await nightWithBench(page, guildIds.main);
+  await signInAsMember(page, `/night?id=${night}`);
+  await expect(page.getByText("+3 on the bench").filter({ visible: true }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Bring in / })).toHaveCount(0);
+});

@@ -333,7 +333,7 @@ function TeamRoster({ guildId, teamId, control, picker }: { guildId: string; tea
                 <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
                   <div className="flex flex-wrap items-baseline gap-x-1.5">
                     <h3 className="text-[15px] font-semibold" aria-live="polite">
-                      {tile === "freelancers" ? tileLabel : T.panelTitle(tileLabel, team.name)} <span className="font-normal text-muted">{shown.length}</span>
+                      {tile === "raiders" || tile === "trials" ? T.panelTitle(tileLabel, team.name) : tileLabel} <span className="font-normal text-muted">{shown.length}</span>
                     </h3>
                     {canManage && <span className="text-[13px] text-muted max-sm:hidden">{`· ${T.pickSomeone}`}</span>}
                   </div>

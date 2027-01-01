@@ -92,9 +92,9 @@ test("reset gives the main guild the seeded pool every time", async ({ page, req
     await signInAs(page, "officer");
     const teams = (await apiGet(page, `/api/guilds/${guildIds.main}/teams`)).body as { teams: { name: string; counts: Record<string, number> }[] };
     expect(Object.fromEntries(teams.teams.map((t) => [t.name, t.counts]))).toEqual({
-      // Feature 3: 7 guild Freelancers, less those placed on the team.
-      "Main Raid": { raiders: 34, trials: 5, freelancers: 6 },
-      "Alt Raid": { raiders: 8, trials: 1, freelancers: 4 },
+      // The guild's 7 Freelancers show with either team.
+      "Main Raid": { raiders: 34, trials: 5, freelancers: 7 },
+      "Alt Raid": { raiders: 8, trials: 1, freelancers: 7 },
     });
   }
   const { guildIds } = await reset(request, baseURL!);
