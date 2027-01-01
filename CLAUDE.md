@@ -365,7 +365,9 @@ Vite 8 with Tailwind 4, in the bot's own process.
   else, keeping the bench's dashed outline as well as their rank badge (owner,
   2027-01-01); an Optional night has no bench. The bench goes
   away once it's empty (owner, 2027-01-01). Brought in, a Freelancer's row has one Bench button instead
-  of In / Out, as they move (owner, 2027-01-01). Bring in
+  of In / Out, as they move (owner, 2027-01-01); on an Optional night, one Remove
+  button with Undo, as they leave the page. Someone marked No-show can't be benched
+  until that's changed (`marked_no_show`). Bring in
   sends no message (owner: that waits for published lineups); it shows on the
   site and in /attendance. `whosIn` and `countsOf` are the one counting rule for
   every reader. Joining a team clears what was chosen, and leaving the guild
@@ -649,7 +651,9 @@ Vite 8 with Tailwind 4, in the bot's own process.
   after it starts, audited with the officer as actor. Freelancers don't call
   out; they sign up (`signup.own`). Every change answers privately with an Undo that
   sets the state it names, except My attendance, whose row button flips
-  back (owner, 2026-12-30).
+  back (owner, 2026-12-30). Each night there starts with one mark, so they line
+  up (✅ in, ❌ out, 🟦 on the bench, ⬜ not signed up, 🚫 cancelled), and only
+  "On the bench" and "Cancelled" are written out (owner, 2027-01-01).
 - **Take attendance and the attendance card** (piece 8, `nightMarks.ts`,
   `NightMark`, migration `20270106000000_night_marks`). Once a raid night
   has started, an officer (`attendance.manage`) marks those who were in as
@@ -803,7 +807,8 @@ Vite 8 with Tailwind 4, in the bot's own process.
   columns; below that it's one column with a sticky Tanks, Healers, Damage
   jump bar, and each role folds.
 - **Undo only where a change is hard to put back** (UX's rule,
-  2026-12-30): cancelling a night or raid, and Take off.
+  2026-12-30): cancelling a night or raid, Take off, and removing a
+  Freelancer's sign-up from an Optional night.
   Everything else that saves at once shows "Saved ✓" beside
   its heading for two seconds (`components/Saved.tsx`, a `quiet` toast:
   words for screen readers only). Toasts that stay close after 8 seconds,

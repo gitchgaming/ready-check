@@ -10,11 +10,11 @@ const send = (page: Page, path: string, method: string, body: unknown) =>
   );
 
 /** A Mandatory night in three days with three Freelancers signed up, as the officer signed in on this page. */
-async function nightWithBench(page: Page, guildId: string): Promise<string> {
+async function nightWithBench(page: Page, guildId: string, kind: "MANDATORY" | "OFF_NIGHT" = "MANDATORY"): Promise<string> {
   const { teams } = (await apiGet(page, `/api/guilds/${guildId}/teams`)).body as { teams: { id: string }[] };
   const teamId = teams[0]!.id;
   const date = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
-  expect(await send(page, `/api/teams/${teamId}/raids`, "POST", { kind: "MANDATORY", date, hour: 20, minute: 0, lengthMinutes: 180, instance: "ONY" })).toBe(201);
+  expect(await send(page, `/api/teams/${teamId}/raids`, "POST", { kind, date, hour: 20, minute: 0, lengthMinutes: 180, instance: "ONY" })).toBe(201);
   const { weeks } = (await apiGet(page, `/api/teams/${teamId}/schedule`)).body as { weeks: { nights: { id: string }[] }[] };
   const night = weeks.flatMap((w) => w.nights)[0]!.id;
   const { roster } = (await apiGet(page, `/api/teams/${teamId}/roster`)).body as { roster: { memberId: string | null }[] };
@@ -69,6 +69,41 @@ test("the bench goes away with its last person, Bench brings it back, and it sta
   await page.reload();
   await expect(page.getByText("42/40").first()).toBeVisible();
   await expect(title).toHaveCount(0);
+});
+
+test("on an Optional night, a Freelancer has one Remove button, with Undo", async ({ page, request, baseURL }) => {
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  await page.goto(`/night?id=${await nightWithBench(page, guildIds.main, "OFF_NIGHT")}`);
+  const remove = page.getByRole("button", { name: /^Remove .+'s sign-up$/ });
+  await expect(remove).toHaveCount(3);
+  const name = (await remove.first().getAttribute("aria-label"))!.slice("Remove ".length, -"'s sign-up".length);
+  await expect(page.getByRole("group", { name: `${name}'s sign-up` })).toHaveCount(0);
+  await remove.first().click();
+  await expect(remove).toHaveCount(2);
+  await expect(page.getByText(`Removed ${name}'s sign-up.`)).toBeVisible();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(remove).toHaveCount(3);
+  // By keyboard, focus lands on Undo, then on their button once they're back.
+  await remove.first().press("Enter");
+  await expect(remove).toHaveCount(2);
+  await expect(page.getByRole("button", { name: "Undo" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(remove).toHaveCount(3);
+  await expect(page.getByRole("button", { name: `Remove ${name}'s sign-up` })).toBeFocused();
+});
+
+test("an Undo that's refused says why", async ({ page, request, baseURL }) => {
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  const night = await nightWithBench(page, guildIds.main, "OFF_NIGHT");
+  await page.goto(`/night?id=${night}`);
+  await page.getByRole("button", { name: /^Remove .+'s sign-up$/ }).first().click();
+  const undo = page.getByRole("button", { name: "Undo" });
+  await expect(undo).toBeVisible();
+  expect(await send(page, `/api/raid-nights/${night}/cancel`, "POST", {})).toBe(200);
+  await undo.click();
+  await expect(page.getByText("That night is cancelled.")).toBeVisible();
 });
 
 test("no name on the night is cut short, whatever the width", async ({ page, request, baseURL }) => {

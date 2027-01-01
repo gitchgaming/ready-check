@@ -51,7 +51,7 @@ export const CALLOUT_TEXT = {
   in: (when: string) => `✅ You're back in for **${when}**.`,
   alreadyOut: (when: string) => `You're already out for **${when}**.`,
   alreadyIn: (when: string) => `You're already in for **${when}**.`,
-  signedUp: (when: string, raids: string) => `✅ You're signed up for **${when}**${raids ? `, ${raids}` : ""}.`,
+  signedUp: (when: string, raids: string, bench = false) => `${bench ? "🟦" : "✅"} You're signed up for **${when}**${raids ? `, ${raids}` : ""}.`,
   signedUpMore: "-# Officers pick the lineup from everyone who signs up.",
   // A Freelancer on a Mandatory night.
   benchMore: "-# You're on the bench. Officers bring people in from there.",
@@ -165,7 +165,7 @@ async function signUpAnswer(r: SignUpResult) {
       : { content: CALLOUT_TEXT.notSignedUp(when), components: [row(btn(`${ATT_PREFIX}su:${r.nightId}:on`, CALLOUT_TEXT.signUp))] };
   const undo = row(btn(`${ATT_PREFIX}su:${r.nightId}:${r.signedUp ? "off" : "on"}`, CALLOUT_TEXT.undo));
   return r.signedUp
-    ? { content: `${CALLOUT_TEXT.signedUp(when, await raidsOf(r.nightId))}\n${r.bench ? CALLOUT_TEXT.benchMore : CALLOUT_TEXT.signedUpMore}`, components: [undo] }
+    ? { content: `${CALLOUT_TEXT.signedUp(when, await raidsOf(r.nightId), r.bench)}\n${r.bench ? CALLOUT_TEXT.benchMore : CALLOUT_TEXT.signedUpMore}`, components: [undo] }
     : { content: CALLOUT_TEXT.signUpCancelled(when), components: [undo] };
 }
 

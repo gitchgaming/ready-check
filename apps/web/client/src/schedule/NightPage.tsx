@@ -120,7 +120,8 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
               ? {
                   undo: () => {
                     setToast(undefined);
-                    void undo().then(refresh);
+                    // Refused (the night was cancelled meanwhile): say why, as any other change does.
+                    void undo().then((back) => settle(back, ""));
                   },
                 }
               : {}),

@@ -38,11 +38,14 @@ export const MY_TEXT = {
   inOf: (inn: number, of: number) => `You're in for **${inn} of the next ${of}** raid night${of === 1 ? "" : "s"}.`,
   signedUpOf: (n: number, of: number) => `You're signed up for **${n} of the next ${of}** raid night${of === 1 ? "" : "s"}.`,
   noRaidNights: "No raid nights coming up yet.",
-  youreIn: "✅ You're in",
-  youreOut: "❌ You're out",
-  signedUp: "✅ Signed up",
-  onBench: "✅ Signed up, on the bench",
-  notSignedUp: "Not signed up",
+  // Every night starts with one mark, so they line up in a column (owner, 2027-01-01); the button says the rest.
+  markIn: "✅",
+  markOut: "❌",
+  markBench: "🟦", // not coming yet: it turns into ✅ once an officer brings them in
+  markNotSignedUp: "⬜",
+  markCancelled: "🚫",
+  // Only what a mark can't say gets words, after the raids.
+  onBench: "On the bench",
   cancelled: "Cancelled",
   offNights: "-# **OPTIONAL**",
   optionalRaid: "Optional · ",
@@ -62,7 +65,7 @@ export const MY_TEXT = {
   nowOut: (when: string) => `❌ You're out for ${when}.`,
   nowIn: (when: string) => `✅ You're back in for ${when}.`,
   nowSignedUp: (when: string) => `✅ You're signed up for ${when}.`,
-  nowOnBench: (when: string) => `✅ You're signed up for ${when}, on the bench.`,
+  nowOnBench: (when: string) => `🟦 You're signed up for ${when}, on the bench.`,
   nowLeft: (when: string) => `You left ${when}.`,
   started: (when: string) => `${when} has started, so it can't change here. Tell an officer if your plans changed.`,
   nothingChanged: "Nothing changed.",
@@ -78,7 +81,7 @@ export const MY_IDS = {
 } as const;
 
 /** `ask`: they sign up for it (an Optional night, or any night for a Freelancer) instead of calling out. */
-type Shown = { optional: boolean; team: MyTeam; night: MyNight; ask: boolean; signedUp: boolean; isIn: boolean; status: string };
+type Shown = { optional: boolean; team: MyTeam; night: MyNight; ask: boolean; signedUp: boolean; isIn: boolean; mark: string; note?: string };
 
 const live = (n: MyNight) => !n.cancelled && n.raids.some((r) => !r.cancelled);
 
@@ -88,10 +91,12 @@ export function myNights(teams: MyTeam[]): { raid: Shown[]; off: Shown[]; later:
   // A night with no raids expects nobody; one they're out of stays, so they can come back.
   const raid = teams.flatMap((team) => team.nights.filter((n) => live(n) || n.out || n.signedUp || n.cancelled).map((night) => {
     const ask = team.type === "FREE_LANCER";
-    const status = !ask ? (night.out ? MY_TEXT.youreOut : MY_TEXT.youreIn) : night.broughtIn ? MY_TEXT.youreIn : night.signedUp ? MY_TEXT.onBench : MY_TEXT.notSignedUp;
-    return { optional: false, team, night, ask, signedUp: night.signedUp, isIn: ask ? night.broughtIn : !night.out, status };
+    const isIn = ask ? night.broughtIn : !night.out;
+    const onBench = ask && night.signedUp && !night.broughtIn;
+    const mark = isIn ? MY_TEXT.markIn : onBench ? MY_TEXT.markBench : ask ? MY_TEXT.markNotSignedUp : MY_TEXT.markOut;
+    return { optional: false, team, night, ask, signedUp: night.signedUp, isIn, mark, ...(onBench ? { note: MY_TEXT.onBench } : {}) };
   })).sort(by);
-  const off = teams.flatMap((team) => (team.offNights ?? []).filter((n) => live(n) || n.signedUp).map((night) => ({ optional: true, team, night, ask: true, signedUp: night.signedUp, isIn: night.signedUp, status: night.signedUp ? MY_TEXT.signedUp : MY_TEXT.notSignedUp }))).sort(by);
+  const off = teams.flatMap((team) => (team.offNights ?? []).filter((n) => live(n) || n.signedUp).map((night) => ({ optional: true, team, night, ask: true, signedUp: night.signedUp, isIn: night.signedUp, mark: night.signedUp ? MY_TEXT.markIn : MY_TEXT.markNotSignedUp }))).sort(by);
   const raidShown = Math.min(raid.length, MY_SHOWN - Math.min(off.length, OFF_KEPT));
   const offShown = Math.min(off.length, MY_SHOWN - raidShown);
   const later = raid.slice(raidShown).filter((s) => !s.ask && (live(s.night) || s.night.out)).slice(0, 25);
@@ -116,8 +121,9 @@ export function drawMyAttendance(teams: MyTeam[], scope: string, said: string | 
   box.addTextDisplayComponents(text(head.join("\n")));
   const row = (s: Shown) => {
     const when = `**${several ? `${escapeName(s.team.teamName)} · ` : ""}${raidTime(s.night.startsAt)}**`;
-    const status = s.night.cancelled ? MY_TEXT.cancelled : s.status;
-    const words = `${when}\n${escapeName(raidsShort(s.night.raids))} · ${status}`;
+    const mark = s.night.cancelled ? MY_TEXT.markCancelled : s.mark;
+    const note = s.night.cancelled ? MY_TEXT.cancelled : s.note;
+    const words = `${mark} ${when}\n${[escapeName(raidsShort(s.night.raids)), note].filter(Boolean).join(" · ")}`;
     if (s.night.cancelled || (!live(s.night) && !s.night.out && !s.signedUp)) return box.addTextDisplayComponents(text(words));
     const press = s.ask
       ? s.signedUp

@@ -91,6 +91,9 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+/** What each night in My attendance starts with, top to bottom. */
+const marksOf = (content: string) => content.split("\n").filter((l) => /\*\*<t:\d+:F>\*\*$/.test(l)).map((l) => l.split(" ")[0]);
+
 describe("Call out and I'm in on the post", () => {
   it("calls out of one night with an Undo that brings them back", async () => {
     const [tonight] = await nights();
@@ -160,16 +163,19 @@ describe("Call out and I'm in on the post", () => {
     const officer = { kind: "person" as const, person: await prisma.person.findFirstOrThrow({ where: { discordId: OFFICER } }) };
 
     const first = await press(`rc-att:in:${tonight!.id}`, STRANGER);
+    expect(said(reply(first))).toMatch(/^🟦 You're signed up for/);
     expect(said(reply(first))).toContain(CALLOUT_TEXT.benchMore);
     expect(buttonLabels(reply(first)).map((b) => b.label)).toEqual([CALLOUT_TEXT.undo]);
     expect(await post()).toContain("👥 **1/40**");
     expect(await post()).toContain("**+1 on the bench**: Fen");
-    expect(said(reply(await cmd("attendance", STRANGER)))).toContain(MY_TEXT.onBench);
+    expect(said(reply(await cmd("attendance", STRANGER)))).toMatch(/🟦 \*\*<t:\d+:F>\*\*\n.* · On the bench/);
 
     await setBroughtIn(directory, officer, { raidNightId: tonight!.id, memberId: member.id, in: true });
     expect(await post()).toContain("👥 **2/40**");
     expect(await post()).not.toContain("on the bench");
-    expect(said(reply(await cmd("attendance", STRANGER)))).toContain(MY_TEXT.youreIn);
+    const broughtIn = said(reply(await cmd("attendance", STRANGER)));
+    expect(marksOf(broughtIn)[0]).toBe("✅");
+    expect(broughtIn).not.toContain(MY_TEXT.onBench);
 
     await setBroughtIn(directory, officer, { raidNightId: tonight!.id, memberId: member.id, in: false });
     // No DM either way (owner, 2026-12-31: that waits for published lineups).
@@ -221,7 +227,7 @@ describe("My attendance and /attendance", () => {
     const shown = Number(/You're in for \*\*(\d+) of the next \1\*\* raid nights\./.exec(said(view))?.[1]);
     expect(shown).toBeGreaterThanOrEqual(2);
     expect(said(view)).toContain(MY_TEXT.offNights);
-    expect(said(view)).toContain(MY_TEXT.notSignedUp);
+    expect(marksOf(said(view))).toEqual([...Array(shown).fill("✅"), "⬜"]);
     expect(said(view)).toContain(MY_TEXT.footer);
     expect(buttonId(view, MY_TEXT.signUp)).toBe(`rc-att:mset:all:${off.id}:on`);
 
@@ -229,12 +235,16 @@ describe("My attendance and /attendance", () => {
     const after = updated(pressed);
     expect(said(after)).toMatch(/^❌ You're out for <t:\d+:F>\./);
     expect(said(after)).toContain(`You're in for **${shown - 1} of the next ${shown}** raid nights.`);
+    // Every night leads with its mark, and the words the button already says are gone.
+    expect(marksOf(said(after))).toEqual(["✅", "❌", ...Array(shown - 2).fill("✅"), "⬜"]);
+    expect(said(after)).not.toMatch(/· .*(You're|[Ss]igned up)/);
     expect(buttonId(after, MY_TEXT.imIn)).toBe(`rc-att:mset:all:${listed[1]!.id}:in`);
     expect(buttonLabels(after).map((b) => b.label)).not.toContain(CALLOUT_TEXT.undo);
     expect(await outCount()).toBe(1);
 
     const signed = updated(await press(`rc-att:mset:all:${off.id}:on`));
     expect(said(signed)).toMatch(/^✅ You're signed up for <t:\d+:F>\./);
+    expect(marksOf(said(signed)).at(-1)).toBe("✅");
     expect(buttonId(signed, MY_TEXT.leave)).toBe(`rc-att:mset:all:${off.id}:off`);
   });
 
@@ -275,7 +285,7 @@ describe("My attendance and /attendance", () => {
     expect(optional.length).toBeGreaterThan(0);
     const mandatory = later.find((o) => !optional.some((n) => n.id === o.value))!;
     const saved = updated(await run(fakeSelect(selectId(view), [mandatory.value, optional[0]!.id], base(STRANGER))));
-    expect(said(saved)).toMatch(/^✅ You're signed up for <t:\d+:F>\.\n✅ You're signed up for <t:\d+:F>, on the bench\./);
+    expect(said(saved)).toMatch(/^✅ You're signed up for <t:\d+:F>\.\n🟦 You're signed up for <t:\d+:F>, on the bench\./);
     expect(await prisma.signUp.count({ where: { endedAt: null } })).toBe(2);
     expect(said(updated(await run(fakeSelect(selectId(saved), [mandatory.value], base(STRANGER)))))).toMatch(/^You left /);
     expect(await prisma.signUp.findMany({ where: { endedAt: null }, select: { raidNightId: true } })).toEqual([{ raidNightId: mandatory.value }]);
