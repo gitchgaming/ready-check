@@ -43,6 +43,19 @@ test("Bring in moves a Freelancer from the bench into their role, and the switch
   await expect(bring).toHaveCount(3);
 });
 
+test("no name on the night is cut short, whatever the width", async ({ page, request, baseURL }) => {
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  await page.goto(`/night?id=${await nightWithBench(page, guildIds.main)}`);
+  const names = page.getByRole("main").getByText("Grumbark Mossmane", { exact: true }).filter({ visible: true });
+  await expect(names.first()).toBeVisible();
+  for (const width of [390, 1280, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(names.first()).toBeVisible();
+    expect(await names.evaluateAll((all) => all.filter((e) => e.scrollWidth > e.clientWidth + 1 && e.clientWidth > 0).length)).toBe(0);
+  }
+});
+
 test("a Raider sees the bench, with nothing to press on it", async ({ page, request, baseURL }) => {
   const { guildIds } = await reset(request, baseURL!);
   await signInAs(page, "leader");

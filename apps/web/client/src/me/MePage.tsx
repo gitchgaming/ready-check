@@ -84,7 +84,7 @@ function Me({ control }: { control: GateControl }) {
                 key={c.id}
                 character={c}
                 specs={data.specs[c.class] ?? []}
-                place={free && c.id === shown[0]?.id ? M.freelancer : c.onRoster && c.isMain && data.teams[0] ? M.onTeam(data.teams.map((t) => t.teamName).join(" · ")) : c.id === shown[0]?.id && data.teams.length === 0 ? M.noTeam : null}
+                place={c.onRoster && c.isMain && data.teams[0] ? M.onTeam(data.teams.map((t) => t.teamName).join(" · ")) : c.id === shown[0]?.id && data.teams.length === 0 ? M.noTeam : null}
                 rank={(free ? c.id === shown[0]?.id : c.onRoster && c.isMain) && data.teams[0] ? rankOf(data.teams[0].type, data.teams[0].lead) : null}
                 onSaved={refetch}
                 setToast={setToast}

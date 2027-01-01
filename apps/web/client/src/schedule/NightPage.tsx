@@ -367,8 +367,8 @@ function MyFreelancerRow({ data, onSettle, rail }: { data: NightData; onSettle: 
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-lg border border-accent-line p-3">
       <div className="flex min-w-0 flex-1 flex-col">
-        <span className="flex items-center font-medium">
-          {N.you}
+        <span className="flex min-w-0 items-center font-medium">
+          <span className={`min-w-0 break-words ${classText(data.notUp?.wowClass ?? null)}`}>{data.notUp?.name ? `${data.notUp.name} · ${N.you}` : N.you}</span>
           <RankMark rank="FREELANCER" />
         </span>
         <span className="text-sm text-muted">{N.mine.notUp}</span>
@@ -394,7 +394,7 @@ function MyRow({ person, data, onSettle, rail }: { person: NightPerson; data: Ni
       <RoleBadge role={person.role} off={person.offRole} />
       <div className="flex min-w-0 flex-1 flex-col">
         <span className="flex min-w-0 items-center">
-          <span className={`truncate font-medium ${classText(person.wowClass)}`}>{`${nameOf(person)} · ${N.you}`}</span>
+          <span className={`min-w-0 break-words font-medium ${classText(person.wowClass)}`}>{`${nameOf(person)} · ${N.you}`}</span>
           <RankMark rank={rankOf(person.type, person.lead)} />
         </span>
         <span className={`text-sm ${waiting ? "text-sky-300" : yes ? "text-green-300" : "text-amber-300"}`}>{state}</span>

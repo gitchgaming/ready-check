@@ -79,6 +79,14 @@ describe("signing up", () => {
     expect(await rowOf(wed)).toBeUndefined();
   });
 
+  it("names a Freelancer who hasn't signed up on their own page only", async () => {
+    await makeCharacter(finn, { firstName: "Finn", lastName: "Reed", class: "HUNTER" });
+    expect((await page(wed, finn)).notUp).toEqual({ name: "Finn Reed", wowClass: "HUNTER" });
+    expect((await page(wed)).notUp).toBeNull();
+    await signUp(wed);
+    expect((await page(wed, finn)).notUp).toBeNull();
+  });
+
   it("never lets a Freelancer call out, or a Raider sign up for a Mandatory night", async () => {
     expect(await refused(setAttendance(directory, as(finn), { raidNightId: wed.id, out: true }))).toBe("access");
     expect(await refused(signUp(wed, rae))).toBe("mandatory");

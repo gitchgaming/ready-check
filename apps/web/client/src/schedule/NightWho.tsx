@@ -124,23 +124,24 @@ export function PersonLine({ person, data, expects, onSettle, q, out }: { person
   const state = out && !off ? (person.outByMe ? N.outByYou : N.outShort) : null;
   const title = out && !off && !person.outByMe && person.outAt ? N.calledOut(when(person.outAt)) : undefined;
   return (
-    <div className="flex min-h-11 min-w-0 items-center gap-2.5">
+    <div className="flex h-full min-h-11 min-w-0 items-center gap-2.5">
       {/* Out: only the badge dims and the row takes Called out's tint, so names and switches keep AA contrast (QA). */}
       <span className={`origin-left scale-[0.82] ${out ? "opacity-50" : ""}`}>
         <RoleBadge role={person.role} off={person.offRole} />
       </span>
-      <div className="-ml-1.5 flex min-w-0 flex-1 flex-col">
+      <div className="@container -ml-1.5 flex min-w-0 flex-1 flex-col">
         <span className="flex min-w-0 items-center">
-          <span title={nameOf(person)} className={`truncate text-sm font-semibold ${classText(person.wowClass)}`}>
+          {/* A long name takes a second line rather than being cut. */}
+          <span className={`min-w-0 text-sm leading-[18px] break-words font-semibold ${classText(person.wowClass)}`}>
             <Highlight words={nameOf(person)} q={q} />
           </span>
           <RankMark rank={rankOf(person.type, person.lead)} />
           {person.me && <span className="ml-1.5 shrink-0 rounded-full border border-indigo-400/60 px-1.5 text-[11px] leading-4 font-semibold text-indigo-200">{N.you}</span>}
         </span>
-        <span className="truncate text-xs text-muted" title={title ?? specClass(person)}>
+        <span className="text-xs break-words text-muted" title={title ?? specClass(person)}>
           {state && <span className="text-amber-300">{state}</span>}
-          {state && specClass(person) ? " · " : ""}
-          {specClass(person)}
+          {/* Short of room, who's out matters more than their spec (UX). */}
+          {specClass(person) && <span className={state ? "hidden @min-[210px]:inline" : ""}>{`${state ? " · " : ""}${specClass(person)}`}</span>}
         </span>
       </div>
       {person.left && <span className="text-xs text-muted">{N.left}</span>}
@@ -280,13 +281,13 @@ function BenchRow({ person: p, data, onSettle, q }: { person: NightPerson; data:
       </span>
       <span className="-ml-1.5 flex min-w-0 flex-1 flex-col">
         <span className="flex min-w-0 items-center">
-          <span title={nameOf(p)} className={`truncate text-sm font-semibold ${classText(p.wowClass)}`}>
+          <span className={`min-w-0 text-sm leading-[18px] break-words font-semibold ${classText(p.wowClass)}`}>
             <Highlight words={nameOf(p)} q={q} />
           </span>
           <RankMark rank={rankOf(p.type, p.lead)} />
           {p.me && <span className="ml-1.5 shrink-0 rounded-full border border-indigo-400/60 px-1.5 text-[11px] leading-4 font-semibold text-indigo-200">{N.you}</span>}
         </span>
-        <span className="truncate text-xs text-muted" title={specClass(p)}>
+        <span className="text-xs break-words text-muted">
           {specClass(p)}
         </span>
       </span>

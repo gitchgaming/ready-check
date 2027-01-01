@@ -1501,7 +1501,6 @@ export const text = {
     noNights: "No nights coming up.",
     notPlaced: "You're not on a team yet, so there are no nights to show.",
     states: { in: "In", out: "Called out", up: "Signed up", bench: "On the bench", notUp: "Not signed up" },
-    freelancer: "Freelancer, on no team",
     noRaids: "No raids planned",
     offNightOptIn: "Optional",
   },

@@ -47,19 +47,13 @@ export function MyNightRow({ night, zone, onToggle, control }: { night: PageNigh
     <li className="flex items-center gap-3 border-t border-line py-2.5 first:border-t-0">
       <div className="flex min-w-0 grow flex-col">
         <Link to={PAGES.night} search={{ id: night.id }} className="font-medium text-zinc-100 underline-offset-4 hover:underline">
-          {/* Beside a switch the time often goes on its own line, so there's no dot to leave hanging. */}
-          {control ? (
-            <span className="flex flex-wrap gap-x-2">
-              <span>{dayOf(night.startsAt, zone, "short")}</span>
-              <span>
-                <Range startsAt={night.startsAt} endsAt={night.endsAt} zone={zone} />
-              </span>
+          {/* Beside a button the time often goes on its own line, so there's no dot to leave hanging. */}
+          <span className="flex flex-wrap gap-x-2">
+            <span>{dayOf(night.startsAt, zone, "short")}</span>
+            <span>
+              <Range startsAt={night.startsAt} endsAt={night.endsAt} zone={zone} />
             </span>
-          ) : (
-            <>
-              {dayOf(night.startsAt, zone, "short")} · <Range startsAt={night.startsAt} endsAt={night.endsAt} zone={zone} />
-            </>
-          )}
+          </span>
         </Link>
         {/* With a button (My character) the state is the second line, as the spec draws it; else the raids are, and the state sits at the right. */}
         <span className="flex flex-wrap items-center gap-2 text-[13px] text-muted">

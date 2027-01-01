@@ -97,6 +97,8 @@ export type NightData = {
   weekDays: string[];
   nights: MoveNight[];
   people: NightPerson[];
+  /** You, when you're a Freelancer who hasn't signed up (so you're not in `people`). */
+  notUp: { name: string | null; wowClass: string | null } | null;
   can: { manage: boolean; attendance: boolean; removeOffNight: boolean };
   /** Officers only, once a night has started: attendance marks, by `rowKey`. */
   marks?: Record<string, "NO_SHOW" | "EXCUSED">;
