@@ -147,6 +147,33 @@ describe("Who was in", () => {
     expect(await refused(setWhoWasIn(directory, as(officer), { raidId: h1, raidNightId: wed.id, keys: ["00000000-0000-4000-8000-000000000001"] }))).toBe("not_member");
     expect(await refused(setWhoWasIn(directory, as(officer), { raidId: h1, raidNightId: wed.id, keys: "all" }))).toBe("bad_request");
   });
+
+  it("refuses anyone not approved, unless they're in the lineup or already on the list", async () => {
+    await result(h1, 5);
+    const status = (i: number, s: "PENDING" | "DECLINED" | "ARCHIVED" | "APPROVED" | "LEFT") => prisma.guildMember.update({ where: { id: people[i]!.member.id }, data: s === "ARCHIVED" ? { status: s, archivedAt: new Date(), leftAt: new Date(), removedById: officer.id } : { status: s } });
+    await status(7, "PENDING");
+    expect(await refused(setWho(h1, [0, 7]))).toBe("not_member");
+    await status(7, "DECLINED");
+    expect(await refused(setWho(h1, [0, 7]))).toBe("not_member");
+    // Hilda, approved, goes on the list; archived since, she can stay on it.
+    await status(7, "APPROVED");
+    expect(await refused(setWho(h1, [0, 7]))).toBe("passed");
+    await status(7, "ARCHIVED");
+    expect(await refused(setWho(h1, [0, 1, 7]))).toBe("passed");
+    // Aldo is in the lineup and Dorn a sub, so they stay whatever happened since.
+    await status(0, "ARCHIVED");
+    await status(3, "LEFT");
+    expect(await refused(setWho(h1, [0, 3]))).toBe("passed");
+  });
+
+  it("sends no name, class or spec for someone forgotten, and notes the agent's officer", async () => {
+    await result(h2, 5);
+    await prisma.person.update({ where: { id: people[4]!.person.id }, data: { forgottenAt: new Date() } });
+    const elia = (await who(h2)).people.find((p) => p.key === people[4]!.member.id)!;
+    expect(elia).toMatchObject({ name: null, wowClass: null, spec: null });
+    await setWhoWasIn(directory, { kind: "agent", officer }, { raidId: h2, raidNightId: wed.id, keys: [people[5]!.member.id] });
+    expect((await prisma.raidRun.findFirstOrThrow({ where: { raidId: h2, raidNightId: wed.id } })).whoSetById).toBe(officer.id);
+  });
 });
 
 describe("saves", () => {

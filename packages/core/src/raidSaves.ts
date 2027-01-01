@@ -1,5 +1,5 @@
 import { prisma } from "./db.js";
-import { authorize, type Actor, type MemberDirectory } from "./accessControl.js";
+import { actingPerson, authorize, type Actor, type MemberDirectory } from "./accessControl.js";
 import type { Tx } from "./audit.js";
 import { audited, NothingToChange } from "./teams.js";
 import { raidNames } from "./raidInstances.js";
@@ -96,7 +96,7 @@ export async function playedAs(db: Db, guildId: string, teamId: string, personId
       personId: person.id,
       characterId: character?.id ?? null,
       name: character && !forgotten ? `${character.firstName} ${character.lastName}` : null,
-      wowClass: character?.class ?? null,
+      wowClass: forgotten ? null : (character?.class ?? null),
       spec: forgotten ? null : (spec?.spec ?? null),
     });
   }
@@ -350,8 +350,12 @@ export async function setWhoWasIn(directory: MemberDirectory, actor: Actor, inpu
       const count = (await lineupPeople(tx, raidNightId, raidId)).length;
       return { result: null, entry: { action: "raid.whoWasIn", guildId: team.guildId, teamId, targetIds: [raidId, raidNightId], change: { before, after: { count, edited: false } } } };
     }
-    const members = await tx.guildMember.findMany({ where: { id: { in: keys }, guildId: raid.guildId }, select: { id: true, personId: true } });
+    const members = await tx.guildMember.findMany({ where: { id: { in: keys }, guildId: raid.guildId }, select: { id: true, personId: true, status: true } });
     if (members.length !== keys.length) throw new SaveRefused("not_member");
+    // Only approved members, except someone in the lineup or already on the
+    // list (archived since, say), who may stay.
+    const stays = new Set([...run.players.map((p) => p.personId), ...(await lineupPeople(tx, raidNightId, raidId)), ...(await subPeople(tx, raidNightId, raidId))]);
+    if (members.some((m) => m.status !== "APPROVED" && !stays.has(m.personId))) throw new SaveRefused("not_member");
     const order = new Map(keys.map((k, i) => [k, i]));
     members.sort((a, b) => order.get(a.id)! - order.get(b.id)!);
     const personIds = members.map((m) => m.personId);
@@ -372,7 +376,7 @@ export async function setWhoWasIn(directory: MemberDirectory, actor: Actor, inpu
     await tx.raidRunPlayer.deleteMany({ where: { runId: run.id } });
     if (personIds.length > 0)
       await tx.raidRunPlayer.createMany({ data: personIds.map((personId) => ({ guildId: raid.guildId, runId: run.id, personId, characterId: characterOf(personId), source: "OFFICER" as const })) });
-    await tx.raidRun.update({ where: { id: run.id }, data: { whoSetAt: new Date(), whoSetById: actor.kind === "person" ? actor.person.id : null } });
+    await tx.raidRun.update({ where: { id: run.id }, data: { whoSetAt: new Date(), whoSetById: actingPerson(actor)?.id ?? null } });
     return {
       result: null,
       entry: { action: "raid.whoWasIn", guildId: team.guildId, teamId, targetIds: [raidId, raidNightId], change: { before, after: { count: personIds.length, edited: true } } },
