@@ -70,7 +70,14 @@ export function PlateBody({ person: p, spec, stale, onSpec, large = false, clash
   const role = os ? p.offRole! : p.role;
   const specName = (os ? p.offSpec : p.spec) ?? T.noSpec;
   // "Protection Warrior", as the canvas writes it.
-  const specLine = p.wowClass && T.classes[p.wowClass] ? `${specName} ${T.classes[p.wowClass]}` : specName;
+  // The class word goes first when a plate is narrow; its stripe says the class anyway.
+  const classWord = p.wowClass && T.classes[p.wowClass] ? T.classes[p.wowClass] : null;
+  const specLine = (
+    <>
+      {specName}
+      {classWord && <span className="hidden @[270px]:inline">{` ${classWord}`}</span>}
+    </>
+  );
   const rank = rankOf(p.type, p.lead);
   return (
     <>
@@ -102,7 +109,7 @@ export function plateClass({ person: p, spec, stale, picked, lifted, blink, larg
   const os = spec === "OFF" && !!p.offSpec;
   const role = os ? p.offRole! : p.role;
   return [
-    "plate flex w-full items-center gap-1.5 overflow-hidden rounded-[5px] border pr-1.5 text-left text-zinc-100 select-none",
+    "plate @container flex w-full items-center gap-1.5 overflow-hidden rounded-[5px] border pr-1.5 text-left text-zinc-100 select-none",
     large ? "min-h-12 text-sm" : "min-h-[30px] text-xs",
     `t-${role}`,
     p.wowClass ? `cc-${p.wowClass}` : "",
