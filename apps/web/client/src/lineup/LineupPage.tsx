@@ -2159,7 +2159,7 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
           const at = { raidId: raid.id, group: g, slot };
           const isPicked = panel?.kind === "person" && panel.slot === slot;
           // Saved to another copy of this raid since they were placed: marked as on the desktop (UX).
-          const keptOut = !subView ? savedElsewhere(p, raid) : undefined;
+          const keptOut = savedElsewhere(p, raid);
           const stale = p.state !== "IN" || twice.has(p.key) || !!keptOut;
           // A plain box: one button for their choices, and the MS and OS badges as their own buttons.
           return (

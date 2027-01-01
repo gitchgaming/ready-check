@@ -209,9 +209,9 @@ export const counted = (people: readonly LineupPerson[], s: Spot, raids: readonl
   return savedElsewhere(p, raids.find((r) => r.id === s.raidId)) ? undefined : p;
 };
 
-/** A raid's placed spots whose person is saved to another copy of it: they don't count, and Publish refuses them. */
+/** A raid's spots, subs included, whose person is saved to another copy of it: they don't count, and Publish and Lock in refuse them. */
 export const keptOutSpots = (sheet: Sheet, people: readonly LineupPerson[], raid: Pick<LineupRaid, "id" | "instance">): Spot[] =>
-  sheet.spots.filter((s) => s.raidId === raid.id && !isSub(s) && savedElsewhere(people.find((p) => p.key === s.key), raid));
+  sheet.spots.filter((s) => s.raidId === raid.id && savedElsewhere(people.find((p) => p.key === s.key), raid));
 
 /** Takes out everyone placed in a raid who's saved to another copy of it. */
 export function takeOutSaved(sheet: Sheet, people: readonly LineupPerson[], raid: LineupRaid): Change {
