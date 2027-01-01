@@ -54,6 +54,7 @@ export const LINEUP_TEXT = {
   group: (n: number) => `Group ${n}`,
   open: "*Open*",
   os: "OS",
+  subs: "Subs",
   bench: (label: string) => `Bench for ${label}`,
   published: (name: string | null) => (name ? `Published by ${name}` : "Published"),
   fullLineup: "Full lineup",
@@ -146,6 +147,7 @@ function drawFitted(plan: Pick<LineupPostPlan, "teamName" | "night" | "published
   const filled = raid.spots.filter((s) => s.person);
   const names = [
     ...filled.map((s) => s.person!.name),
+    ...raid.subs.map((p) => p.name),
     ...(raid.bench?.people.map((p) => p.name) ?? []),
     ...raid.changes.flatMap((c) => (c.kind === "swap" ? [c.name, c.other] : [c.name])),
   ];
@@ -173,6 +175,8 @@ function drawFitted(plan: Pick<LineupPostPlan, "teamName" | "night" | "published
     if (!spots.length) continue;
     embed.addFields({ name: LINEUP_TEXT.group(group), value: fieldValue(spots.map((s) => (s.person ? personLine(s.person, short, fit) : LINEUP_TEXT.open))), inline: true });
   }
+  // Subs may swap in on bosses: one line under the groups, in the officers' order (owner: "Subs · Fenna · Nyx").
+  if (raid.subs.length) embed.addFields({ name: LINEUP_TEXT.subs, value: fieldValue([raid.subs.map((p) => personLine(p, short, fit)).join(" · ")]) });
   if (raid.bench) {
     const people = [...raid.bench.people].sort((a, b) => ROLE_ORDER[a.role] - ROLE_ORDER[b.role] || a.name.localeCompare(b.name));
     embed.addFields({ name: escapeName(LINEUP_TEXT.bench(raid.bench.label)), value: fieldValue(people.map((p) => personLine(p, short, fit)), fit.benchShown) });

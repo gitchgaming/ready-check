@@ -171,6 +171,36 @@ describe("when posts go up", () => {
   });
 });
 
+describe("subs (owner, 2027-01-01)", () => {
+  it("lists a raid's subs on one line under its groups, out of its counts and its card's bench", async () => {
+    at("2027-01-06T12:00:00Z");
+    const [h1, h2, b] = await raids();
+    // Aldo placed in Hyjal 1, Fenn and Garo its subs; Dorn in Hyjal 2; Elia in Barrow.
+    await save([spot(h1!.id, 0, 1, 1), spot(h1!.id, 5, 0, 1), spot(h1!.id, 6, 0, 2), spot(h2!.id, 3, 1, 1), spot(b!.id, 4, 1, 1)]);
+    await sweep();
+    const [one, two] = posts().map(embedOf);
+    expect(one!.description).toContain("**1/20**");
+    expect(one!.fields).toEqual([
+      { name: "Group 1", value: "Aldo", inline: true },
+      { name: "Subs", value: "Fenn · Garo" },
+    ]);
+    const bench = two!.fields.find((f: { name: string }) => f.name === "Bench for Hyjal")!;
+    expect(bench.value).not.toMatch(/Fenn|Garo/);
+  });
+
+  it("says nothing in the Changed line when only the subs change", async () => {
+    at("2027-01-06T12:00:00Z");
+    const [h1, h2, b] = await raids();
+    await save([spot(h1!.id, 0, 1, 1), spot(h2!.id, 3, 1, 1), spot(b!.id, 4, 1, 1)]);
+    await sweep();
+    await save([spot(h1!.id, 0, 1, 1), spot(h1!.id, 5, 0, 1), spot(h2!.id, 3, 1, 1), spot(b!.id, 4, 1, 1)]);
+    await sweep();
+    const one = embedOf(posts()[0]!);
+    expect(one.description).not.toContain("Changed");
+    expect(one.fields.at(-1)).toEqual({ name: "Subs", value: "Fenn" });
+  });
+});
+
 describe("publishing again", () => {
   it("edits posts in place, with a Changed line", async () => {
     at("2027-01-06T12:00:00Z");
@@ -201,6 +231,7 @@ describe("publishing again", () => {
       size: 40,
       groups: 8,
       spots: [{ group: 1, slot: 1, person: null }],
+      subs: [],
       bench: null,
       published: null,
       changes: ["A", "B", "C", "D", "E"].map((n) => ({ kind: "out" as const, name: `${n}ra Vale` })),
@@ -217,7 +248,7 @@ describe("publishing again", () => {
 
   it("escapes a raid's title", () => {
     const base = { teamName: "Main Raid", night: { id: "n", startsAt: WED, endsAt: WED, kind: "MANDATORY" as const }, publishedAt: WED, publishedBy: null, raidersSignIn: false };
-    const raid = { rowId: "r", raidId: "x", channelId: "c", messageId: null, drawn: null, name: "[Free](https://x.example)", label: "[Free](https://x.example) (10)", size: 10, groups: 2, spots: [], bench: null, changes: [], published: null };
+    const raid = { rowId: "r", raidId: "x", channelId: "c", messageId: null, drawn: null, name: "[Free](https://x.example)", label: "[Free](https://x.example) (10)", size: 10, groups: 2, spots: [], subs: [], bench: null, changes: [], published: null };
     expect(drawLineupPost(base, raid).embeds[0]!.toJSON().title).toBe("\\[Free\\](https://x.example) (10)");
   });
 

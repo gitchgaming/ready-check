@@ -4,7 +4,7 @@ import { actingPerson, authorize, checkAccess, mappedLevels, raidersOnSiteIn, ty
 import type { Tx } from "./audit.js";
 import { audited } from "./teams.js";
 import { lockTeamForRaids, weekStartOf } from "./raidNights.js";
-import { FULL_RAID, instanceName, instanceShort, RAID_ORDER, raidNames } from "./raidInstances.js";
+import { bossTotal, FULL_RAID, instanceName, instanceShort, RAID_ORDER, raidNames } from "./raidInstances.js";
 import { raidOff } from "./raidState.js";
 import { countedAt, countedPlaces, freelancerCheck, freelancerPeople, whosIn, type RosterPerson } from "./nightRoster.js";
 import type { NightKind, SpecRole, SpecSlot, WowClass } from "./generated/prisma/client.js";
@@ -26,7 +26,13 @@ import type { NightKind, SpecRole, SpecSlot, WowClass } from "./generated/prisma
 //
 // Spots whose person is no longer in (called out, taken off the team, not
 // brought in, forgotten) stay where they are, marked in words, and never
-// count. Nobody is moved by itself. The sheet stays editable after the night,
+// count. Nobody is moved by itself.
+//
+// Subs (owner, 2027-01-01): a raid's mini bench, people left over who may
+// swap in on bosses. A sub is a spot in group SUB_GROUP (0), slot 1 to
+// SUBS_MAX, so it saves, carries, publishes and locks like any spot, and
+// takes the person's one place on the card. Subs never count: not the fill,
+// roles, tokens or buffs. Raids with one boss take none. The sheet stays editable after the night,
 // for swaps made on the night (owner, lockout boards).
 
 export const LINEUP_REFUSALS = {
@@ -44,6 +50,7 @@ export const LINEUP_REFUSALS = {
   final: "That raid is final, so its spots can't change. Allow changes first.",
   none_final: "No raid is final yet, so Publish night has nothing to publish. Mark a raid as final, or publish it by itself.",
   published_clash: "Someone would be in two raids of one card for raiders.",
+  no_subs: "A raid with one boss doesn't take subs.",
 } as const;
 export type LineupRefusalCode = keyof typeof LINEUP_REFUSALS;
 
@@ -67,6 +74,14 @@ export const POST_BEFORE_MS = 24 * 60 * 60 * 1000;
 export const SIT_WEEKS = 4;
 /** The most raids a night holds is 12; twelve 40s. */
 export const SPOTS_MAX = 480;
+/** A sub's group: subs are spots with no group of five. */
+export const SUB_GROUP = 0;
+/** The most subs one raid holds. */
+export const SUBS_MAX = 10;
+/** Whether a raid of this instance takes subs: only raids with more than one boss (owner: nobody swaps mid-fight on a one-boss raid). */
+export const takesSubs = (instance: string): boolean => (bossTotal(instance) ?? 0) > 1;
+/** Whether a stored spot is a sub. */
+export const isSub = (s: { group: number }): boolean => s.group === SUB_GROUP;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NIL = "00000000-0000-0000-0000-000000000000";
@@ -78,6 +93,8 @@ export interface LineupRaid {
   id: string;
   instance: string;
   size: number;
+  /** Whether it takes subs (more than one boss). */
+  subs: boolean;
   /** "Hyjal Summit 1", or its title. */
   name: string;
   /** "Hyjal Summit 1 (20)". */
@@ -129,6 +146,7 @@ export interface LineupPerson {
 
 export interface SheetSpot {
   raidId: string;
+  /** SUB_GROUP (0) for a sub, whose slot is their place in the raid's Subs list. */
   group: number;
   slot: number;
   key: string;
@@ -242,7 +260,7 @@ export function sheetRaids(night: StoredNight): LineupRaid[] {
   const onIds = new Set(on.map((r) => r.id));
   const ran = night.runs.map((r) => r.raid).filter((r) => r.removedAt === null && !onIds.has(r.id));
   const all = [...on, ...ran].map((r) => ({ instance: r.instance, size: r.size, title: r.title, number: r.number, id: r.id }));
-  return raidNames(all).map(({ raid, name, label }) => ({ id: raid.id, instance: raid.instance, size: raid.size, name, label, groups: Math.max(1, Math.floor(raid.size / 5)) }));
+  return raidNames(all).map(({ raid, name, label }) => ({ id: raid.id, instance: raid.instance, size: raid.size, subs: takesSubs(raid.instance), name, label, groups: Math.max(1, Math.floor(raid.size / 5)) }));
 }
 
 /** Who's in on a night, as people: everyone the sheet may list, by person, with their state. */
@@ -299,7 +317,7 @@ async function attendanceOf(night: StoredNight, personIds: readonly string[], no
   const [outs, marks, spots, raids] = await Promise.all([
     prisma.callOut.findMany({ where: { raidNightId: { in: ids }, endedAt: null, personId: { in: [...personIds] } }, select: { raidNightId: true, personId: true, teamMemberId: true } }),
     prisma.nightMark.findMany({ where: { raidNightId: { in: ids }, personId: { in: [...personIds] } }, select: { raidNightId: true, personId: true, mark: true } }),
-    prisma.lineupSpot.findMany({ where: { raidNightId: { in: ids }, published: true }, select: { raidNightId: true, raidId: true, personId: true } }),
+    prisma.lineupSpot.findMany({ where: { raidNightId: { in: ids }, published: true }, select: { raidNightId: true, raidId: true, personId: true, group: true } }),
     prisma.raid.findMany({ where: { teamId: night.teamId, weekStart: { gte: from } }, select: { id: true, instance: true } }),
   ]);
   const instanceOf = new Map(raids.map((r) => [r.id, r.instance]));
@@ -324,7 +342,8 @@ async function attendanceOf(night: StoredNight, personIds: readonly string[], no
     const present = new Set([...counted(n.startsAt).values(), ...n.signUps.map((u) => u.personId)]);
     // Only raids that ran that night count: one moved away or cancelled before it started sits nobody out.
     const ran = new Set([...n.raids.filter((r) => !raidOff(r, n)).map((r) => r.id), ...n.runs.map((r) => r.raidId)]);
-    const here = spots.filter((s) => s.raidNightId === n.id && ran.has(s.raidId));
+    // A sub who never swapped in sat out like anyone benched.
+    const here = spots.filter((s) => s.raidNightId === n.id && ran.has(s.raidId) && !isSub(s));
     // Only an instance whose every raid that ran was published: a raid still a draft could have held them.
     const whole = (instance: string) => [...ran].filter((r) => instanceOf.get(r) === instance).every((r) => n.lineup!.publishedOrder.includes(r));
     const instances = new Set(here.map((s) => instanceOf.get(s.raidId)).filter((i): i is string => !!i && whole(i)));
@@ -645,7 +664,9 @@ export async function saveLineup(
     const seen = new Set<string>();
     for (const s of spots) {
       const raid = raidById.get(s.raidId);
-      if (!raid || s.group < 1 || s.group > raid.groups || s.slot < 1 || s.slot > 5 || !personOf.has(s.key)) throw new LineupRefused("bad_spot");
+      if (raid && isSub(s) && !raid.subs) throw new LineupRefused("no_subs");
+      const fits = !!raid && (isSub(s) ? s.slot >= 1 && s.slot <= SUBS_MAX : s.group >= 1 && s.group <= raid.groups && s.slot >= 1 && s.slot <= 5);
+      if (!raid || !fits || !personOf.has(s.key)) throw new LineupRefused("bad_spot");
       const at = `${s.raidId}:${s.group}:${s.slot}`;
       if (seen.has(at)) throw new LineupRefused("slot_taken");
       seen.add(at);
@@ -812,6 +833,8 @@ export interface PublishedRaid {
   /** The card's people in tonight on MS, and who can tank or heal (MS or OS): the supply line. */
   supply: { tanks: number; healers: number; damage: number; canTank: number; canHeal: number };
   spots: PublishedSpot[];
+  /** The raid's subs, in order (slot is their place); none for a one-boss raid. */
+  subs: PublishedSpot[];
   publishedAt: Date;
   publishedBy: string | null;
 }
@@ -847,7 +870,8 @@ export async function publishedRaid(directory: MemberDirectory, actor: Actor, in
     raid,
     card: { name: card.name, raids: card.raidIds.length },
     supply: { tanks: main("TANK"), healers: main("HEALER"), damage: main("DAMAGE"), canTank: can("TANK"), canHeal: can("HEALER") },
-    spots: stored.map((s) => {
+    ...(() => {
+      const drawn: PublishedSpot[] = stored.map((s) => {
       const p = byPerson.get(s.personId);
       if (!p || p.state !== "IN" || forgotten.has(s.personId)) return { group: s.group, slot: s.slot, person: null };
       const q = p.person;
@@ -857,7 +881,9 @@ export async function publishedRaid(directory: MemberDirectory, actor: Actor, in
         slot: s.slot,
         person: { name: q.name, wowClass: q.wowClass, type: q.type, lead: levels(q.discordId), role: q.role, spec: q.spec, offRole: q.offRole, offSpec: q.offSpec, spec_: off ? "OFF" : "MAIN", me: s.personId === viewer },
       };
-    }),
+      });
+      return { spots: drawn.filter((s) => !isSub(s)), subs: raid.subs ? drawn.filter(isSub) : [] };
+    })(),
     ...(await (async () => {
       const own = stamps(night.lineup!.raidPublished)[raidId];
       return own
@@ -881,7 +907,7 @@ export interface NightLineupSummary {
    */
   unpublished: string[] | null;
   /** The viewer's own lines, one per card, once the night is published and they're in. */
-  mine: { card: string; raidId: string | null; raid: string | null; group: number | null; os: string | null; state: "placed" | "not_placed" | "no_lineup" }[] | null;
+  mine: { card: string; raidId: string | null; raid: string | null; group: number | null; os: string | null; state: "placed" | "sub" | "not_placed" | "no_lineup" }[] | null;
 }
 
 /** What the Night page shows of a night's lineup. Callers have checked night.view; `officer` is lineup.manage. */
@@ -901,11 +927,11 @@ export async function nightLineupSummary(raidNightId: string, viewerPersonId: st
   const raids = sheetRaids(night);
   let publishedIds = night.lineup.publishedAt && !night.cancelledAt ? raids.filter((r) => night.lineup!.publishedOrder.includes(r.id)).map((r) => r.id) : [];
   const spots = publishedIds.length ? await prisma.lineupSpot.findMany({ where: { raidNightId, raidId: { in: publishedIds }, published: true } }) : [];
-  // A raid published with nobody on it has no lineup to view.
-  publishedIds = publishedIds.filter((id) => spots.some((s) => s.raidId === id));
+  // A raid published with nobody placed in it has no lineup to view (subs alone aren't one).
+  publishedIds = publishedIds.filter((id) => spots.some((s) => s.raidId === id && !isSub(s)));
   const viewerIn = viewerPersonId ? [viewerPersonId] : [];
   const { byPerson } = await nightPeople(night, [...new Set([...spots.map((s) => s.personId), ...viewerIn])], now);
-  const toFill = officer ? spots.filter((s) => byPerson.get(s.personId)?.state !== "IN").length : null;
+  const toFill = officer ? spots.filter((s) => !isSub(s) && byPerson.get(s.personId)?.state !== "IN").length : null;
   let mine: NightLineupSummary["mine"] = null;
   if (viewerPersonId && publishedIds.length && byPerson.get(viewerPersonId)?.state === "IN") {
     const order = night.lineup.raidOrder.length ? night.lineup.raidOrder : night.lineup.publishedOrder;
@@ -918,14 +944,15 @@ export async function nightLineupSummary(raidNightId: string, viewerPersonId: st
       const spot = cardSpots.find((s) => s.personId === viewerPersonId);
       if (!spot && !c.raidIds.every((r) => whole.has(r))) return [];
       const raid = spot ? raids.find((r) => r.id === spot.raidId)! : null;
-      const os = spot?.spec === "OFF" && me.offSpec ? me.offSpec : null;
+      const sub = !!spot && isSub(spot);
+      const os = !sub && spot?.spec === "OFF" && me.offSpec ? me.offSpec : null;
       return {
         card: c.name,
         raidId: raid?.id ?? null,
         raid: raid?.name ?? null,
-        group: spot?.group ?? null,
+        group: spot && !sub ? spot.group : null,
         os,
-        state: spot ? ("placed" as const) : cardSpots.length ? ("not_placed" as const) : ("no_lineup" as const),
+        state: sub ? ("sub" as const) : spot ? ("placed" as const) : cardSpots.some((s) => !isSub(s)) ? ("not_placed" as const) : ("no_lineup" as const),
       };
     });
     if (!mine.length) mine = null;
@@ -940,3 +967,12 @@ export async function nightLineupSummary(raidNightId: string, viewerPersonId: st
 }
 
 export { checkAccess };
+
+/**
+ * A raid's subs on a night, in their order: the draft's, or with `published`
+ * what raiders see. Person ids only, for other parts of core (Who was in
+ * reads the published ones); callers check access themselves.
+ */
+export async function raidSubs(raidNightId: string, raidId: string, published: boolean, db: Tx | typeof prisma = prisma): Promise<{ personId: string; slot: number }[]> {
+  return db.lineupSpot.findMany({ where: { raidNightId, raidId, published, group: SUB_GROUP }, orderBy: { slot: "asc" }, select: { personId: true, slot: true } });
+}

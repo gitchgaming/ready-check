@@ -944,8 +944,10 @@ model NightLineup {
 // their current main, so renames and spec changes show live. Draft rows and
 // published rows are kept apart by published. A spot belongs to the raid on
 // that night: a raid that ran and continues on another night keeps the first
-// night's spots, and its next night's sheet starts from a copy. Rules
-// lineup_spot_group and lineup_spot_slot: group 1 to 8, slot 1 to 5.
+// night's spots, and its next night's sheet starts from a copy. A sub (the
+// raid's mini bench, who may swap in on bosses) is a spot in group 0, slot 1
+// to 10: their place in the raid's Subs. Rules lineup_spot_group and
+// lineup_spot_slot: group 0 to 8; slot 1 to 5 in a group, 1 to 10 as a sub.
 model LineupSpot {
   id          String   @id @default(uuid()) @db.Uuid
   guildId     String   @db.Uuid

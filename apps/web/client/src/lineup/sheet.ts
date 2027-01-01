@@ -1,6 +1,6 @@
 import { text } from "../text.js";
 import { groupBuffs, raidBuffs, type BuffCount, type Played, type WowClass } from "./buffList.js";
-import type { LineupCard, LineupPerson, LineupRaid, SpecRole, Spot, SpotSpec } from "./api.js";
+import { isSub, SUB_GROUP, SUBS_MAX, type LineupCard, type LineupPerson, type LineupRaid, type SpecRole, type Spot, type SpotSpec } from "./api.js";
 
 // The lineup sheet's working state and every change an officer makes to it,
 // as pure functions: Undo is a stack of earlier states, and the tests run
@@ -9,6 +9,10 @@ import type { LineupCard, LineupPerson, LineupRaid, SpecRole, Spot, SpotSpec } f
 // instance tonight): placing them where they already are on that card moves
 // them, and someone in the way swaps into the spot they left, or goes back to
 // the Bench when they came from it.
+//
+// Subs are spots in group 0 (SUB_GROUP): the same moves place, swap and take
+// them out, and they take the person's one place on the card. They never
+// count: not the fill, roles, tokens or buffs.
 
 export type Sheet = { spots: Spot[]; order: string[] };
 export type At = { raidId: string; group: number; slot: number };
@@ -63,7 +67,8 @@ export function place(sheet: Sheet, ctx: { cards: readonly LineupCard[]; raids: 
   if (there && from && !isIn(there.key) && there.raidId !== from.raidId) label = T.step.swap(name(key), name(there.key));
   else if (there && from) {
     spots.push({ ...there, raidId: from.raidId, group: from.group, slot: from.slot });
-    label = T.step.swapPlaces(name(key), name(there.key));
+    // A sub swapped in for someone placed: the one placed becomes the sub.
+    label = isSub(from) && !isSub(at) && from.raidId === at.raidId ? T.step.subIn(name(key), name(there.key)) : T.step.swapPlaces(name(key), name(there.key));
   } else if (there) label = T.step.swap(name(key), name(there.key));
   else if (from) label = T.step.move(name(key), raidName(ctx.raids, at.raidId), at.group);
   else label = T.step.place(name(key), raidName(ctx.raids, at.raidId), at.group);
@@ -173,6 +178,7 @@ export const specIn = (p: LineupPerson, spot: Pick<Spot, "spec">): string | null
 
 /** A spot's person when they count: in tonight. */
 const counted = (people: readonly LineupPerson[], s: Spot) => {
+  if (isSub(s)) return undefined;
   const p = people.find((x) => x.key === s.key);
   return p && p.state === "IN" ? p : undefined;
 };
@@ -262,6 +268,13 @@ export function sameSheet(a: Sheet, b: Sheet): boolean {
   const bs = new Set(b.spots.map(key));
   return a.spots.every((s) => bs.has(key(s)));
 }
+
+/** A raid's subs, in their order. */
+export const subsOf = (sheet: Sheet, raidId: string): Spot[] => sheet.spots.filter((s) => s.raidId === raidId && isSub(s)).sort((a, b) => a.slot - b.slot);
+
+/** Where the next sub goes: the first free place in the list, if there's room. */
+export const nextSubSlot = (sheet: Sheet, raidId: string): number | undefined =>
+  Array.from({ length: SUBS_MAX }, (_, i) => i + 1).find((slot) => !spotAt(sheet, { raidId, group: SUB_GROUP, slot }));
 
 /** The first open spot of a group, if any. */
 export const openSlot = (sheet: Sheet, raidId: string, group: number): number | undefined => [1, 2, 3, 4, 5].find((slot) => !spotAt(sheet, { raidId, group, slot }));

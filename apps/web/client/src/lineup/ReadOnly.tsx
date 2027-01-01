@@ -62,7 +62,9 @@ function Board({ data, nightId }: { data: PublishedData; nightId: string }) {
   const [classColors, setClassColors] = useState(() => typeof localStorage !== "undefined" && localStorage.getItem(COLORS_KEY) === "1");
   const zone = data.timezone;
   const when = `${shortDate(data.publishedAt, zone)}, ${clockOf(data.publishedAt, zone)} ${zoneName(zone)}`;
-  const me = data.spots.find((s) => s.person?.me);
+  const subs = data.subs ?? [];
+  const me = data.spots.find((s) => s.person?.me) ?? subs.find((s) => s.person?.me);
+  const anySubs = subs.some((s) => s.person);
   const played: Played[] = data.spots.flatMap((s) => (s.person ? [{ name: s.person.name?.split(" ")[0] ?? "", wowClass: s.person.wowClass as WowClass | null, spec: (s.person.spec_ === "OFF" ? s.person.offSpec : s.person.spec) ?? "", group: s.group }] : []));
   const raidWide = raidBuffs(played);
   const counts = { TANK: 0, HEALER: 0, DAMAGE: 0 };
@@ -127,6 +129,20 @@ function Board({ data, nightId }: { data: PublishedData; nightId: string }) {
           </div>
         ))}
       </div>
+      {anySubs && (
+        <div className="flex max-w-[606px] flex-col gap-[3px] border-t border-line pt-2" aria-label={T.subs} role="group">
+          <h3 className="mb-px text-[10px] font-semibold tracking-[0.06em] text-zinc-400 uppercase">{T.subs}</h3>
+          {subs.flatMap((s) => {
+            if (!s.person) return [];
+            const person: LineupPerson = { key: String(100 + s.slot), ...s.person, state: "IN", outAt: null, mark: null, attendance: { satOut: null, satOutLast: null, noShows: 0, noShowLast: null, calledOut: 0, held: 0 } };
+            return [
+              <div key={s.slot} className={`${plateClass({ person, spec: s.person.spec_ })} border-dashed ${s.person.me ? "ring-2 ring-green-400" : ""}`}>
+                <PlateBody person={person} spec={s.person.spec_} />
+              </div>,
+            ];
+          })}
+        </div>
+      )}
       <RaidBuffs missing={raidWide.missing} present={raidWide.present} placed={placed} blessings={raidWide.blessings} open={false} />
       </section>
     </div>

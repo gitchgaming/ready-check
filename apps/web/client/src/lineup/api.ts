@@ -11,7 +11,8 @@ export type LineupState = "NEW" | "DRAFT" | "PUBLISHED" | "PUBLISHED_DRAFT";
 export type RaidPublishState = "NONE" | "PUBLISHED" | "CHANGED";
 export type RaidStamp = { at: string; by: string | null };
 
-export type LineupRaid = { id: string; instance: string; size: number; name: string; label: string; groups: number };
+/** subs: whether it takes subs (more than one boss). */
+export type LineupRaid = { id: string; instance: string; size: number; subs: boolean; name: string; label: string; groups: number };
 export type LineupCard = { key: string; instance: string; name: string; short: string; raidIds: string[] };
 
 export type LineupPerson = {
@@ -30,7 +31,13 @@ export type LineupPerson = {
   attendance: { satOut: number | null; satOutLast: string | null; noShows: number; noShowLast: string | null; calledOut: number; held: number };
 };
 
+/** group 0 is a sub (the raid's Subs), whose slot is their place in the list. */
 export type Spot = { raidId: string; group: number; slot: number; key: string; spec: SpotSpec };
+
+/** A sub's group, and the most subs a raid holds (core's SUB_GROUP and SUBS_MAX). */
+export const SUB_GROUP = 0;
+export const SUBS_MAX = 10;
+export const isSub = (s: { group: number }): boolean => s.group === SUB_GROUP;
 
 export type SheetData = {
   night: { id: string; startsAt: string; lengthMinutes: number; kind: "MANDATORY" | "OFF_NIGHT"; cancelled: boolean; started: boolean };
@@ -77,6 +84,7 @@ export type PublishedData = {
   card: { name: string; raids: number };
   supply: { tanks: number; healers: number; damage: number; canTank: number; canHeal: number };
   spots: PublishedSpot[];
+  subs: PublishedSpot[];
   publishedAt: string;
   publishedBy: string | null;
 };
@@ -86,7 +94,7 @@ export type NightLineupSummary = {
   state: LineupState | null;
   toFill: number | null;
   unpublished: string[] | null;
-  mine: { card: string; raidId: string | null; raid: string | null; group: number | null; os: string | null; state: "placed" | "not_placed" | "no_lineup" }[] | null;
+  mine: { card: string; raidId: string | null; raid: string | null; group: number | null; os: string | null; state: "placed" | "sub" | "not_placed" | "no_lineup" }[] | null;
 };
 
 /** Reads the sheet again (live updates), its data when it answered. */

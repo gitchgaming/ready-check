@@ -3,7 +3,7 @@ import { featureOn } from "./features.js";
 import { authorize, type Actor, type MemberDirectory } from "./accessControl.js";
 import type { Tx } from "./audit.js";
 import { audited } from "./teams.js";
-import { lineupCards, loadNight, nameOf, nightPeople, POST_BEFORE_MS, sheetRaids } from "./lineups.js";
+import { isSub, lineupCards, loadNight, nameOf, nightPeople, POST_BEFORE_MS, sheetRaids } from "./lineups.js";
 import { endsAt, lockTeamForRaids, nightOver } from "./raidNights.js";
 import type { NightKind, SpecRole, SpecSlot, WowClass } from "./generated/prisma/client.js";
 
@@ -77,6 +77,8 @@ export interface LineupPostRaid {
   size: number;
   groups: number;
   spots: LineupPostSpot[];
+  /** The raid's subs who are in tonight, in order ("Subs · Fenna · Nyx"); none for a one-boss raid. */
+  subs: Omit<PostPerson, "os">[];
   /** On the last post of each card (an instance's raids, up to 40): who's in tonight and in none of the card's raids. */
   bench: { label: string; people: Omit<PostPerson, "os">[] } | null;
   /** What the last publish that changed this raid changed. */
@@ -134,7 +136,10 @@ const bySpot = (a: Pick<PostedSpot, "group" | "slot">, b: Pick<PostedSpot, "grou
  * spot of someone who's gone from the raid, else in that group), who went
  * out, who moved group and who switched spec. In group order, those out last.
  */
-export function lineupChanges(before: readonly PostedSpot[], after: readonly PostedSpot[]): StoredChange[] {
+export function lineupChanges(beforeAll: readonly PostedSpot[], afterAll: readonly PostedSpot[]): StoredChange[] {
+  // Subs aren't in the groups, so the Changed line only follows who's placed.
+  const before = beforeAll.filter((s) => !isSub(s));
+  const after = afterAll.filter((s) => !isSub(s));
   const was = new Map(before.map((s) => [s.personId, s]));
   const now = new Map(after.map((s) => [s.personId, s]));
   const gone = before.filter((s) => !now.has(s.personId)).sort(bySpot);
@@ -189,7 +194,7 @@ async function nightToShow(teamId: string, now: Date, db: Tx | typeof prisma = p
   });
   // Only a raid with someone published in it gets a post, so only such a raid holds the channel.
   const placed = new Set(
-    (await db.lineupSpot.findMany({ where: { raidNightId: { in: nights.map((n) => n.id) }, published: true }, select: { raidNightId: true, raidId: true }, distinct: ["raidNightId", "raidId"] })).map(
+    (await db.lineupSpot.findMany({ where: { raidNightId: { in: nights.map((n) => n.id) }, published: true, group: { gt: 0 } }, select: { raidNightId: true, raidId: true }, distinct: ["raidNightId", "raidId"] })).map(
       (s) => `${s.raidNightId}:${s.raidId}`,
     ),
   );
@@ -230,8 +235,8 @@ export async function prepareLineupPosts(teamId: string, now = new Date()): Prom
   const fullCards = lineupCards(sheetRaids(night), lineup.raidOrder);
   const due = new Set(inOrder.map((r) => r.id).filter((id) => raidDue(lineup, id, night.startsAt, now)));
   const spots = await prisma.lineupSpot.findMany({ where: { raidNightId: night.id, raidId: { in: inOrder.map((r) => r.id) }, published: true } });
-  // A raid published with nobody on it has nothing to post.
-  const ordered = cards.flatMap((c) => c.raidIds).filter((id) => due.has(id) && spots.some((s) => s.raidId === id));
+  // A raid published with nobody placed in it has nothing to post (subs alone aren't a lineup).
+  const ordered = cards.flatMap((c) => c.raidIds).filter((id) => due.has(id) && spots.some((s) => s.raidId === id && !isSub(s)));
   const planned = new Set(ordered);
   const isPlanned = (r: (typeof rows)[number]) => r.raidNightId === night.id && planned.has(r.raidId) && r.channelId === team.channelId && r.serverId === team.guild.serverId;
   const version = lineup.publishedVersion ?? lineup.version;
@@ -323,8 +328,17 @@ export async function prepareLineupPosts(teamId: string, now = new Date()): Prom
       label: raid.label,
       size: raid.size,
       groups: raid.groups,
+      subs: raid.subs
+        ? spots
+            .filter((s) => s.raidId === raidId && isSub(s) && isIn(s.personId))
+            .sort(bySpot)
+            .map((s) => {
+              const p = byPerson.get(s.personId)!.person;
+              return { name: p.name!, wowClass: p.wowClass, role: p.role };
+            })
+        : [],
       spots: spots
-        .filter((s) => s.raidId === raidId)
+        .filter((s) => s.raidId === raidId && !isSub(s))
         .sort(bySpot)
         .map((s) => {
           if (!isIn(s.personId)) return { group: s.group, slot: s.slot, person: null };
@@ -512,7 +526,7 @@ export async function postLineupNow(
     if (raidId && !lineup.publishedOrder.includes(raidId)) throw new PostNowRefused("not_published");
     if (!raidId && !lineup.publishedOrder.some((r) => lineup.finalRaidIds.includes(r))) throw new PostNowRefused("nothing_final");
     // A raid with nobody published in it never gets a post, so posting it would do nothing.
-    const placed = new Set((await tx.lineupSpot.findMany({ where: { raidNightId: id, published: true }, select: { raidId: true } })).map((s) => s.raidId));
+    const placed = new Set((await tx.lineupSpot.findMany({ where: { raidNightId: id, published: true, group: { gt: 0 } }, select: { raidId: true } })).map((s) => s.raidId));
     if (raidId ? !placed.has(raidId) : !lineup.publishedOrder.some((r) => lineup.finalRaidIds.includes(r) && placed.has(r))) throw new PostNowRefused("nobody_placed");
     const state = await discordState(tx, id, now);
     // While an earlier night is up, the request is kept: it goes up once that night's posts come down.

@@ -9,7 +9,7 @@ import { text, listNames } from "../text.js";
 import { clockOf, dayOf, rangeOf, shortDate, zoneName } from "../schedule/api.js";
 import { sizeTile } from "../schedule/parts.js";
 import { useMedia } from "../schedule/NightWho.js";
-import { getSheet, postNow, saveSheet, type LineupCard, type LineupPerson, type LineupRaid, type Refetch, type RaidPublishState, type SaveMode, type SheetData, type SpecRole, type Spot, type SpotSpec } from "./api.js";
+import { getSheet, isSub, postNow, saveSheet, SUB_GROUP, type LineupCard, type LineupPerson, type LineupRaid, type Refetch, type RaidPublishState, type SaveMode, type SheetData, type SpecRole, type Spot, type SpotSpec } from "./api.js";
 import {
   bench,
   buffsOf,
@@ -22,6 +22,7 @@ import {
   fillOffered,
   firstName,
   moveCard,
+  nextSubSlot,
   openSlot,
   orderOf,
   orderedCards,
@@ -33,6 +34,7 @@ import {
   setSpec,
   spotAt,
   spotOn,
+  subsOf,
   supply,
   takeOut,
   type At,
@@ -1243,13 +1245,13 @@ export function RoleCounts({ raid, sheet, people, large = false }: { raid: Lineu
 
 /** A raid's tier tokens: its slots, and each group's count among those placed in it and in tonight. */
 function tokensOf(sheet: Sheet, people: readonly LineupPerson[], raid: LineupRaid) {
-  const classes = sheet.spots.filter((s) => s.raidId === raid.id).map((s) => people.find((p) => p.key === s.key)).filter((p) => p?.state === "IN").map((p) => p!.wowClass);
+  const classes = sheet.spots.filter((s) => s.raidId === raid.id && !isSub(s)).map((s) => people.find((p) => p.key === s.key)).filter((p) => p?.state === "IN").map((p) => p!.wowClass);
   return { slots: tokenSlots(raid.instance), counts: tokenCounts(classes) };
 }
 
 function RaidCard(props: Shared & { raid: LineupRaid }) {
   const { raid, sheet, data, showBuffs } = props;
-  const count = sheet.spots.filter((s) => s.raidId === raid.id && data.people.find((p) => p.key === s.key)?.state === "IN").length;
+  const count = sheet.spots.filter((s) => s.raidId === raid.id && !isSub(s) && data.people.find((p) => p.key === s.key)?.state === "IN").length;
   const buffs = buffsOf(sheet, data.people, raid);
   const twice = clashes(sheet, data.cards, props.card);
   return (
@@ -1273,8 +1275,35 @@ function RaidCard(props: Shared & { raid: LineupRaid }) {
           </div>
         ))}
       </div>
+      {raid.subs && <SubsStrip {...props} clash={twice} />}
       <RaidBuffs missing={buffs.missing} present={buffs.present} placed={buffs.placed} blessings={buffs.blessings} open={showBuffs} />
     </section>
+  );
+}
+
+/**
+ * A raid's Subs under its groups (owner, 2027-01-01): people left over who may
+ * swap in on bosses. Each is a spot in group 0, so dragging works as for any
+ * spot: onto an open spot places them, onto someone placed swaps the two.
+ * The last box takes the next sub. They never count.
+ */
+function SubsStrip(props: Shared & { raid: LineupRaid; clash: Set<string> }) {
+  const { raid, sheet } = props;
+  const subs = subsOf(sheet, raid.id);
+  const next = nextSubSlot(sheet, raid.id);
+  return (
+    <div role="group" aria-label={T.subsStrip(raid.name, subs.length)} className={`flex flex-col gap-[3px] border-t border-line pt-2 ${groupsWidth(raid.groups)}`} data-subs={raid.id}>
+      <div className="flex items-baseline justify-between gap-2">
+        <h4 className="text-[10px] font-semibold tracking-[0.06em] text-zinc-400 uppercase">{subs.length ? `${T.subs} · ${subs.length}` : T.subs}</h4>
+        <span className="text-[11px] text-muted">{T.subsNote}</span>
+      </div>
+      <div className="grid gap-1.5 [grid-template-columns:repeat(auto-fill,minmax(180px,1fr))]">
+        {subs.map((s) => (
+          <Slot key={s.slot} {...props} at={{ raidId: raid.id, group: SUB_GROUP, slot: s.slot }} raid={raid} clash={props.clash} />
+        ))}
+      </div>
+      {next !== undefined && <Slot {...props} at={{ raidId: raid.id, group: SUB_GROUP, slot: next }} raid={raid} clash={props.clash} />}
+    </div>
   );
 }
 
@@ -1372,10 +1401,10 @@ function Slot(props: Shared & { at: At; raid: LineupRaid; clash: Set<string> }) 
         ref={drop.setNodeRef}
         type="button"
         onClick={() => pick && props.placeAt(at)}
-        aria-label={offer ? T.placeHere(firstName(picked)) : T.openSpot(raid.name, at.group, at.slot)}
+        aria-label={isSub(at) ? (offer ? T.addSubHere(firstName(picked)) : T.addSubLabel(raid.name)) : offer ? T.placeHere(firstName(picked)) : T.openSpot(raid.name, at.group, at.slot)}
         className={`flex min-h-[30px] w-full items-center rounded-[5px] border border-dashed px-2 text-left text-xs ${offer ? "border-indigo-400 text-indigo-200" : "border-zinc-700 text-zinc-400"} ${drop.isOver && !held ? "drop-over" : ""}`}
       >
-        {offer ? T.placeHere(firstName(picked)) : T.open}
+        {isSub(at) ? (offer ? T.addSubHere(firstName(picked)) : T.addSub) : offer ? T.placeHere(firstName(picked)) : T.open}
       </button>
     );
   }
@@ -1387,7 +1416,7 @@ function Slot(props: Shared & { at: At; raid: LineupRaid; clash: Set<string> }) 
     <div
       ref={ref}
       {...drag.listeners}
-      className={`relative ${plateClass({ person, spec: spot.spec, stale, picked: isPicked, lifted: drag.isDragging, lit })} ${drop.isOver && !drag.isDragging ? "drop-over" : ""}`}
+      className={`relative ${plateClass({ person, spec: spot.spec, stale, picked: isPicked, lifted: drag.isDragging, lit })} ${isSub(at) ? "border-dashed" : ""} ${drop.isOver && !drag.isDragging ? "drop-over" : ""}`}
     >
       <button type="button" onClick={() => props.pickPerson(spot.key, at)} aria-pressed={isPicked} aria-label={T.selectPlate(person.name ?? T.noName)} data-spot={spotKey(at)} className="absolute inset-0 rounded-[5px]" />
       <PlateBody person={person} spec={spot.spec} stale={stale} clash={props.clash.has(person.key) && person.state === "IN" ? alsoIn(sheet, data.raids, data.cards, props.at, person.key) : undefined} onSpec={(spec) => apply(setSpec(sheet, data.people, spot, spec))} />
@@ -1421,13 +1450,30 @@ function PhoneBenchPanel(props: PanelProps & { panel: { slot: number; swap?: boo
   const swapping = panel?.swap ? spotAt(sheet, { raidId: raid.id, group: g, slot: panel.slot }) : undefined;
   const swapPerson = swapping ? personOf(swapping.key) : undefined;
   return (
-    <BottomSheet open={!!panel} title={T.bench} sub={T.group(g)} onClose={props.close} back={props.back} top={props.top}>
+    <BottomSheet open={!!panel} title={T.bench} sub={g === SUB_GROUP ? T.subs : T.group(g)} onClose={props.close} back={props.back} top={props.top}>
       <p role="status" className="sr-only">
         {props.said}
       </p>
       {panel && (
         <>
           {swapPerson && <p className="text-sm text-indigo-200">{T.tapToSwap(firstName(swapPerson))}</p>}
+          {g === SUB_GROUP ? (
+            // The raid's subs so far, then the one being added; the panel stays open until Done (UX).
+            <div role="group" aria-label={T.subs} className="flex flex-wrap gap-1">
+              {subsOf(sheet, raid.id).map((x) => {
+                const p = personOf(x.key);
+                return (
+                  <span key={x.slot} className="relative inline-flex min-h-11 min-w-0 items-center overflow-hidden rounded-lg border border-dashed border-line-strong bg-zinc-800 px-2.5 text-xs font-semibold">
+                    <span className="truncate">{firstName(p)}</span>
+                    <i aria-hidden="true" className={`absolute inset-x-1.5 bottom-0.5 block h-[3px] rounded plate-bar cc-${p?.wowClass ?? ""}`} />
+                  </span>
+                );
+              })}
+              <span aria-current="true" className="inline-flex min-h-11 items-center rounded-lg border border-indigo-400 bg-indigo-800 px-2.5 text-xs font-semibold text-white">
+                {`+ ${T.subWord}`}
+              </span>
+            </div>
+          ) : (
           <div role="group" aria-label={T.groupSpots(g)} className="grid grid-cols-5 gap-1">
             {[1, 2, 3, 4, 5].map((slot) => {
               const spot = spotAt(sheet, { raidId: raid.id, group: g, slot });
@@ -1448,6 +1494,7 @@ function PhoneBenchPanel(props: PanelProps & { panel: { slot: number; swap?: boo
               );
             })}
           </div>
+          )}
           {/* All four on one line, down to 360 px (UX). */}
           <div className="flex gap-1.5 max-[379px]:gap-1" role="group" aria-label={T.benchFilters}>
             {(["ALL", ...ROLES] as BenchFilter[]).map((f) => (
@@ -1462,7 +1509,7 @@ function PhoneBenchPanel(props: PanelProps & { panel: { slot: number; swap?: boo
                 <h4 className="mt-1 text-[11px] font-semibold tracking-[0.06em] text-zinc-400 uppercase">{grp.os ? T.benchOs(T.roleWord[grp.role], grp.people.length) : T.benchMs(T.filter[grp.role], grp.people.length)}</h4>
                 {grp.people.map((p) => (
                   <div key={p.key} className={`relative ${plateClass({ person: p, spec: grp.os ? "OFF" : "MAIN", large: true, lit: !!h && lights(h.light, h.bench, p, { specs: [p.spec, p.offSpec], roles: [p.role, p.offRole] }) })}`}>
-                    <button type="button" aria-label={`${swapPerson ? T.inFor(firstName(swapPerson)) : T.addToGroup(g)}: ${p.name ?? T.noName}`} onClick={() => props.add(p.key)} className="absolute inset-0 rounded-[5px]" />
+                    <button type="button" aria-label={g === SUB_GROUP ? T.addAsSub(p.name ?? T.noName) : `${swapPerson ? T.inFor(firstName(swapPerson)) : T.addToGroup(g)}: ${p.name ?? T.noName}`} onClick={() => props.add(p.key)} className="absolute inset-0 rounded-[5px]" />
                     <PlateBody person={p} spec={grp.os ? "OFF" : "MAIN"} large onSpec={(s) => props.add(p.key, s)} />
                   </div>
                 ))}
@@ -1501,13 +1548,13 @@ function PhoneBenchPanel(props: PanelProps & { panel: { slot: number; swap?: boo
 }
 
 /** One placed person's choices on the phone: MS or OS, Swap with someone, Move to another group, Take out (the owner). */
-function PhonePersonPanel(props: PanelProps & { slot: number | null; swap: (slot: number) => void; moving: boolean; setMoving: (on: boolean) => void; moveTo: (n: number) => void; full: string | null }) {
+function PhonePersonPanel(props: PanelProps & { slot: number | null; swap: (slot: number) => void; swapIn: (slot: number) => void; toSubs: (slot: number) => void; moving: boolean; setMoving: (on: boolean) => void; moveTo: (n: number) => void; full: string | null }) {
   const { data, sheet, ctx, raid, g, slot, personOf, apply, card } = props;
   const spot = slot === null ? undefined : spotAt(sheet, { raidId: raid.id, group: g, slot });
   const p = spot ? personOf(spot.key) : undefined;
   const row = "flex min-h-12 w-full items-center justify-between gap-2 border-t border-line text-left";
   return (
-    <BottomSheet open={!!spot && !!p} title={p?.name ?? T.noName} sub={T.group(g)} onClose={props.close} back={props.back} top={props.top}>
+    <BottomSheet open={!!spot && !!p} title={p?.name ?? T.noName} sub={g === SUB_GROUP ? T.subWord : T.group(g)} onClose={props.close} back={props.back} top={props.top}>
       {spot && p && (
         <>
           <div role="radiogroup" aria-label={T.playsHereAs} className="grid grid-cols-2 gap-1.5">
@@ -1525,6 +1572,9 @@ function PhonePersonPanel(props: PanelProps & { slot: number | null; swap: (slot
             })}
           </div>
           {!p.offSpec && <span className="text-sm text-muted">{T.noOs}</span>}
+          {g === SUB_GROUP ? (
+            <SubChoices {...props} spot={spot} row={row} />
+          ) : (
           <div className="flex flex-col">
             <button type="button" className={row} onClick={() => props.swap(spot.slot)}>
               <span className="font-semibold">{T.swapWith}</span>
@@ -1548,13 +1598,92 @@ function PhonePersonPanel(props: PanelProps & { slot: number | null; swap: (slot
                 })}
               </div>
             )}
+            {raid.subs && (
+              <button type="button" className={row} onClick={() => props.toSubs(spot.slot)}>
+                <span className="font-semibold">{T.moveToSubs}</span>
+                <span className="text-sm text-muted">{T.subs}</span>
+              </button>
+            )}
             {props.full && <p role="status" className="pb-2 text-sm text-amber-200">{props.full}</p>}
             <button type="button" className={row} onClick={() => { apply(takeOut(sheet, ctx, spot)); props.close(); }}>
               <span className="font-semibold text-[#fca5a5]">{T.takeOut(card.raidIds.length > 1 ? shortRaid(raid.name, card.short) : card.short)}</span>
               <span className="text-sm text-muted">{T.backToBench}</span>
             </button>
           </div>
+          )}
         </>
+      )}
+    </BottomSheet>
+  );
+}
+
+/** A sub's choices on the phone (UX): Swap in for someone, Put in a group (only with a spot open), Take out of subs. */
+function SubChoices(props: PanelProps & { spot: Spot; row: string; swapIn: (slot: number) => void; moving: boolean; setMoving: (on: boolean) => void; moveTo: (n: number) => void; full: string | null }) {
+  const { sheet, ctx, raid, spot, row, apply } = props;
+  const groups = Array.from({ length: raid.groups }, (_, i) => i + 1).map((n) => ({ n, free: [1, 2, 3, 4, 5].filter((k) => !spotAt(sheet, { raidId: raid.id, group: n, slot: k })).length }));
+  const open = groups.filter((x) => x.free > 0);
+  const anyPlaced = sheet.spots.some((x) => x.raidId === raid.id && !isSub(x));
+  return (
+    <div className="flex flex-col">
+      {anyPlaced && (
+        <button type="button" className={row} onClick={() => props.swapIn(spot.slot)}>
+          <span className="font-semibold">{T.swapIn}</span>
+          <span className="text-sm text-muted">{T.pickWhoSitsOut}</span>
+        </button>
+      )}
+      {open.length > 0 && (
+        <button type="button" className={row} aria-expanded={props.moving} onClick={() => (open.length === 1 ? props.moveTo(open[0]!.n) : props.setMoving(!props.moving))}>
+          <span className="font-semibold">{T.putInGroup}</span>
+          <span className="text-sm text-muted">{props.moving || open.length === 1 ? "" : T.pickAGroup}</span>
+        </button>
+      )}
+      {props.moving && (
+        <div role="group" aria-label={T.putInGroup} className="flex flex-wrap gap-1.5 pb-2">
+          {open.map(({ n, free }) => (
+            <button key={n} type="button" onClick={() => props.moveTo(n)} className={`${btn} min-h-11`}>
+              {T.groupOpen(n, free)}
+            </button>
+          ))}
+        </div>
+      )}
+      {props.full && <p role="status" className="pb-2 text-sm text-amber-200">{props.full}</p>}
+      <button type="button" className={row} onClick={() => { apply(takeOut(sheet, ctx, spot)); props.close(); }}>
+        <span className="font-semibold text-[#fca5a5]">{T.takeOutOfSubs}</span>
+        <span className="text-sm text-muted">{T.backToBench}</span>
+      </button>
+    </div>
+  );
+}
+
+/** Swap in a sub on the phone: the raid's players by group, in the same panel; tapping one puts the sub in their spot and makes them the sub. */
+function PhoneSwapInPanel(props: PanelProps & { slot: number | null; pickOut: (at: At) => void }) {
+  const { sheet, raid, personOf, slot } = props;
+  const sub = slot === null ? undefined : spotAt(sheet, { raidId: raid.id, group: SUB_GROUP, slot });
+  const who = sub ? personOf(sub.key) : undefined;
+  return (
+    <BottomSheet open={!!sub && !!who} title={T.swapInTitle(firstName(who))} sub={T.pickWhoSitsOut} onClose={props.close} back={props.back} top={props.top}>
+      {sub && who && (
+        <div className="flex flex-col gap-1.5">
+          {Array.from({ length: raid.groups }, (_, i) => i + 1).map((n) => {
+            const placed = [1, 2, 3, 4, 5].flatMap((k) => {
+              const x = spotAt(sheet, { raidId: raid.id, group: n, slot: k });
+              const p = x ? personOf(x.key) : undefined;
+              return x && p ? [{ x, p }] : [];
+            });
+            if (!placed.length) return null;
+            return (
+              <div key={n} role="group" aria-label={T.group(n)} className="flex flex-col gap-1">
+                <h4 className="mt-1 text-[11px] font-semibold tracking-[0.06em] text-zinc-400 uppercase">{T.group(n)}</h4>
+                {placed.map(({ x, p }) => (
+                  <div key={x.slot} className={`relative ${plateClass({ person: p, spec: x.spec, large: true, stale: p.state !== "IN" })}`}>
+                    <button type="button" aria-label={`${T.swapInFor(firstName(who))} ${p.name ?? T.noName}`} onClick={() => props.pickOut(x)} className="absolute inset-0 rounded-[5px]" />
+                    <PlateBody person={p} spec={x.spec} large stale={p.state !== "IN"} />
+                  </div>
+                ))}
+              </div>
+            );
+          })}
+        </div>
       )}
     </BottomSheet>
   );
@@ -1676,8 +1805,11 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
   const [details, setDetails] = useState(false);
   const detailsButton = useRef<HTMLButtonElement>(null);
   const topRow = useRef<HTMLDivElement>(null);
-  const g = Math.min(group, raid.groups);
-  const spots = [1, 2, 3, 4, 5].map((slot) => ({ slot, spot: spotAt(sheet, { raidId: raid.id, group: g, slot }) }));
+  // The S tab (owner): the raid's subs, where group 0 is shown; a raid with one boss has none.
+  const subView = group === SUB_GROUP && raid.subs;
+  const g = subView ? SUB_GROUP : Math.min(Math.max(group, 1), raid.groups);
+  const spots = subView ? subsOf(sheet, raid.id).map((x) => ({ slot: x.slot, spot: x as Spot | undefined })) : [1, 2, 3, 4, 5].map((slot) => ({ slot, spot: spotAt(sheet, { raidId: raid.id, group: g, slot }) }));
+  const nextSub = raid.subs ? nextSubSlot(sheet, raid.id) : undefined;
   const filled = spots.filter((s) => s.spot).length;
   const buffs = buffsOf(sheet, data.people, raid);
   const nextOpen = Array.from({ length: raid.groups }, (_, i) => i + 1).find((n) => n !== g && openSlot(sheet, raid.id, n) !== undefined);
@@ -1685,7 +1817,8 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
   const twice = clashes(sheet, data.cards, card);
   const [full, setFull] = useState<string | null>(null);
   // The phone's panels (the owner's Version 3): the Bench for one spot of this group, or one placed person's choices.
-  const [panel, setPanel] = useState<{ kind: "bench"; slot: number; swap?: boolean } | { kind: "person"; slot: number } | null>(null);
+  const [panel, setPanel] = useState<{ kind: "bench"; slot: number; swap?: boolean } | { kind: "person"; slot: number } | { kind: "swapin"; slot: number } | null>(null);
+  const [subSaid, setSubSaid] = useState("");
   const [filter, setFilter] = useState<BenchFilter>("ALL");
   const [cls, setCls] = useState<string | null>(null);
   const [moving, setMoving] = useState(false);
@@ -1712,7 +1845,7 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
     // Said inside the panel, as the page's own announcements sit behind it: who went in, then the new totals.
     const t = roleCounts(next.spots.filter((x) => x.raidId === raid.id), data.people);
     setSaid(`${T.placedWho(firstName(personOf(key)))} ${T.roleTotals(t.TANK, t.HEALER, t.DAMAGE)}.`);
-    const slot = panel.swap ? undefined : openSlot(next, raid.id, g);
+    const slot = panel.swap ? undefined : g === SUB_GROUP ? nextSubSlot(next, raid.id) : openSlot(next, raid.id, g);
     setPanel(slot === undefined ? null : { kind: "bench", slot });
     if (slot === undefined) requestAnimationFrame(() => opener.current?.focus());
   }
@@ -1725,6 +1858,28 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
     apply(place(sheet, ctx, spot.key, { raidId: raid.id, group: n, slot }));
     setPanel(null);
     setGroup(n);
+  }
+  /** A sub in for someone placed: the panel closes, the S tab stays, and it's said (UX). */
+  function swapIn(at: At) {
+    if (panel?.kind !== "swapin") return;
+    const sub = spotAt(sheet, { raidId: raid.id, group: SUB_GROUP, slot: panel.slot });
+    if (!sub) return;
+    const c = place(sheet, ctx, sub.key, at);
+    apply(c);
+    setSubSaid(c.label);
+    setPanel(null);
+    requestAnimationFrame(() => opener.current?.focus());
+  }
+  /** Someone placed moves to this raid's subs. */
+  function toSubs(slot: number) {
+    const spot = spotAt(sheet, { raidId: raid.id, group: g, slot });
+    const free = nextSubSlot(sheet, raid.id);
+    if (!spot) return;
+    if (free === undefined) return setFull(T.subsFull);
+    const c = place(sheet, ctx, spot.key, { raidId: raid.id, group: SUB_GROUP, slot: free });
+    apply(c);
+    setSubSaid(c.label);
+    setPanel(null);
   }
   function tile(n: number) {
     setFull(null);
@@ -1754,7 +1909,7 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
             const rs = c.raidIds.map((id) => data.raids.find((r) => r.id === id)!).filter(Boolean);
             return rs.map((r) => {
               const on = r.id === raid.id && c.key === card.key;
-              const n = sheet.spots.filter((x) => x.raidId === r.id && personOf(x.key)?.state === "IN").length;
+              const n = sheet.spots.filter((x) => x.raidId === r.id && !isSub(x) && personOf(x.key)?.state === "IN").length;
               return (
                 <button key={r.id} type="button" role="tab" aria-selected={on} aria-label={T.raidTab(rs.length > 1 ? shortRaid(r.name, c.short) : c.short, n, r.size)} className={tab(on)} onClick={() => pickRaid(c, r)}>
                   {rs.length > 1 ? shortRaid(r.name, c.short) : c.short}
@@ -1788,7 +1943,10 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
       <p role="status" className={full ? "text-sm text-amber-200" : "sr-only"}>
         {full ?? ""}
       </p>
-      <section className="flex flex-col gap-2 rounded-[14px] border border-line bg-surface p-3" aria-label={T.phoneStrip(raid.name, g, filled)}>
+      <p role="status" className="sr-only">
+        {subSaid}
+      </p>
+      <section className="flex flex-col gap-2 rounded-[14px] border border-line bg-surface p-3" aria-label={subView ? T.subsStrip(raid.name, filled) : T.phoneStrip(raid.name, g, filled)}>
         {/* Under the Publish bar (z-30) as the page scrolls; raised above it only while its menu is open, so the menu's sheet covers the bar (UX). */}
         <div className="sticky top-14 z-10 has-[button[aria-expanded=true]]:z-[35] -mx-3 -mt-3 flex flex-col gap-0.5 rounded-t-[14px] bg-surface px-3 pt-3 pb-1">
           {/* The raid's own heading carries its status, Locked in and its options, apart from the night's ··· (UX). */}
@@ -1812,6 +1970,12 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
                   {n}
                 </button>
               ))}
+              {/* Subs after the groups, as "S" with no count; screen readers hear "Subs, 2" (owner, UX). */}
+              {raid.subs && (
+                <button type="button" data-group-tab data-subs-tab aria-pressed={subView} aria-label={T.subsTabLabel(subsOf(sheet, raid.id).length)} onClick={() => tile(SUB_GROUP)} className={`min-h-11 shrink-0 border-b-2 text-base font-semibold ${many ? "ml-1 w-8 max-[379px]:w-7" : "ml-2 min-w-11 px-2"} ${subView ? "border-indigo-400 text-zinc-100" : "border-transparent text-muted"}`}>
+                  {T.subsTab}
+                </button>
+              )}
             </div>
             {lit && (
               <button type="button" onClick={() => h!.toggle(h!.light!)} aria-label={T.clearLight(lit)} className={`inline-flex min-h-11 shrink-0 items-center gap-1 rounded-lg bg-zinc-700 px-2.5 text-sm font-semibold ${many ? FLOAT_CHIP : FLOAT_CHIP_NARROW}`}>
@@ -1838,13 +2002,18 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
           const isPicked = panel?.kind === "person" && panel.slot === slot;
           // A plain box: one button for their choices, and the MS and OS badges as their own buttons.
           return (
-            <div key={slot} className={`relative ${plateClass({ person: p, spec: spot.spec, stale: p.state !== "IN" || twice.has(p.key), picked: isPicked, large: true, lit: !!h && lights(h.light, h.bench, p, spotPlays(p, spot)) })}`}>
+            <div key={slot} className={`relative ${plateClass({ person: p, spec: spot.spec, stale: p.state !== "IN" || twice.has(p.key), picked: isPicked, large: true, lit: !!h && lights(h.light, h.bench, p, spotPlays(p, spot)) })} ${subView ? "border-dashed" : ""}`}>
               <button type="button" aria-haspopup="dialog" aria-label={T.selectPlate(p.name ?? T.noName)} onClick={(e) => open({ kind: "person", slot }, e.currentTarget)} data-spot={spotKey(at)} className="absolute inset-0 rounded-[5px]" />
               <PlateBody person={p} spec={spot.spec} stale={p.state !== "IN" || twice.has(p.key)} clash={twice.has(p.key) && p.state === "IN" ? alsoIn(sheet, data.raids, data.cards, spot, p.key) : undefined} large onSpec={(s) => apply(setSpec(sheet, data.people, spot, s))} />
             </div>
           );
         })}
-        {filled === 5 && nextOpen && (
+        {subView && nextSub !== undefined && (
+          <button type="button" aria-haspopup="dialog" aria-label={T.addSubLabel(raid.name)} onClick={(e) => open({ kind: "bench", slot: nextSub }, e.currentTarget)} className="flex min-h-12 items-center gap-2 rounded-lg border border-dashed border-zinc-600 px-3 text-left text-sm text-zinc-300 hover:border-zinc-400">
+            {T.addSub}
+          </button>
+        )}
+        {!subView && filled === 5 && nextOpen && (
           <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2">
             <span className="text-[13px] text-muted">{T.groupFull(g)}</span>
             <button type="button" className={`${btn} min-h-11`} onClick={() => setGroup(nextOpen)}>
@@ -1853,8 +2022,9 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
           </div>
         )}
         <PhoneBenchPanel {...props} raid={raid} g={g} panel={panel?.kind === "bench" ? panel : null} setSlot={(slot) => setPanel({ kind: "bench", slot })} openPerson={(slot) => setPanel({ kind: "person", slot })} close={() => setPanel(null)} back={opener} top={topRow} filter={filter} setFilter={setFilter} cls={cls} setCls={setCls} add={add} outPeople={outPeople} said={said} />
-        <PhonePersonPanel {...props} raid={raid} g={g} slot={panel?.kind === "person" ? panel.slot : null} close={() => setPanel(null)} back={opener} top={topRow} swap={(slot) => setPanel({ kind: "bench", slot, swap: true })} moving={moving} setMoving={setMoving} moveTo={moveTo} full={full} />
-        <GroupBuffs key={String(showBuffs)} buffs={buffs.groups[g - 1] ?? []} open={showBuffs} />
+        <PhonePersonPanel {...props} raid={raid} g={g} slot={panel?.kind === "person" ? panel.slot : null} close={() => setPanel(null)} back={opener} top={topRow} swap={(slot) => setPanel({ kind: "bench", slot, swap: true })} swapIn={(slot) => setPanel({ kind: "swapin", slot })} toSubs={toSubs} moving={moving} setMoving={setMoving} moveTo={moveTo} full={full} />
+        <PhoneSwapInPanel {...props} raid={raid} g={g} slot={panel?.kind === "swapin" ? panel.slot : null} close={() => setPanel(null)} back={opener} top={topRow} pickOut={swapIn} />
+        {!subView && <GroupBuffs key={String(showBuffs)} buffs={buffs.groups[g - 1] ?? []} open={showBuffs} />}
       </section>
     </div>
   );

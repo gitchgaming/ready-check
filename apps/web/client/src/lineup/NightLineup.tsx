@@ -71,6 +71,12 @@ export function LineupLines({ data }: { data: NightData }) {
 type Mine = NonNullable<NonNullable<NightData["lineup"]>["mine"]>[number];
 
 function MineLine({ line: m, night }: { line: Mine; night: string }) {
+  if (m.state === "sub")
+    return (
+      <Link to={PAGES.lineup} search={{ night, raid: m.raidId! }} className="flex min-h-11 items-center underline decoration-[#3f7a4f] underline-offset-4 hover:decoration-current">
+        {T.sub(m.raid!)}
+      </Link>
+    );
   if (m.state !== "placed") return <span className="flex min-h-11 items-center">{m.state === "not_placed" ? T.notPlaced(m.card) : T.noLineup(m.card)}</span>;
   return (
     <Link to={PAGES.lineup} search={{ night, raid: m.raidId! }} className="flex min-h-11 items-center underline decoration-[#3f7a4f] underline-offset-4 hover:decoration-current">

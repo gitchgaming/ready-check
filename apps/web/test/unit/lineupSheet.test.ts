@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { canGive } from "../../client/src/lineup/buffList.js";
 import type { LineupCard, LineupPerson, LineupRaid, Spot } from "../../client/src/lineup/api.js";
-import { alsoIn, bench, benchOrder, buffsOf, cardFill, clashes, fill, fillOffered, moveCard, orderOf, orderedCards, place, roleCounts, sameSheet, setSpec, takeOut, type Sheet } from "../../client/src/lineup/sheet.js";
+import { alsoIn, bench, benchOrder, buffsOf, cardFill, clashes, elsewhere, fill, fillOffered, moveCard, nextSubSlot, orderOf, orderedCards, place, roleCounts, sameSheet, setSpec, subsOf, takeOut, type Sheet } from "../../client/src/lineup/sheet.js";
 
 const person = (key: string, over: Partial<LineupPerson> = {}): LineupPerson => ({
   key,
@@ -22,7 +22,7 @@ const person = (key: string, over: Partial<LineupPerson> = {}): LineupPerson => 
   attendance: { satOut: null, satOutLast: null, noShows: 0, noShowLast: null, calledOut: 0, held: 0 },
   ...over,
 });
-const raid = (id: string, instance: string, size: number, name: string): LineupRaid => ({ id, instance, size, name, label: `${name} (${size})`, groups: size / 5 });
+const raid = (id: string, instance: string, size: number, name: string): LineupRaid => ({ id, instance, size, subs: instance !== "ONY", name, label: `${name} (${size})`, groups: size / 5 });
 const raids = [raid("o", "ONY", 40, "Onyxia's Lair"), raid("h1", "HYJAL", 20, "Hyjal Summit 1"), raid("h2", "HYJAL", 20, "Hyjal Summit 2"), raid("b", "BARROW", 10, "Barrow Deeps")];
 const cards: LineupCard[] = [
   { key: "o", instance: "ONY", name: "Onyxia's Lair", short: "Onyxia", raidIds: ["o"] },
@@ -180,5 +180,43 @@ describe("the Bench's order and the buff highlight (the owner, 2027-01-01)", () 
     // Sunder Armor or Expose Armor: a Rogue lights for Sunder too.
     expect(canGive("sunder", "ROGUE", ["Combat"])).toBe(true);
     expect(canGive("dust-cloud", "HUNTER", ["Beast Mastery"])).toBe(true);
+  });
+});
+
+describe("subs (owner, 2027-01-01)", () => {
+  const sub = (raidId: string, slot = 1) => at(raidId, 0, slot);
+  it("adds a sub, who leaves the Bench and never counts", () => {
+    const one = place(place(empty, ctx, "Aldo", at("h1")).sheet, ctx, "Brumm", sub("h1"));
+    expect(one.label).toBe("Brumm is a sub for Hyjal Summit 1");
+    expect(subsOf(one.sheet, "h1").map((s) => s.key)).toEqual(["Brumm"]);
+    const card = cards[1]!;
+    expect(bench(one.sheet, people, card, "ALL").total).toBe(1); // Cedra: Dorn is out
+    expect(roleCounts(one.sheet.spots.filter((s) => s.raidId === "h1"), people)).toEqual({ TANK: 1, HEALER: 0, DAMAGE: 0 });
+    expect(cardFill(one.sheet, ctx, card)).toMatchObject({ placed: 1, bench: 1 });
+    expect(buffsOf(one.sheet, people, raids[1]!).placed).toBe(1);
+  });
+
+  it("swaps a sub in for someone placed, who becomes the sub", () => {
+    const s = place(place(empty, ctx, "Aldo", at("h1")).sheet, ctx, "Brumm", sub("h1", 3)).sheet;
+    const c = place(s, ctx, "Brumm", at("h1"));
+    expect(c.sheet.spots).toEqual(expect.arrayContaining([spot("Brumm", "h1"), spot("Aldo", "h1", 0, 3)]));
+    expect(c.label).toBe("Brumm in for Aldo. Aldo is a sub.");
+  });
+
+  it("takes one place per card: a sub for Hyjal 2 who's placed in Hyjal 1 moves there", () => {
+    const s = place(empty, ctx, "Aldo", at("h1")).sheet;
+    const c = place(s, ctx, "Aldo", sub("h2"));
+    expect(c.sheet.spots).toEqual([spot("Aldo", "h2", 0, 1)]);
+    expect(c.label).toBe("Aldo moved to Hyjal Summit 2's subs");
+    expect(elsewhere(c.sheet, raids, cards, "Aldo", cards[0]!)).toEqual(["Hyjal Summit 2, sub"]);
+  });
+
+  it("finds the next free place in the list, up to ten", () => {
+    let s = empty;
+    expect(nextSubSlot(s, "h1")).toBe(1);
+    s = { ...s, spots: Array.from({ length: 10 }, (_, i) => spot(`p${i}`, "h1", 0, i + 1)) };
+    expect(nextSubSlot(s, "h1")).toBeUndefined();
+    s = { ...s, spots: s.spots.filter((x) => x.slot !== 4) };
+    expect(nextSubSlot(s, "h1")).toBe(4);
   });
 });

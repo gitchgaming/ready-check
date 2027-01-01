@@ -9,7 +9,7 @@ import { moveRaid } from "@ready-check/core/raidMoves.js";
 import { cancelNight, cancelRaid, restoreNight } from "@ready-check/core/raidNights.js";
 import { closeRaid, reopenRaid, setRaidResult } from "@ready-check/core/raidResults.js";
 import { setNightMark } from "@ready-check/core/nightMarks.js";
-import { lineupCards, lineupSheet, LineupRefused, POST_BEFORE_MS, nightLineupSummary, publishedRaid, saveLineup, type LineupRaid, type SheetSpot } from "@ready-check/core/lineups.js";
+import { lineupCards, lineupSheet, LineupRefused, raidSubs, SUB_GROUP, POST_BEFORE_MS, nightLineupSummary, publishedRaid, saveLineup, type LineupRaid, type SheetSpot } from "@ready-check/core/lineups.js";
 import { endPlace } from "@ready-check/core/teams.js";
 import type { Guild, GuildMember, Person, RaidNight, Team, TeamMember } from "@ready-check/core/generated/prisma/client.js";
 import { makeCharacter, makeForeverTeam, makeGuild, makeGuildMember, makeGuildRole, makePerson, makeRosterCharacter, makeSpec, makeTeamMember, resetForever } from "../../../../../test/forever.js";
@@ -94,7 +94,7 @@ const hyjal = async () => (await raidsOf()).filter((r) => r.instance === "HYJAL"
 const barrow = async () => (await raidsOf()).find((r) => r.instance === "BARROW")!;
 
 describe("cards", () => {
-  const r = (id: string, instance: string, size: number, name: string): LineupRaid => ({ id, instance, size, name, label: `${name} (${size})`, groups: size / 5 });
+  const r = (id: string, instance: string, size: number, name: string): LineupRaid => ({ id, instance, size, subs: instance !== "ONY", name, label: `${name} (${size})`, groups: size / 5 });
   it("puts an instance's raids on one card up to a full raid, in the night's order", () => {
     const raids = [r("a", "ONY", 40, "Onyxia's Lair"), r("b", "HYJAL", 20, "Hyjal Summit 1"), r("c", "HYJAL", 20, "Hyjal Summit 2"), r("d", "HYJAL", 20, "Hyjal Summit 3"), r("e", "BARROW", 10, "Barrow Deeps")];
     const cards = lineupCards(raids, ["e", "a", "b", "c", "d"]);
@@ -887,5 +887,84 @@ describe("Final (the owner's locked in)", () => {
     vi.setSystemTime(new Date(wed.startsAt.getTime() + 600_000));
     expect(await refused(save([spot(h1!.id, 1)], { version: m.version }))).toBe("final");
     expect(await refused(save([spot(h1!.id, 1)], { version: m.version, finalOff: [h1!.id] }))).toBe("passed");
+  });
+});
+
+describe("subs (owner, 2027-01-01)", () => {
+  const sub = (raidId: string, i: number, slot = 1): SheetSpot => spot(raidId, i, SUB_GROUP, slot);
+  beforeEach(async () => {
+    await prisma.guild.update({ where: { id: guild.id }, data: { raidersSignIn: true } });
+    const { setFeatures } = await import("@ready-check/core/features.js");
+    setFeatures({ raidersOnSite: true });
+  });
+  afterEach(async () => (await import("@ready-check/core/features.js")).setFeatures());
+
+  it("saves and publishes subs with the raid, apart from its groups and counts", async () => {
+    const [h1] = await hyjal();
+    expect(h1!.subs).toBe(true);
+    await save([spot(h1!.id, 0), sub(h1!.id, 1, 1), sub(h1!.id, 2, 2)], { publish: true });
+    expect(await raidSubs(wed.id, h1!.id, true)).toEqual([
+      { personId: raiders[1]!.person.id, slot: 1 },
+      { personId: raiders[2]!.person.id, slot: 2 },
+    ]);
+    expect((await sheet()).spots.filter((s) => s.group === SUB_GROUP).map((s) => [s.slot, s.key])).toEqual([
+      [1, raiders[1]!.member.id],
+      [2, raiders[2]!.member.id],
+    ]);
+    const seen = await publishedRaid(directory, as(raiders[1]!.person), { raidNightId: wed.id, raidId: h1!.id });
+    expect(seen.spots.map((s) => s.person?.name)).toEqual(["Aldo Vale"]);
+    expect(seen.subs.map((s) => [s.slot, s.person?.name, s.person?.me])).toEqual([
+      [1, "Brumm Vale", true],
+      [2, "Cedra Vale", false],
+    ]);
+    // A sub's own line on the Night page.
+    expect((await nightLineupSummary(wed.id, raiders[1]!.person.id, false)).mine).toEqual([
+      { card: "Hyjal Summit", raidId: h1!.id, raid: h1!.name, group: null, os: null, state: "sub" },
+    ]);
+    // A sub who called out isn't a spot to fill.
+    await setAttendance(directory, as(raiders[2]!.person), { raidNightId: wed.id, out: true });
+    expect((await nightLineupSummary(wed.id, officer.id, true)).toFill).toBe(0);
+  });
+
+  it("takes the person's one place on the card: not placed and a sub, nor a sub for two raids of it", async () => {
+    const [h1, h2] = await hyjal();
+    expect(await refused(save([spot(h1!.id, 0), sub(h1!.id, 0)]))).toBe("twice");
+    expect(await refused(save([spot(h1!.id, 0), sub(h2!.id, 0)]))).toBe("twice");
+    expect(await refused(save([sub(h1!.id, 0), sub(h2!.id, 0)]))).toBe("twice");
+    // Another card is fine.
+    const b = await barrow();
+    expect(await refused(save([spot(h1!.id, 0), sub(b.id, 0)]))).toBe("passed");
+  });
+
+  it("holds ten at most, one to a place in the list, and only those in tonight", async () => {
+    const [h1] = await hyjal();
+    expect(await refused(save([sub(h1!.id, 0, 11)]))).toBe("bad_spot");
+    expect(await refused(save([sub(h1!.id, 0, 1), sub(h1!.id, 1, 1)]))).toBe("slot_taken");
+    await setAttendance(directory, as(raiders[3]!.person), { raidNightId: wed.id, out: true });
+    expect(await refused(save([sub(h1!.id, 3)]))).toBe("not_in");
+  });
+
+  it("a raid with one boss takes none", async () => {
+    const { night: fri } = await addRaid(directory, as(officer), { teamId: team.id, kind: "MANDATORY", date: "2027-01-08", hour: 19, minute: 0, instance: "ONY" });
+    const ony = (await sheet(fri)).raids.find((r) => r.instance === "ONY")!;
+    expect(ony.subs).toBe(false);
+    expect(await refused(save([sub(ony.id, 0)], { night: fri }))).toBe("no_subs");
+  });
+
+  it("is checked by the database too: group 0 only with places 1 to 10", async () => {
+    const [h1] = await hyjal();
+    const row = { guildId: guild.id, teamId: team.id, raidNightId: wed.id, raidId: h1!.id, personId: raiders[0]!.person.id, spec: "MAIN" as const };
+    await expect(prisma.lineupSpot.create({ data: { ...row, group: 0, slot: 11 } })).rejects.toThrow();
+    await expect(prisma.lineupSpot.create({ data: { ...row, group: 1, slot: 6 } })).rejects.toThrow();
+    await expect(prisma.lineupSpot.create({ data: { ...row, group: 0, slot: 10 } })).resolves.toBeTruthy();
+  });
+
+  it("a sub who never swapped in sat out", async () => {
+    const [h1] = await hyjal();
+    await save([spot(h1!.id, 0), sub(h1!.id, 1)], { publish: true });
+    vi.setSystemTime(new Date(wed.startsAt.getTime() + 3600_000));
+    const people = (await sheet()).people;
+    expect(people.find((p) => p.key === raiders[1]!.member.id)?.attendance.satOut).toBe(1);
+    expect(people.find((p) => p.key === raiders[0]!.member.id)?.attendance.satOut).toBe(0);
   });
 });
