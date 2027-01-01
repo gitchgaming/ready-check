@@ -834,6 +834,14 @@ const STATUS_TONE: Record<RaidPublishState, string> = {
 };
 
 /** In a locked-in raid, someone who called out leaves a gap, said in one amber line (UX). */
+/** After a phone panel closes, focus goes back to what opened it, or, once that's gone (they moved), the group's tab, never the page (QA). */
+function focusBack(back: { current: HTMLElement | null }) {
+  requestAnimationFrame(() => {
+    if (back.current?.isConnected) return back.current.focus();
+    document.querySelector<HTMLElement>('[data-group-tab][aria-pressed="true"]')?.focus();
+  });
+}
+
 function LockedLines(props: Shared & { raid: LineupRaid }) {
   const { raid, data, sheet } = props;
   if (!data.final.includes(raid.id)) return null;
@@ -1729,7 +1737,7 @@ function SubChoices(props: PanelProps & { spot: Spot; row: string; swapIn: (slot
         </div>
       )}
       {props.full && <p role="status" className="pb-2 text-sm text-amber-200">{props.full}</p>}
-      <button type="button" className={row} onClick={() => { apply(takeOut(sheet, ctx, spot)); props.close(); }}>
+      <button type="button" className={row} onClick={() => { apply(takeOut(sheet, ctx, spot)); props.close(); focusBack(props.back); }}>
         <span className="font-semibold text-[#fca5a5]">{T.takeOutOfSubs}</span>
         <span className="text-sm text-muted">{T.backToBench}</span>
       </button>
@@ -1812,7 +1820,7 @@ export function BottomSheet({ open, title, sub, aside, pinned, onClose, back, to
   const lit = useRef(light?.n);
   const close = useCallback(() => {
     onClose();
-    requestAnimationFrame(() => back.current?.focus());
+    focusBack(back);
   }, [onClose, back]);
   useEffect(() => {
     if (open) lit.current = light?.n;
@@ -1932,7 +1940,7 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
     setSaid(`${T.placedWho(firstName(personOf(key)))} ${T.roleTotals(t.TANK, t.HEALER, t.DAMAGE)}.`);
     const slot = panel.swap ? undefined : g === SUB_GROUP ? nextSubSlot(next, raid.id) : openSlot(next, raid.id, g);
     setPanel(slot === undefined ? null : { kind: "bench", slot });
-    if (slot === undefined) requestAnimationFrame(() => opener.current?.focus());
+    if (slot === undefined) focusBack(opener);
   }
   function moveTo(n: number) {
     if (panel?.kind !== "person") return;
@@ -1943,6 +1951,7 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
     apply(place(sheet, ctx, spot.key, { raidId: raid.id, group: n, slot }));
     setPanel(null);
     setGroup(n);
+    focusBack(opener);
   }
   /** A sub in for someone placed: the panel closes, the S tab stays, and it's said (UX). */
   function swapIn(at: At) {
@@ -1952,7 +1961,7 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
     // The page says the change ("Fenna in for Brakka. Brakka is a sub."), as for every change.
     apply(place(sheet, ctx, sub.key, at));
     setPanel(null);
-    requestAnimationFrame(() => opener.current?.focus());
+    focusBack(opener);
   }
   /** Someone placed moves to this raid's subs. */
   function toSubs(slot: number) {
@@ -1961,6 +1970,7 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
     if (!spot || free === undefined) return;
     apply(place(sheet, ctx, spot.key, { raidId: raid.id, group: SUB_GROUP, slot: free }));
     setPanel(null);
+    focusBack(opener);
   }
   function tile(n: number) {
     setFull(null);

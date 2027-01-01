@@ -952,28 +952,32 @@ export async function nightLineupSummary(raidNightId: string, viewerPersonId: st
   const raids = sheetRaids(night);
   let publishedIds = night.lineup.publishedAt && !night.cancelledAt ? raids.filter((r) => night.lineup!.publishedOrder.includes(r.id)).map((r) => r.id) : [];
   const spots = publishedIds.length ? await prisma.lineupSpot.findMany({ where: { raidNightId, raidId: { in: publishedIds }, published: true } }) : [];
-  // A raid published with nobody placed in it has no lineup to view (subs alone aren't one).
+  // A raid published with nobody placed in it has no lineup to view (subs alone aren't one), though its subs still hear they're subs.
+  const withSpots = publishedIds.filter((id) => spots.some((s) => s.raidId === id));
   publishedIds = publishedIds.filter((id) => spots.some((s) => s.raidId === id && !isSub(s)));
   const viewerIn = viewerPersonId ? [viewerPersonId] : [];
   const { byPerson } = await nightPeople(night, [...new Set([...spots.map((s) => s.personId), ...viewerIn])], now);
   const toFill = officer ? spots.filter((s) => !isSub(s) && byPerson.get(s.personId)?.state !== "IN").length : null;
   let mine: NightLineupSummary["mine"] = null;
-  if (viewerPersonId && publishedIds.length && byPerson.get(viewerPersonId)?.state === "IN") {
+  if (viewerPersonId && withSpots.length && byPerson.get(viewerPersonId)?.state === "IN") {
     const order = night.lineup.raidOrder.length ? night.lineup.raidOrder : night.lineup.publishedOrder;
     const whole = wholeCards(raids, order, night.lineup.publishedOrder);
-    const cards = lineupCards(raids.filter((r) => publishedIds.includes(r.id)), night.lineup.publishedOrder);
+    const cards = lineupCards(raids.filter((r) => withSpots.includes(r.id)), night.lineup.publishedOrder);
     const me = byPerson.get(viewerPersonId)!.person;
     // A card with a raid still unpublished says only where they're placed, never "not placed".
     mine = cards.flatMap((c) => {
       const cardSpots = spots.filter((s) => c.raidIds.includes(s.raidId));
       const spot = cardSpots.find((s) => s.personId === viewerPersonId);
       if (!spot && !c.raidIds.every((r) => whole.has(r))) return [];
+      // A card with only subs is no lineup: only its subs hear of it.
+      if (!spot && !cardSpots.some((s) => !isSub(s))) return [];
       const raid = spot ? raids.find((r) => r.id === spot.raidId)! : null;
       const sub = !!spot && isSub(spot);
       const os = !sub && spot?.spec === "OFF" && me.offSpec ? me.offSpec : null;
       return {
         card: c.name,
-        raidId: raid?.id ?? null,
+        // No link to a raid with nobody placed: it has no lineup page.
+        raidId: raid && publishedIds.includes(raid.id) ? raid.id : null,
         raid: raid?.name ?? null,
         group: spot && !sub ? spot.group : null,
         os,

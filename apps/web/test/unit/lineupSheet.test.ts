@@ -204,6 +204,13 @@ describe("subs (owner, 2027-01-01)", () => {
     expect(c.label).toBe("Brumm in for Aldo. Aldo is a sub.");
   });
 
+  it("swaps a sub in for someone who called out, who leaves the raid rather than become a sub", () => {
+    const s = { ...empty, spots: [spot("Dorn", "h1"), spot("Brumm", "h1", 0, 1)] };
+    const c = place(s, ctx, "Brumm", at("h1"));
+    expect(c.sheet.spots).toEqual([spot("Brumm", "h1")]);
+    expect(subsOf(c.sheet, "h1")).toEqual([]);
+  });
+
   it("takes one place per card: a sub for Hyjal 2 who's placed in Hyjal 1 moves there", () => {
     const s = place(empty, ctx, "Aldo", at("h1")).sheet;
     const c = place(s, ctx, "Aldo", sub("h2"));
