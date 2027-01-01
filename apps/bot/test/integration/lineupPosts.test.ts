@@ -523,8 +523,13 @@ describe("final raids and Post to Discord now", () => {
     const next = await prisma.raidNight.findFirstOrThrow({ where: { teamId: team.id, startsAt: { gt: WED } }, orderBy: { startsAt: "asc" } });
     const s = await lineupSheet(directory(), as(officer), { raidNightId: next.id });
     await saveLineup(directory(), as(officer), { raidNightId: next.id, version: s.version, order: s.cards.flatMap((c) => c.raidIds), spots: [{ raidId: s.raids[0]!.id, group: 1, slot: 1, key: raiders[0]!.memberId, spec: "MAIN" }], publishRaids: [s.raids[0]!.id] });
-    await expect(postLineupNow(directory(), as(officer), { raidNightId: next.id, raidId: s.raids[0]!.id })).rejects.toMatchObject({ code: "other_night_up" });
+    // Kept, not refused: it goes up once Wednesday's posts come down (QA review 7).
+    expect(await postLineupNow(directory(), as(officer), { raidNightId: next.id, raidId: s.raids[0]!.id })).toMatchObject({ blocker: "other_night_up", raids: expect.arrayContaining([expect.objectContaining({ raidId: s.raids[0]!.id, early: true })]) });
     expect(await lineupDiscord(next.id)).toMatchObject({ blocker: "other_night_up" });
+    at("2027-01-07T05:00:00Z"); // an hour after Wednesday ends
+    await sweep();
+    expect(titles()).toEqual(["Hyjal Summit 1 (20)"]);
+    expect(await lineupDiscord(next.id)).toMatchObject({ blocker: null, raids: expect.arrayContaining([expect.objectContaining({ raidId: s.raids[0]!.id, state: "up" })]) });
   });
 
   it("names who published each raid, where the lineup says", async () => {
