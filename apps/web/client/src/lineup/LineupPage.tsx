@@ -153,6 +153,9 @@ type Pick = { key: string; at?: At } | null;
 /** `retry`: a save to offer again with more raids (Publish both); `unlock`: a locked-in raid to offer Unlock for. */
 type Banner = { tone: "problem" | "done" | "info"; words: string; theirs?: boolean; over?: number; retry?: SaveMode; unlock?: string } | null;
 
+/** A raid's name as the phone's tabs write it: "Barrow 1" for "Barrow Deeps 1". */
+const shortRaid = (name: string, cardShort: string) => name.replace(/^[^ ]+ [^ ]+ /, `${cardShort.split(" ")[0]} `);
+
 /** The first locked-in raid whose spots differ between two sheets, if any. */
 function touchedLocked(from: Sheet, to: Sheet, final: readonly string[]): string | undefined {
   const key = (x: Sheet, id: string) => spotsKey(x.spots.filter((s) => s.raidId === id));
@@ -333,6 +336,7 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
     setBanner(null);
   }
 
+  const [lockedHit, setLockedHit] = useState<string | null>(null);
   const finalRef = useRef(data.final);
   finalRef.current = data.final;
   const apply = useCallback(
@@ -342,10 +346,12 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
       // Nor does a locked-in raid's: one line says so, with Unlock (UX).
       const hit = touchedLocked(sheet, change.sheet, data.final);
       if (hit) {
-        setBanner({ tone: "info", words: T.lockedNote(data.raids.find((r) => r.id === hit)?.name ?? ""), unlock: hit });
+        // In the picked person's space (desktop) or over the Publish bar (phone), never a banner that moves the sheet (UX).
+        setLockedHit(hit);
         setAnnounce(T.lockedNote(data.raids.find((r) => r.id === hit)?.name ?? ""));
         return;
       }
+      setLockedHit(null);
       setHistory((h) => [...h, { sheet, label: change.label }]);
       setSheet(change.sheet);
       setAnnounce(change.label);
@@ -491,7 +497,8 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
   }
 
   /** A raid's own controls (its ··· menu): publish it now, lock it in, unlock it. */
-  const raidAction = (raidId: string, what: "publish" | "lock" | "unlock") =>
+  const raidAction = (raidId: string, what: "publish" | "lock" | "unlock") => {
+    setLockedHit(null);
     void save(what === "publish" ? { publishRaids: [raidId] } : what === "lock" ? { finalOn: [raidId] } : { finalOff: [raidId] }).then(async (ok) => {
       // Publish and post now: once it's published, it goes to Discord.
       if (!ok || what !== "publish") return;
@@ -500,6 +507,7 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
       else setBanner({ tone: "problem", words: T.postNowRefusal[sent.error] ?? T.postNowRefusal.other! });
       setRecheck((n) => n + 1);
     });
+  };
 
   async function seeTheirs() {
     const next = await refetch();
@@ -658,6 +666,18 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
   );
 
   const pickedPerson = pick ? personOf(pick.key) : undefined;
+  const lockedName = lockedHit ? raidName(lockedHit) : "";
+  const lockedLine = lockedHit && (
+    <div role="status" data-locked-note className="flex items-center gap-2 rounded-xl border border-indigo-400 bg-indigo-950 px-3 py-1.5 text-sm">
+      <span className="grow">{T.lockedNote(lockedName)}</span>
+      <button type="button" className={btnSm} onClick={() => raidAction(lockedHit, "unlock")}>
+        {T.unlock}
+      </button>
+      <button type="button" className={btnSm} onClick={() => setLockedHit(null)}>
+        {text.close}
+      </button>
+    </div>
+  );
   const shared = { data, sheet, cards, card: card!, ctx, pick, setPick, pickPerson, placeAt, placeFirstOpen, apply, personOf, classColors, showBuffs, blink, setBlink, dragging, say: (words: string) => setBanner({ tone: "info", words }), base, busy: saving !== null, raidAction, when, phone: !desktop };
 
   return (
@@ -690,7 +710,7 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
         >
           <Cards cards={cards} current={card!.key} onPick={(k) => { setCardKey(k); setPick(null); setFilter("ALL"); setCls(null); }} reorder={reorder} setReorder={setReorder} onMove={(k, by) => apply(moveCard(sheet, data.cards, k, by))} sheet={sheet} ctx={ctx}
             statusFor={(id) => statusOf({ data, sheet, base }, id)}
-            aside={pickedPerson ? <SelectionBox {...shared} person={pickedPerson} when={when} /> : <p className="flex w-[320px] shrink-0 items-center px-3 text-[13px] text-muted min-[1440px]:w-[440px]">{T.pickHint}</p>} />
+            aside={lockedLine ? <div className="flex w-[320px] shrink-0 items-center min-[1440px]:w-[440px]">{lockedLine}</div> : pickedPerson ? <SelectionBox {...shared} person={pickedPerson} when={when} /> : <p className="flex w-[320px] shrink-0 items-center px-3 text-[13px] text-muted min-[1440px]:w-[440px]">{T.pickHint}</p>} />
           <div className="grid min-h-0 flex-1 grid-cols-[324px_minmax(0,1fr)] items-stretch gap-3 min-[2200px]:grid-cols-[560px_minmax(0,1fr)] min-[3000px]:grid-cols-[820px_minmax(0,1fr)]">
             <BenchPanel {...shared} filter={filter} setFilter={setFilter} cls={cls} setCls={setCls} outPeople={outPeople} when={when} />
             <CardArea {...shared} setClassColors={(on) => { setClassColors(on); localStorage.setItem(COLORS_KEY, on ? "1" : "0"); }} setShowBuffs={setShowBuffs} />
@@ -702,6 +722,7 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
       )}
       {!desktop && (
         <div className="fixed inset-x-0 bottom-0 z-30 flex flex-col gap-1.5 border-t border-line bg-ground px-4 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
+          {lockedLine}
           <div className="flex items-center gap-2 text-xs">
             {stateChip}
             {lastStep && <span className="min-w-0 truncate text-muted">{lastStep.label}</span>}
@@ -808,11 +829,11 @@ function RaidControls(props: Shared & { raid: LineupRaid }) {
   const off = props.busy || data.night.cancelled;
   return (
     <span className="flex items-center gap-1.5" data-raid-controls={raid.id}>
-      <span className={`${chip} ${STATUS_TONE[status]}`} title={T.raidStatusTitle[status]} data-raid-status={status}>
+      <span className={`${chip} whitespace-nowrap ${STATUS_TONE[status]}`} title={T.raidStatusTitle[status]} data-raid-status={status}>
         {T.raidStatus[status]}
       </span>
       {isLocked && (
-        <span className={`${chip} gap-1 border border-indigo-400 bg-indigo-950 text-indigo-100`} title={T.lockedInBy(stamp?.by ?? null, props.when(stamp?.at ?? null))} data-locked-in>
+        <span className={`${chip} inline-flex items-center gap-1 border border-indigo-400 bg-indigo-950 whitespace-nowrap text-indigo-100`} title={T.lockedInBy(stamp?.by ?? null, props.when(stamp?.at ?? null))} data-locked-in>
           <svg viewBox="0 0 20 20" width="11" height="11" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M4 10.5l4 4 8-9" />
           </svg>
@@ -974,7 +995,7 @@ function BenchPanel(props: Shared & { filter: BenchFilter; setFilter: (f: BenchF
         <h3 className="text-[15px] font-bold">{T.bench}</h3>
         <span className="text-[13px] text-muted">{list.total}</span>
       </div>
-      <div className="flex flex-wrap gap-1" role="group" aria-label={T.benchFilters}>
+      <div className="flex shrink-0 flex-wrap gap-1" role="group" aria-label={T.benchFilters}>
         {(["ALL", ...ROLES] as BenchFilter[]).map((f) => (
           <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)} className={`min-h-8 rounded-full border px-[7px] text-xs font-semibold ${filter === f ? "border-indigo-400 bg-indigo-900 text-white" : `border-line-strong ${f === "ALL" ? "text-zinc-300" : ROLE_FILTER_TEXT[f]}`}`}>
             {`${T.filter[f]} ${list.counts[f]}`}
@@ -982,7 +1003,7 @@ function BenchPanel(props: Shared & { filter: BenchFilter; setFilter: (f: BenchF
         ))}
       </div>
       {classes.length > 1 && (
-        <div className="-mr-3 flex gap-1 overflow-x-auto pr-3 pb-0.5 [mask-image:linear-gradient(to_right,black_88%,transparent)] min-[2200px]:flex-wrap min-[2200px]:[mask-image:none]" role="group" aria-label={T.classFilters}>
+        <div className="-mr-3 flex shrink-0 gap-1 overflow-x-auto pr-3 pb-0.5 [mask-image:linear-gradient(to_right,black_88%,transparent)] min-[2200px]:flex-wrap min-[2200px]:[mask-image:none]" role="group" aria-label={T.classFilters}>
           {classes.map((c) => {
             const on = cls === c;
             return (
@@ -1394,7 +1415,7 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
             const n = sheet.spots.filter((s) => s.raidId === r.id && personOf(s.key)?.state === "IN").length;
             return (
               <button key={r.id} type="button" role="tab" aria-selected={r.id === raid.id} className={tab(r.id === raid.id)} onClick={() => { setRaidId(r.id); setGroup(1); setPick(null); }}>
-                {`${r.name.replace(/^[^ ]+ [^ ]+ /, `${card.short.split(" ")[0]} `)} · ${n}/${r.size}`}
+                {`${shortRaid(r.name, card.short)} · ${n}/${r.size}`}
               </button>
             );
           })}
@@ -1430,11 +1451,12 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
         {full ?? ""}
       </p>
       <section className="flex flex-col gap-2 rounded-[14px] border border-line bg-surface p-3" aria-label={T.phoneStrip(raid.name, g, filled)}>
-        {/* Above the bottom bar (z-30), so the raid menu's sheet opened from here covers it. */}
-        <div className="sticky top-14 z-[35] -mx-3 -mt-3 flex flex-col gap-0.5 rounded-t-[14px] bg-surface px-3 pt-3 pb-1">
+        {/* Under the Publish bar (z-30) as the page scrolls; raised above it only while its menu is open, so the menu's sheet covers the bar (UX). */}
+        <div className="sticky top-14 z-10 has-[button[aria-expanded=true]]:z-[35] -mx-3 -mt-3 flex flex-col gap-0.5 rounded-t-[14px] bg-surface px-3 pt-3 pb-1">
           {/* The raid's own heading carries its status, Locked in and its options, apart from the night's ··· (UX). */}
-          <div className="-my-1.5 flex items-center justify-between gap-2">
-            <h3 className="min-w-0 text-lg font-bold">{`${raid.name} · ${T.group(g)}`}</h3>
+          {/* The name stays whole on one line; the controls drop below it when both don't fit. */}
+          <div className="-my-1.5 flex flex-wrap items-center justify-between gap-x-2">
+            <h3 className="text-lg font-bold whitespace-nowrap">{`${shortRaid(raid.name, card.short)} · ${T.group(g)}`}</h3>
             <RaidControls {...props} raid={raid} />
           </div>
           {filled < 5 && <span className="text-[13px] text-muted">{T.openCount(5 - filled)}</span>}
