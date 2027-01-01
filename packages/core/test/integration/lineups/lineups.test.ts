@@ -378,10 +378,10 @@ describe("many saves at once (QA B7)", () => {
   it("ten saves at once each answer within a second, and exactly one wins", async () => {
     const [h1] = await hyjal();
     const order = await raidsNow();
-    vi.useRealTimers();
-    const started = Date.now();
+    // The clock stays the test's (places are dated by it); the wall time is measured apart.
+    const started = performance.now();
     const results = await Promise.all(Array.from({ length: 10 }, (_, i) => refused(save([spot(h1!.id, i % 12)], { order }))));
-    expect(Date.now() - started).toBeLessThan(3000);
+    expect(performance.now() - started).toBeLessThan(3000);
     expect(results.filter((r) => r === "passed")).toHaveLength(1);
     expect(results.filter((r) => r !== "passed"), JSON.stringify(results)).toEqual(Array(9).fill("stale"));
   });
@@ -460,7 +460,6 @@ describe("saves racing moves and call-outs (QA test 11)", () => {
   it("twenty rounds lose no spot a save kept and never deadlock", async () => {
     const [h1, h2] = await hyjal();
     const { night: fri } = await addRaid(directory, as(officer), { teamId: team.id, kind: "MANDATORY", date: "2027-01-08", hour: 19, minute: 0, instance: "BARROW" });
-    vi.useRealTimers();
     for (let round = 0; round < 20; round++) {
       const s = await sheet();
       const order = s.raids.map((r) => r.id);
