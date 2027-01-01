@@ -44,3 +44,15 @@ test("a page that isn't in the guide says so", async ({ page }) => {
   await page.getByRole("link", { name: "Back to the guide" }).click();
   await expect(page).toHaveURL(/\/guide$/);
 });
+
+for (const width of [360, 390]) {
+  test(`the guide never scrolls sideways at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    for (const path of ["/guide", "/guide/build-a-lineup"]) {
+      await page.goto(path);
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      const wide = await page.evaluate(() => (globalThis as unknown as { document: { documentElement: { scrollWidth: number } } }).document.documentElement.scrollWidth);
+      expect(wide, path).toBeLessThanOrEqual(width);
+    }
+  });
+}

@@ -197,7 +197,7 @@ function GuideFrame({ children, onMenu }: { children: ReactNode; onMenu?: () => 
             <Search />
           </div>
         )}
-        <a href="/" className={`${onMenu ? "hidden sm:inline-flex" : "inline-flex"} min-h-11 items-center rounded-[10px] border border-line-strong px-3 text-sm font-semibold whitespace-nowrap hover:bg-zinc-800 sm:px-4`}>
+        <a href="/" className="hidden min-h-11 items-center rounded-[10px] border border-line-strong px-4 text-sm font-semibold whitespace-nowrap hover:bg-zinc-800 sm:inline-flex">
           {G.openApp}
         </a>
         {onMenu && (
@@ -217,6 +217,9 @@ function GuideFrame({ children, onMenu }: { children: ReactNode; onMenu?: () => 
           </a>
           <a href="/privacy" className="inline-flex min-h-11 min-w-11 items-center hover:text-zinc-100">
             {text.privacyLink}
+          </a>
+          <a href="/terms" className="inline-flex min-h-11 min-w-11 items-center hover:text-zinc-100">
+            {text.termsLink}
           </a>
           <span className="sm:ml-auto">{text.landing.notAffiliated}</span>
         </div>
@@ -316,6 +319,10 @@ export function GuideHome() {
             <div className="mt-2 w-full max-w-[560px] text-left">
               <Search large />
             </div>
+            {/* A phone's top bar has no room for it (UX). */}
+            <a href="/" className="inline-flex min-h-11 w-full max-w-[560px] items-center justify-center rounded-[10px] border border-line-strong px-4 text-sm font-semibold hover:bg-zinc-800 sm:hidden">
+              {G.openApp}
+            </a>
           </div>
         </section>
 
