@@ -262,8 +262,11 @@ describe("reinstating", () => {
 
     it("declined", async () => {
       const row = await ask();
+      await prisma.guildMember.update({ where: { id: row.id }, data: { requestChannelId: "222222222222222222", requestMessageId: "333333333333333333" } });
       await declineRequest(directory, as(p.officer), { memberId: row.id, requestedAt: row.requestedAt, askAgain: "week" });
       await stillArchived("DECLINED");
+      // The decline they may not have heard isn't told as an approval, and its post is left as it was.
+      expect(await memberRow()).toMatchObject({ outcomeUnseen: false, requestChannelId: null, requestMessageId: null });
     });
 
     it("removed while it waited", async () => {

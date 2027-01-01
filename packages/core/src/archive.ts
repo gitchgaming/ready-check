@@ -282,10 +282,22 @@ export async function reinstateMember(directory: MemberDirectory, actor: Actor, 
       const gone = places.find((p) => p.team.removedAt !== null);
       if (gone) throw new CannotReinstate("team_removed", gone.team.name);
 
-      // Back as approved. A request they made from the Archive and that ended is done with: the row no longer waits on anyone.
+      // Back as approved. A request they made from the Archive and that ended is done with: the row no longer waits on anyone,
+      // a decline they never heard isn't told as an approval, and its officers' post keeps what it said (it's forgotten, so never redrawn).
       await tx.guildMember.update({
         where: { id: memberId },
-        data: { status: "APPROVED", leftAt: null, removedById: null, archivedAt: null, archivedById: null, mayAskAgainAt: null, version: { increment: 1 } },
+        data: {
+          status: "APPROVED",
+          leftAt: null,
+          removedById: null,
+          archivedAt: null,
+          archivedById: null,
+          mayAskAgainAt: null,
+          outcomeUnseen: false,
+          requestChannelId: null,
+          requestMessageId: null,
+          version: { increment: 1 },
+        },
       });
       // Names were kept while archived; this claims any made since, and names a clash
       // (only possible for someone removed before the Archive existed).
