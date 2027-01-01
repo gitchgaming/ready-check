@@ -200,8 +200,11 @@ for (const kind of ["MANDATORY", "OFF_NIGHT"] as const)
     for (const width of [390, 439, 440, 768, 1023, 1024, 1280, 1920, 2560, 3440]) {
       await page.setViewportSize({ width, height: 900 });
       await expect.poll(async () => (await widestGap(page, PEOPLE_ROWS)).rows).toBeGreaterThan(20);
-      const widest = await widestGap(page, PEOPLE_ROWS);
-      expect(widest.gap, `${widest.who} at ${width} px`).toBeLessThanOrEqual(NEAR);
+      // Rows turn from a phone's list into cards in an update just after the resize, so measure until it's in.
+      await expect(async () => {
+        const widest = await widestGap(page, PEOPLE_ROWS);
+        expect(widest.gap, `${widest.who} at ${width} px`).toBeLessThanOrEqual(NEAR);
+      }).toPass({ timeout: 5000 });
       expect(await page.evaluate(() => (globalThis as unknown as PageDom).document.documentElement.scrollWidth <= (globalThis as unknown as PageDom).innerWidth), `no sideways scroll at ${width} px`).toBe(true);
     }
   });
