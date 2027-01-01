@@ -136,6 +136,8 @@ model Guild {
   signUps        SignUp[]
   nightMarks     NightMark[]
   raidRuns       RaidRun[]
+  nightLineups   NightLineup[]
+  lineupSpots    LineupSpot[]
 
   @@unique([serverId, name])
 }
@@ -229,6 +231,7 @@ model GuildMember {
 
   signUps    SignUp[]
   nightMarks NightMark[]
+  lineupSpots LineupSpot[]
 
   @@unique([guildId, personId])
   // E4: the router's lookup of a person's waiting outcomes, before every command.
@@ -265,6 +268,8 @@ model Team {
   signUps          SignUp[]
   nightMarks       NightMark[]
   raidRuns         RaidRun[]
+  nightLineups     NightLineup[]
+  lineupSpots      LineupSpot[]
 
   // Live teams' names are unique per guild ignoring capitals, even in a race.
   @@unique([guildId, nameKey], map: "team_name_key", where: raw("\"removedAt\" IS NULL"))
@@ -684,6 +689,8 @@ model RaidNight {
   callOuts   CallOut[]
   signUps    SignUp[]
   nightMarks NightMark[]
+  lineup      NightLineup?
+  lineupSpots LineupSpot[]
 
   @@unique([teamNightId, date])
   @@unique([teamId, startsAt], map: "raid_night_live_key", where: raw("(\"removedAt\" IS NULL AND \"cancelledAt\" IS NULL)"))
@@ -739,6 +746,7 @@ model Raid {
   usual      TeamNight? @relation(fields: [teamNightId, teamId], references: [id, teamId], onDelete: Cascade)
   runs       RaidRun[]  @relation("runRaid")
   runsInWeek RaidRun[]  @relation("runRaidWeek")
+  lineupSpots LineupSpot[]
 
   @@unique([teamRaidId, weekStart])
   @@unique([id, teamId])
@@ -886,5 +894,66 @@ model SignUp {
 
   @@unique([raidNightId, personId], map: "sign_up_live_key", where: raw("\"endedAt\" IS NULL"))
   @@index([raidNightId])
+  @@index([personId])
+}
+
+// The lineup builder: one sheet for a raid night. raidOrder is the draft's
+// raid order (the night's instance cards follow it); publishedOrder is what
+// raiders see, set by Publish night. version goes up in every save, so a save
+// from a sheet opened before someone else's is refused.
+model NightLineup {
+  id             String    @id @default(uuid()) @db.Uuid
+  guildId        String    @db.Uuid
+  teamId         String    @db.Uuid
+  raidNightId    String    @unique @db.Uuid
+  raidOrder      String[]  @db.Uuid
+  publishedOrder String[]  @db.Uuid
+  savedAt        DateTime?
+  savedById      String?   @db.Uuid
+  publishedAt    DateTime?
+  publishedById  String?   @db.Uuid
+  /// The version the last Publish wrote; a later save makes a newer draft.
+  publishedVersion Int?
+  createdAt      DateTime  @default(now())
+  version        Int       @default(1)
+
+  guild Guild     @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  team  Team      @relation(fields: [teamId, guildId], references: [id, guildId], onDelete: Cascade)
+  night RaidNight @relation(fields: [raidNightId, teamId], references: [id, teamId], onDelete: Cascade)
+
+  @@unique([raidNightId, teamId])
+  @@index([teamId])
+}
+
+// One spot in a raid's lineup: a person (by their membership, so a Freelancer
+// fits too) in group 1 to size/5, slot 1 to 5, playing their main spec or
+// their off-spec. It names the person, never a character: the sheet shows
+// their current main, so renames and spec changes show live. Draft rows and
+// published rows are kept apart by published. A spot belongs to the raid on
+// that night: a raid that ran and continues on another night keeps the first
+// night's spots, and its next night's sheet starts from a copy. Rules
+// lineup_spot_group and lineup_spot_slot: group 1 to 8, slot 1 to 5.
+model LineupSpot {
+  id          String   @id @default(uuid()) @db.Uuid
+  guildId     String   @db.Uuid
+  teamId      String   @db.Uuid
+  raidNightId String   @db.Uuid
+  raidId      String   @db.Uuid
+  personId    String   @db.Uuid
+  group       Int
+  slot        Int
+  spec        SpecSlot
+  published   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  guild  Guild       @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  team   Team        @relation(fields: [teamId, guildId], references: [id, guildId], onDelete: Cascade)
+  night  RaidNight   @relation(fields: [raidNightId, teamId], references: [id, teamId], onDelete: Cascade)
+  raid   Raid        @relation(fields: [raidId, teamId], references: [id, teamId], onDelete: Cascade)
+  member GuildMember @relation(fields: [guildId, personId], references: [guildId, personId], onDelete: Cascade)
+
+  @@unique([raidNightId, raidId, published, group, slot])
+  @@unique([raidNightId, raidId, published, personId])
+  @@index([raidId])
   @@index([personId])
 }

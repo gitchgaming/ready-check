@@ -126,6 +126,9 @@ export const ACTION_RULES = {
   "night.view": "officerOrSiteMember",
   // Piece 6: an officer calling someone out of a night, or back in.
   "attendance.manage": { atLeast: "OFFICER" },
+  // The lineup builder: a night's draft lineup, saving it and publishing it
+  // (lineups.ts). Raiders read only the published lineup, through night.view.
+  "lineup.manage": { atLeast: "OFFICER" },
   "note.view": { atLeast: "OFFICER" },
   "note.write": { atLeast: "OFFICER" },
   // Staging only (ghosts.ts checks ghostsAllowed first): ghost test raiders.
@@ -195,6 +198,8 @@ export const AGENT_REFUSED: readonly Action[] = [
   "team.remove",
   // Who's on a team, and Undo of it, stays with a person (feature 4).
   "roster.manage",
+  // Who plays in which raid is a call for the raid leader (the lineup builder).
+  "lineup.manage",
   // Calling out of a night, or coming back in, is a person's own choice (piece 6),
   // and an officer doing it for them stays with a person.
   "callout.own",

@@ -9,9 +9,9 @@
 // (Warcraft Wiki and RankedBoost; from beta data, so names may still change).
 
 export const RAID_INSTANCES = {
-  BARROW: { name: "Barrow Deeps", size: 10, bosses: 8 },
-  HYJAL: { name: "Hyjal Summit", size: 20, bosses: 13 },
-  ONY: { name: "Onyxia's Lair", size: 40, bosses: 1 },
+  BARROW: { name: "Barrow Deeps", short: "Barrow", size: 10, bosses: 8 },
+  HYJAL: { name: "Hyjal Summit", short: "Hyjal", size: 20, bosses: 13 },
+  ONY: { name: "Onyxia's Lair", short: "Onyxia", size: 40, bosses: 1 },
 } as const;
 
 /**
@@ -42,6 +42,8 @@ export const instanceSize = (instance: RaidInstance): RaidSize => RAID_INSTANCES
 
 /** An instance code's name, retired codes included. */
 export const instanceName = (instance: string) => (isInstance(instance) ? RAID_INSTANCES[instance].name : (RETIRED_INSTANCES[instance] ?? instance));
+/** The short name the lineup sheet uses on tabs and buttons ("Take out of Hyjal"): a retired raid's full name. */
+export const instanceShort = (instance: string) => (isInstance(instance) ? RAID_INSTANCES[instance].short : instanceName(instance));
 
 /**
  * "Onyxia's Lair (40)": how both doors name a raid, so the size never reads as

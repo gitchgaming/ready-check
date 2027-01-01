@@ -44,6 +44,7 @@ export const ALLOWED: Record<(typeof ACTIONS)[number], readonly Persona[]> = {
   // A raider sees nights only where their guild lets raiders sign in (off here; siteEnter.test.ts turns it on).
   "night.view": officers,
   "attendance.manage": officers,
+  "lineup.manage": officers,
   "note.view": officers,
   "note.write": officers,
   "ghosts.manage": officers,
@@ -87,6 +88,7 @@ export function targetFor(world: World, action: string, self: Persona) {
     case "raid.removeOneOff":
     case "night.view":
     case "attendance.manage":
+    case "lineup.manage":
     case "ghosts.manage":
       return { guildId: guildA.id, teamId: teamA1.id };
     case "join.decide":
