@@ -718,12 +718,18 @@ test("on a phone Publish is fully on screen at every width, and pressing it publ
   await page.getByRole("button", { name: /^Add to group 1: / }).first().click();
   await expect(page.getByText("Unsaved changes")).toBeVisible();
   await fits();
+  // Publish night publishes the locked-in raids (the owner): lock Onyxia in from its own menu on the raid's heading.
+  await page.getByRole("button", { name: "Onyxia's Lair options" }).click();
+  await page.getByRole("menuitem", { name: /^Lock in/ }).click();
+  await expect(page.locator("[data-locked-in]")).toBeVisible();
   await publish.click();
-  await expect(page.getByRole("status").filter({ hasText: /^Published$/ })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: /^Published Onyxia's Lair\. Not locked in, so left out: / }).first()).toBeVisible();
+  await page.getByRole("tab", { name: /^Hyjal/ }).click();
   await page.getByRole("button", { name: /^Add to group 1: / }).first().click();
   await fits();
-  const sheet = (await apiGet(page, `/api/raid-nights/${night}/lineup`)).body as { state: string };
-  expect(sheet.state).toBe("PUBLISHED");
+  const sheet = (await apiGet(page, `/api/raid-nights/${night}/lineup`)).body as { state: string; raidStatus: Record<string, string> };
+  expect(sheet.state).toBe("PUBLISHED_DRAFT");
+  expect(Object.values(sheet.raidStatus).filter((x) => x === "PUBLISHED")).toHaveLength(1);
 });
 
 test("published, a raider sees their line and the raid's lineup, never a newer draft", async ({ page, request, baseURL }) => {
