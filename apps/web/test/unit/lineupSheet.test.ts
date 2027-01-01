@@ -208,6 +208,9 @@ describe("subs (owner, 2027-01-01)", () => {
     const c = place(s, ctx, "Brumm", at("h1"));
     expect(c.sheet.spots).toEqual([spot("Brumm", "h1")]);
     expect(subsOf(c.sheet, "h1")).toEqual([]);
+    // They called out, so they're not on the Bench: the line says only who went in (UX).
+    expect(c.label).toBe("Brumm in for Dorn.");
+    expect(place({ ...empty, spots: [spot("Dorn", "h1")] }, ctx, "Cedra", at("h1")).label).toBe("Cedra in for Dorn.");
   });
 
   it("takes one place per card: a sub for Hyjal 2 who's placed in Hyjal 1 moves there", () => {

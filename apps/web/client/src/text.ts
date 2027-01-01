@@ -1945,6 +1945,8 @@ export const text = {
       place: (name: string, raid: string, group: number) => (group === 0 ? `${name} is a sub for ${raid}` : `${name} into ${raid}, group ${group}`),
       subIn: (a: string, b: string) => `${a} in for ${b}. ${b} is a sub.`,
       swap: (a: string, b: string) => `${a} in for ${b}. ${b} is on the bench.`,
+      /** The one replaced had called out: they go to Called out, not the Bench (UX). */
+      inFor: (a: string, b: string) => `${a} in for ${b}.`,
       swapPlaces: (a: string, b: string) => `${a} and ${b} swapped`,
       move: (name: string, raid: string, group: number) => (group === 0 ? `${name} moved to ${raid}'s subs` : `${name} moved to ${raid}, group ${group}`),
       takeOut: (name: string, card: string) => `${name} out of ${card}`,
