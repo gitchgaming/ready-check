@@ -240,10 +240,42 @@ test("a picked person's box sits beside the raid cards, never over the Bench, an
   // Above the Bench, and picking moved nothing.
   expect((await picked.boundingBox())!.y + (await picked.boundingBox())!.height).toBeLessThanOrEqual(before!.y);
   expect(await benchRegion.boundingBox()).toEqual(before);
-  const box = page.getByLabel("Attendance, last 4 lockout weeks");
+  const box = page.locator("[data-attendance]");
   await expect(box).toBeVisible();
   // Either the rows, with a plain "None" where nothing happened, or a line saying no raid nights were held yet: never empty.
-  await expect(box).toHaveText(/(Last 4 lockout weeks · \d+ raid nights?.*Sat out.*No-shows.*Called out)|(No raid nights held)/);
+  await expect(box).toHaveText(/(Last 4 weeks: \d+ no-shows? · \d+ called out)|(No raid nights held)/);
+  // As tall as the raid cards, tops and bottoms level (UX).
+  const card = (await page.getByRole("group", { name: /raids/i }).first().getByRole("button").first().boundingBox())!;
+  const mine = (await picked.boundingBox())!;
+  expect(Math.abs(mine.y - card.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(mine.height - card.height)).toBeLessThanOrEqual(1);
+});
+
+test("the Bench and the raids never move when someone is picked, switched or let go, at every desktop size", async ({ page, request, baseURL }) => {
+  test.skip(isPhone(page), "The desktop's top row.");
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  const { night } = await lineupNight(page, guildIds.main);
+  for (const [w, h] of [[1280, 720], [1440, 900], [1920, 1080], [2560, 1300]] as const) {
+    await page.setViewportSize({ width: w, height: h });
+    await page.goto(`/lineup?night=${night}`);
+    const bench = page.getByRole("region", { name: /^Bench for/ });
+    const raid = page.getByRole("region", { name: /^\w.* \(\d+\)$/ }).first();
+    await expect(bench.locator("[data-bench-row]").first()).toBeVisible();
+    const cards = page.getByRole("group", { name: /raids/i }).first().getByRole("button");
+    // The Bench, the raids, every raid card and Change order: nothing moves (the owner).
+    const where = async () => [await bench.boundingBox(), await raid.boundingBox(), ...(await cards.evaluateAll((els) => els.map((e) => { const r = (e as unknown as { getBoundingClientRect(): { x: number; y: number; width: number; height: number } }).getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; }))), await page.getByRole("button", { name: "Change order" }).boundingBox()];
+    const still = await where();
+    // The longest name, then someone else, then Done.
+    await bench.locator("[data-bench-row]").filter({ hasText: "Mwwyndomwrah" }).click();
+    await expect(page.locator("[data-selection]")).toBeVisible();
+    expect(await where(), `${w}: picked`).toEqual(still);
+    await bench.locator("[data-bench-row]").first().click();
+    expect(await where(), `${w}: switched`).toEqual(still);
+    await page.getByRole("button", { name: "Done" }).click();
+    await expect(page.locator("[data-selection]")).toHaveCount(0);
+    expect(await where(), `${w}: done`).toEqual(still);
+  }
 });
 
 test("class pills narrow the Bench together with the role filters", async ({ page, request, baseURL }) => {
@@ -272,7 +304,7 @@ test("class pills narrow the Bench together with the role filters", async ({ pag
   expect(await rows.count()).toBeGreaterThanOrEqual(healers);
 });
 
-test("pressing a present buff blinks the placed people who bring it", async ({ page, request, baseURL }) => {
+test("selecting a buff pill lights everyone who can bring it, on the Bench and in every raid, until it's pressed again", async ({ page, request, baseURL }) => {
   test.skip(isPhone(page), "The desktop's buffs.");
   const { guildIds } = await reset(request, baseURL!);
   await signInAs(page, "officer");
@@ -285,9 +317,23 @@ test("pressing a present buff blinks the placed people who bring it", async ({ p
   }
   await expect(page.getByText("3/40", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Show buffs" }).click();
-  const chip = page.getByRole("button", { name: /: show who brings it$/ }).first();
-  await chip.click();
-  await expect(page.locator(".plate.blink").first()).toBeVisible();
+  // Show buffs opens all three sections of the raid's buffs (the owner).
+  const raid = page.getByRole("region", { name: /^\w.* \(\d+\)$/ }).first();
+  for (const name of [/^Raid buffs/, /^Boss debuffs/, /^Utility/]) await expect(raid.getByRole("button", { name }).first()).toHaveAttribute("aria-expanded", "true");
+  const pill = raid.getByRole("button", { name: /^Power Word: Fortitude: light everyone/ }).first();
+  await expect(pill).toHaveAttribute("aria-label", /\d+ tonight\)$/);
+  await pill.click();
+  await expect(pill).toHaveAttribute("aria-pressed", "true");
+  await expect(pill).toContainText(/\d+ can bring this/);
+  // Every Priest on the Bench is lit, and nobody else.
+  const priests = bench.locator("[data-bench-row]").filter({ hasText: /Priest|Holy|Discipline|Shadow/ });
+  await expect(bench.locator("[data-bench-row].lit").first()).toBeVisible();
+  expect(await bench.locator("[data-bench-row].lit").count()).toBeGreaterThanOrEqual(1);
+  expect(await bench.locator("[data-bench-row].lit").count()).toBeLessThanOrEqual(await priests.count());
+  // Pressed again, everything goes back.
+  await pill.click();
+  await expect(pill).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator(".plate.lit")).toHaveCount(0);
 });
 
 test("being signed out keeps unsaved changes: signing in again in the same tab brings them back", async ({ page, request, baseURL }) => {

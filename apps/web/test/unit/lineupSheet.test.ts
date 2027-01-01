@@ -2,8 +2,9 @@
 // once per card, taking out, MS and OS, Fill from, moving cards, the Bench and
 // the counts that leave out anyone no longer in.
 import { describe, expect, it } from "vitest";
+import { canGive } from "../../client/src/lineup/buffList.js";
 import type { LineupCard, LineupPerson, LineupRaid, Spot } from "../../client/src/lineup/api.js";
-import { alsoIn, bench, buffsOf, cardFill, clashes, fill, fillOffered, moveCard, orderOf, orderedCards, place, roleCounts, sameSheet, setSpec, takeOut, type Sheet } from "../../client/src/lineup/sheet.js";
+import { alsoIn, bench, benchOrder, buffsOf, cardFill, clashes, fill, fillOffered, moveCard, orderOf, orderedCards, place, roleCounts, sameSheet, setSpec, takeOut, type Sheet } from "../../client/src/lineup/sheet.js";
 
 const person = (key: string, over: Partial<LineupPerson> = {}): LineupPerson => ({
   key,
@@ -153,5 +154,31 @@ describe("someone no longer in (QA S5)", () => {
     expect(place(s, ctx, "Dorn", at("h1", 2)).sheet.spots).toContainEqual(spot("Dorn", "h1", 2));
     const swapped = place(s, ctx, "Cedra", at("h1"));
     expect(swapped.sheet.spots).toEqual([spot("Cedra", "h1")]);
+  });
+});
+
+describe("the Bench's order and the buff highlight (the owner, 2027-01-01)", () => {
+  it("sorts each role by rank, then class, then name", () => {
+    const list = [
+      person("zed", { type: "FREE_LANCER", wowClass: "MAGE" }),
+      person("amy", { type: "TRIAL", wowClass: "WARRIOR" }),
+      person("bo", { wowClass: "WARRIOR" }),
+      person("al", { wowClass: "WARRIOR" }),
+      person("cy", { wowClass: "MAGE" }),
+      person("lead", { lead: "GUILD_LEADER", wowClass: "WARRIOR" }),
+      person("off", { lead: "OFFICER", wowClass: "ROGUE" }),
+    ].sort(benchOrder);
+    // The guild leader and officers sort among the Raiders (the owner).
+    expect(list.map((p) => p.key)).toEqual(["cy", "off", "al", "bo", "lead", "amy", "zed"]);
+  });
+
+  it("lights whoever could bring a buff by class and spec, alike rows and pets included", () => {
+    expect(canGive("fortitude", "PRIEST", ["Holy"])).toBe(true);
+    expect(canGive("fortitude", "MAGE", ["Frost"])).toBe(false);
+    expect(canGive("trueshot", "HUNTER", ["Survival"])).toBe(false);
+    expect(canGive("trueshot", "HUNTER", ["Survival", "Marksmanship"])).toBe(true);
+    // Sunder Armor or Expose Armor: a Rogue lights for Sunder too.
+    expect(canGive("sunder", "ROGUE", ["Combat"])).toBe(true);
+    expect(canGive("dust-cloud", "HUNTER", ["Beast Mastery"])).toBe(true);
   });
 });
