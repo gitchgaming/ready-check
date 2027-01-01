@@ -43,7 +43,7 @@ import {
 import { PlateBody, plateClass, RoleGlyph } from "./Plate.js";
 import { classBg, classText } from "../components/classColors.js";
 import { GroupBuffs, RaidBuffs } from "./Buffs.js";
-import { HighlightContext, lights, pressBench, sameLight, useHighlight, type BenchPick, type Light, type LightOf } from "./highlight.js";
+import { badgeLit, HighlightContext, lights, pressBench, sameLight, useHighlight, type BenchPick, type Light, type LightOf } from "./highlight.js";
 import { tokenCounts, tokenSlots } from "./tierTokens.js";
 import { RaidHeadRow, TokenHeaders } from "./TokenLine.js";
 import { BUFFS, canGive } from "./buffList.js";
@@ -378,19 +378,51 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
     });
   }, []);
 
-  // Ctrl/Cmd+Z undoes; Escape lets go of whoever is picked.
+  // Lets go of everything picked or lit: the person, the buff, token or role pill, and the Bench's filter (the owner). The lineup itself never changes.
+  const letGo = useCallback(() => {
+    setPick(null);
+    setLight(null);
+    setBenchPick({ filter: "ALL", cls: null });
+  }, []);
+
+  // Ctrl/Cmd+Z undoes; Escape lets go of everything picked or lit.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const typing = e.target instanceof HTMLElement && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA" || e.target.isContentEditable);
-      if (typing || document.querySelector("dialog[open]")) return;
+      if (typing || document.querySelector("dialog[open], [role=dialog], [role=menu]")) return;
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === "z") {
         e.preventDefault();
         undo();
-      } else if (e.key === "Escape") setPick(null);
+      } else if (e.key === "Escape") letGo();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [undo]);
+  }, [undo, letGo]);
+
+  // A click on empty space lets go too (the owner): anywhere that isn't a control, a person, a spot
+  // or an open panel, and never at the end of a drag, a scroll or a text selection.
+  useEffect(() => {
+    let down: { x: number; y: number } | null = null;
+    const onDown = (e: PointerEvent) => {
+      down = { x: e.clientX, y: e.clientY };
+    };
+    const onClick = (e: MouseEvent) => {
+      const from = down;
+      down = null;
+      if (!from || Math.hypot(e.clientX - from.x, e.clientY - from.y) > 6) return;
+      if (e.button !== 0 || String(window.getSelection() ?? "").length > 0) return;
+      const at = e.target instanceof Element ? e.target : null;
+      if (!at || at.closest(NOT_EMPTY)) return;
+      if (document.querySelector("dialog[open], [role=dialog], [role=menu]")) return;
+      letGo();
+    };
+    document.addEventListener("pointerdown", onDown, true);
+    document.addEventListener("click", onClick);
+    return () => {
+      document.removeEventListener("pointerdown", onDown, true);
+      document.removeEventListener("click", onClick);
+    };
+  }, [letGo]);
 
   // Leaving with unsaved changes asks first: closing the tab by the browser's
   // own question, a link on the site by ours (Save draft, Leave, Stay).
@@ -814,6 +846,9 @@ type Pick2 = { data: SheetData; sheet: Sheet; base: Sheet };
 
 /** "Warden ✕" always floats just above the bottom bar on a phone, so it never covers a group tab (QA M1; the owner liked it floating). */
 const FLOAT_CHIP = "fixed right-3 bottom-[calc(6rem+env(safe-area-inset-bottom))] z-30 shadow-lg";
+/** What isn't empty space: a click on any of these never lets go of what's picked. */
+const NOT_EMPTY = "button, a, input, select, textarea, label, summary, [role=button], [role=dialog], [role=menu], [role=tab], [role=option], .plate, [data-spot], [data-bench-row], [data-selection], [data-locked-note], header, nav";
+
 /** The phone heading's status, in words with no pill (the owner's v3). */
 const STATUS_WORD_TONE: Record<RaidPublishState, string> = { PUBLISHED: "text-[#86efac]", CHANGED: "text-[#ffe08a]", NONE: "text-[#a1a1aa]" };
 const STATUS_TONE: Record<RaidPublishState, string> = {
@@ -913,13 +948,13 @@ function Cards({ cards, current, onPick, reorder, setReorder, onMove, sheet, ctx
           const f = cardFill(sheet, ctx, c);
           const on = c.key === current;
           return (
-            <button key={c.key} type="button" aria-pressed={on} onClick={() => onPick(c.key)} className={`flex min-w-0 flex-col items-start gap-1 rounded-xl px-3 py-2 text-left text-sm ${on ? "border-2 border-indigo-400 bg-indigo-950" : "border border-line bg-surface hover:border-line-strong"}`}>
+            <button key={c.key} type="button" aria-pressed={on} title={f.off > 0 ? T.offSpec(f.off) : undefined} onClick={() => onPick(c.key)} className={`@container flex min-w-0 flex-col items-start gap-1 rounded-xl px-3 py-2 text-left text-sm ${on ? "border-2 border-indigo-400 bg-indigo-950" : "border border-line bg-surface hover:border-line-strong"}`}>
               <span className="flex max-w-full min-w-0 items-center gap-2 font-bold whitespace-nowrap">
                 <SizeTile size={cardSize(c, ctx.raids)} />
                 <span className="truncate">{c.name}</span>
                 {c.raidIds.length > 1 && <span className="shrink-0 font-normal text-zinc-300">{T.cardRaids(c.raidIds.length)}</span>}
               </span>
-              <span className="flex flex-wrap gap-1.5">
+              <span className="flex gap-1.5 whitespace-nowrap">
                 <span className={`${chip} ${f.placed >= f.size ? "bg-[#1f3a2c] text-[#b7f0cf]" : f.placed === 0 ? "bg-zinc-800 text-zinc-300" : "bg-[#3d331a] text-[#ffe08a]"}`}>
                   {T.placed(f.placed, f.size)}
                 </span>
@@ -927,7 +962,15 @@ function Cards({ cards, current, onPick, reorder, setReorder, onMove, sheet, ctx
                 <span className={`${chip} ${STATUS_TONE[cardStatus(c, statusFor)]}`} data-card-status>
                   {c.raidIds.length > 1 ? T.cardPublished(c.raidIds.filter((id) => statusFor(id) !== "NONE").length, c.raidIds.length) : T.raidStatus[statusFor(c.raidIds[0]!)]}
                 </span>
-                {f.off > 0 && <span className={`${chip} bg-zinc-800`}>{T.offSpec(f.off)}</span>}
+                {/* Kept to one line (UX): short, and only where the card has room; the full words are on hover and for screen readers. */}
+                {f.off > 0 && (
+                  <>
+                    <span className={`${chip} hidden bg-zinc-800 @[300px]:inline-flex`} aria-hidden="true">
+                      {T.offSpecShort(f.off)}
+                    </span>
+                    <span className="sr-only">{T.offSpec(f.off)}</span>
+                  </>
+                )}
               </span>
             </button>
           );
@@ -982,17 +1025,17 @@ function Ghost({ person, spec }: { person: LineupPerson | undefined; spec: SpotS
 /** Whether someone could bring the selected buff pill's effect, by either of their specs (the owner). */
 function useLit(person: LineupPerson) {
   const h = useHighlight();
-  return !!h && lights(h.light, h.bench, person, benchPlays(person));
+  return { lit: !!h && lights(h.light, h.bench, person, benchPlays(person)), ringed: h ? badgeLit(h.light, h.bench, person, "MAIN") : null };
 }
-/** Every spec and role someone on the Bench can play. */
-const benchPlays = (p: LineupPerson) => ({ specs: [p.spec, p.offSpec], roles: [p.role, p.offRole ?? null] });
+/** Every spec someone on the Bench can play, for buffs; a lit role goes by their MS, and their OS badge rings (UX). */
+const benchPlays = (p: LineupPerson) => ({ specs: [p.spec, p.offSpec], roles: [p.role] });
 /** The spec and role a placed person plays in their spot. */
 const spotPlays = (p: LineupPerson, spot: { spec: Spot["spec"] }) => ({ specs: [specIn(p, spot)], roles: [roleIn(p, spot)] });
 
 function BenchRow({ person, shared }: { person: LineupPerson; shared: Shared }) {
   const { attributes: _a, listeners, setNodeRef, isDragging } = useDraggable({ id: `bench:${person.key}`, data: { key: person.key } });
   const picked = shared.pick?.key === person.key && !shared.pick.at;
-  const lit = useLit(person);
+  const { lit, ringed } = useLit(person);
   return (
     <button
       ref={setNodeRef}
@@ -1007,9 +1050,9 @@ function BenchRow({ person, shared }: { person: LineupPerson; shared: Shared }) 
       }}
       data-bench-row={person.key}
       aria-pressed={picked}
-      className={plateClass({ person, spec: "MAIN", picked, lifted: isDragging, lit })}
+      className={plateClass({ person, spec: "MAIN", picked, lifted: isDragging, lit, badgeLit: !!ringed })}
     >
-      <PlateBody person={person} spec="MAIN" />
+      <PlateBody person={person} spec="MAIN" ringed={ringed} />
     </button>
   );
 }
@@ -1362,6 +1405,7 @@ function Slot(props: Shared & { at: At; raid: LineupRaid; clash: Set<string> }) 
   };
   const h = useHighlight();
   const lit = !!h && !!spot && !!person && lights(h.light, h.bench, person, spotPlays(person, spot));
+  const ringed = h && spot && person ? badgeLit(h.light, h.bench, person, spot.spec) : null;
   // A locked-in raid's open spots stay "Open", never "Place Ansel"; pressing one says it's locked in (UX).
   const held = props.data.final.includes(at.raidId);
   const offer = !!picked && !held;
@@ -1386,10 +1430,10 @@ function Slot(props: Shared & { at: At; raid: LineupRaid; clash: Set<string> }) 
     <div
       ref={ref}
       {...drag.listeners}
-      className={`relative ${plateClass({ person, spec: spot.spec, stale, picked: isPicked, lifted: drag.isDragging, lit })} ${drop.isOver && !drag.isDragging ? "drop-over" : ""}`}
+      className={`relative ${plateClass({ person, spec: spot.spec, stale, picked: isPicked, lifted: drag.isDragging, lit, badgeLit: !!ringed })} ${drop.isOver && !drag.isDragging ? "drop-over" : ""}`}
     >
       <button type="button" onClick={() => props.pickPerson(spot.key, at)} aria-pressed={isPicked} aria-label={T.selectPlate(person.name ?? T.noName)} data-spot={spotKey(at)} className="absolute inset-0 rounded-[5px]" />
-      <PlateBody person={person} spec={spot.spec} stale={stale} clash={props.clash.has(person.key) && person.state === "IN" ? alsoIn(sheet, data.raids, data.cards, props.at, person.key) : undefined} onSpec={(spec) => apply(setSpec(sheet, data.people, spot, spec))} />
+      <PlateBody person={person} spec={spot.spec} ringed={ringed} stale={stale} clash={props.clash.has(person.key) && person.state === "IN" ? alsoIn(sheet, data.raids, data.cards, props.at, person.key) : undefined} onSpec={(spec) => apply(setSpec(sheet, data.people, spot, spec))} />
     </div>
   );
 }
@@ -1475,14 +1519,14 @@ function PhoneBenchPanel(props: PanelProps & { panel: { slot: number; swap?: boo
       {panel && (
         <>
           {list.total > 0 && <div className="hidden [@media(max-height:700px)]:block">{filters}</div>}
-          <div className="flex flex-col gap-1.5">
+          <div className="flex flex-col gap-1.5 pr-0.5">
             {list.groups.map((grp) => (
               <div key={`${grp.role}${grp.os}`} className="flex flex-col gap-1">
                 <h4 className="mt-1 text-[11px] font-semibold tracking-[0.06em] text-zinc-400 uppercase">{grp.os ? T.benchOs(T.roleWord[grp.role], grp.people.length) : T.benchMs(T.filter[grp.role], grp.people.length)}</h4>
                 {grp.people.map((p) => (
-                  <div key={p.key} className={`relative ${plateClass({ person: p, spec: grp.os ? "OFF" : "MAIN", large: true, lit: !!h && lights(h.light, h.bench, p, { specs: [p.spec, p.offSpec], roles: [p.role, p.offRole] }) })}`}>
-                    <button type="button" aria-label={`${swapPerson ? T.inFor(firstName(swapPerson)) : T.addToGroup(g)}: ${p.name ?? T.noName}`} onClick={() => props.add(p.key)} className="absolute inset-0 rounded-[5px]" />
-                    <PlateBody person={p} spec={grp.os ? "OFF" : "MAIN"} large onSpec={(s) => props.add(p.key, s)} />
+                  <div key={p.key} className={`relative ${plateClass({ person: p, spec: grp.os ? "OFF" : "MAIN", large: true, lit: !!h && lights(h.light, h.bench, p, benchPlays(p)), badgeLit: grp.os || (!!h && !!badgeLit(h.light, h.bench, p, "MAIN")) })}`}>
+                    <button type="button" aria-label={`${swapPerson ? T.inFor(firstName(swapPerson)) : T.addToGroup(g)}: ${p.name ?? T.noName}`} onClick={() => props.add(p.key, grp.os ? "OFF" : "MAIN")} className="absolute inset-0 rounded-[5px]" />
+                    <PlateBody person={p} spec={grp.os ? "OFF" : "MAIN"} ringed={grp.os ? "OFF" : h ? badgeLit(h.light, h.bench, p, "MAIN") : null} large onSpec={(s) => props.add(p.key, s)} />
                   </div>
                 ))}
               </div>
@@ -1861,9 +1905,9 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
           const isPicked = panel?.kind === "person" && panel.slot === slot;
           // A plain box: one button for their choices, and the MS and OS badges as their own buttons.
           return (
-            <div key={slot} className={`relative ${plateClass({ person: p, spec: spot.spec, stale: p.state !== "IN" || twice.has(p.key), picked: isPicked, large: true, lit: !!h && lights(h.light, h.bench, p, spotPlays(p, spot)) })}`}>
+            <div key={slot} className={`relative ${plateClass({ person: p, spec: spot.spec, stale: p.state !== "IN" || twice.has(p.key), picked: isPicked, large: true, lit: !!h && lights(h.light, h.bench, p, spotPlays(p, spot)), badgeLit: !!h && !!badgeLit(h.light, h.bench, p, spot.spec) })}`}>
               <button type="button" aria-haspopup="dialog" aria-label={T.selectPlate(p.name ?? T.noName)} onClick={(e) => open({ kind: "person", slot }, e.currentTarget)} data-spot={spotKey(at)} className="absolute inset-0 rounded-[5px]" />
-              <PlateBody person={p} spec={spot.spec} stale={p.state !== "IN" || twice.has(p.key)} clash={twice.has(p.key) && p.state === "IN" ? alsoIn(sheet, data.raids, data.cards, spot, p.key) : undefined} large onSpec={(s) => apply(setSpec(sheet, data.people, spot, s))} />
+              <PlateBody person={p} spec={spot.spec} ringed={h ? badgeLit(h.light, h.bench, p, spot.spec) : null} stale={p.state !== "IN" || twice.has(p.key)} clash={twice.has(p.key) && p.state === "IN" ? alsoIn(sheet, data.raids, data.cards, spot, p.key) : undefined} large onSpec={(s) => apply(setSpec(sheet, data.people, spot, s))} />
             </div>
           );
         })}

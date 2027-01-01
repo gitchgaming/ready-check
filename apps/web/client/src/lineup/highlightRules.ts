@@ -64,3 +64,27 @@ export function pressBench(light: Light | null, bench: BenchPick, press: { filte
   if (bench.cls === press.cls) return onlyOff({ ...bench, cls: null });
   return { bench: { ...bench, cls: press.cls }, light: { kind: "bench", n } };
 }
+
+/** The role a light names: a raid's role count, or the Bench's role filter (its class too, if one's picked). */
+function litRole(light: Light | null, bench: BenchPick, person: Pick<LineupPerson, "wowClass">): SpecRole | null {
+  if (light?.kind === "role") return light.role;
+  if (light?.kind === "bench" && bench.filter !== "ALL" && (!bench.cls || person.wowClass === bench.cls)) return bench.filter;
+  return null;
+}
+
+/**
+ * Under a lit role, the badge that would play it for someone whose spot (or,
+ * on the Bench, their MS) doesn't: their OS badge, or their MS badge while
+ * they play their OS. That badge alone wears the moving ring and they aren't
+ * dimmed (the owner's pick, option B, 2027-01-01). Someone already playing
+ * the role, or whose both specs play it, gets the plate's ring instead: null.
+ */
+export function badgeLit(light: Light | null, bench: BenchPick, person: Pick<LineupPerson, "wowClass" | "state" | "role" | "offRole">, playing: "MAIN" | "OFF"): "MAIN" | "OFF" | null {
+  const role = litRole(light, bench, person);
+  if (!role || person.state !== "IN") return null;
+  const os = playing === "OFF" && !!person.offRole;
+  const here = os ? person.offRole : person.role;
+  const other = os ? person.role : person.offRole;
+  if (here === role || other !== role) return null;
+  return os ? "MAIN" : "OFF";
+}

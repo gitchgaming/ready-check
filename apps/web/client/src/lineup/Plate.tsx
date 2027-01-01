@@ -21,8 +21,10 @@ export function RoleGlyph({ role, size = 12 }: { role: SpecRole; size?: number }
   );
 }
 
-function Badge({ role, on, os, label, onPick, large }: { role: SpecRole; on: boolean; os: boolean; label: string; onPick?: () => void; large: boolean }) {
-  const box = `inline-flex shrink-0 items-center justify-center rounded-[5px] border ${large ? "size-11 rounded-lg" : "size-6"} ${on ? OS_STYLE[role].box : GREY} ${on && os ? "os-ring" : ""}`;
+function Badge({ role, on, os, label, onPick, large, ring }: { role: SpecRole; on: boolean; os: boolean; label: string; onPick?: () => void; large: boolean; ring?: boolean }) {
+  // A ringed badge fills with its role's colour and wears the moving ring, never the gold one too.
+  const look = ring ? `badge-lit badge-lit-${role}` : on ? `${OS_STYLE[role].box} ${os ? "os-ring" : ""}` : GREY;
+  const box = `relative inline-flex shrink-0 items-center justify-center rounded-[5px] border ${large ? "size-11 rounded-lg" : "size-6"} ${look}`;
   if (!onPick)
     return (
       <span className={box} title={label}>
@@ -66,7 +68,7 @@ export type PlateProps = {
 };
 
 /** The inside of a plate; the caller's button or row holds it. */
-export function PlateBody({ person: p, spec, stale, onSpec, large = false, clash, extra }: PlateProps) {
+export function PlateBody({ person: p, spec, stale, onSpec, large = false, clash, extra, ringed }: PlateProps & { ringed?: SpotSpec | null }) {
   const os = spec === "OFF" && !!p.offSpec;
   const role = os ? p.offRole! : p.role;
   const specName = (os ? p.offSpec : p.spec) ?? T.noSpec;
@@ -90,12 +92,12 @@ export function PlateBody({ person: p, spec, stale, onSpec, large = false, clash
       </span>
       {extra}
       <span className="relative z-[1] ml-auto inline-flex shrink-0 items-center gap-[3px]">
-        <Badge role={p.role} on={!os} os={false} large={large} label={T.msBadge(p.spec ?? T.noSpec, T.roleWord[p.role], !os)} onPick={onSpec ? () => onSpec("MAIN") : undefined} />
+        <Badge role={p.role} on={!os} os={false} large={large} ring={ringed === "MAIN"} label={T.msBadge(p.spec ?? T.noSpec, T.roleWord[p.role], !os)} onPick={onSpec ? () => onSpec("MAIN") : undefined} />
         <span className={`text-[11px] ${p.offRole ? "text-zinc-600" : "invisible"}`} aria-hidden="true">
           /
         </span>
         {p.offRole ? (
-          <Badge role={p.offRole} on={os} os large={large} label={T.osBadge(p.offSpec ?? "", T.roleWord[p.offRole], os)} onPick={onSpec ? () => onSpec("OFF") : undefined} />
+          <Badge role={p.offRole} on={os} os large={large} ring={ringed === "OFF"} label={T.osBadge(p.offSpec ?? "", T.roleWord[p.offRole], os)} onPick={onSpec ? () => onSpec("OFF") : undefined} />
         ) : (
           <span className={`invisible ${large ? "size-11" : "size-6"}`} aria-hidden="true" />
         )}
@@ -106,7 +108,7 @@ export function PlateBody({ person: p, spec, stale, onSpec, large = false, clash
 }
 
 /** A plate's own classes: its role's tint (or its class's, with Class colors on), picked, stale, lifted, lit. */
-export function plateClass({ person: p, spec, stale, picked, lifted, lit, large }: PlateProps): string {
+export function plateClass({ person: p, spec, stale, picked, lifted, lit, large, badgeLit }: PlateProps & { badgeLit?: boolean }): string {
   const os = spec === "OFF" && !!p.offSpec;
   const role = os ? p.offRole! : p.role;
   return [
@@ -119,5 +121,6 @@ export function plateClass({ person: p, spec, stale, picked, lifted, lit, large 
     picked ? "picked" : "",
     lifted ? "lifted" : "",
     lit ? "lit" : "",
+    badgeLit && !lit ? "badge-lit-row" : "",
   ].join(" ");
 }
