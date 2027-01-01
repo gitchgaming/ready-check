@@ -258,6 +258,21 @@ describe("who shows", () => {
     expect(embedOf(posts()[0]!).description).toContain("**Changed:** Brumm in (group 1)");
   });
 
+  it("leaves out of the Changed line who isn't in tonight, and who has left as the one replaced", async () => {
+    at("2027-01-06T12:00:00Z");
+    const [h1] = await raids();
+    await save([spot(h1!.id, 0, 1, 1), spot(h1!.id, 2, 1, 2)]);
+    await sweep();
+    // Brumm replaces Aldo, Dorn replaces Cedra.
+    await save([spot(h1!.id, 1, 1, 1), spot(h1!.id, 3, 1, 2)]);
+    await setAttendance(directory(), as(raiders[1]!.person), { raidNightId: wed.id, out: true });
+    await prisma.guildMember.updateMany({ where: { personId: raiders[2]!.person.id }, data: { status: "LEFT" } });
+    await sweep();
+    const description = embedOf(posts()[0]!).description as string;
+    expect(description).toContain("**Changed:** Dorn in (group 1)");
+    expect(description).not.toMatch(/Brumm|Cedra/);
+  });
+
   it("reads published spots only, never a draft saved since", async () => {
     at("2027-01-06T12:00:00Z");
     const [h1] = await raids();
@@ -277,6 +292,36 @@ describe("when posts come down", () => {
     await cancelNightAs(client, OFFICER, wed.id);
     await sweep();
     expect(sent.every((m) => m.deleted)).toBe(true);
+    expect(await prisma.lineupPost.count()).toBe(0);
+  });
+
+  it("keeps a post whose delete failed, tries again, and posts nothing new until it's gone", async () => {
+    at("2027-01-06T12:00:00Z");
+    await save(await someSpots());
+    await sweep();
+    const sent = posts();
+    // Discord answers 503 once for the second post.
+    const real = sent[1]!.delete;
+    sent[1]!.delete = async () => {
+      sent[1]!.delete = real;
+      throw Object.assign(new Error("Service Unavailable"), { status: 503 });
+    };
+    await cancelNightAs(client, OFFICER, wed.id);
+    await sweep();
+    expect(sent.map((m) => m.deleted)).toEqual([true, false, true]);
+    expect(await prisma.lineupPost.count()).toBe(1);
+    await sweep();
+    expect(sent.every((m) => m.deleted)).toBe(true);
+    expect(await prisma.lineupPost.count()).toBe(0);
+  });
+
+  it("gives a post up once Discord says it can't reach the channel for good", async () => {
+    at("2027-01-06T12:00:00Z");
+    await save(await someSpots());
+    await sweep();
+    for (const m of posts()) m.delete = async () => Promise.reject(Object.assign(new Error("Missing Access"), { code: 50001 }));
+    await cancelNightAs(client, OFFICER, wed.id);
+    await sweep();
     expect(await prisma.lineupPost.count()).toBe(0);
   });
 

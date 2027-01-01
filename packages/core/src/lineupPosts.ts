@@ -233,6 +233,11 @@ export async function prepareLineupPosts(teamId: string, now = new Date()): Prom
   const { byPerson, forgotten } = await nightPeople(night, [...new Set([...spots.map((s) => s.personId), ...mentioned])], now);
   const nameFor = (personId: string) => (forgotten.has(personId) ? null : (byPerson.get(personId)?.person.name ?? null));
   const isIn = (personId: string) => byPerson.get(personId)?.state === "IN" && !forgotten.has(personId) && !!byPerson.get(personId)?.person.name;
+  // Only someone still approved here is named as who went out or was replaced; left, archived or gone, they're left out.
+  const stillHere = new Set(
+    (await prisma.guildMember.findMany({ where: { guildId: night.guildId, personId: { in: [...new Set(mentioned)] }, status: "APPROVED" }, select: { personId: true } })).map((m) => m.personId),
+  );
+  const nameIfHere = (personId: string) => (stillHere.has(personId) ? nameFor(personId) : null);
   const raidById = new Map(inOrder.map((r) => [r.id, r]));
   const raids: LineupPostRaid[] = [];
   for (const raidId of ordered) {
@@ -249,19 +254,22 @@ export async function prepareLineupPosts(teamId: string, now = new Date()): Prom
         .map(([, p]) => ({ name: p.person.name!, wowClass: p.person.wowClass, role: p.person.role }));
       if (people.length) bench = { label: card.short, people };
     }
+    // Who came in, moved or switched spec is named only while they're in tonight (else their spot reads Open).
     const changes = changesOf.get(raidId)!.flatMap((c): PostChange[] => {
-      const name = nameFor(c.personId);
-      if (!name) return [];
+      if (c.kind === "out") {
+        const name = nameIfHere(c.personId);
+        return name ? [{ kind: "out", name }] : [];
+      }
+      if (!isIn(c.personId)) return [];
+      const name = nameFor(c.personId)!;
       switch (c.kind) {
         case "swap": {
-          const other = nameFor(c.otherId);
+          const other = nameIfHere(c.otherId);
           return [other ? { kind: "swap", name, other, group: c.group } : { kind: "in", name, group: c.group }];
         }
         case "in":
         case "moved":
           return Number.isInteger(c.group) ? [{ kind: c.kind, name, group: c.group }] : [];
-        case "out":
-          return [{ kind: "out", name }];
         case "spec":
           return [{ kind: "spec", name, os: c.os === true }];
         default:

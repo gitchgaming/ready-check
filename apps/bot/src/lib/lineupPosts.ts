@@ -199,47 +199,72 @@ interface Channel {
   messages: { fetch(id: string): Promise<{ edit(p: unknown): Promise<unknown>; delete(): Promise<unknown> }> };
 }
 
-const isUnknownMessage = (err: unknown) => !!err && typeof err === "object" && "code" in err && err.code === 10008;
+const codeOf = (err: unknown): unknown => (err && typeof err === "object" && "code" in err ? err.code : undefined);
+const isUnknownMessage = (err: unknown) => codeOf(err) === 10008;
+/**
+ * Discord's answers that mean a message can never be deleted by the bot:
+ * Unknown Message, Unknown Channel, and Missing Access or Missing
+ * Permissions (the bot can no longer see the channel; a bot may always
+ * delete its own messages where it can see them). Anything else (a 5xx, a
+ * rate limit, a dropped connection) is tried again next round.
+ */
+const GONE_CODES = new Set([10008, 10003, 50001, 50013]);
+const isGone = (err: unknown) => GONE_CODES.has(codeOf(err) as number);
 
-async function channelIn(client: Client, channelId: string, serverId: string): Promise<Channel | null> {
-  const channel = (await client.channels.fetch(channelId).catch(() => null)) as unknown as Channel | null;
-  if (!channel || !("send" in channel) || typeof channel.send !== "function" || !("messages" in channel)) return null;
+/** The channel; "gone" when Discord says it can't be reached for good (or it's another server's); null to try again later. */
+async function channelIn(client: Client, channelId: string, serverId: string): Promise<Channel | "gone" | null> {
+  let channel: Channel | null;
+  try {
+    channel = (await client.channels.fetch(channelId)) as unknown as Channel | null;
+  } catch (err) {
+    return isGone(err) ? "gone" : null;
+  }
+  if (!channel || !("send" in channel) || typeof channel.send !== "function" || !("messages" in channel)) return "gone";
   // Only ever in the guild's own server, as the schedule post.
-  return channel.guildId === serverId ? channel : null;
+  return channel.guildId === serverId ? channel : "gone";
 }
 
-/** Deletes a post's message; true once it's gone (deleted now or already). */
+/** Deletes a post's message; true once it's gone for good (deleted now or already, or out of the bot's reach), false to try again. */
 async function deleteMessage(client: Client, post: { channelId: string; serverId: string; messageId: string | null }): Promise<boolean> {
   if (!post.messageId) return true;
   const channel = await channelIn(client, post.channelId, post.serverId);
-  // A channel the bot can't reach any more: nothing left it can delete.
-  if (!channel) return true;
+  if (channel === "gone") {
+    console.error("Lineup post left in a channel the bot can't reach any more");
+    return true;
+  }
+  if (!channel) return false;
   try {
     const message = await channel.messages.fetch(post.messageId);
     await message.delete();
     return true;
   } catch (err) {
-    return isUnknownMessage(err);
+    if (isGone(err) && !isUnknownMessage(err)) console.error("Lineup post left in a channel the bot can't delete in any more");
+    return isGone(err);
   }
 }
 
-async function dropStale(client: Client, stale: StalePost[]): Promise<void> {
+/** Deletes stale posts, keeping the row of any that couldn't be deleted yet. True when every one is gone. */
+async function dropStale(client: Client, stale: StalePost[]): Promise<boolean> {
+  let all = true;
   for (const s of stale) {
-    await deleteMessage(client, s);
-    await dropLineupPost(s.rowId, s.messageId);
+    if (await deleteMessage(client, s)) await dropLineupPost(s.rowId, s.messageId);
+    else all = false;
   }
+  return all;
 }
 
 async function reconcile(client: Client, teamId: string, check: boolean): Promise<void> {
   let plan = await prepareLineupPosts(teamId);
   if (plan?.stale.length) {
-    // Old posts come down first: the night before's, a cancelled night's, a raid's taken off.
-    await dropStale(client, plan.stale);
+    // Old posts come down first: the night before's, a cancelled night's, a
+    // raid's taken off. Until every one has, nothing new goes up.
+    if (!(await dropStale(client, plan.stale))) return;
     plan = await prepareLineupPosts(teamId);
+    if (plan?.stale.length) return;
   }
   if (!plan?.night || !plan.channelId || !plan.scheduleMessageId || !plan.raids.length) return;
   const channel = await channelIn(client, plan.channelId, plan.serverId);
-  if (!channel) return;
+  if (!channel || channel === "gone") return;
   // Posts must sit below the schedule post and in the night's order. The
   // first that doesn't (new, moved, reposted schedule post, deleted by hand)
   // and every one after it are posted again.
@@ -252,10 +277,11 @@ async function reconcile(client: Client, teamId: string, check: boolean): Promis
       floor = BigInt(raid.messageId);
     } else broken = true;
   }
+  let cleared = true;
   for (const raid of plan.raids) {
     if (keep.has(raid.rowId) || !raid.messageId) continue;
-    await deleteMessage(client, { channelId: raid.channelId, serverId: plan.serverId, messageId: raid.messageId });
-    await forgetLineupPostMessage(raid.rowId, raid.messageId);
+    if (await deleteMessage(client, { channelId: raid.channelId, serverId: plan.serverId, messageId: raid.messageId })) await forgetLineupPostMessage(raid.rowId, raid.messageId);
+    else cleared = false;
   }
   for (const raid of plan.raids) {
     const payload = drawLineupPost(plan, raid);
@@ -274,6 +300,8 @@ async function reconcile(client: Client, teamId: string, check: boolean): Promis
       await setLineupPostDrawn(raid.rowId, raid.messageId!, key);
       continue;
     }
+    // A post out of place that couldn't be deleted yet: nothing goes up after it until it has.
+    if (!cleared) return;
     const sent = await channel.send(payload);
     if (!(await recordLineupPost(raid.rowId, plan.channelId, sent.id, key))) {
       // Its row changed meanwhile (another round posted it, or it went stale).
