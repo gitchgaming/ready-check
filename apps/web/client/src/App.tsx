@@ -91,7 +91,7 @@ export function Gate({
   signedOutPage?: (ended: boolean) => ReactNode;
   /** Settings and My character: up to 880 px wide; every other page 1040 px (the spec's column). */
   narrow?: boolean;
-  /** The Night page: no column limit from 1280 px (option D, UX 2026-12-30). */
+  /** The Night page (option D, UX 2026-12-30) and the Schedule (whose calendar fills the browser and the rest keeps its own column; owner, 2027-01-01): no column limit from 1280 px. */
   wide?: boolean;
   /** A focused flow (the setup wizard): no side menu or tab bar. */
   focus?: boolean;

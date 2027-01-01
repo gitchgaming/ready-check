@@ -54,15 +54,18 @@ export function RaidSub({ raid, zone }: { raid: PageRaid; zone: string }) {
   const words = subWords(raid, zone);
   if (raid.cancelled || !raid.here || !raid.movedFrom) return <>{words}</>;
   // Short on the page, said in full.
-  const from = (length: "short" | "long") => (raid.before ? (length === "short" ? S.contdFrom : S.continuedFrom) : S.movedFrom)(weekdayOf(raid.movedFrom!, zone, length));
+  const short = (raid.before ? S.contdFrom : S.movedFrom)(weekdayOf(raid.movedFrom, zone, "short"));
   return (
     <>
-      <span aria-hidden="true">{from("short")}</span>
-      <span className="sr-only">{from("long")}</span>
+      <span aria-hidden="true">{short}</span>
+      <span className="sr-only">{subFrom(raid, zone)}</span>
       {words && ` · ${words}`}
     </>
   );
 }
+
+/** Where a raid came from, in full, for screen readers: "Continued from Wednesday". */
+export const subFrom = (raid: PageRaid, zone: string): string => (raid.movedFrom ? (raid.before ? S.continuedFrom : S.movedFrom)(weekdayOf(raid.movedFrom, zone)) : "");
 
 function subWords(raid: PageRaid, zone: string): string {
   if (raid.cancelled) return raid.closed ? R.closed : raid.controls === null ? R.didntRun : raid.controls === "CANCELLED" ? R.cancelled : raid.now ? "" : L.noNight;

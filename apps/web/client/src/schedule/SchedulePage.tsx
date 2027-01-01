@@ -51,15 +51,19 @@ import { PeopleCount, NightWhen, RaidTile, Tag, ToastLine, raidLabel, raidTitle,
 // key, so what's open stays put.
 
 const S = text.schedule;
+// Everything but the calendar keeps the site's usual centred column, so the
+// heading and the List and Calendar switch stay put while the calendar fills
+// the browser (owner, 2027-01-01).
+const column = "mx-auto w-full xl:max-w-[960px]";
 const selectClass = "min-h-11 rounded-md border border-line-strong bg-zinc-900 px-3 text-zinc-100";
 
 export function SchedulePage() {
-  return <Gate open={(_person, control) => <Schedule control={control} />} />;
+  return <Gate wide open={(_person, control) => <Schedule control={control} />} />;
 }
 
 function Loading() {
   return (
-    <p className="text-sm text-muted" role="status">
+    <p className={`${column} text-sm text-muted`} role="status">
       {text.loading}
     </p>
   );
@@ -78,7 +82,7 @@ function useGateOn(result: ApiResult<unknown> | { status: "notFound" } | undefin
 function Picker({ label, value, options, onChange }: { label: string; value: string; options: { value: string; label: string }[]; onChange: (v: string) => void }) {
   const id = useId();
   return (
-    <div className="flex flex-col gap-1">
+    <div className={`${column} flex flex-col gap-1`}>
       <label htmlFor={id} className="text-sm text-zinc-300">
         {label}
       </label>
@@ -101,12 +105,12 @@ function Schedule({ control }: { control: GateControl }) {
   const guilds = home.data?.status === "ok" ? home.data.data.rosterGuilds : [];
   const guildId = guilds.find((g) => g.id === search.guild)?.id ?? guilds[0]?.id;
   if (!home.data || home.data.status === "closed" || home.data.status === "signedOut") return <Loading />;
-  if (home.data.status !== "ok") return <p role="alert">{text.unreachable}</p>;
+  if (home.data.status !== "ok") return <p className={column} role="alert">{text.unreachable}</p>;
   if (!guildId)
     return (
       <>
-        <h2 className="text-2xl font-semibold">{S.title}</h2>
-        <p className="text-zinc-300">{S.noAccess}</p>
+        <h2 className={`${column} text-2xl font-semibold`}>{S.title}</h2>
+        <p className={`${column} text-zinc-300`}>{S.noAccess}</p>
       </>
     );
   return (
@@ -126,13 +130,13 @@ function GuildSchedule({ guildId, control }: { guildId: string; control: GateCon
   useGateOn(teams.data, control);
   const result = teams.data;
   if (!result) return <Loading />;
-  if (result.status !== "ok") return <p className="text-zinc-300">{result.status === "closed" ? S.noAccess : text.unreachable}</p>;
+  if (result.status !== "ok") return <p className={`${column} text-zinc-300`}>{result.status === "closed" ? S.noAccess : text.unreachable}</p>;
   const list = result.data.teams;
   if (list.length === 0)
     return (
       <>
-        <h2 className="text-2xl font-semibold">{S.title}</h2>
-        <p className="text-zinc-300">{S.noTeams}</p>
+        <h2 className={`${column} text-2xl font-semibold`}>{S.title}</h2>
+        <p className={`${column} text-zinc-300`}>{S.noTeams}</p>
       </>
     );
   const teamId = list.find((t) => t.id === search.team)?.id ?? list[0]!.id;
@@ -166,13 +170,16 @@ function TeamSchedule({ guildId, teamId, control }: { guildId: string; teamId: s
   const [open, setOpen] = useState<Open>();
   const [toast, setToast] = useToast();
   const tablist = useId();
+  // The view fades in when they switch, not when the page opens.
+  const [switched, setSwitched] = useState(false);
   const result = schedule.data;
   if (!result) return <Loading />;
-  if (result.status === "notFound") return <p className="text-zinc-300">{S.teamGone}</p>;
-  if (result.status !== "ok") return <p className="text-zinc-300">{result.status === "closed" ? S.noAccess : text.unreachable}</p>;
+  if (result.status === "notFound") return <p className={`${column} text-zinc-300`}>{S.teamGone}</p>;
+  if (result.status !== "ok") return <p className={`${column} text-zinc-300`}>{result.status === "closed" ? S.noAccess : text.unreachable}</p>;
   const data = result.data;
   const tab = search.tab ?? "coming";
   const view = search.view ?? "list";
+  const calendar = tab === "coming" && view === "calendar";
   const refresh = () => queries.invalidateQueries({ queryKey: key });
   // A change's toast; a cancel's comes with Undo, which restores it.
   const settle = async (sent: Sent, done: string, undo?: UndoCall) => {
@@ -203,6 +210,7 @@ function TeamSchedule({ guildId, teamId, control }: { guildId: string; teamId: s
 
   return (
     <section className="flex flex-col gap-5" aria-labelledby="schedule-title">
+      <div className={column}>
       <PageHeader
         id="schedule-title"
         eyebrow={data.teamName}
@@ -228,8 +236,9 @@ function TeamSchedule({ guildId, teamId, control }: { guildId: string; teamId: s
           ))
         }
       />
+      </div>
 
-      <div className="flex flex-col gap-3 border-b border-line sm:flex-row sm:items-end sm:justify-between">
+      <div className={`${column} flex flex-col gap-3 border-b border-line sm:flex-row sm:items-end sm:justify-between`}>
         <div role="tablist" aria-label={S.tabs.label} id={tablist} className="flex gap-1 overflow-x-auto">
           {(["coming", "weekly", "past"] as const).map((t) => (
             <button
@@ -256,7 +265,10 @@ function TeamSchedule({ guildId, teamId, control }: { guildId: string; teamId: s
                 key={v}
                 type="button"
                 aria-pressed={view === v}
-                onClick={() => void navigate({ search: { ...search, view: v === "list" ? undefined : v } })}
+                onClick={() => {
+                  setSwitched(true);
+                  void navigate({ search: { ...search, view: v === "list" ? undefined : v }, resetScroll: false });
+                }}
                 className={`inline-flex min-h-11 items-center gap-1.5 rounded-[7px] px-3 text-[13px] font-semibold ${view === v ? "bg-indigo-900 text-zinc-50" : "text-muted hover:text-zinc-100"}`}
               >
                 <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -269,11 +281,13 @@ function TeamSchedule({ guildId, teamId, control }: { guildId: string; teamId: s
         )}
       </div>
 
-      <div role="tabpanel" id={`${tablist}-${tab}-panel`} aria-labelledby={`${tablist}-${tab}`} className="flex flex-col gap-6">
+      <div role="tabpanel" id={`${tablist}-${tab}-panel`} aria-labelledby={`${tablist}-${tab}`} key={view} className={`flex flex-col gap-6 ${calendar ? "" : column} ${switched ? "view-in" : ""}`}>
         {tab === "coming" ? (
           view === "calendar" ? (
             <>
-              <Legend />
+              <div className={column}>
+                <Legend />
+              </div>
               <CalendarWeeks data={data} onSettle={settle} onAdd={(date) => setOpen({ kind: "add", start: { date } })} />
             </>
           ) : (

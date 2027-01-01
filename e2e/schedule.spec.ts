@@ -220,6 +220,30 @@ test("a lockout under way: results move raids on, and a cancelled night's raids 
   const moved = coming.getByRole("listitem").filter({ hasText: "Hyjal Summit 2" });
   await expect(moved.getByText(/^Cont'd from \w{3}Continued from \w+ · 12\/13 bosses$/)).toBeVisible();
   await expect(ended.getByText(/^Moved to /)).toBeVisible();
+  // The calendar fills the browser and marks the raid on its new day only; switching back moves nothing.
+  const add = page.getByRole("button", { name: "Add raid", exact: true });
+  const to = page.getByRole("button", { name: "Calendar" });
+  const sizes = phone ? [390, 768] : [1280, 1920, 2560];
+  const was = page.viewportSize()!;
+  for (const width of sizes) {
+    await page.setViewportSize({ width, height: 900 });
+    const before = [await add.boundingBox(), await to.boundingBox()];
+    await shots(page, `list-${width}`);
+    await to.click();
+    await expect(page.locator("[data-calendar]")).toBeVisible();
+    expect([await add.boundingBox(), await to.boundingBox()]).toEqual(before);
+    if (width >= 1280) {
+      const box = (await page.locator("[data-calendar]").boundingBox())!;
+      expect(box.x + box.width).toBeGreaterThan(width - 60);
+      const week = page.locator("[data-calendar] > section").first();
+      await expect(week.getByText("Cont'd").filter({ visible: true })).toHaveCount(1);
+      await expect(week.getByText(" · 12/13 bosses").filter({ visible: true })).toHaveCount(1);
+    }
+    expect(await page.evaluate("document.documentElement.scrollWidth <= innerWidth")).toBe(true);
+    await shots(page, `calendar-${width}`);
+    await page.getByRole("button", { name: "List" }).click();
+  }
+  await page.setViewportSize(was);
   if (phone) await lockout.getByText("This lockout's raids").click();
   await expect(lockout.getByText("2/5 cleared")).toBeVisible();
   await shots(page, "lockout");

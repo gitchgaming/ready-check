@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { buttonClass, ghostClass } from "../App.js";
 import { PAGES } from "../pages.js";
 import { text } from "../text.js";
-import { dateLabel, localDate, type PageNight, type ScheduleData, type ScheduleWeek, type Settle } from "./api.js";
+import { dateLabel, localDate, weekdayOf, type PageNight, type PageRaid, type ScheduleData, type ScheduleWeek, type Settle } from "./api.js";
 import { weekDaysOf } from "./Changes.js";
-import { lockoutReset, lockoutTitle, moveNights, NoNightYet, useRaidControls } from "./Lockout.js";
+import { lockoutReset, lockoutTitle, moveNights, NoNightYet, subFrom, useRaidControls } from "./Lockout.js";
 import { PeopleCount, Range, raidTitle, sizeTile, Tag, wantedOn } from "./parts.js";
 
 // The Schedule's calendar: each lockout week as a row of its 7 days,
@@ -37,7 +37,8 @@ export function weekWidth(raidDays: number): number {
 function useTooBusy(need: number) {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(Number.POSITIVE_INFINITY);
-  useEffect(() => {
+  // Before it paints, so the days never flash in the other format.
+  useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     const read = () => setWidth(el.clientWidth);
@@ -117,7 +118,7 @@ function DesktopDay({ data, date, nights, today, past, onAdd }: { data: Schedule
   // The spec's day: today has a solid indigo border; an empty day is darker, with a dashed + filling it.
   const ring = today ? "border-[1.5px] border-indigo-600" : "border border-line";
   return (
-    <li className={`flex min-h-[196px] flex-col gap-1.5 rounded-xl p-2 ${ring} ${empty ? "min-w-14 flex-[1_1_0%] bg-[#0f0f12]" : "min-w-[150px] flex-[3_1_0%] bg-surface"}`}>
+    <li className={`flex min-h-[196px] flex-col gap-1.5 rounded-xl p-2 ${ring} ${empty ? "min-w-14 flex-[1_1_0%] bg-[#0f0f12] min-[1600px]:flex-[2_1_0%]" : "min-w-[150px] flex-[3_1_0%] bg-surface"}`}>
       <div className="flex min-h-6 items-center gap-1">
         <span className="flex min-w-0 grow flex-wrap items-baseline gap-x-1 text-xs">
           <span className={`font-semibold whitespace-nowrap ${today ? "text-indigo-300" : "text-zinc-300"}`}>{today ? C.today : shortDay(date)}</span>
@@ -143,12 +144,28 @@ function DesktopDay({ data, date, nights, today, past, onAdd }: { data: Schedule
   );
 }
 
+/** On a raid that came from an earlier night: "Cont'd", and where there's room "from Wed", then its bosses. Nothing on the night it came from. */
+function FromMark({ raid, zone }: { raid: PageRaid; zone: string }) {
+  if (!raid.movedFrom || !raid.here || raid.cancelled) return null;
+  const day = weekdayOf(raid.movedFrom, zone, "short");
+  return (
+    <span className="truncate text-[11px] leading-4 text-zinc-300">
+      <span aria-hidden="true">
+        {raid.before ? C.contd : C.moved}
+        <span className="hidden @min-[140px]:inline">{C.from(day)}</span>
+      </span>
+      <span className="sr-only">{subFrom(raid, zone)}</span>
+      {raid.before !== null && raid.bosses !== null && <span className="sr-only @min-[215px]:not-sr-only">{` · ${S.result.bosses(raid.before, raid.bosses)}`}</span>}
+    </span>
+  );
+}
+
 /** A night's card in the calendar: its time (the link to the night), a chip per raid, its bar and count. */
 function NightBlock({ data, night }: { data: ScheduleData; night: PageNight }) {
   const off = night.kind === "OFF_NIGHT";
   const expects = !night.cancelled && night.raids.some((r) => !r.cancelled);
   return (
-    <div className={`flex min-w-0 flex-col gap-[5px] rounded-[9px] border p-2 ${off ? "border-accent-line bg-accent-soft" : "border-line-strong bg-[#1f1f23]"} ${night.cancelled ? "opacity-75" : ""}`}>
+    <div className={`@container flex min-w-0 flex-col gap-[5px] rounded-[9px] border p-2 ${off ? "border-accent-line bg-accent-soft" : "border-line-strong bg-[#1f1f23]"} ${night.cancelled ? "opacity-75" : ""}`}>
       <Link to={PAGES.night} search={{ id: night.id }} className={`text-[13px] font-semibold hover:text-indigo-200 ${night.cancelled ? "text-muted line-through" : ""}`}>
         <Range startsAt={night.startsAt} endsAt={night.endsAt} zone={data.timezone} withZone={false} />
       </Link>
@@ -165,9 +182,12 @@ function NightBlock({ data, night }: { data: ScheduleData; night: PageNight }) {
           <span aria-hidden="true" className={`inline-flex size-[22px] shrink-0 items-center justify-center rounded-md text-[10px] font-bold ${sizeTile(r.size, r.cancelled)}`}>
             {r.size}
           </span>
-          <span className={`truncate text-xs ${r.cancelled ? "text-zinc-400 line-through" : ""}`}>
-            {raidTitle(r)}
-            <span className="sr-only"> ({r.size})</span>
+          <span className="flex min-w-0 flex-col">
+            <span className={`truncate text-xs ${r.cancelled ? "text-zinc-400 line-through" : ""}`}>
+              {raidTitle(r)}
+              <span className="sr-only"> ({r.size})</span>
+            </span>
+            <FromMark raid={r} zone={data.timezone} />
           </span>
         </div>
       ))}

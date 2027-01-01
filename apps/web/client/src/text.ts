@@ -956,6 +956,10 @@ export const text = {
       addOnThisDay: "+ Add raid on this day",
       today: "Today",
       nothing: "No raids this day.",
+      // On a raid's box: "Cont'd", then as much of " from Wed · 11/13 bosses" as fits.
+      contd: "Cont'd",
+      moved: "Moved",
+      from: (day: string) => ` from ${day}`,
       tile: (day: string, raids: string) => (raids ? `${day}: ${raids}` : `${day}: no raids`),
       week: (label: string) => `${label}, by day`,
     },

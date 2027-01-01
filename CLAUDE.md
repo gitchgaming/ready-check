@@ -596,6 +596,11 @@ Vite 8 with Tailwind 4, in the bot's own process.
   tile and the calendar's day badges). The calendar shows every week as day
   tiles, at any width, when any week can't give each raid day 150 px and
   each empty day 56 px (`weekWidth`), so the two formats never mix.
+  The calendar fills the browser while the heading, tabs, switch and every
+  other view keep the centred column (`column` in `SchedulePage.tsx`; owner,
+  2027-01-01), so switching between List and Calendar moves nothing. A raid
+  from an earlier night says so on its new day only ("Cont'd from Wed · 11/13
+  bosses", as much as fits).
 - **The schedule post** (piece 5, redrawn for the bot MVP, `lib/schedulePosts.ts`,
   `drawSchedulePost`, Components V2). Next Up's night has "👥 35/40"
   (against 40 on a Mandatory night, its raids' sizes added up on an Optional
