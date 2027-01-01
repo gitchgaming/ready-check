@@ -63,7 +63,7 @@ function Night({ control }: { control: GateControl }) {
   if (result.status === "notFound") return <Gone />;
   if (result.status === "closed") return result.reason === "not_allowed" ? <p className="text-zinc-300">{N.noAccess}</p> : <Loading />;
   if (result.status !== "ok") return <p role="alert">{text.unreachable}</p>;
-  return <LiveNight key={id} id={id} raid={search.raid} guildId={result.data.guildId} control={control} />;
+  return <LiveNight key={id} id={id} raid={search.raid} who={search.who === 1} guildId={result.data.guildId} control={control} />;
 }
 
 function Loading() {
@@ -86,7 +86,7 @@ function Gone() {
 }
 
 /** The night under its guild's key, so live updates refetch it. */
-function LiveNight({ id, raid, guildId, control }: { id: string; raid: string | undefined; guildId: string; control: GateControl }) {
+function LiveNight({ id, raid, who, guildId, control }: { id: string; raid: string | undefined; who: boolean; guildId: string; control: GateControl }) {
   const queries = useQueryClient();
   const key = ["guild", guildId, "night", id];
   const night = useQuery({ queryKey: key, queryFn: () => getNight(id) });
@@ -194,7 +194,7 @@ function LiveNight({ id, raid, guildId, control }: { id: string; raid: string | 
   const title = `${dayOf(n.startsAt, zone)}`;
   const ran = n.started && !n.cancelled && n.raids.length !== 0;
   const Raids = wide ? RaidStrip : RaidList;
-  const raidsOnly = ran ? <Results data={data} settle={settle} controls={controls} at={raid} onAt={cameAt} /> : <Raids data={data} settle={settle} controls={controls} />;
+  const raidsOnly = ran ? <Results data={data} settle={settle} controls={controls} at={raid} openWho={who} onAt={cameAt} /> : <Raids data={data} settle={settle} controls={controls} />;
   const raids = (
     <>
       {raidsOnly}

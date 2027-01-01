@@ -9,7 +9,14 @@ export const dialogFooter = "-mx-5 mt-1 flex flex-wrap items-center justify-betw
  * it): centred from 640 px, a bottom sheet below. It opens when it mounts
  * and calls onClose however it closes.
  */
-export function Dialog({ title, eyebrow, onClose, children, progress }: { title: string; eyebrow?: string; onClose: () => void; children: ReactNode; progress?: { step: number; of: number } }) {
+/** A footer that stays at the bottom of a long dialog while its list scrolls (with `pinned`). */
+export const pinnedFooter = "sticky bottom-0 z-10 -mb-5 bg-surface pb-[max(1.25rem,env(safe-area-inset-bottom))]";
+
+/**
+ * `pinned` keeps the title, with what's given (a count, say), at the top while
+ * a long list scrolls under it; pair it with `pinnedFooter` on the buttons.
+ */
+export function Dialog({ title, eyebrow, onClose, children, progress, pinned }: { title: string; eyebrow?: string; onClose: () => void; children: ReactNode; progress?: { step: number; of: number }; pinned?: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   useEffect(() => {
@@ -29,6 +36,7 @@ export function Dialog({ title, eyebrow, onClose, children, progress }: { title:
       className="fixed inset-x-0 bottom-0 top-auto m-0 max-h-[90dvh] w-full max-w-none overflow-y-auto overscroll-contain rounded-t-2xl border border-line bg-surface p-0 text-zinc-100 backdrop:bg-black/70 sm:inset-0 sm:m-auto sm:max-w-[600px] sm:rounded-2xl"
     >
       <div className="flex flex-col gap-4 p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+        <div className={pinned !== undefined ? "sticky top-0 z-10 -mx-5 -mt-5 flex flex-col gap-2 border-b border-line bg-surface px-5 pt-5 pb-3" : "contents"}>
         <div className="flex items-start gap-3">
           <div className="flex min-w-0 grow flex-col gap-1">
             {eyebrow && <p className="text-xs font-semibold tracking-[0.06em] text-indigo-300 uppercase">{eyebrow}</p>}
@@ -41,6 +49,8 @@ export function Dialog({ title, eyebrow, onClose, children, progress }: { title:
               <path d="M6 6l12 12M18 6 6 18" />
             </svg>
           </button>
+        </div>
+        {pinned}
         </div>
         {progress && (
           <div className="flex gap-1.5" aria-hidden="true">

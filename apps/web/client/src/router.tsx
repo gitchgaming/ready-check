@@ -39,7 +39,8 @@ export type RosterSearch = { guild?: string; team?: string };
 export type RequestsSearch = { guild?: string; pick?: string };
 export type ScheduleSearch = { guild?: string; team?: string; tab?: "weekly" | "past"; view?: "calendar" };
 /** `raid`: whose result to open at, from a raid pressed on the Schedule page. */
-export type NightSearch = { id?: string; raid?: string };
+/** `who` opens that raid's Who was in (from the lineup sheet's saved line). */
+export type NightSearch = { id?: string; raid?: string; who?: 1 };
 /** A night's lineup sheet (officers), or with `raid`, that raid's published lineup. */
 export type LineupSearch = { night?: string; raid?: string };
 export type PlayerSearch = { id?: string; member?: string };
@@ -102,7 +103,7 @@ const routeTree = root.addChildren([
     getParentRoute: () => root,
     path: PAGES.night,
     component: NightPage,
-    validateSearch: (search: Record<string, unknown>): NightSearch => (isId(search.id) ? { id: search.id, ...(isId(search.raid) ? { raid: search.raid } : {}) } : {}),
+    validateSearch: (search: Record<string, unknown>): NightSearch => (isId(search.id) ? { id: search.id, ...(isId(search.raid) ? { raid: search.raid, ...(search.who === 1 || search.who === "1" ? { who: 1 as const } : {}) } : {}) } : {}),
   }),
   createRoute({
     getParentRoute: () => root,

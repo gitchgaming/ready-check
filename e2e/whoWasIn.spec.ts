@@ -60,14 +60,56 @@ test("an officer checks who was in a raid, with a sub and someone saved elsewher
   await dialog.getByRole("button", { name: "Save" }).click();
   await expect(dialog).toHaveCount(0);
 
-  // Opened again, it holds what was saved, and can go back to the lineup.
+  // Opened again, it holds what was saved. Back to the lineup only sets the ticks back; Save sends it.
   await results.getByRole("button", { name: "Who was in Hyjal Summit 2 (20)" }).click();
   await expect(box(d!)).toBeChecked();
   await expect(box(c!)).not.toBeChecked();
   await expect(box(e!)).toBeChecked();
   await dialog.getByRole("button", { name: "Back to the lineup" }).click();
+  await expect(dialog.getByText("2 ticked · raid of 20")).toBeVisible();
+  await expect(box(c!)).toBeChecked();
+  await expect(box(d!)).not.toBeChecked();
+  await dialog.getByRole("button", { name: "Save" }).click();
   await expect(dialog).toHaveCount(0);
   await results.getByRole("button", { name: "Who was in Hyjal Summit 2 (20)" }).click();
   await expect(dialog.getByText("2 ticked · raid of 20")).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Back to the lineup" })).toHaveCount(0);
+  // The count and the buttons stay in view with the list scrolled.
+  await dialog.getByRole("button", { name: "+ Add someone from the team" }).click();
+  await dialog.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await expect(dialog.locator("[data-who-count]")).toBeInViewport();
+  await expect(dialog.getByRole("button", { name: "Save" })).toBeInViewport();
+});
+
+test("on a phone, someone saved to one Hyjal can't be added to the other, and the panel says why", async ({ page, request, baseURL }) => {
+  test.skip((page.viewportSize()?.width ?? 0) >= 1024, "the phone's Bench panel");
+  const { guildIds } = await reset(request, baseURL!);
+  await discord(request, baseURL!, { op: "lockoutUnderWay" });
+  await signInAs(page, "officer", `/schedule?guild=${guildIds.main}`);
+  const { teams } = (await apiGet(page, `/api/guilds/${guildIds.main}/teams`)).body as { teams: { id: string; name: string }[] };
+  const teamId = teams.find((t) => t.name === "Main Raid")!.id;
+  const nights = async () => ((await apiGet(page, `/api/teams/${teamId}/schedule`)).body as { weeks: { nights: { id: string; started: boolean; raids: { instance?: string }[] }[] }[] }).weeks.flatMap((w) => w.nights);
+  const last = (await nights()).find((n) => n.started && n.raids.length === 3)!.id;
+  const sheet = (await apiGet(page, `/api/raid-nights/${last}/lineup`)).body as SheetBody;
+  const h1 = sheet.raids.filter((r) => r.instance === "HYJAL")[0]!;
+  const a = sheet.people[0]!;
+  expect(await send(page, `/api/raid-nights/${last}/lineup`, "PUT", { version: sheet.version, order: sheet.raids.map((r) => r.id), spots: [{ raidId: h1.id, group: 1, slot: 1, key: a.key, spec: "MAIN" }] })).toBe(200);
+  // Five bosses down saves them, and sends Hyjal 1 on to the next raid night; a second Hyjal goes there too.
+  expect(await send(page, `/api/dated-raids/${h1.id}/result`, "PUT", { raidNightId: last, bossesDown: 5 })).toBeLessThan(300);
+  const date = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago" }).format(new Date(Date.now() + 2 * 86_400_000));
+  expect(await send(page, `/api/teams/${teamId}/raids`, "POST", { kind: "MANDATORY", date, hour: 20, minute: 0, lengthMinutes: 180, instance: "HYJAL" })).toBe(201);
+  const next = (await nights()).find((n) => !n.started && n.raids.length >= 3)!.id;
+  // Hyjal 1 carries its lineup on from last night; start this one empty, so they're on the Bench.
+  const nextSheet = (await apiGet(page, `/api/raid-nights/${next}/lineup`)).body as SheetBody;
+  expect(await send(page, `/api/raid-nights/${next}/lineup`, "PUT", { version: nextSheet.version, order: nextSheet.raids.map((r) => r.id), spots: [] })).toBe(200);
+  await page.goto(`/lineup?night=${next}`);
+  const other = page.getByRole("tab", { name: /^Hyjal [2-9]/ });
+  await other.click();
+  await page.getByRole("button", { name: /^Open spot 1,/ }).click();
+  const first = a.name.split(" ")[0]!;
+  await page.getByRole("dialog").getByRole("button", { name: new RegExp(`: ${a.name}$`) }).click();
+  const line = page.locator("[data-panel-blocked]");
+  await expect(line).toContainText(`${first} is saved to Hyjal Summit 1 this lockout`);
+  await expect(line.getByRole("link", { name: "Open Who was in for Hyjal Summit 1" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: /^Hyjal [2-9].*, 0\/20$/ })).toBeVisible();
 });

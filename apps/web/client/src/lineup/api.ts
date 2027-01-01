@@ -32,7 +32,8 @@ export type LineupPerson = {
   /** The raids they're saved to this lockout: they can't go in another copy of one (who's already saved). */
   saved: SavedTo[];
 };
-export type SavedTo = { raidId: string; instance: string; raidName: string };
+/** A raid someone is saved to this lockout, and the night whose Who was in saved them. */
+export type SavedTo = { raidId: string; raidNightId: string; instance: string; raidName: string };
 
 /** group 0 is a sub (the raid's Subs), whose slot is their place in the list. */
 export type Spot = { raidId: string; group: number; slot: number; key: string; spec: SpotSpec };
@@ -111,7 +112,7 @@ export const getPublished = (nightId: string, raidId: string) => fetchApiOrMissi
 export type SaveResult = { version: number; state: LineupState; savedAt: string; publishedAt: string | null; published: string[]; raidStatus: Record<string, RaidPublishState>; final: string[] };
 export type SaveAnswer =
   | { status: "ok"; data: SaveResult }
-  | { status: "refused"; code: string; names?: string[]; raidIds?: string[]; savedBy?: string | null; savedAt?: string | null; version?: number }
+  | { status: "refused"; code: string; names?: string[]; raidIds?: string[]; savedBy?: string | null; savedAt?: string | null; version?: number; savedTo?: SavedTo[] }
   | { status: "signedOut" }
   | { status: "closed"; reason: ClosedReason }
   | { status: "busy" }
