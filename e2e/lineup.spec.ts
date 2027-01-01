@@ -369,6 +369,10 @@ test("selecting a buff pill lights everyone who can bring it, on the Bench and i
   await expect(bench.locator("[data-bench-row].lit").first()).toBeVisible();
   expect(await bench.locator("[data-bench-row].lit").count()).toBeGreaterThanOrEqual(1);
   expect(await bench.locator("[data-bench-row].lit").count()).toBeLessThanOrEqual(await priests.count());
+  // The raid's ··· is always furthest right in its heading (the owner).
+  const menuBox = await raid.locator("[data-raid-controls] button[aria-haspopup]").first().boundingBox();
+  const countBox = await raid.locator("[data-raid-controls]").getByText(/^\d+\/\d+$/).first().boundingBox();
+  expect(menuBox!.x).toBeGreaterThan(countBox!.x);
   // The owner's pick: a moving ring on those lit, everyone else dimmed to 30%, no blink.
   const lit = bench.locator("[data-bench-row].lit").first();
   const ring = await lit.evaluate((el) => {
@@ -729,8 +733,7 @@ test("on a phone Publish is fully on screen at every width, and pressing it publ
   await expect(page.getByText("Unsaved changes")).toBeVisible();
   await fits();
   // Publish night publishes the locked-in raids (the owner): lock Onyxia in from its own menu on the raid's heading.
-  await page.getByRole("button", { name: "Onyxia's Lair options" }).click();
-  await page.getByRole("menuitem", { name: /^Lock in/ }).click();
+  await page.getByRole("button", { name: "Lock in Onyxia's Lair" }).click();
   await expect(page.locator("[data-locked-in]")).toBeVisible();
   await publish.click();
   await expect(page.getByRole("status").filter({ hasText: /^Published Onyxia's Lair\. Not locked in, so left out: / }).first()).toBeVisible();
@@ -850,8 +853,17 @@ test("each raid publishes by itself, locks in and unlocks, and Publish night pub
     await expect(page.locator("[data-card-status]").nth(1)).toHaveText("0/2 published");
   }
   // Locked in: its open spots stay Open, a press says so with Unlock, and it unlocks.
-  await menu(/Onyxia's Lair/, "Lock in");
+  // The lock, last in the heading: a toggle, and the card doesn't move (the owner's L1).
+  const lock = page.getByRole("button", { name: "Lock in Onyxia's Lair" }).first();
+  await expect(lock).toHaveAttribute("aria-pressed", "false");
+  const before = await page.getByRole("region", { name: /^Onyxia's Lair/ }).first().boundingBox();
+  await lock.click();
+  await expect(lock).toHaveAttribute("aria-pressed", "true");
   await expect(ony.locator("[data-locked-in]")).toBeVisible();
+  expect(await page.getByRole("region", { name: /^Onyxia's Lair/ }).first().boundingBox()).toEqual(before);
+  // It sits after the ···.
+  const menuBox = (await page.getByRole("button", { name: "Onyxia's Lair options" }).first().boundingBox())!;
+  expect((await lock.boundingBox())!.x).toBeGreaterThan(menuBox.x);
   if (!phone) {
     await page.getByRole("region", { name: /^Bench for/ }).locator("[data-bench-row]").first().click();
     const open = page.getByRole("button", { name: /^Open spot 1, Onyxia's Lair, group 1$/ });
@@ -865,7 +877,7 @@ test("each raid publishes by itself, locks in and unlocks, and Publish night pub
     await expect(page.getByText("0/40", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Unlock", exact: true }).click();
     await expect(ony.locator("[data-locked-in]")).toHaveCount(0);
-    await menu(/Onyxia's Lair/, "Lock in");
+    await lock.click();
     await expect(ony.locator("[data-locked-in]")).toBeVisible();
   }
   // Publish night: Onyxia is locked in and already up to date, so nothing new; the rest are left out.

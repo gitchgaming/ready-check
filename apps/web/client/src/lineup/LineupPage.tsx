@@ -829,7 +829,8 @@ function LockedLines(props: Shared & { raid: LineupRaid }) {
 }
 
 /** One raid's status, Locked in and its ··· menu: one tidy set per raid (UX). */
-function RaidControls(props: Shared & { raid: LineupRaid }) {
+/** The raid's status, Locked in, then anything passed (its count), with ··· always furthest right (the owner). */
+function RaidControls(props: Shared & { raid: LineupRaid; before?: ReactNode }) {
   const { raid, data } = props;
   const status = statusOf(props, raid.id);
   const isLocked = data.final.includes(raid.id);
@@ -843,14 +844,7 @@ function RaidControls(props: Shared & { raid: LineupRaid }) {
       <span className={`${chip} whitespace-nowrap ${STATUS_TONE[status]}`} title={T.raidStatusTitle[status]} data-raid-status={status}>
         {T.raidStatus[status]}
       </span>
-      {isLocked && (
-        <span className={`${chip} inline-flex items-center gap-1 border border-indigo-400 bg-indigo-950 whitespace-nowrap text-indigo-100`} title={T.lockedInBy(stamp?.by ?? null, props.when(stamp?.at ?? null))} data-locked-in>
-          <svg viewBox="0 0 20 20" width="11" height="11" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M4 10.5l4 4 8-9" />
-          </svg>
-          {T.lockedIn}
-        </span>
-      )}
+      {props.before}
       <Menu
         small={!props.phone}
         label={T.raidMenu(raid.name)}
@@ -859,11 +853,25 @@ function RaidControls(props: Shared & { raid: LineupRaid }) {
           upToDate && !posted
             ? { label: T.postRaidNow, sub: T.postRaidNowSub, disabled: off, onPick: () => props.raidAction(raid.id, "publish") }
             : { label: T.publishRaid, sub: upToDate ? T.publishRaidNone : T.publishRaidSub, disabled: off || upToDate, onPick: () => props.raidAction(raid.id, "publish") },
-          isLocked
-            ? { label: T.unlock, sub: T.unlockSub, disabled: off, onPick: () => props.raidAction(raid.id, "unlock") }
-            : { label: T.lockIn, sub: T.lockInSub, disabled: off, onPick: () => props.raidAction(raid.id, "lock") },
         ]}
       />
+      {/* The lock is last in the heading, after the ···: gray and open, or gold and closed; one press locks or unlocks, and nothing moves (the owner's L1). */}
+      <button
+        type="button"
+        aria-pressed={isLocked}
+        aria-label={T.lockTab(raid.name)}
+        title={T.lockTabTitle(isLocked, stamp?.by ?? null)}
+        disabled={off}
+        onClick={() => props.raidAction(raid.id, isLocked ? "unlock" : "lock")}
+        data-lock-tab
+        data-locked-in={isLocked ? "" : undefined}
+        className={`grid shrink-0 place-items-center rounded-md hover:bg-zinc-800 focus-visible:outline-2 focus-visible:outline-white disabled:opacity-60 ${props.phone ? "size-11" : "size-[30px] pointer-coarse:size-11"} ${isLocked ? "text-[#fbbf24]" : "text-zinc-400"}`}
+      >
+        <svg viewBox="0 0 20 20" width={props.phone ? 22 : 18} height={props.phone ? 22 : 18} fill={isLocked ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <rect x="4" y="9" width="12" height="9" rx="2" />
+          <path d={isLocked ? "M7 9V6.5a3 3 0 0 1 6 0V9" : "M7 9V6.5a3 3 0 0 1 5.8-1.1"} fill="none" />
+        </svg>
+      </button>
     </span>
   );
 }
@@ -1208,8 +1216,7 @@ function RaidCard(props: Shared & { raid: LineupRaid }) {
       <div className="flex flex-wrap items-center justify-between gap-1.5">
         <h3 className="text-[15px] font-bold">{raid.label}</h3>
         <span className="ml-auto flex items-center gap-1.5">
-          <RaidControls {...props} />
-          <span className={`${chip} ${count >= raid.size ? "bg-[#1f3a2c] text-[#b7f0cf]" : "bg-[#3d331a] text-[#ffe08a]"}`}>{T.of(count, raid.size)}</span>
+          <RaidControls {...props} before={<span className={`${chip} ${count >= raid.size ? "bg-[#1f3a2c] text-[#b7f0cf]" : "bg-[#3d331a] text-[#ffe08a]"}`}>{T.of(count, raid.size)}</span>} />
         </span>
       </div>
       <LockedLines {...props} />

@@ -1646,6 +1646,8 @@ export const text = {
     publishRaid: "Publish and post now",
     publishRaidSub: "Shows it to raiders and posts it to Discord now, locked in or not.",
     publishRaidNone: "No changes to publish.",
+    lockTab: (raid: string) => `Lock in ${raid}`,
+    lockTabTitle: (locked: boolean, who: string | null) => (locked ? `Locked in${who ? ` by ${who}` : ""}. Click to unlock.` : "Lock in"),
     lockIn: "Lock in",
     lockInSub: "Stops changes to it until someone unlocks it. Publish night publishes only locked-in raids.",
     unlock: "Unlock",
