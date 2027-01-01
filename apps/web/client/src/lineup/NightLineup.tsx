@@ -18,6 +18,9 @@ export function LineupLines({ data }: { data: NightData }) {
   const raids = data.night.raids.filter((r) => l.publishedRaidIds.includes(r.id));
   if (!officer && raids.length === 0) return null;
   if (data.night.raids.length === 0 || data.night.cancelled) return null;
+  // Their own lines link to their raids; View offers the rest (officers get every raid).
+  const linked = new Set(officer ? [] : (l.mine ?? []).flatMap((m) => (m.state === "placed" && m.raidId ? [m.raidId] : [])));
+  const others = raids.filter((r) => !linked.has(r.id));
   return (
     <section aria-labelledby="lineup-title" className="flex flex-col gap-2.5 rounded-[14px] border border-line bg-surface px-4 py-3.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -44,10 +47,10 @@ export function LineupLines({ data }: { data: NightData }) {
             {T.open}
           </Link>
         )}
-        {(officer || !l.mine?.some((m) => m.state === "placed")) && raids.length > 0 && (
+        {others.length > 0 && (
           <>
             <span className="text-[13px] text-muted">{T.viewLabel}</span>
-            {raids.map((r) => (
+            {others.map((r) => (
               <Link key={r.id} to={PAGES.lineup} search={{ night: data.night.id, raid: r.id }} className={link} aria-label={T.view(r.name)}>
                 {r.name}
               </Link>

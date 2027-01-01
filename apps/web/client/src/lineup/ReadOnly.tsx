@@ -104,7 +104,7 @@ function Board({ data, nightId }: { data: PublishedData; nightId: string }) {
           </span>
         ))}
       </div>
-      <div className="grid gap-1.5 [grid-template-columns:repeat(auto-fill,minmax(220px,1fr))]">
+      <div className="grid justify-start gap-1.5 [grid-template-columns:repeat(auto-fill,minmax(220px,300px))]">
         {Array.from({ length: data.raid.groups }, (_, g) => (
           <div key={g} className="flex min-w-0 flex-col gap-[3px] rounded-lg border border-line bg-bar p-[5px]">
             <h3 className="mb-px text-[10px] font-semibold tracking-[0.06em] text-zinc-400 uppercase">{T.group(g + 1)}</h3>

@@ -94,6 +94,35 @@ function Gone() {
   );
 }
 
+/** Leave with unsaved changes? A real modal dialog: the page behind is out of reach, Esc stays. */
+function LeaveDialog({ T: W, btn: b, primary: p, onSave, onLeave, onStay }: { T: typeof T; btn: string; primary: string; onSave: () => void; onLeave: () => void; onStay: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const d = ref.current;
+    if (d && !d.open) d.showModal();
+    return () => d?.close();
+  }, []);
+  return (
+    <dialog ref={ref} aria-labelledby="leave-title" aria-describedby="leave-body" onCancel={(e) => { e.preventDefault(); onStay(); }} className="m-auto w-[calc(100%-2rem)] max-w-sm rounded-[14px] border border-line bg-surface p-4 text-zinc-100 backdrop:bg-black/60">
+      <div className="flex flex-col gap-3">
+        <h3 id="leave-title" className="text-base font-bold">{W.leaveTitle}</h3>
+        <p id="leave-body" className="text-sm text-muted">{W.leaveBody}</p>
+        <div className="flex flex-col gap-2 [&>button]:min-h-11">
+          <button type="button" className={p} onClick={onSave}>
+            {W.leaveSave}
+          </button>
+          <button type="button" className={b} onClick={onLeave}>
+            {W.leaveDiscard}
+          </button>
+          <button type="button" className={b} autoFocus onClick={onStay}>
+            {W.leaveStay}
+          </button>
+        </div>
+      </div>
+    </dialog>
+  );
+}
+
 function Notice({ back, children }: { back: string; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-3">
@@ -220,7 +249,7 @@ function Builder({ first, refetch, control }: { first: SheetData; refetch: Refet
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const typing = e.target instanceof HTMLElement && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA" || e.target.isContentEditable);
-      if (typing) return;
+      if (typing || document.querySelector("dialog[open]")) return;
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === "z") {
         e.preventDefault();
         undo();
@@ -233,6 +262,12 @@ function Builder({ first, refetch, control }: { first: SheetData; refetch: Refet
   // Leaving with unsaved changes asks first: closing the tab by the browser's
   // own question, a link on the site by ours (Save draft, Leave, Stay).
   const leaving = useBlocker({ shouldBlockFn: () => dirtyRef.current, enableBeforeUnload: () => dirtyRef.current, withResolver: true });
+  const backRef = useRef<HTMLAnchorElement>(null);
+  // Staying puts focus back where they left from.
+  function stay() {
+    leaving.reset?.();
+    requestAnimationFrame(() => backRef.current?.focus());
+  }
 
   useEffect(() => {
     if (!blink) return;
@@ -390,7 +425,7 @@ function Builder({ first, refetch, control }: { first: SheetData; refetch: Refet
   const header = (
     <div className="flex flex-wrap items-end justify-between gap-2.5">
       <div className="flex min-w-0 flex-col gap-0.5">
-        <Link to={PAGES.night} search={{ id: data.night.id }} className="mb-1 inline-flex min-h-6 items-center self-start text-sm text-indigo-300 pointer-coarse:min-h-11 hover:underline">
+        <Link ref={backRef} to={PAGES.night} search={{ id: data.night.id }} className="mb-1 inline-flex min-h-6 items-center self-start text-sm text-indigo-300 pointer-coarse:min-h-11 hover:underline">
           {T.back}
         </Link>
         <span className="text-xs font-semibold tracking-[0.06em] text-indigo-300 uppercase">{T.eyebrow(data.teamName)}</span>
@@ -420,25 +455,8 @@ function Builder({ first, refetch, control }: { first: SheetData; refetch: Refet
       {bannerLine}
       {/* Always one line tall, so the sheet never jumps at the first change. */}
       {desktop && <p className="-mt-1 h-5 truncate text-right text-[13px] text-muted">{lastStep ? T.lastChange(lastStep.label) : ""}</p>}
-      {leaving.status === "blocked" && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-          <div role="alertdialog" aria-modal="true" aria-labelledby="leave-title" aria-describedby="leave-body" className="flex w-full max-w-sm flex-col gap-3 rounded-[14px] border border-line bg-surface p-4">
-            <h3 id="leave-title" className="text-base font-bold">{T.leaveTitle}</h3>
-            <p id="leave-body" className="text-sm text-muted">{T.leaveBody}</p>
-            <div className="flex flex-col gap-2 [&>button]:min-h-11">
-              <button type="button" className={primary} onClick={() => void save(false).then((ok) => (ok ? leaving.proceed() : leaving.reset()))}>
-                {T.leaveSave}
-              </button>
-              <button type="button" className={btn} onClick={() => leaving.proceed()}>
-                {T.leaveDiscard}
-              </button>
-              <button type="button" className={btn} autoFocus onClick={() => leaving.reset()}>
-                {T.leaveStay}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {leaving.status === "blocked" && <LeaveDialog T={T} btn={btn} primary={primary} onSave={() => void save(false).then((ok) => (ok ? leaving.proceed() : stay()))} onLeave={() => leaving.proceed()} onStay={stay} />}
+      {data.night.cancelled && <p role="note" className="rounded-xl border border-line-strong bg-surface px-3 py-2 text-sm text-zinc-300">{T.cancelled}</p>}
       {desktop ? (
         <DndContext
           sensors={sensors}
@@ -803,7 +821,7 @@ function RaidCard(props: Shared & { raid: LineupRaid }) {
         <span className={`${chip} ${count >= raid.size ? "bg-[#1f3a2c] text-[#b7f0cf]" : "bg-[#3d331a] text-[#ffe08a]"}`}>{T.of(count, raid.size)}</span>
       </div>
       <RoleCounts raid={raid} sheet={sheet} people={data.people} setBlink={props.setBlink} />
-      <div className="grid gap-1.5 [grid-template-columns:repeat(auto-fit,minmax(220px,1fr))]">
+      <div className="grid justify-start gap-1.5 [grid-template-columns:repeat(auto-fill,minmax(220px,300px))]">
         {Array.from({ length: raid.groups }, (_, g) => (
           <div key={g} className="flex min-w-0 flex-col gap-[3px] rounded-lg border border-line bg-bar p-[5px]">
             <h4 className="mb-px text-[10px] font-semibold tracking-[0.06em] text-zinc-400 uppercase">{T.group(g + 1)}</h4>

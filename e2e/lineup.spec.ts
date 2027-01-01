@@ -150,8 +150,17 @@ test("leaving by a link with unsaved changes asks: Stay keeps them, Save draft a
   }
   await expect(page.getByText("Unsaved changes")).toBeVisible();
   await page.getByRole("link", { name: "Back to the night" }).click();
-  const dialog = page.getByRole("alertdialog", { name: "Leave with unsaved changes?" });
+  const dialog = page.getByRole("dialog", { name: "Leave with unsaved changes?" });
   await expect(dialog).toBeVisible();
+  // Esc stays; focus goes back to the link they pressed.
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Back to the night" })).toBeFocused();
+  await page.getByRole("link", { name: "Back to the night" }).click();
+  // Tab stays inside the dialog, and Ctrl+Z undoes nothing behind it.
+  for (let i = 0; i < 5; i++) await page.keyboard.press("Tab");
+  expect(await dialog.evaluate((d) => d.contains((d as unknown as { ownerDocument: { activeElement: unknown } }).ownerDocument.activeElement as never))).toBe(true);
+  await page.keyboard.press("Control+z");
   await dialog.getByRole("button", { name: "Stay" }).click();
   await expect(page).toHaveURL(/\/lineup\?/);
   await expect(page.getByText("Unsaved changes")).toBeVisible();
@@ -176,6 +185,22 @@ test("each class has its own stripe, and Class colors tints plates by class", as
   await page.getByRole("button", { name: "Class colors" }).click();
   const tints = () => page.getByRole("region", { name: /^Bench for/ }).locator(".plate").evaluateAll((plates) => new Set(plates.map((p) => getComputedStyle(p).backgroundColor)).size);
   await expect.poll(tints).toBeGreaterThan(3);
+});
+
+test("a plate never stretches past 340 px, whatever the raid's size or the window's width", async ({ page, request, baseURL }) => {
+  test.skip(isPhone(page), "A phone shows one group at a time.");
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  const { night } = await lineupNight(page, guildIds.main);
+  for (const width of [1280, 1920, 3440]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.goto(`/lineup?night=${night}`);
+    for (const card of [/^Onyxia's Lair/, /^Hyjal Summit/, /^Barrow Deeps/]) {
+      await page.getByRole("button", { name: card }).first().click();
+      const widths = await page.getByRole("button", { name: /^(Place |Open spot )/ }).evaluateAll((els) => els.map((e) => (e as unknown as { getBoundingClientRect(): { width: number } }).getBoundingClientRect().width));
+      expect(Math.max(...widths), `${card} at ${width}`).toBeLessThanOrEqual(340);
+    }
+  }
 });
 
 test("on a desktop the page itself never scrolls: the Bench and the raids scroll in their own panes", async ({ page, request, baseURL }) => {
