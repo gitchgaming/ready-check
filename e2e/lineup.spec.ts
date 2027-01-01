@@ -775,6 +775,51 @@ test("someone else's save since is refused, keeps this sheet, and Use theirs sho
   await expect(page.getByText("Draft saved", { exact: true })).toBeVisible();
 });
 
+test("each raid publishes by itself, locks in and unlocks, and Publish night publishes only locked-in raids (the owner)", async ({ page, request, baseURL }) => {
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  const { night } = await lineupNight(page, guildIds.main);
+  await page.goto(`/lineup?night=${night}`);
+  const phone = isPhone(page);
+  const menu = async (raid: RegExp, item: string) => {
+    await page.getByRole("button", { name: new RegExp(`^${raid.source} options$`) }).first().click();
+    await page.getByRole("menuitem", { name: new RegExp(`^${item}`) }).click();
+  };
+  const ony = page.locator("[data-raid-controls]").first();
+  await expect(ony.locator("[data-raid-status]")).toHaveText("Not published");
+  // Publish night with nothing locked in says why nothing happened (UX).
+  await page.getByRole("button", { name: phone ? "Publish" : "Publish night" }).click();
+  await expect(page.getByRole("alert")).toContainText("No raids are locked in yet");
+  // One raid, published by itself.
+  await menu(/Onyxia's Lair/, "Publish and post now");
+  await expect(ony.locator("[data-raid-status]")).toHaveText("Published");
+  if (!phone) {
+    await expect(page.locator("[data-card-status]").first()).toHaveText("Published");
+    await expect(page.locator("[data-card-status]").nth(1)).toHaveText("0/2 published");
+  }
+  // Locked in: its open spots stay Open, a press says so with Unlock, and it unlocks.
+  await menu(/Onyxia's Lair/, "Lock in");
+  await expect(ony.locator("[data-locked-in]")).toBeVisible();
+  if (!phone) {
+    await page.getByRole("region", { name: /^Bench for/ }).locator("[data-bench-row]").first().click();
+    const open = page.getByRole("button", { name: /^Open spot 1, Onyxia's Lair, group 1$/ });
+    await expect(open).toHaveText("Open");
+    await open.click();
+    await expect(page.getByRole("status").filter({ hasText: "Onyxia's Lair is locked in." }).first()).toBeVisible();
+    await expect(page.getByText("0/40", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Unlock", exact: true }).click();
+    await expect(ony.locator("[data-locked-in]")).toHaveCount(0);
+    await menu(/Onyxia's Lair/, "Lock in");
+    await expect(ony.locator("[data-locked-in]")).toBeVisible();
+  }
+  // Publish night: Onyxia is locked in and already up to date, so nothing new; the rest are left out.
+  await page.getByRole("button", { name: phone ? "Publish" : /^Publish (night|changes)$/ }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Nothing new to publish" }).first()).toBeVisible();
+  await page.reload();
+  await expect(page.locator("[data-raid-controls]").first().locator("[data-locked-in]")).toBeVisible();
+  await expect(page.locator("[data-raid-controls]").first().locator("[data-raid-status]")).toHaveText("Published");
+});
+
 test("a raider can't open the sheet", async ({ page, request, baseURL }) => {
   const { guildIds } = await reset(request, baseURL!);
   await signInAs(page, "officer");
