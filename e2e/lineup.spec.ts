@@ -41,6 +41,8 @@ test("an officer opens the lineup from the Night page, places people, saves a dr
   await page.getByRole("link", { name: "Open lineup" }).click();
   await expect(page).toHaveURL(new RegExp(`/lineup\\?night=${night}`));
   await expect(page.getByText("Nothing saved yet")).toBeVisible();
+  // By Publish night, always: when it posts in Discord (the owner).
+  await expect(page.locator("[data-discord-hint]").first()).toContainText(/Discord it posts below the schedule post (24 hours before the night|as soon as you publish)/);
   if (isPhone(page)) {
     await page.getByRole("tab", { name: /^Hyjal/ }).click();
     const add = page.getByRole("button", { name: /^Add to group 1: / });
@@ -694,7 +696,9 @@ test("published, a raider sees their line and the raid's lineup, never a newer d
   await signInAs(page, "officer");
   expect(await send(page, `/api/guilds/${guildIds.main}/raider-sign-in`, "PUT", { on: true })).toBe(200);
   const { night } = await lineupNight(page, guildIds.main);
-  const sheet = (await apiGet(page, `/api/raid-nights/${night}/lineup`)).body as { raids: { id: string; instance: string }[]; people: { key: string; name: string }[]; version: number };
+  const sheet = (await apiGet(page, `/api/raid-nights/${night}/lineup`)).body as { raids: { id: string; instance: string }[]; people: { key: string; name: string }[]; version: number; postAt: string };
+  // The night is more than a day off, so its Discord post waits, but raiders see it on the site at once (the owner).
+  expect(Date.parse(sheet.postAt)).toBeGreaterThan(Date.now());
   const ony = sheet.raids.find((r) => r.instance === "ONY")!;
   const spots = sheet.people.slice(0, 40).map((p, i) => ({ raidId: ony.id, group: Math.floor(i / 5) + 1, slot: (i % 5) + 1, key: p.key, spec: "MAIN" }));
   expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: 0, order: sheet.raids.map((r) => r.id), spots, publish: true })).toBe(200);
