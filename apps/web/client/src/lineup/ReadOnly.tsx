@@ -130,8 +130,9 @@ function Board({ data, nightId }: { data: PublishedData; nightId: string }) {
         ))}
       </div>
       {anySubs && (
-        <div className="flex max-w-[606px] flex-col gap-[3px] border-t border-line pt-2" aria-label={T.subs} role="group">
+        <div className={`flex flex-col gap-[3px] border-t border-line pt-2 ${groupsWidth(data.raid.groups)}`} aria-label={T.subs} role="group">
           <h3 className="mb-px text-[10px] font-semibold tracking-[0.06em] text-zinc-400 uppercase">{T.subs}</h3>
+          <div className="grid gap-1.5 [grid-template-columns:repeat(auto-fill,minmax(180px,1fr))]">
           {subs.flatMap((s) => {
             if (!s.person) return [];
             const person: LineupPerson = { key: String(100 + s.slot), ...s.person, state: "IN", outAt: null, mark: null, attendance: { satOut: null, satOutLast: null, noShows: 0, noShowLast: null, calledOut: 0, held: 0 }, saved: [] };
@@ -141,6 +142,7 @@ function Board({ data, nightId }: { data: PublishedData; nightId: string }) {
               </div>,
             ];
           })}
+          </div>
         </div>
       )}
       <RaidBuffs missing={raidWide.missing} present={raidWide.present} placed={placed} blessings={raidWide.blessings} open={false} />
