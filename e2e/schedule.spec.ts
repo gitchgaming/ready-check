@@ -51,8 +51,8 @@ test("an officer adds a raid night and an Optional one, then opens the night", a
   await dialog.getByRole("button", { name: "Continue" }).click();
   await expect(dialog.getByRole("heading", { name: "Raid details" })).toBeVisible();
   await dialog.getByRole("radio", { name: "Barrow Deeps (10)" }).check();
-  // A Thursday, away from the Wednesday raid night.
-  const thursday = await dialog.getByLabel("Date").locator("option").filter({ hasText: /^Thursday/ }).first().getAttribute("value");
+  // A Thursday, away from the Wednesday raid night, and never today (the first option), when 7:00 PM may have gone by.
+  const thursday = await dialog.getByLabel("Date").locator("option:not(:first-child)").filter({ hasText: /^Thursday/ }).first().getAttribute("value");
   await dialog.getByLabel("Date").selectOption(thursday!);
   await dialog.getByLabel(/^Starts/).selectOption({ label: "7:00 PM" });
   await dialog.getByLabel("Length").selectOption({ label: "2 hours" });
