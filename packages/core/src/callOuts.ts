@@ -244,9 +244,12 @@ async function changeSignUpInTx(tx: Tx, locked: LockedNight, who: Who, wanted: b
   if (place) {
     if (night.kind !== "OFF_NIGHT") throw new AttendanceRefused("mandatory");
     if (!(await stillMember(tx, team.guildId, who.personId))) throw new AttendanceRefused("not_on_team");
-  } else await mustBeFreelancer(tx, locked, who.personId, byOfficer);
+  }
   const live = await liveSignUp(tx, id, who.personId);
   const on = wanted === "toggle" ? !live : wanted;
+  // Someone who has joined another team since can still cancel theirs for a night to come.
+  const cancelling = !on && live !== null && night.startsAt > new Date();
+  if (!place && !cancelling) await mustBeFreelancer(tx, locked, who.personId, byOfficer);
   const result = (changed: boolean): SignUpResult => ({ nightId: id, teamId: team.id, teamName: team.name, startsAt: night.startsAt, signedUp: on, changed, bench: !place && night.kind === "MANDATORY" });
   if (Boolean(live) === on) throw new NothingToChange(result(false));
   if (!byOfficer && night.startsAt <= new Date()) throw new AttendanceRefused("started");

@@ -7,7 +7,7 @@ import { setFeatures } from "@ready-check/core/features.js";
 import { AccessDenied, type Actor } from "@ready-check/core/accessControl.js";
 import { addWeeklyNight, addWeeklyRaid, cancelNight } from "@ready-check/core/raidNights.js";
 import { attendanceRefusal, setAttendance, setAttendanceFor } from "@ready-check/core/callOuts.js";
-import { nightRoster } from "@ready-check/core/nightRoster.js";
+import { nightPage } from "@ready-check/core/schedulePage.js";
 import type { Guild, Person, RaidNight, Team, TeamMember } from "@ready-check/core/generated/prisma/client.js";
 import { makeCharacter, makeForeverTeam, makeGuild, makeGuildMember, makeGuildRole, makePerson, makeRosterCharacter, makeTeamMember, resetForever } from "../../../../../test/forever.js";
 import { FakeDirectory } from "../access/directory.js";
@@ -71,24 +71,25 @@ afterEach(() => {
 describe("a night's roster", () => {
   it("lists who's in with their main's name, class and role, and who called out", async () => {
     await setAttendance(directory, as(healer), { raidNightId: monday.id, out: true });
-    const r = await nightRoster(directory, as(tank), { raidNightId: monday.id });
-    expect(r.in.map((p) => [p.name, p.wowClass, p.role, p.type])).toEqual([
+    const r = await nightPage(directory, as(tank), { raidNightId: monday.id });
+    const people = [...r.people].sort((a, b) => a.name!.localeCompare(b.name!));
+    expect(people.filter((p) => !p.out).map((p) => [p.name, p.wowClass, p.role, p.type])).toEqual([
       ["Grom Shield", "WARRIOR", "TANK", "RAIDER"],
       ["Jaina Frost", "MAGE", "DAMAGE", "TRIAL"],
     ]);
-    expect(r.out.map((p) => p.name)).toEqual(["Anduin Light"]);
-    expect(r.raids).toEqual([{ instance: "ONY", size: 40, title: null, number: null, cancelled: false }]);
+    expect(people.filter((p) => p.out).map((p) => p.name)).toEqual(["Anduin Light"]);
+    expect(r.night.raids).toMatchObject([{ instance: "ONY", size: 40, title: null, cancelled: false }]);
   });
 
   it("is for officers and the guild's approved members, nobody else", async () => {
-    expect((await nightRoster(directory, as(officer), { raidNightId: monday.id })).in).toHaveLength(3);
+    expect((await nightPage(directory, as(officer), { raidNightId: monday.id })).people).toHaveLength(3);
     const member = await makePerson({ discordId: "920000000000000014", displayName: "m" });
     await makeGuildMember(guild, member);
     directory.join(SERVER, member.discordId);
     // A Freelancer sees the night they may sign up for.
-    expect((await nightRoster(directory, as(member), { raidNightId: monday.id })).in).toHaveLength(3);
+    expect((await nightPage(directory, as(member), { raidNightId: monday.id })).people).toHaveLength(3);
     await prisma.guildMember.updateMany({ where: { personId: member.id }, data: { status: "PENDING" } });
-    await expect(nightRoster(directory, as(member), { raidNightId: monday.id })).rejects.toBeInstanceOf(AccessDenied);
+    await expect(nightPage(directory, as(member), { raidNightId: monday.id })).rejects.toBeInstanceOf(AccessDenied);
     await expect(viewSchedule(directory, as(member), { teamId: team.id })).rejects.toBeInstanceOf(AccessDenied);
   });
 

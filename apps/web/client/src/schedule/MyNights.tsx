@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { secondaryClass } from "../App.js";
 import { PAGES } from "../pages.js";
@@ -33,7 +34,7 @@ export async function toggleMine(night: PageNight, zone: string) {
   return done;
 }
 
-export function MyNightRow({ night, zone, onToggle }: { night: PageNight; zone: string; onToggle?: (night: PageNight) => void }) {
+export function MyNightRow({ night, zone, onToggle, control }: { night: PageNight; zone: string; onToggle?: (night: PageNight) => void; /** An officer's switch for someone else, under the state. */ control?: ReactNode }) {
   const off = night.kind === "OFF_NIGHT";
   const mine = night.mine ?? { out: false, signedUp: false, freelancer: false, broughtIn: false };
   const signsUp = off || mine.freelancer;
@@ -58,7 +59,13 @@ export function MyNightRow({ night, zone, onToggle }: { night: PageNight; zone: 
           )}
         </span>
       </div>
-      {!onToggle && <span className={`shrink-0 text-[13px] font-semibold ${tone}`}>{state}</span>}
+      {!onToggle && !(control && canChange) && <span className={`shrink-0 text-[13px] font-semibold ${tone}`}>{state}</span>}
+      {canChange && control && (
+        <span className="flex shrink-0 flex-col items-end gap-1">
+          {signsUp && mine.signedUp && !off && <span className={`text-[13px] font-semibold ${tone}`}>{state}</span>}
+          {control}
+        </span>
+      )}
       {canChange && onToggle && (
         <button type="button" className={`${secondaryClass} min-h-11 shrink-0 px-3 text-sm`} onClick={() => onToggle(night)}>
           {action}

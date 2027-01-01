@@ -76,10 +76,12 @@ test("Take off with a reason, then Undo puts them back", async ({ page, request,
   await form.getByLabel("Reason (optional)").fill("Benched for now");
   await expect(form.getByText("They'll see it.")).toBeVisible();
   await form.getByRole("button", { name: /^Take .* off$/ }).click();
-  const line = page.getByRole("status").filter({ hasText: /taken off just now/ });
+  // Straight on to the page they have now, with the Undo.
+  const line = page.getByRole("status").filter({ hasText: /is now a Freelancer just now/ });
   await expect(line).toBeVisible();
   await line.getByRole("button", { name: "Undo" }).click();
-  await expect(line.getByText("Undone.")).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: /is back on Alt Raid just now/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Place on Alt Raid", level: 3 })).toBeVisible();
 });
 
 test("a Freelancer's page: Add to a team makes them a Trial there, and Take off makes them a Freelancer again", async ({ page, request, baseURL }) => {
@@ -100,7 +102,7 @@ test("a Freelancer's page: Add to a team makes them a Trial there, and Take off 
 
   await page.getByRole("button", { name: "Take off Main Raid" }).click();
   await page.getByRole("form", { name: /^Take .* off$/ }).getByRole("button", { name: /^Take .* off$/ }).click();
-  await page.getByRole("link", { name: "Open their player page" }).click();
+  await expect(page.getByRole("status").filter({ hasText: `${name} is now a Freelancer` })).toBeVisible();
   await expect(page.getByRole("button", { name: "Add to Main Raid" })).toBeVisible();
 });
 

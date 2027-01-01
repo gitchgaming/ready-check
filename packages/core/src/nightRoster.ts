@@ -1,18 +1,10 @@
 import { prisma } from "./db.js";
-import { authorize, type Actor, type MemberDirectory } from "./accessControl.js";
-import { RAID_ORDER } from "./raidInstances.js";
-import { raidOff } from "./raidState.js";
 import type { Tx } from "./audit.js";
 import type { NightKind, Prisma, SpecRole, TeamMemberType, WowClass } from "./generated/prisma/client.js";
 
-// Piece 6: what a team's own people (and officers) can see of its nights:
-// the team's schedule (/schedule) and one night's roster, who's in by class
-// and role and who called out, by roster main's name (night.view, the
-// team's own people only, never the server). Nothing officers-only is here:
-// no notes, review dates or join requests.
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const asUuid = (id: unknown): string => (typeof id === "string" && UUID.test(id) ? id : "00000000-0000-0000-0000-000000000000");
+// Who counts on a night, for every reader: the team's Raiders and Trials now or
+// as they were when it started, who's a Freelancer, and who's in. The pages
+// (schedulePage.ts) and the post check access first; nothing here does.
 
 export class NightNotFound extends Error {
   constructor() {
@@ -46,21 +38,6 @@ export interface NightFreelancer extends Omit<RosterPerson, "teamMemberId" | "ty
   /** They've left the guild since (only on a night that has started). */
   left: boolean;
 }
-
-export interface NightRoster {
-  nightId: string;
-  teamId: string;
-  teamName: string;
-  timezone: string;
-  startsAt: Date;
-  weekly: boolean;
-  cancelled: boolean;
-  raids: { instance: string; size: number; title: string | null; number: number | null; cancelled: boolean }[];
-  in: RosterPerson[];
-  out: RosterPerson[];
-}
-
-const byName = (a: RosterPerson, b: RosterPerson) => (a.name ?? "\uffff").localeCompare(b.name ?? "\uffff") || a.teamMemberId.localeCompare(b.teamMemberId);
 
 /** Every place but one whose Add was undone, which never counts for a night gone by. */
 const NOT_UNDONE = { OR: [{ endReason: null }, { endReason: { not: "ADD_UNDONE" } }] } satisfies Prisma.TeamMemberWhereInput;
@@ -243,33 +220,4 @@ export async function freelancerPeople(guildId: string, personIds: readonly stri
       left: m.status !== "APPROVED",
     };
   });
-}
-
-/** One night's roster: who's in and who called out (night.view on its team). */
-export async function nightRoster(directory: MemberDirectory, actor: Actor, input: { raidNightId: unknown }): Promise<NightRoster> {
-  const id = asUuid(input.raidNightId);
-  const night = await prisma.raidNight.findUnique({
-    where: { id },
-    include: {
-      team: { include: { guild: { select: { timezone: true } } } },
-      raids: { where: { removedAt: null }, orderBy: RAID_ORDER },
-      callOuts: { where: { endedAt: null }, select: { teamMemberId: true } },
-    },
-  });
-  if (!night || night.removedAt) throw new NightNotFound();
-  await authorize(directory, actor, "night.view", { teamId: night.teamId });
-  const out = new Set((night.kind === "MANDATORY" ? night.callOuts : []).map((c) => c.teamMemberId));
-  const people = (await countedPlaces(night.teamId, night.guildId)).sort(byName);
-  return {
-    nightId: id,
-    teamId: night.teamId,
-    teamName: night.team.name,
-    timezone: night.team.guild.timezone,
-    startsAt: night.startsAt,
-    weekly: night.teamNightId !== null,
-    cancelled: night.cancelledAt !== null,
-    raids: night.raids.map((r) => ({ instance: r.instance, size: r.size, title: r.title, number: r.number, cancelled: raidOff(r, night) })),
-    in: people.filter((p) => !out.has(p.teamMemberId)),
-    out: people.filter((p) => out.has(p.teamMemberId)),
-  };
 }

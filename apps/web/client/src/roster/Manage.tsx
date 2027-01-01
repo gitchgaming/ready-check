@@ -31,7 +31,7 @@ const panelClass = "flex flex-col gap-3 rounded-xl border border-line bg-zinc-95
 
 /** The last change on this page, for its Undo line. */
 export type LastChange =
-  | { kind: "add" | "takeOff" | "type"; line: string; teamMemberId: string; version: number; at: string }
+  | { kind: "add" | "takeOff" | "type"; line: string; teamMemberId: string; version: number; at: string; /** The team they were taken off. */ team?: string }
   // Removing from the guild can't be undone.
   | { kind: "removeMember"; line: string; at: string };
 
@@ -165,7 +165,8 @@ export function AddForm({ guildId, teamId, teamName, fixed, close, onChange }: {
   };
   return (
     <form className={panelClass} aria-labelledby={headingId} onSubmit={(e) => void submit(e)}>
-      <h4 id={headingId} className="font-semibold">
+      {/* On their own page, the button that opened it and the page say who and where. */}
+      <h4 id={headingId} className={fixed ? "sr-only" : "font-semibold"}>
         {T.addHeading(teamName)}
       </h4>
       {people.length === 0 ? (

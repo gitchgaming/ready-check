@@ -953,6 +953,7 @@ export const text = {
     calledOut: (n: number) => `${n} called out`,
     noNights: "No nights this lockout.",
     offNightTag: "Optional",
+    mandatoryTag: "Mandatory",
     cancelledTag: "Cancelled",
     movedFrom: (day: string) => `Moved from ${day}`,
     /** On a phone's raid row, with the short day: "From Wed". */
@@ -1132,8 +1133,6 @@ export const text = {
     raidMenu: (name: string) => `Options for ${name}`,
     who: "Who's coming",
     whoOff: "Who signed up",
-    bar: (inCount: number, out: number) => `${inCount} in · ${out} called out`,
-    barOff: (up: number, of: number) => `${up} signed up of ${of}`,
     roles: (tanks: number, healers: number, damage: number) =>
       `${tanks} Tank${tanks === 1 ? "" : "s"} · ${healers} Healer${healers === 1 ? "" : "s"} · ${damage} Damage`,
     ofThoseIn: (roles: string) => `Of those in: ${roles}.`,
@@ -1142,10 +1141,12 @@ export const text = {
     countIn: (n: number) => `${n} in`,
     /** A role's heading on a raid night: "7 in · 1 out", or "7 in" with nobody out. */
     countInOut: (n: number, out: number) => (out === 0 ? `${n} in` : `${n} in · ${out} out`),
-    countOut: (n: number) => `${n} called out`,
     /** Freelancers signed up and waiting: they could still be brought in. */
     onBench: (n: number) => `+${n} on the bench`,
-    countUp: (n: number, of: number) => `${n} signed up of ${of}`,
+    /** Out of the night's spots: "39/40". */
+    countOf: (n: number, of: number) => `${n}/${of}`,
+    /** With no raids to measure against. */
+    countUp: (n: number) => `${n} signed up`,
     soon: (when: string) => `${String(when).charAt(0).toUpperCase()}${String(when).slice(1)}.`,
     raidPlayers: (size: number) => `${size} players`,
     rule: "Everyone is in unless they call out.",
@@ -1189,14 +1190,14 @@ export const text = {
     noMain: "No main on this team",
     calledOut: (when: string) => `Called out ${when}`,
     signedUpAt: (when: string) => `Signed up ${when}`,
-    notSignedUp: "Not signed up",
     place: { RAIDER: "Raider", TRIAL: "Trial" },
     detail: (cls: string, spec: string | null, place: string) => [cls, spec, place].filter(Boolean).join(" · "),
     nobody: "Nobody here.",
     stateLabel: (name: string) => `${name}'s attendance`,
     signUpLabel: (name: string) => `${name}'s sign-up`,
     you: "You",
-    states: { in: "In", out: "Out", up: "Signed up", notUp: "Not signed up" },
+    /** `not` is the switch's short word for notUp, which screen readers get in full. */
+    states: { in: "In", out: "Out", up: "Signed up", not: "Not", notUp: "Not signed up" },
     markedByYou: "Marked out by you",
     mine: { in: "You're in", out: "You called out", up: "You're signed up", notUp: "You're not signed up", bench: "You're signed up, on the bench", callOut: "Call out", imIn: "I'm in", signUp: "Sign up", cancelSignUp: "Cancel sign-up", stateLabel: "Your attendance", signUpLabel: "Your sign-up" },
     /** The toast after a change, in the bot's words: "You're out for Wed, Dec 30." */
@@ -1408,7 +1409,6 @@ export const text = {
     officersOnly: "Only officers and guild leaders can open a player's page.",
     placeOn: (team: string) => `Place on ${team}`,
     placeLegend: "Place",
-    freelancerEyebrow: "Freelancer",
     freelancerPlace: "Place",
     freelancerLine: "In the guild, on no team. They can sign up for any raid.",
     addTo: (team: string) => `Add to ${team}`,
@@ -1425,6 +1425,8 @@ export const text = {
     since: (date: string) => `On the team since ${date}.`,
     changed: (name: string, place: string) => `${name} is now a ${place}.`,
     nights: "Coming nights",
+    /** A Freelancer's switch on a night, for screen readers. */
+    nightSignUp: (name: string, day: string) => `${name}'s sign-up for ${day}`,
     noNights: "No nights coming up.",
     pastLater: "Past attendance shows here once attendance marking arrives.",
     character: "Character",
@@ -1450,6 +1452,9 @@ export const text = {
     leaveGuild: "Leave the guild",
     leaveGuildLine: "Asks you to confirm, and takes an optional reason.",
     ended: "They're no longer on this team.",
+    /** After Take off, on the page they have now, and after its Undo. */
+    nowFreelancer: (name: string) => `${name} is now a Freelancer`,
+    backOn: (name: string, team: string) => `${name} is back on ${team}`,
     openFreelancer: "Open their player page",
     failed: "That didn't save. Check your connection and try again.",
   },

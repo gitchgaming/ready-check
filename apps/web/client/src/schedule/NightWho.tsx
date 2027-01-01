@@ -65,24 +65,35 @@ const specClass = (p: NightPerson) => [p.spec, p.wowClass ? (N.classes[p.wowClas
  * In and Out (or Signed up and Not signed up) as two native radios, 44 × 36 each. `mine` is
  * your own card's, one size up (56 × 40, 44 px tall filling the bar on phones), sent as your own.
  */
-export function StateSwitch({ person, data, onSettle, mine = false }: { person: NightPerson; data: NightData; onSettle: Settle; mine?: boolean }) {
-  const name = useId();
+export function StateSwitch({ person, data, onSettle, mine = false, fill = false }: { person: NightPerson; data: NightData; onSettle: Settle; mine?: boolean; /** Yours, in the narrow rail: as wide as the card, as on phones. */ fill?: boolean }) {
   // An Optional night's switch, and a Freelancer's own on any night, is a sign-up; an officer's for a
   // Freelancer brought in to a Mandatory one is In or Out like anyone's (Out sends them back to the bench).
   const off = data.night.kind === "OFF_NIGHT" || (mine && person.memberId !== null);
   const yes = off ? person.signedUp : !person.out;
-  const options = off
+  // No toast: a mis-tap is put right in place (UX, option B).
+  const pick = (value: boolean) => {
+    const change = off ? { signedUp: value } : { out: !value };
+    void (mine ? mineCall(data.night.id, change) : personCall(data.night.id, person, change)).then((r) => onSettle(r, ""));
+  };
+  const legend = mine ? (off ? N.mine.signUpLabel : N.mine.stateLabel) : off ? N.signUpLabel(nameOf(person)) : N.stateLabel(nameOf(person));
+  return <TwoWaySwitch legend={legend} signUp={off} yes={yes} onPick={pick} mine={mine} fill={fill} />;
+}
+
+/** The switch itself: In / Out, or Signed up / Not for a sign-up. */
+export function TwoWaySwitch({ legend, signUp, yes, onPick, mine = false, fill = false }: { legend: string; signUp: boolean; yes: boolean; onPick: (yes: boolean) => void; mine?: boolean; fill?: boolean }) {
+  const name = useId();
+  const options = signUp
     ? [
         { value: true, label: N.states.up, on: "has-checked:bg-indigo-600 has-checked:text-white" },
-        { value: false, label: N.states.notUp, on: "has-checked:bg-zinc-600 has-checked:text-white" },
+        { value: false, label: N.states.not, name: N.states.notUp, on: "has-checked:bg-zinc-600 has-checked:text-white" },
       ]
     : [
         { value: true, label: N.states.in, on: "has-checked:bg-[#15803d] has-checked:text-white" },
         { value: false, label: N.states.out, on: "has-checked:bg-[#9a3412] has-checked:text-white" },
       ];
   return (
-    <fieldset className={`flex shrink-0 overflow-hidden rounded-[10px] border border-line-strong ${mine ? "max-lg:grid max-lg:w-full max-lg:grid-cols-2" : ""}`}>
-      <legend className="sr-only">{mine ? (off ? N.mine.signUpLabel : N.mine.stateLabel) : off ? N.signUpLabel(nameOf(person)) : N.stateLabel(nameOf(person))}</legend>
+    <fieldset className={`flex shrink-0 overflow-hidden rounded-[10px] border border-line-strong ${fill ? "grid w-full grid-cols-2" : mine ? "max-lg:grid max-lg:w-full max-lg:grid-cols-2" : ""}`}>
+      <legend className="sr-only">{legend}</legend>
       {options.map((o) => (
         <label
           key={o.label}
@@ -92,12 +103,9 @@ export function StateSwitch({ person, data, onSettle, mine = false }: { person: 
             type="radio"
             name={name}
             className="absolute inset-0 m-0 size-full cursor-pointer appearance-none opacity-0"
+            aria-label={"name" in o ? o.name : undefined}
             checked={yes === o.value}
-            onChange={() => {
-              const change = off ? { signedUp: o.value } : { out: !o.value };
-              // No toast: a mis-tap is put right in place (UX, option B).
-              void (mine ? mineCall(data.night.id, change) : personCall(data.night.id, person, change)).then((r) => onSettle(r, ""));
-            }}
+            onChange={() => onPick(o.value)}
           />
           {o.label}
         </label>
@@ -111,7 +119,8 @@ export function PersonLine({ person, data, expects, onSettle, q, out }: { person
   const off = data.night.kind === "OFF_NIGHT";
   const zone = data.timezone;
   const when = (iso: string) => `${shortDate(iso, zone)}, ${clockOf(iso, zone)} ${zoneName(zone)}`;
-  const state = out ? (off ? N.notSignedUp : person.outByMe ? N.outByYou : N.outShort) : null;
+  // The Not signed up card's title and the switch already say it on an Optional night.
+  const state = out && !off ? (person.outByMe ? N.outByYou : N.outShort) : null;
   const title = out && !off && !person.outByMe && person.outAt ? N.calledOut(when(person.outAt)) : undefined;
   return (
     <div className="flex min-h-11 min-w-0 items-center gap-2.5">
@@ -128,7 +137,7 @@ export function PersonLine({ person, data, expects, onSettle, q, out }: { person
           {person.me && <span className="ml-1.5 shrink-0 rounded-full border border-indigo-400/60 px-1.5 text-[11px] leading-4 font-semibold text-indigo-200">{N.you}</span>}
         </span>
         <span className="truncate text-xs text-muted" title={title ?? specClass(person)}>
-          {state && <span className={off ? "text-zinc-300" : "text-amber-300"}>{state}</span>}
+          {state && <span className="text-amber-300">{state}</span>}
           {state && specClass(person) ? " · " : ""}
           {specClass(person)}
         </span>
@@ -200,7 +209,7 @@ const rowId = (p: NightPerson) => `night-row-${rowKey(p)}`;
 function OutRow({ person: p, data, expects, onSettle, q }: { person: NightPerson; data: NightData; expects: boolean; onSettle: Settle; q: string }) {
   if (data.night.kind === "OFF_NIGHT")
     return (
-      <li className="rounded-lg bg-zinc-900 px-2.5 py-1">
+      <li className="rounded-lg bg-zinc-900 px-1 py-1">
         <PersonLine person={p} data={data} expects={expects} onSettle={onSettle} q={q} out />
       </li>
     );

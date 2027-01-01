@@ -8,7 +8,7 @@ import type { Actor } from "@ready-check/core/accessControl.js";
 import { addToTeam, changeType, removalPreview, removeFromGuild } from "@ready-check/core/teams.js";
 import { placeRefusal, undoChangeType, undoCheck } from "@ready-check/core/places.js";
 import { addWeeklyNight, addWeeklyRaid } from "@ready-check/core/raidNights.js";
-import { nightRoster } from "@ready-check/core/nightRoster.js";
+import { nightPage } from "@ready-check/core/schedulePage.js";
 import { outcomeDelivered, recordRequestPost } from "@ready-check/core/joins.js";
 import type { Guild, Person, Team } from "@ready-check/core/generated/prisma/client.js";
 import { makeCharacter, makeForeverTeam, makeGuild, makeGuildMember, makeGuildRole, makePerson, resetForever } from "../../../../../test/forever.js";
@@ -131,7 +131,7 @@ describe("Remove from the guild", () => {
     expect(state.raiders).toBe(1);
     await removeFromGuild(directory, as(p.officer), { guildId: guild.id, personId: p.thrall.id });
     expect((await schedulePostState(main.id))!.raiders).toBe(0);
-    expect((await nightRoster(directory, as(p.officer), { raidNightId: state.next!.id })).in).toEqual([]);
+    expect((await nightPage(directory, as(p.officer), { raidNightId: state.next!.id })).people).toEqual([]);
   });
 });
 

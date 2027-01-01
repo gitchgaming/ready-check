@@ -1062,10 +1062,14 @@ export async function moveNight(
       await numberLockouts(tx, team, [night.weekStart, weekStart], now);
     }
     // Only a new time is news: a length change alone tells nobody.
-    // Everyone who signed up for an Optional night, and on either kind the Freelancers who did.
+    // The team's own who signed up for an Optional night, and on either kind the Freelancers who did. A sign-up
+    // from before someone joined another team is hidden, so it says nothing.
     const ups = sameTime ? [] : await tx.signUp.findMany({ where: { raidNightId: id, endedAt: null, member: { status: "APPROVED" } }, select: { personId: true } });
     const free = await freelancerCheck(tx, team.guildId, ups.map((u) => u.personId));
-    const signedUp = night.kind === "OFF_NIGHT" && kind === "OFF_NIGHT" ? ups : ups.filter((u) => free(u.personId));
+    const optional = night.kind === "OFF_NIGHT" && kind === "OFF_NIGHT";
+    const places = optional ? await tx.teamMember.findMany({ where: { teamId: team.id, endedAt: null, personId: { in: ups.map((u) => u.personId) } }, select: { personId: true } }) : [];
+    const onTeam = new Set(places.map((p) => p.personId));
+    const signedUp = ups.filter((u) => onTeam.has(u.personId) || free(u.personId));
     return {
       result: moved,
       entry: {

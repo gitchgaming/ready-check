@@ -8,7 +8,7 @@ import { setFeatures } from "@ready-check/core/features.js";
 import { createSession } from "@ready-check/core/sessions.js";
 import { createSite } from "../../src/app.js";
 import { resetAndSeed, type Seeded } from "../../src/testing/seed.js";
-import { ALLOWED_SERVER_IDS, SERVER, World } from "../../src/testing/world.js";
+import { ALLOWED_SERVER_IDS, MEMBER, SERVER, World } from "../../src/testing/world.js";
 import { freelancerWhere } from "@ready-check/core/nightRoster.js";
 import { mePage } from "@ready-check/core/mePage.js";
 
@@ -70,6 +70,9 @@ describe("an approved Raider, with the switch on", () => {
     const body = (await (await get("/api/session")).json()) as Record<string, unknown>;
     expect(body).toMatchObject({ signedIn: true, access: "open" });
     expect(body.pages).toEqual(["home", "schedule", "roster", "me"]);
+    // A Freelancer's menu has it too: it's where they sign up (UX).
+    await prisma.teamMember.updateMany({ where: { person: { discordId: MEMBER.discordId }, endedAt: null }, data: { endedAt: new Date(), endReason: "REMOVED_FROM_TEAM" } });
+    expect(((await (await get("/api/session")).json()) as { pages: string[] }).pages).toEqual(["home", "schedule", "roster", "me"]);
   });
 
   it("reads the pages officers read, and no response holds an officers-only detail", async () => {

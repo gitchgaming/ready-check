@@ -224,7 +224,7 @@ async function canViewAs(c: Context, found: SignedIn): Promise<boolean> {
 
 /**
  * The menu's pages for someone let in: Home and My character for everyone;
- * Schedule where raid.view passes or they have a place on a team; Roster
+ * Schedule where raid.view or a team's night.view passes; Roster
  * where roster.view passes for a guild in a listed server; Requests where
  * join.decide does, with the number waiting across those guilds; Settings
  * (the setup page) where guild.viewSetup does, or for the owner of a listed
@@ -246,9 +246,9 @@ async function menuPages(c: Context, found: SignedIn): Promise<{ pages: MenuPage
     if (await checkAccess(directory, actor, "join.decide", { guildId: g.id })) deciding.push(g.id);
   }
   if (!schedule && guilds.length > 0) {
-    // A raider's own team's schedule (night.view).
-    const places = await prisma.teamMember.findMany({ where: { personId: found.person.id, endedAt: null, team: { removedAt: null, guildId: { in: guilds.map((g) => g.id) } } }, select: { teamId: true } });
-    for (const p of places) schedule ||= await checkAccess(directory, actor, "night.view", { teamId: p.teamId });
+    // Anyone approved in a guild, on a team or a Freelancer, sees its teams' schedules (night.view).
+    const teams = await prisma.team.findMany({ where: { removedAt: null, guild: { id: { in: guilds.map((g) => g.id) }, members: { some: { personId: found.person.id, status: "APPROVED" } } } }, select: { id: true } });
+    for (const t of teams) schedule ||= await checkAccess(directory, actor, "night.view", { teamId: t.id });
   }
   const waiting = deciding.length ? await prisma.guildMember.count({ where: { guildId: { in: deciding }, status: "PENDING" } }) : 0;
   const pill = await pillFor(c, found, guilds.map((g) => g.id));

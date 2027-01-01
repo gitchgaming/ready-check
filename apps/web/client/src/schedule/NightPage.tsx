@@ -198,34 +198,29 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
           {off ? N.whoOff : N.who}
         </h3>
         <p className="text-[13px] font-semibold">
-          {off ? (
-            <span className={level ? LEVEL_TEXT[level] : "text-indigo-200"}>{N.countUp(counts.yes, counts.everyone)}</span>
-          ) : (
-            <>
-              <span className={level ? LEVEL_TEXT[level] : "text-[#4ade80]"}>{N.countIn(counts.yes)}</span>
-              <span className="text-muted"> · </span>
-              <span className="text-[#a1a1aa]">{N.countOut(counts.no)}</span>
-              {benched.length !== 0 && <span className="text-[#7dd3fc]">{` ${N.onBench(benched.length)}`}</span>}
-            </>
-          )}
+          {/* Out of the night's spots, as on the Schedule page. Called out has its own card. */}
+          <span className={level ? LEVEL_TEXT[level] : off ? "text-indigo-200" : "text-[#4ade80]"}>{target !== null ? N.countOf(counts.yes, target) : off ? N.countUp(counts.yes) : N.countIn(counts.yes)}</span>
+          {benched.length !== 0 && <span className="text-[#7dd3fc]">{` · ${N.onBench(benched.length)}`}</span>}
         </p>
       </div>
-      <Bar part={counts.yes} whole={target ?? counts.everyone} bench={benched.length} level={level} off={off} />
+      <Bar part={counts.yes} whole={target ?? counts.everyone} bench={n.started ? 0 : benched.length} level={level} off={off} />
       <p className="text-[13px] text-muted">
         {target !== null && level !== "full" && level !== null && (
           <span className={`font-semibold ${LEVEL_TEXT[level]}`}>{`${N.short(target - counts.yes, target)} `}</span>
         )}
-        {off ? N.ruleOff : `${N.ofThoseIn(N.roles(roleCount("TANK"), roleCount("HEALER"), roleCount("DAMAGE")))}${expects ? ` ${N.rule}` : ""}`}
+        {off ? N.ruleOff : `${N.ofThoseIn(N.roles(roleCount("TANK"), roleCount("HEALER"), roleCount("DAMAGE")))}${expects && !n.started ? ` ${N.rule}` : ""}`}
       </p>
       <SearchBox q={q} setQ={setQ} shown={data.people.filter((p) => matches(p, q)).length} of={data.people.length} wide={wide} />
     </section>
   );
 
-  const freelancing = n.mine?.freelancer && <MyFreelancerRow data={data} onSettle={settle} />;
-  const myRow = me ? <MyRow person={me} data={data} onSettle={settle} /> : freelancing;
+  // Your own card sits in the narrow rail on wide screens, unless the bench takes its room.
+  const rail = wide && (!withBench || big);
+  const freelancing = n.mine?.freelancer && <MyFreelancerRow data={data} onSettle={settle} rail={rail} />;
+  const myRow = me ? <MyRow person={me} data={data} onSettle={settle} rail={rail} /> : freelancing;
   const bench = withBench ? { people: benched, side: wide } : undefined;
   let body: ReactNode;
-  if (wide && withBench && !big) body = (
+  if (wide && !rail) body = (
         // The bench needs the rail's room below 1760 px, so your row and Called out sit above the roles.
         <>
           {raids}
@@ -290,14 +285,12 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
         intro={
           <div className="flex flex-col gap-2">
             {!n.started && <p>{N.soon(fromNow(n.startsAt))}</p>}
-            {(off || n.cancelled || n.movedFrom || n.started) && (
-              <div className="flex flex-wrap gap-2">
-                {off && <Tag tone="off">{S.offNightTag}</Tag>}
-                {n.cancelled && <Tag tone="muted">{S.cancelledTag}</Tag>}
-                {n.movedFrom && <Tag tone="warn">{S.movedFrom(weekdayOf(n.movedFrom, zone))}</Tag>}
-                {n.started && <Tag tone="muted">{n.ended ? S.ended : S.started}</Tag>}
-              </div>
-            )}
+            <div className="flex flex-wrap gap-2">
+              {off ? <Tag tone="off">{S.offNightTag}</Tag> : <Tag tone="muted">{S.mandatoryTag}</Tag>}
+              {n.cancelled && <Tag tone="muted">{S.cancelledTag}</Tag>}
+              {n.movedFrom && <Tag tone="warn">{S.movedFrom(weekdayOf(n.movedFrom, zone))}</Tag>}
+              {n.started && <Tag tone="muted">{n.ended ? S.ended : S.started}</Tag>}
+            </div>
             <UpdatedJustNow guildId={data.guildId} />
           </div>
         }
@@ -351,7 +344,7 @@ function RoleLine({ person }: { person: NightPerson }) {
 }
 
 /** A Freelancer who hasn't signed up isn't in the lists, so their own card carries only the switch. */
-function MyFreelancerRow({ data, onSettle }: { data: NightData; onSettle: Settle }) {
+function MyFreelancerRow({ data, onSettle, rail }: { data: NightData; onSettle: Settle; rail: boolean }) {
   const n = data.night;
   if (n.started || n.cancelled || !n.raids.some((r) => !r.cancelled)) return null;
   const sign = async () => onSettle(await mineCall(n.id, { signedUp: true }), "");
@@ -364,15 +357,15 @@ function MyFreelancerRow({ data, onSettle }: { data: NightData; onSettle: Settle
         </span>
         <span className="text-sm text-muted">{N.mine.notUp}</span>
       </div>
-      <button type="button" className={`${buttonClass} max-lg:w-full`} onClick={() => void sign()}>
+      <button type="button" className={`${buttonClass} ${rail ? "w-full" : "max-lg:w-full"}`} onClick={() => void sign()}>
         {N.mine.signUp}
       </button>
     </div>
   );
 }
 
-/** The raider's own row, on top, with the In / Out switch one size up (full width under the words on phones). */
-function MyRow({ person, data, onSettle }: { person: NightPerson; data: NightData; onSettle: Settle }) {
+/** The raider's own row, on top, with the In / Out switch one size up (full width under the words on phones and in the rail). */
+function MyRow({ person, data, onSettle, rail }: { person: NightPerson; data: NightData; onSettle: Settle; rail: boolean }) {
   const n = data.night;
   const off = n.kind === "OFF_NIGHT";
   const signsUp = off || person.memberId !== null;
@@ -393,8 +386,8 @@ function MyRow({ person, data, onSettle }: { person: NightPerson; data: NightDat
       </div>
       {canChange && (
         // Inside the card, full width under the words on phones, never pinned over the page (UX).
-        <div className="max-lg:basis-full">
-          <StateSwitch person={person} data={data} onSettle={onSettle} mine />
+        <div className={rail ? "basis-full" : "max-lg:basis-full"}>
+          <StateSwitch person={person} data={data} onSettle={onSettle} mine fill={rail} />
         </div>
       )}
     </div>

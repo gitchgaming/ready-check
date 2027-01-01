@@ -13,7 +13,8 @@ import { sendApi } from "../session.js";
 import type { Saving } from "../me/api.js";
 import { text } from "../text.js";
 import { MyNightRow } from "../schedule/MyNights.js";
-import { shortDate } from "../schedule/api.js";
+import { TwoWaySwitch } from "../schedule/NightWho.js";
+import { refusedCode, shortDate } from "../schedule/api.js";
 import { PageHeader } from "../components/PageHeader.js";
 import { changePlaceType, getPlayer, getTeams, playerPath, takeOff, type PlayerData, type PlayerSpec as Spec, type SignUpsData } from "./api.js";
 import { AddForm, RemoveFromGuild, UndoLine, type LastChange } from "./Manage.js";
@@ -44,6 +45,8 @@ export function PlayerPage() {
 function Player({ control }: { control: GateControl }) {
   const search = useSearch({ from: "/player" });
   const id = search.id ?? search.member;
+  // Kept here, as Take off goes on to the page they have as a Freelancer, and its Undo back.
+  const [last, setLast] = useState<LastChange | null>(null);
   const player = useQuery({ queryKey: ["player", id ?? ""], queryFn: () => getPlayer(search), enabled: id !== undefined });
   useEffect(() => {
     if (player.data?.status === "signedOut") control.signedOut();
@@ -87,20 +90,31 @@ function Player({ control }: { control: GateControl }) {
         </p>
       </>
     );
-  return <Loaded key={id} data={player.data.data} back={back} refetch={() => player.refetch().then(() => undefined)} />;
+  return <Loaded key={id} last={last} setLast={setLast} data={player.data.data} back={back} refetch={() => player.refetch().then(() => undefined)} />;
 }
 
-function Loaded({ data, back, refetch }: { data: PlayerData; back: ReactNode; refetch: Saving }) {
-  const [last, setLast] = useState<LastChange | null>(null);
+function Loaded({ data, back, refetch, last, setLast }: { data: PlayerData; back: ReactNode; refetch: Saving; last: LastChange | null; setLast: (c: LastChange | null) => void }) {
   const navigate = useNavigate();
   const c = data.character;
   const name = c ? `${c.firstName} ${c.lastName}` : data.displayName;
   const place = data.type === "TRIAL" ? M.place.TRIAL : M.place.RAIDER;
+  const changed = (ch: LastChange) => {
+    setLast(ch);
+    if (ch.kind === "takeOff" && data.memberId && data.joinedAt) void navigate({ to: PAGES.player, search: { member: data.memberId }, replace: true });
+    else if (ch.kind !== "removeMember" || data.team) void refetch();
+  };
+  // Undoing Take off from their Freelancer page goes back to their place.
+  const undone = () => {
+    if (last?.kind !== "takeOff" || data.teamMemberId === last.teamMemberId) return void refetch();
+    setLast({ ...last, kind: "type", line: P.backOn(name, last.team ?? ""), at: new Date().toISOString() });
+    void navigate({ to: PAGES.player, search: { id: last.teamMemberId }, replace: true });
+  };
+  const line = last?.kind === "takeOff" && data.type === "FREE_LANCER" ? { ...last, line: P.nowFreelancer(name) } : last;
   return (
     <>
       <PageHeader
         above={back}
-        eyebrow={data.team ? P.eyebrow(data.team.name, place) : P.freelancerEyebrow}
+        eyebrow={data.team ? P.eyebrow(data.team.name, place) : data.guild.name}
         title={name}
         titleClass={classText(data.character?.class)}
         intro={
@@ -113,7 +127,7 @@ function Loaded({ data, back, refetch }: { data: PlayerData; back: ReactNode; re
           </>
         }
       />
-      {last && <UndoLine key={`${last.kind}-${last.at}`} guildId={data.guild.id} change={last} onDone={() => void refetch()} />}
+      {line && <UndoLine key={`${line.kind}-${line.at}`} guildId={data.guild.id} change={line} onDone={undone} />}
       {data.ended || last?.kind === "removeMember" ? (
         <div className="flex flex-col items-start gap-2">
           {data.team && <p className="text-zinc-300">{P.ended}</p>}
@@ -127,11 +141,11 @@ function Loaded({ data, back, refetch }: { data: PlayerData; back: ReactNode; re
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
           <div className="flex min-w-0 flex-col gap-4 lg:flex-[7_1_0%]">
             {data.team && data.teamMemberId ? (
-              <PlaceCard data={data} team={data.team} placeId={data.teamMemberId} name={name} onChange={(ch) => (setLast(ch), void refetch())} />
+              <PlaceCard data={data} team={data.team} placeId={data.teamMemberId} name={name} onChange={changed} />
             ) : (
-              <FreelancerCard data={data} onAdded={(id) => void navigate({ to: PAGES.player, search: { id } })} />
+              <FreelancerCard data={data} onAdded={(id) => (setLast(null), void navigate({ to: PAGES.player, search: { id } }))} />
             )}
-            <NightsCard data={data} />
+            <NightsCard data={data} name={name} refetch={refetch} />
           </div>
           <div className="flex min-w-0 flex-col gap-4 lg:flex-[5_1_0%]">
             <CharacterCard data={data} />
@@ -139,7 +153,7 @@ function Loaded({ data, back, refetch }: { data: PlayerData; back: ReactNode; re
             {data.signUps && <SignUpsCard data={data.signUps} zone={data.guild.timezone} />}
             {data.can.note && <NoteCard data={data} onSaved={refetch} />}
             {/* Once a Freelancer is removed there's no page of theirs to read again. */}
-            <LeaveCard data={data} name={name} onChange={(ch) => (setLast(ch), data.team && void refetch())} />
+            <LeaveCard data={data} name={name} onChange={changed} />
           </div>
         </div>
       )}
@@ -263,9 +277,17 @@ function PlaceCard({ data, team, placeId, name, onChange }: { data: PlayerData; 
   );
 }
 
-/** The spec's Coming nights: their next four, with their state. */
-function NightsCard({ data }: { data: PlayerData }) {
+/** The spec's Coming nights: their next four, with their state; for a Freelancer, a switch that signs them up. */
+function NightsCard({ data, name, refetch }: { data: PlayerData; name: string; refetch: Saving }) {
   const zone = data.guild.timezone;
+  const [problem, setProblem] = useState<string>();
+  const memberId = data.type === "FREE_LANCER" && !data.team && data.can.attendance ? data.memberId : null;
+  const sign = async (nightId: string, signedUp: boolean) => {
+    const sent = await sendApi("PUT", `/api/raid-nights/${nightId}/members/${memberId}`, { signedUp });
+    const code = refusedCode(sent);
+    setProblem(code ? text.schedule.refusal(code) : undefined);
+    await refetch();
+  };
   return (
     <section className={listCard} aria-label={P.nights}>
       <h3 className={listHead}>{P.nights}</h3>
@@ -274,9 +296,19 @@ function NightsCard({ data }: { data: PlayerData }) {
       ) : (
         <ul className="px-4">
           {data.nights.slice(0, 4).map((n) => (
-            <MyNightRow key={n.id} night={n} zone={zone} />
+            <MyNightRow
+              key={n.id}
+              night={n}
+              zone={zone}
+              control={memberId && <TwoWaySwitch legend={P.nightSignUp(name, shortDate(n.startsAt, zone))} signUp yes={n.mine?.signedUp ?? false} onPick={(on) => void sign(n.id, on)} />}
+            />
           ))}
         </ul>
+      )}
+      {problem && (
+        <p className="px-4 pb-3 text-sm text-amber-200" role="alert">
+          {problem}
+        </p>
       )}
     </section>
   );
@@ -386,7 +418,7 @@ function LeaveCard({ data, name, onChange }: { data: PlayerData; name: string; o
     if (!data.teamMemberId) return;
     const result = await takeOff(data.guild.id, data.teamMemberId, data.version, reason.trim());
     if (result.status === "ok") {
-      onChange({ kind: "takeOff", line: M.takenOff(name), teamMemberId: result.change.id, version: result.change.version, at: result.change.at });
+      onChange({ kind: "takeOff", line: M.takenOff(name), teamMemberId: result.change.id, version: result.change.version, at: result.change.at, team: data.team?.name ?? "" });
       setOpen(false);
       return;
     }

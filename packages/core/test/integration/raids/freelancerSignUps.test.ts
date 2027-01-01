@@ -243,6 +243,21 @@ describe("joining and leaving the team", () => {
   });
 });
 
+describe("joining another team with a sign-up left behind", () => {
+  it("hides it, lets it be cancelled, and tells them nothing when the night moves", async () => {
+    await signUp(thu);
+    const alt = await makeForeverTeam(guild, { name: "Alt Raid" });
+    await addToTeam(directory, as(officer), { teamId: alt.id, personId: finn.id, type: "RAIDER" });
+    expect((await page(thu)).night.counts.signedUp).toBe(0);
+    await prisma.personNotice.deleteMany();
+    await moveNight(directory, as(officer), { raidNightId: thu.id, date: "2027-01-08", hour: 20, minute: 0 });
+    expect(await prisma.personNotice.count()).toBe(0);
+    expect(await refused(signUp(thu, finn, false))).toBe("passed");
+    expect(await refused(signUp(thu, finn, false))).toBe("other_team");
+    expect(await refused(signUp(thu))).toBe("other_team");
+  });
+});
+
 describe("names on a past night", () => {
   it("never shows a character from another guild once they've left this one", async () => {
     await signUp(wed);

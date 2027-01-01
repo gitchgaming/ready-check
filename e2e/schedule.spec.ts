@@ -90,7 +90,7 @@ test("an officer adds a raid night and an Optional one, then opens the night", a
   await expect(page.getByRole("region", { name: "Raids this night" })).toBeVisible();
   const first = page.getByRole("group", { name: /'s attendance$/ }).first();
   await first.getByRole("radio", { name: "Out" }).click();
-  await expect(page.getByText(/ in · 1 called out$/)).toBeVisible();
+  await expect(page.getByText(/^\d+\/40$/)).toBeVisible();
   // Option B: they stay in their role, dimmed, with the heading's count; Called out lists them
   // with no switches, and a name there goes back to their row.
   await expect(page.locator("section[data-role]").getByText(/ in · 1 out$/)).toHaveCount(1);

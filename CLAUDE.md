@@ -228,8 +228,8 @@ Vite 8 with Tailwind 4, in the bot's own process.
   `schedulePostState`),
   `callOuts.ts` (piece 6: `setAttendance`, `setAttendanceFor`,
   `setSignUp`, `setBroughtIn`, `myAttendance`), `nightMarks.ts` (piece 8: After the night's
-  `setNightMark` and the officers-only `attendanceCard`), `nightRoster.ts` (`nightRoster`,
-  `countedPlaces`, who's a Freelancer: `freelancerWhere`/`freelancerCheck`, and
+  `setNightMark` and the officers-only `attendanceCard`), `nightRoster.ts`
+  (`countedPlaces`, who's a Freelancer: `freelancerWhere`/`freelancerCheck`, and
   who's in: `whosIn`/`countsOf`),
   `specs.ts` (each class's specs and their roles), `emojis.ts`
   (loads application emojis by name) and `time.ts` (Discord timestamps,
