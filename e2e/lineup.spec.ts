@@ -282,6 +282,41 @@ test("the Bench and the raids never move when someone is picked, switched or let
   }
 });
 
+test("the Bench is only as tall as what's on it, and still takes a drop anywhere below it (the owner)", async ({ page, request, baseURL }) => {
+  test.skip(isPhone(page), "The desktop's Bench.");
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  const { night } = await lineupNight(page, guildIds.main);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/lineup?night=${night}`);
+  const bench = page.getByRole("region", { name: /^Bench for/ });
+  const column = page.locator("[data-bench-drop]");
+  await expect(bench.locator("[data-bench-row]").first()).toBeVisible();
+  // Everyone on it: it fills the column and scrolls.
+  const full = (await bench.boundingBox())!;
+  expect(Math.abs(full.height - (await column.boundingBox())!.height)).toBeLessThanOrEqual(1);
+  // One class: it shrinks, from the same top, and never below the raids' top.
+  await page.getByRole("group", { name: "Show one class on the bench" }).getByRole("button").filter({ hasText: /^Priest/ }).click();
+  const few = (await bench.boundingBox())!;
+  expect(few.y).toBe(full.y);
+  expect(few.height).toBeLessThan(full.height - 100);
+  // Place one, then drag them back into the empty space under the Bench.
+  const rows = bench.locator("[data-bench-row]");
+  const n = await rows.count();
+  await rows.first().click();
+  await page.getByRole("button", { name: /^Place / }).first().click();
+  await expect(rows).toHaveCount(n - 1);
+  await page.locator("[data-spot]").first().hover();
+  await page.mouse.down();
+  const col = (await column.boundingBox())!;
+  const below = (await bench.boundingBox())!;
+  await page.mouse.move(col.x + col.width / 2, below.y + below.height + 60, { steps: 8 });
+  await page.mouse.move(col.x + col.width / 2, below.y + below.height + 80, { steps: 4 });
+  await page.mouse.up();
+  await page.waitForTimeout(100);
+  await expect(rows).toHaveCount(n);
+});
+
 test("class pills narrow the Bench together with the role filters", async ({ page, request, baseURL }) => {
   test.skip(isPhone(page), "The desktop's Bench.");
   const { guildIds } = await reset(request, baseURL!);

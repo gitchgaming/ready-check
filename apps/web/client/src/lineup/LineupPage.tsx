@@ -797,7 +797,9 @@ function BenchPanel(props: Shared & { filter: BenchFilter; setFilter: (f: BenchF
   const { setNodeRef, isOver } = useDroppable({ id: "bench" });
   const emptyCard = !sheet.spots.some((s) => card.raidIds.includes(s.raidId));
   return (
-    <section ref={setNodeRef} aria-label={T.benchLabel(card.short)} className={`flex min-h-0 flex-col gap-2.5 overflow-hidden rounded-[14px] border border-line bg-surface p-3 ${isOver && props.dragging?.at ? "bench-over" : ""}`}>
+    // The column takes drops all the way down; the Bench itself is only as tall as what's on it, up to the column, then scrolls (the owner).
+    <div ref={setNodeRef} data-bench-drop className="flex min-h-0 flex-col">
+    <section aria-label={T.benchLabel(card.short)} className={`flex max-h-full min-h-0 flex-col gap-2.5 overflow-hidden rounded-[14px] border border-line bg-surface p-3 ${isOver && props.dragging?.at ? "bench-over" : ""}`}>
       <div className="flex items-baseline justify-between gap-2">
         <h3 className="text-[15px] font-bold">{T.bench}</h3>
         <span className="text-[13px] text-muted">{list.total}</span>
@@ -839,7 +841,7 @@ function BenchPanel(props: Shared & { filter: BenchFilter; setFilter: (f: BenchF
         </p>
       )}
       {/* Its own scroll, so the raids never move while picking (the canvas's full-height board). */}
-      <div tabIndex={0} aria-label={T.benchScroll} className="relative flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto overscroll-contain p-[3px] pr-1">
+      <div tabIndex={0} aria-label={T.benchScroll} className="relative flex min-h-0 flex-initial flex-col gap-1.5 overflow-y-auto overscroll-contain p-[3px] pr-1">
         {list.groups.map((g) => (
           <div key={`${g.role}${g.os}`} className="flex flex-col gap-[3px]">
             <h4 className="mt-1.5 mb-0.5 text-[11px] font-semibold tracking-[0.06em] text-zinc-400 uppercase">{g.os ? T.benchOs(T.roleWord[g.role], g.people.length) : T.benchMs(T.filter[g.role], g.people.length)}</h4>
@@ -872,6 +874,7 @@ function BenchPanel(props: Shared & { filter: BenchFilter; setFilter: (f: BenchF
         </div>
       )}
     </section>
+    </div>
   );
 }
 
