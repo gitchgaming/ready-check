@@ -274,3 +274,46 @@ test("site-lineup-view", async ({ page, request, baseURL }, info) => {
   await expect(page.getByText(/Hyjal Summit/).first()).toBeVisible();
   await take(page, info, "site-lineup-view");
 });
+
+type WhoList = { people: { key: string; in: boolean }[] };
+type PastSheet = { version: number; raids: { id: string; size: number; instance: string; name: string }[]; cards: { raidIds: string[] }[]; people: { key: string; name: string; role: string; state: string }[] };
+
+/** Last night's two Hyjals filled (Hyjal 2 with two subs) and Hyjal 1's bosses filled in, as the officer. */
+async function savedNight(page: Page, request: Parameters<typeof reset>[0], baseURL: string) {
+  const { past, teamId } = await lockout(page, request, baseURL);
+  const night = (await nights(page, teamId)).filter((n) => Date.parse(n.startsAt) < Date.now() && n.raids.length === 3).at(-1)?.id ?? past.id;
+  const sheet = (await apiGet(page, `/api/raid-nights/${night}/lineup`)).body as PastSheet;
+  const [h1, h2] = sheet.raids.filter((r) => r.instance === "HYJAL");
+  const spots = fillLineup([h1!, h2!], sheet.people, (r, i) => (i === 0 ? r.size : 15));
+  const used = new Set(spots.map((s) => s.key));
+  sheet.people.filter((p) => p.state === "IN" && !used.has(p.key)).slice(0, 2).forEach((p, n) => spots.push({ raidId: h2!.id, group: 0, slot: n + 1, key: p.key, spec: "MAIN" }));
+  expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: sheet.version, order: sheet.cards.flatMap((c) => c.raidIds), spots })).toBe(200);
+  expect(await send(page, `/api/dated-raids/${h1!.id}/result`, "PUT", { raidNightId: night, bossesDown: 13 })).toBeLessThan(300);
+  const inH2 = spots.filter((s) => s.raidId === h2!.id && s.group > 0).map((s) => s.key);
+  return { night, h1: h1!, h2: h2!, inH2 };
+}
+
+test("site-who-was-in", async ({ page, request, baseURL }, info) => {
+  const { night, h2 } = await savedNight(page, request, baseURL!);
+  expect(await send(page, `/api/dated-raids/${h2.id}/result`, "PUT", { raidNightId: night, bossesDown: 9 })).toBeLessThan(300);
+  await page.goto(`/night?id=${night}`);
+  await page.getByRole("region", { name: "Results" }).getByRole("button", { name: `Who was in ${h2.name} (20)` }).click();
+  await expect(page.getByRole("dialog", { name: "Who was in" })).toBeVisible();
+  await take(page, info, "site-who-was-in");
+});
+
+// Two of Hyjal 2's people were in Hyjal 1 too, says Who was in: they're marked and don't count.
+test("site-lineup-saved", async ({ page, request, baseURL }, info) => {
+  const { night, h1, inH2 } = await savedNight(page, request, baseURL!);
+  const who = (await apiGet(page, `/api/dated-raids/${h1.id}/who?night=${night}`)).body as WhoList;
+  // Sheet keys are memberships, as Who was in's are.
+  const keys = [...who.people.filter((p) => p.in).map((p) => p.key), ...inH2.slice(0, 2)];
+  expect(await send(page, `/api/dated-raids/${h1.id}/who`, "PUT", { raidNightId: night, keys })).toBe(200);
+  await page.goto(`/lineup?night=${night}`);
+  if (info.project.name === "phone") await page.getByRole("tab", { name: /^Hyjal 2/ }).click();
+  else await page.getByRole("button", { name: /^Hyjal Summit · 2 raids/ }).click();
+  const mark = page.getByText(/^Saved: Hyjal/).first();
+  await expect(mark).toBeVisible();
+  if (info.project.name !== "phone") await page.getByRole("button", { name: /^Take out the 2 people/ }).first().evaluate((e) => e.scrollIntoView({ block: "start" }));
+  await take(page, info, "site-lineup-saved");
+});
