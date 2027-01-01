@@ -812,9 +812,8 @@ function statusOf(p: Pick2, raidId: string): RaidPublishState {
 }
 type Pick2 = { data: SheetData; sheet: Sheet; base: Sheet };
 
-/** "Warden ✕" floats just above the bottom bar where it can't sit beside the group tabs: 8 groups, or under 380 px (UX). */
+/** "Warden ✕" always floats just above the bottom bar on a phone, so it never covers a group tab (QA M1; the owner liked it floating). */
 const FLOAT_CHIP = "fixed right-3 bottom-[calc(6rem+env(safe-area-inset-bottom))] z-30 shadow-lg";
-const FLOAT_CHIP_NARROW = "max-[379px]:fixed max-[379px]:right-3 max-[379px]:bottom-[calc(6rem+env(safe-area-inset-bottom))] max-[379px]:z-30 max-[379px]:shadow-lg";
 /** The phone heading's status, in words with no pill (the owner's v3). */
 const STATUS_WORD_TONE: Record<RaidPublishState, string> = { PUBLISHED: "text-[#86efac]", CHANGED: "text-[#ffe08a]", NONE: "text-[#a1a1aa]" };
 const STATUS_TONE: Record<RaidPublishState, string> = {
@@ -1829,20 +1828,20 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
           </div>
           {/* Groups as number tabs (with someone selected, a tab moves them there), then what's lit and Details (the owner's Version 3). */}
           <div className="flex items-center gap-1">
-            <div role="group" aria-label={T.groupTiles} className={`flex min-w-0 flex-1 items-center ${many ? "" : "gap-0.5"}`}>
-              {!many && <span className="pr-1 text-sm text-muted" aria-hidden="true">{T.groupWord}</span>}
+            <div role="group" aria-label={T.groupTiles} className={`flex min-w-0 flex-1 items-center overflow-x-auto ${many ? "" : "gap-0.5"}`}>
+              {!many && <span className="pr-1 text-sm text-muted max-[379px]:hidden" aria-hidden="true">{T.groupWord}</span>}
               {Array.from({ length: raid.groups }, (_, i) => i + 1).map((n) => (
-                <button key={n} type="button" data-group-tab aria-pressed={n === g} aria-label={T.group(n)} onClick={() => tile(n)} className={`min-h-11 shrink-0 border-b-2 text-base font-semibold ${many ? "w-8 max-[379px]:w-7" : "min-w-11 px-2"} ${n === g ? "border-indigo-400 text-zinc-100" : "border-transparent text-muted"}`}>
+                <button key={n} type="button" data-group-tab aria-pressed={n === g} aria-label={T.group(n)} onClick={() => tile(n)} className={`min-h-11 shrink-0 border-b-2 text-base font-semibold ${many ? "w-8 max-[379px]:w-auto max-[379px]:min-w-6 max-[379px]:flex-1 max-[379px]:basis-0" : "min-w-11 px-2"} ${n === g ? "border-indigo-400 text-zinc-100" : "border-transparent text-muted"}`}>
                   {n}
                 </button>
               ))}
             </div>
             {lit && (
-              <button type="button" onClick={() => h!.toggle(h!.light!)} aria-label={T.clearLight(lit)} className={`inline-flex min-h-11 shrink-0 items-center gap-1 rounded-lg bg-zinc-700 px-2.5 text-sm font-semibold ${many ? FLOAT_CHIP : FLOAT_CHIP_NARROW}`}>
+              <button type="button" onClick={() => h!.toggle(h!.light!)} aria-label={T.clearLight(lit)} className={`inline-flex min-h-11 shrink-0 items-center gap-1 rounded-lg bg-zinc-700 px-2.5 text-sm font-semibold ${FLOAT_CHIP}`}>
                 {`${lit} ✕`}
               </button>
             )}
-            <button ref={detailsButton} type="button" aria-haspopup="dialog" aria-expanded={details} onClick={() => setDetails(true)} className="relative z-10 min-h-11 shrink-0 text-sm font-semibold text-indigo-300">
+            <button ref={detailsButton} type="button" aria-haspopup="dialog" aria-expanded={details} onClick={() => setDetails(true)} className="min-h-11 shrink-0 text-sm font-semibold text-indigo-300">
               {T.details}
             </button>
           </div>
