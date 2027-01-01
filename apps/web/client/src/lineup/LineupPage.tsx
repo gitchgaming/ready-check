@@ -1777,7 +1777,7 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
           </span>
         </div>
         <div className="border-b border-line pb-2">
-          <TokenHeaders {...tokensOf(sheet, data.people, raid)} />
+          <TokenHeaders {...tokensOf(sheet, data.people, raid)} large />
         </div>
         <RaidBuffs key={String(showBuffs)} missing={buffs.missing} present={buffs.present} placed={buffs.placed} blessings={buffs.blessings} open={showBuffs} />
       </BottomSheet>

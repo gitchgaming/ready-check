@@ -139,6 +139,7 @@ test("a 498 px Hyjal card keeps its tokens and roles on one row, the slots on tw
 
 test("tier token screenshots for review", async ({ page, request, baseURL }) => {
   test.skip(!SHOTS, "Only when LINEUP_SHOTS names a folder.");
+  test.skip(isPhone(page), "The phone's tokens arrive with its Details panel.");
   test.setTimeout(120_000);
   const { guildIds } = await reset(request, baseURL!);
   await signInAs(page, "officer");
