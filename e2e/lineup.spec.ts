@@ -917,7 +917,10 @@ test("each raid publishes by itself, locks in and unlocks, and Publish night pub
   const lock = page.getByRole("button", { name: "Lock in Onyxia's Lair" }).first();
   await expect(lock).toHaveAttribute("aria-pressed", "false");
   const before = await page.getByRole("region", { name: /^Onyxia's Lair/ }).first().boundingBox();
+  // Measured against the raid's own heading, which shares its row (the phone's row is sticky, so the page may shift under it).
+  const title = page.getByRole("heading", { name: /^Onyxia/ }).first();
   const lockAt = (await lock.boundingBox())!;
+  const titleAt = (await title.boundingBox())!;
   await lock.click();
   await expect(lock).toHaveAttribute("aria-pressed", "true");
   await expect(ony.locator("[data-locked-in]")).toBeVisible();
@@ -925,7 +928,8 @@ test("each raid publishes by itself, locks in and unlocks, and Publish night pub
   const after = (await page.getByRole("region", { name: /^Onyxia's Lair/ }).first().boundingBox())!;
   expect(after.width).toBe(before!.width);
   const lockNow = (await lock.boundingBox())!;
-  expect([lockNow.x, lockNow.y - after.y]).toEqual([lockAt.x, lockAt.y - before!.y]);
+  const titleNow = (await title.boundingBox())!;
+  expect([lockNow.x, Math.round(lockNow.y - titleNow.y)]).toEqual([lockAt.x, Math.round(lockAt.y - titleAt.y)]);
   // It sits after the ···.
   const menuBox = (await page.getByRole("button", { name: "Onyxia's Lair options" }).first().boundingBox())!;
   expect((await lock.boundingBox())!.x).toBeGreaterThan(menuBox.x);
