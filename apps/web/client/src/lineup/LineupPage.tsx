@@ -971,7 +971,7 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
       <section className="flex flex-col gap-2 rounded-[14px] border border-line bg-surface p-3" aria-label={T.phoneStrip(raid.name, g, filled)}>
         <div className="sticky top-14 z-10 -mx-3 -mt-3 flex flex-col gap-0.5 rounded-t-[14px] bg-surface px-3 pt-3 pb-1">
           <h3 className="text-lg font-bold">{`${raid.name} · ${T.group(g)}`}</h3>
-          <span className="text-[13px] text-muted">{filled === 5 ? T.pickGroup : T.openCount(5 - filled)}</span>
+          {filled < 5 && <span className="text-[13px] text-muted">{T.openCount(5 - filled)}</span>}
         </div>
         {spots.map(({ slot, spot }) => {
           const p = spot ? personOf(spot.key) : undefined;
