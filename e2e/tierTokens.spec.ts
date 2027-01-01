@@ -108,7 +108,7 @@ test("a 498 px Hyjal card keeps its tokens and roles on one row, the slots on tw
   await expect(tokens).toBeVisible();
   await expect(raid.getByRole("button", { name: /^(Harbinger|Warden) \d\d/ }).first()).toBeVisible();
   await raid.evaluate((el) => { el.style.width = "498px"; el.style.flex = "none"; });
-  const slots = raid.getByText("Shoulders, Chest, Boots", { exact: true }).first();
+  const slots = tokens.getByText("Shoulders, Chest, Boots", { exact: true });
   // Three slots at 498 px go on two 11 px lines, whole, and the row keeps its height.
   await expect.poll(() => slots.evaluate((el) => el.ownerDocument.defaultView!.getComputedStyle(el).fontSize)).toBe("11px");
   const card = (await raid.boundingBox())!;
