@@ -33,6 +33,7 @@ export const ATTENDANCE_REFUSALS = {
   other_team: "You're on another of the guild's teams, so you can't sign up for this one's raids yet.",
   not_freelancer: "They're on the team now, so they're in unless they call out.",
   no_bench: "That's an Optional night: everyone who signed up is in.",
+  marked_no_show: "They're marked No-show. Change that to Was there first.",
   joined_since: "They joined the team after that night started.",
   not_signed_up: "They're not signed up for that night any more.",
 } as const;
@@ -330,8 +331,9 @@ export async function setBroughtIn(directory: MemberDirectory, actor: Actor, inp
     if (!live) throw new AttendanceRefused("not_signed_up");
     const result = (changed: boolean): BringInResult => ({ nightId: id, memberId: who.memberId!, in: bringIn, changed });
     if ((live.broughtInAt !== null) === bringIn) throw new NothingToChange(result(false));
+    // Bench and Bring in undo each other, so neither may quietly lose a No-show: the officer changes that first.
+    if (!bringIn && (await tx.nightMark.count({ where: { raidNightId: id, personId: who.personId } })) > 0) throw new AttendanceRefused("marked_no_show");
     await tx.signUp.update({ where: { id: live.id }, data: bringIn ? { broughtInAt: new Date(), broughtInById: actingPerson(actor)!.id } : { broughtInAt: null, broughtInById: null } });
-    if (!bringIn) await clearMarkInTx(tx, id, who.personId);
     // No message goes to them yet: the owner wants one when an officer publishes a lineup.
     return { result: result(true), entry: { action: bringIn ? "signup.bringIn" : "signup.bench", guildId: team.guildId, teamId: team.id, subjectIds: [who.personId], targetIds: [id, live.id] } };
   });

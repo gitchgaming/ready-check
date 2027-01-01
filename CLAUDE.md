@@ -366,7 +366,8 @@ Vite 8 with Tailwind 4, in the bot's own process.
   2027-01-01); an Optional night has no bench. The bench goes
   away once it's empty (owner, 2027-01-01). Brought in, a Freelancer's row has one Bench button instead
   of In / Out, as they move (owner, 2027-01-01); on an Optional night, one Remove
-  button with Undo, as they leave the page. Bring in
+  button with Undo, as they leave the page. Someone marked No-show can't be benched
+  until that's changed (`marked_no_show`). Bring in
   sends no message (owner: that waits for published lineups); it shows on the
   site and in /attendance. `whosIn` and `countsOf` are the one counting rule for
   every reader. Joining a team clears what was chosen, and leaving the guild

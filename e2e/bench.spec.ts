@@ -84,12 +84,26 @@ test("on an Optional night, a Freelancer has one Remove button, with Undo", asyn
   await expect(page.getByText(`Removed ${name}'s sign-up.`)).toBeVisible();
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(remove).toHaveCount(3);
-  // By keyboard, focus lands on Undo.
+  // By keyboard, focus lands on Undo, then on their button once they're back.
   await remove.first().press("Enter");
   await expect(remove).toHaveCount(2);
   await expect(page.getByRole("button", { name: "Undo" })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(remove).toHaveCount(3);
+  await expect(page.getByRole("button", { name: `Remove ${name}'s sign-up` })).toBeFocused();
+});
+
+test("an Undo that's refused says why", async ({ page, request, baseURL }) => {
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  const night = await nightWithBench(page, guildIds.main, "OFF_NIGHT");
+  await page.goto(`/night?id=${night}`);
+  await page.getByRole("button", { name: /^Remove .+'s sign-up$/ }).first().click();
+  const undo = page.getByRole("button", { name: "Undo" });
+  await expect(undo).toBeVisible();
+  expect(await send(page, `/api/raid-nights/${night}/cancel`, "POST", {})).toBe(200);
+  await undo.click();
+  await expect(page.getByText("That night is cancelled.")).toBeVisible();
 });
 
 test("no name on the night is cut short, whatever the width", async ({ page, request, baseURL }) => {
