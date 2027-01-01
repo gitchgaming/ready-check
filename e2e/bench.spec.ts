@@ -32,6 +32,7 @@ test("Bring in moves a Freelancer from the bench into their role, and Bench send
   const name = (await bring.first().getAttribute("aria-label"))!.replace("Bring in ", "");
   await bring.first().click();
   await expect(bring).toHaveCount(2);
+  await expect(page.getByText(`Brought in ${name}`, { exact: true })).toBeVisible();
   await expect(page.getByText("+2 on the bench").filter({ visible: true }).first()).toBeVisible();
   // They sit in their role with everyone, and keep the bench's dashed outline (the owner's choice).
   const row = page.getByRole("listitem").filter({ hasText: name }).filter({ visible: true }).first();
@@ -43,6 +44,7 @@ test("Bring in moves a Freelancer from the bench into their role, and Bench send
   await expect(page.getByRole("group", { name: `${name}'s attendance` })).toHaveCount(0);
   await page.getByRole("button", { name: `Put ${name} back on the bench` }).click();
   await expect(bring).toHaveCount(3);
+  await expect(page.getByText(`${name} is on the bench`, { exact: true })).toBeVisible();
 });
 
 test("the bench goes away with its last person, Bench brings it back, and it stays gone on a reload", async ({ page, request, baseURL }) => {

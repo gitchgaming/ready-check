@@ -302,7 +302,7 @@ function MoveButton({ person: p, data, onSettle, to }: { person: NightPerson; da
   const button = useFocusOnArrival(rowKey(p));
   const move = async () => {
     setBusy(true);
-    await onSettle(await moved(p, personCall(data.night.id, p, { out: to === "bench" })), "");
+    await onSettle(await moved(p, personCall(data.night.id, p, { out: to === "bench" })), (to === "in" ? N.bench.broughtInName : N.bench.benchedName)(nameOf(p)), undefined, true);
     setBusy(false);
   };
   return (
