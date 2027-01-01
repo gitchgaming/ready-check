@@ -3,6 +3,7 @@
 // one-boss raids with none; and what a raider sees once it's published.
 import { expect, test, type Page } from "@playwright/test";
 import { apiGet, reset, signInAs, signInAsMember } from "./helpers.js";
+import { MEMBER } from "../apps/web/src/testing/world.js";
 
 const send = (page: Page, path: string, method: string, body: unknown) =>
   page.evaluate(
@@ -91,16 +92,22 @@ test("published, a sub sees their line and the raid's Subs", async ({ page, requ
   expect(await send(page, `/api/guilds/${guildIds.main}/raider-sign-in`, "PUT", { on: true })).toBe(200);
   const { night, sheet } = await lineupNight(page, guildIds.main);
   const h1 = sheet.raids.find((r) => r.instance === "HYJAL")!;
-  const spots = sheet.people.slice(0, 20).map((p, i) => ({ raidId: h1.id, group: Math.floor(i / 5) + 1, slot: (i % 5) + 1, key: p.key, spec: "MAIN" }));
-  // Everyone else in is a sub, up to ten: the signed-in member is among them or placed.
-  sheet.people.slice(20, 30).forEach((p, i) => spots.push({ raidId: h1.id, group: 0, slot: i + 1, key: p.key, spec: "MAIN" }));
+  // The signed-in member is the first sub; twenty others fill the groups, the rest of the first ten after them are subs too.
+  const member = sheet.people.find((p) => p.name.startsWith(`${MEMBER.character.firstName} `))!;
+  const others = sheet.people.filter((p) => p !== member);
+  const spots = others.slice(0, 20).map((p, i) => ({ raidId: h1.id, group: Math.floor(i / 5) + 1, slot: (i % 5) + 1, key: p.key, spec: "MAIN" }));
+  [member, ...others.slice(20, 29)].forEach((p, i) => spots.push({ raidId: h1.id, group: 0, slot: i + 1, key: p.key, spec: "MAIN" }));
   expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: 0, order: sheet.raids.map((r) => r.id), spots, publishRaids: sheet.raids.map((r) => r.id) })).toBe(200);
   await page.goto(`/lineup?night=${night}&raid=${h1.id}`);
   await expect(page.getByRole("group", { name: "Subs" })).toBeVisible();
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/${isPhone(page) ? "phone" : "desktop"}-readonly-subs.png`, fullPage: true });
   await signInAsMember(page, `/night?id=${night}`);
   await expect(page.getByText("Your lineup")).toBeVisible();
-  await expect(page.getByRole("link", { name: /^Hyjal Summit 1: (sub|group \d)/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /^Hyjal Summit 1: sub/ })).toBeVisible();
+  // Their green line on the lineup itself says sub, never "group 0".
+  await page.goto(`/lineup?night=${night}&raid=${h1.id}`);
+  await expect(page.getByText("You · Hyjal Summit 1, sub")).toBeVisible();
+  await expect(page.getByText(/group 0/i)).toHaveCount(0);
 });
 
 test("screenshots of subs, for review", async ({ page, request, baseURL }) => {
