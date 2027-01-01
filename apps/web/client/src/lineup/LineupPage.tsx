@@ -581,7 +581,7 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
     }
     if (answer.status === "signedOut") return control.signedOut();
     if (answer.status === "closed") return control.reload();
-    setBanner({ tone: "problem", words: answer.status === "refused" && answer.code === "undo_gone" ? T.refusal.undo_gone : answer.status === "refused" && answer.code === "stale" ? T.refusal.stale(answer.savedBy ?? null, when(answer.savedAt ?? null)) : T.refusal.other, ...(answer.status === "refused" && answer.code === "stale" ? { theirs: true } : {}) });
+    setBanner({ tone: "problem", words: answer.status === "refused" && answer.code === "undo_gone" ? T.refusal.undo_gone : answer.status === "refused" && answer.code === "undo_clash" ? T.refusal.undo_clash(listNames(answer.names ?? []), listNames((answer.raidIds ?? []).map(raidName))) : answer.status === "refused" && answer.code === "stale" ? T.refusal.stale(answer.savedBy ?? null, when(answer.savedAt ?? null)) : T.refusal.other, ...(answer.status === "refused" && answer.code === "stale" ? { theirs: true } : {}) });
   }
 
   /** Empty spots a raid has now (subs aside), for the lock's message. */
@@ -696,8 +696,11 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
     </>
   );
 
+  // It floats over the page and takes no space, so nothing moves from under the press that raised it (UX): bottom centre on a computer, just above the bottom bar on a phone.
+  // "Lock in both?" is a question, not an error, so it's amber, and it stays until it's answered.
+  const bannerTone = banner?.retry ? "border-amber-500 bg-[#2a2212] text-amber-100" : banner?.tone === "problem" ? "border-red-500 bg-[#2a1515]" : banner?.tone === "done" ? "border-green-800 bg-[#0f2e1a] text-green-200" : "border-accent-line bg-[#1b1d3a]";
   const bannerLine = banner && (
-    <div role={banner.tone === "problem" ? "alert" : "status"} className={`flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2 text-sm ${banner.tone === "problem" ? "border-red-500 bg-[#2a1515]" : banner.tone === "done" ? "border-green-800 bg-[#0f2e1a] text-green-200" : "border-accent-line bg-accent-soft"}`}>
+    <div role={banner.tone === "problem" && !banner.retry ? "alert" : "status"} data-banner className={`fixed z-40 flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2 text-sm shadow-[0_8px_28px_rgba(0,0,0,0.55)] ${desktop ? "bottom-6 left-1/2 w-max max-w-[min(760px,calc(100vw-2rem))] -translate-x-1/2" : "inset-x-3 bottom-[calc(8.25rem+env(safe-area-inset-bottom))]"} ${bannerTone}`}>
       <span className="grow">{banner.words}</span>
       {banner.who && <WhoLink saved={banner.who} />}
       {banner.undoLock && (

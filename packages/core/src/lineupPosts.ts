@@ -238,7 +238,13 @@ export async function prepareLineupPosts(teamId: string, now = new Date()): Prom
   // Cards as the whole night groups them, drafts included: a card's bench waits for all of them.
   const fullCards = lineupCards(sheetRaids(night), lineup.raidOrder);
   const due = new Set(inOrder.map((r) => r.id).filter((id) => raidDue(lineup, id, night.startsAt, now)));
-  const spots = await prisma.lineupSpot.findMany({ where: { raidNightId: night.id, raidId: { in: inOrder.map((r) => r.id) }, published: true } });
+  // A raid locked in again under a minute ago keeps showing what it showed before, so its Undo edits
+  // nothing in Discord (Security review 7); the new version follows once the minute is up.
+  const held = new Map(
+    Object.entries(lockUndos(lineup.lockUndo)).filter(([, u]) => u.before && now.getTime() - new Date(u.at).getTime() < LOCK_HOLD_MS).map(([raidId, u]) => [raidId, u.before!]),
+  );
+  const fetched = await prisma.lineupSpot.findMany({ where: { raidNightId: night.id, raidId: { in: inOrder.map((r) => r.id) }, published: true }, select: { raidId: true, personId: true, group: true, slot: true, spec: true } });
+  const spots = [...fetched.filter((s) => !held.has(s.raidId)), ...[...held].flatMap(([raidId, b]) => (inOrder.some((r) => r.id === raidId) ? b.spots.map((x) => ({ raidId, personId: x.personId, group: x.group, slot: x.slot, spec: x.spec })) : []))];
   // A raid published with nobody placed in it has nothing to post (subs alone aren't a lineup).
   const ordered = cards.flatMap((c) => c.raidIds).filter((id) => due.has(id) && spots.some((s) => s.raidId === id && !isSub(s)));
   const planned = new Set(ordered);
@@ -258,11 +264,12 @@ export async function prepareLineupPosts(teamId: string, now = new Date()): Prom
     if (!row) {
       const made = await prisma.lineupPost.upsert({
         where: { raidNightId_raidId: { raidNightId: night.id, raidId } },
-        create: { guildId: team.guildId, teamId, raidNightId: night.id, raidId, serverId: team.guild.serverId, channelId: team.channelId!, version, spots: snap as never },
+        // Made while held, it takes the new version once the minute is up.
+        create: { guildId: team.guildId, teamId, raidNightId: night.id, raidId, serverId: team.guild.serverId, channelId: team.channelId!, version: held.has(raidId) ? -1 : version, spots: snap as never },
         update: {},
       });
       kept.set(raidId, made);
-    } else if (row.version !== version) {
+    } else if (row.version !== version && !held.has(raidId)) {
       const diff = lineupChanges(readSnap(row.spots), snap);
       // A publish that left this raid as it was keeps the Changed line it had.
       const moved = await prisma.lineupPost.update({ where: { id: row.id }, data: { version, spots: snap as never, ...(diff.length ? { changes: diff as never } : {}) } });
@@ -281,6 +288,7 @@ export async function prepareLineupPosts(teamId: string, now = new Date()): Prom
   const nameIfHere = (personId: string) => (stillHere.has(personId) ? nameFor(personId) : null);
   const raidById = new Map(inOrder.map((r) => [r.id, r]));
   const publishedOf = raidPublished(lineup.raidPublished);
+  for (const [raidId, b] of held) if (b.stamp) publishedOf.set(raidId, { at: new Date(b.stamp.at), byId: b.stamp.byId });
   const raids: LineupPostRaid[] = [];
   for (const raidId of ordered) {
     const row = kept.get(raidId);

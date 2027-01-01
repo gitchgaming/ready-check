@@ -1771,6 +1771,7 @@ export const text = {
       bad_spot: "One of those spots isn't in a raid on this night any more. Reload to see the night's raids.",
       slot_taken: "Two people are in one spot. Reload and try again.",
       undo_gone: "That lock can't be undone any more: it's been a while, or the raid changed since. Unlock it to edit.",
+      undo_clash: (names: string, raids: string) => `Undo would put ${names} in ${raids} and this raid for raiders. Unlock it to edit instead.`,
       cancelled: "That night is cancelled, so its lineup can't change.",
       not_found: "That raid night doesn't exist any more.",
       too_many: "That's more spots than this night's raids hold.",

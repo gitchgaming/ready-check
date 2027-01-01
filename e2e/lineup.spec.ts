@@ -933,6 +933,14 @@ test("the lock publishes a raid, Undo takes it back, and ··· locks in and pos
   const lockNow = (await lock.boundingBox())!;
   const titleNow = (await title.boundingBox())!;
   expect([lockNow.x, Math.round(lockNow.y - titleNow.y)]).toEqual([lockAt.x, Math.round(lockAt.y - titleAt.y)]);
+  // The message floats and takes no space, so the lock stays under the press, and it covers neither the lock nor the bottom bar (UX).
+  if (!phone) expect(Math.round(lockNow.y)).toBe(Math.round(lockAt.y));
+  const float = (await page.locator("[data-banner]").boundingBox())!;
+  expect(float.y >= lockNow.y + lockNow.height || float.y + float.height <= lockNow.y).toBe(true);
+  if (phone) {
+    const undoBox = (await page.getByRole("button", { name: "Undo", exact: true }).boundingBox())!;
+    expect(float.y + float.height).toBeLessThanOrEqual(undoBox.y);
+  }
   // It sits after the ···.
   const menuBox = (await page.getByRole("button", { name: "Onyxia's Lair options" }).first().boundingBox())!;
   expect((await lock.boundingBox())!.x).toBeGreaterThan(menuBox.x);
@@ -1200,7 +1208,7 @@ test("screenshots of publishing per raid and Locked in, for review", async ({ pa
   else await page.getByRole("tab", { name: /^Hyjal/ }).first().click();
   if (isPhone(page)) await page.getByRole("tab", { name: /^Hyjal 2,/ }).click();
   await page.getByRole("button", { name: /^Lock in and publish Hyjal Summit 2/ }).first().click();
-  await expect(page.getByRole("alert")).toContainText("Lock in both?");
+  await expect(page.locator("[data-banner]")).toContainText("Lock in both?");
   await shot(`${isPhone(page) ? "390" : "1440"}-publish-both`);
 });
 
