@@ -1777,7 +1777,7 @@ export const text = {
       none_final: (phone: boolean) => `No raids are locked in yet. ${phone ? "Tap" : "Click"} a raid's lock, or publish it by itself from its ··· menu.`,
       published_clash: (names: string, raids: string) => `${names} is still in ${raids} for raiders. Publish both?`,
       saved_elsewhere: (names: string, several: boolean, where: string | null) =>
-        `${names} ${several ? "are" : "is"} saved to ${where ?? "another copy of that raid"} this lockout, so the game won't let ${several ? "them" : "them"} in. Take ${several ? "them" : "them"} out, then try again.`,
+        `${names} ${several ? "are" : "is"} saved to ${where ?? "another copy of that raid"} this lockout, so the game won't let them in. Take them out, then try again.`,
     },
     // Who's already saved (owner, 2027-01-01).
     savedBlocked: (name: string, raid: string) => `${name} is saved to ${raid} this lockout, so they can't join this one. If that's wrong, fix Who was in on that raid's result.`,
@@ -1796,6 +1796,7 @@ export const text = {
     takeOutSavedTitle: "Saved to another copy of this raid, so the game won't let them in and they don't count. Take them out.",
     savedDetail: (saved: number, out: number) => (out > 0 ? `${saved} · ${out} out tonight` : `${saved}`),
     savedDetailLabel: "Saved to it",
+    savedElsewhereLabel: "Saved elsewhere",
     savedChip: (saved: number, out: number) => (out > 0 ? `${saved} saved · ${out} out` : `${saved} saved`),
     savedChipTitle: "Characters saved to this raid this lockout, and how many of them aren't in tonight.",
     publishBoth: "Publish both",

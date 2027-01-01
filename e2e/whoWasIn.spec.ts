@@ -113,3 +113,38 @@ test("on a phone, someone saved to one Hyjal can't be added to the other, and th
   await expect(line.getByRole("link", { name: "Open Who was in for Hyjal Summit 1" })).toBeVisible();
   await expect(page.getByRole("tab", { name: /^Hyjal [2-9].*, 0\/20$/ })).toBeVisible();
 });
+
+test("on a phone, Details takes out someone saved elsewhere, in a raid with no saves of its own", async ({ page, request, baseURL }) => {
+  test.skip((page.viewportSize()?.width ?? 0) >= 1024, "the phone's Details");
+  const { guildIds } = await reset(request, baseURL!);
+  await discord(request, baseURL!, { op: "lockoutUnderWay" });
+  await signInAs(page, "officer", `/schedule?guild=${guildIds.main}`);
+  const { teams } = (await apiGet(page, `/api/guilds/${guildIds.main}/teams`)).body as { teams: { id: string; name: string }[] };
+  const teamId = teams.find((t) => t.name === "Main Raid")!.id;
+  const nights = async () => ((await apiGet(page, `/api/teams/${teamId}/schedule`)).body as { weeks: { nights: { id: string; started: boolean; raids: unknown[] }[] }[] }).weeks.flatMap((w) => w.nights);
+  const last = (await nights()).find((n) => n.started && n.raids.length === 3)!.id;
+  const sheet = (await apiGet(page, `/api/raid-nights/${last}/lineup`)).body as SheetBody;
+  const h1 = sheet.raids.filter((r) => r.instance === "HYJAL")[0]!;
+  const [a, b] = sheet.people;
+  expect(await send(page, `/api/raid-nights/${last}/lineup`, "PUT", { version: sheet.version, order: sheet.raids.map((r) => r.id), spots: [{ raidId: h1.id, group: 1, slot: 1, key: a!.key, spec: "MAIN" }] })).toBe(200);
+  // A fresh Hyjal the night after tomorrow, with them placed before their save comes in.
+  const date = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago" }).format(new Date(Date.now() + 2 * 86_400_000));
+  expect(await send(page, `/api/teams/${teamId}/raids`, "POST", { kind: "MANDATORY", date, hour: 20, minute: 0, lengthMinutes: 180, instance: "HYJAL" })).toBe(201);
+  const next = (await nights()).find((n) => !n.started && n.raids.length >= 3)!.id;
+  const ns = (await apiGet(page, `/api/raid-nights/${next}/lineup`)).body as SheetBody;
+  const fresh = ns.raids.filter((r) => r.instance === "HYJAL").at(-1)!;
+  expect(await send(page, `/api/raid-nights/${next}/lineup`, "PUT", { version: ns.version, order: ns.raids.map((r) => r.id), spots: [a!, b!].map((p, i) => ({ raidId: fresh.id, group: 1, slot: i + 1, key: p.key, spec: "MAIN" })) })).toBe(200);
+  expect(await send(page, `/api/dated-raids/${h1.id}/result`, "PUT", { raidNightId: last, bossesDown: 13 })).toBeLessThan(300);
+  await page.goto(`/lineup?night=${next}`);
+  await page.getByRole("tab", { name: /^Hyjal/ }).last().click();
+  await expect(page.getByRole("tab", { name: /^Hyjal.*, 1\/20$/ })).toBeVisible();
+  await page.getByRole("button", { name: "Details" }).click();
+  await expect(page.locator("[data-details-saved]")).toHaveCount(0);
+  const row = page.locator("[data-details-kept-out]");
+  await expect(row).toContainText("Saved elsewhere");
+  await row.getByRole("button", { name: /^Take out the person saved to another copy of / }).click();
+  await expect(row).toHaveCount(0);
+  await page.getByRole("button", { name: "Done" }).click();
+  await expect(page.getByRole("tab", { name: /^Hyjal.*, 1\/20$/ })).toBeVisible();
+  await expect(page.locator("[data-saved-elsewhere]")).toHaveCount(0);
+});
