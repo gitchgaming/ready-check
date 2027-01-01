@@ -209,6 +209,73 @@ for (const kind of ["MANDATORY", "OFF_NIGHT"] as const)
     }
   });
 
+type TextNode = { textContent: string };
+type PageText = {
+  document: {
+    querySelector(s: string): unknown;
+    createTreeWalker(root: unknown, show: number): { nextNode(): TextNode | null };
+    createRange(): { setStart(n: TextNode, at: number): void; setEnd(n: TextNode, at: number): void; getClientRects(): Iterable<Box> };
+  };
+};
+/** Words on the page that wrap in the middle: a name may only wrap between its words. */
+const splitWords = (page: Page, words: string[]) =>
+  page.evaluate((wanted) => {
+    const { document } = globalThis as unknown as PageText;
+    const bad: string[] = [];
+    const walk = document.createTreeWalker(document.querySelector("main"), 4);
+    for (let node = walk.nextNode(); node; node = walk.nextNode())
+      for (const word of wanted) {
+        const at = node.textContent.indexOf(word);
+        if (at < 0) continue;
+        const range = document.createRange();
+        range.setStart(node, at);
+        range.setEnd(node, at + word.length);
+        if (new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top))).size > 1) bad.push(word);
+      }
+    return bad;
+  }, words);
+
+test("a long name never breaks inside a word, whatever the width", async ({ page, request, baseURL }) => {
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  const [mandatory, optional] = [await nightWithBench(page, guildIds.main), await nightWithBench(page, guildIds.main, "OFF_NIGHT", 3, 4)];
+  // Twelve letters is the most a name may have; the second is the widest those can be.
+  for (const [first, last] of [["Mwwyndomwrah", "Wolfsbrwmmer"], ["Wwwwwwwwwwww", "Mmmmmmmmmmmm"]] as const) {
+    await page.unroute("**/api/raid-nights/*");
+    await page.route("**/api/raid-nights/*", async (route) => {
+      if (route.request().method() !== "GET") return route.fallback();
+      const response = await route.fetch();
+      await route.fulfill({ response, body: (await response.text()).replace(/"name":"[^"]+ [^"]+"(?=,"wowClass")/g, `"name":"${first} ${last}"`) });
+    });
+    for (const night of [mandatory, optional]) {
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await page.goto(`/night?id=${night}`);
+      await expect(page.locator("[id^='night-row-']").or(page.getByRole("region", { name: /^Not signed up/ }).getByRole("listitem")).first()).toContainText(first);
+      for (const width of [320, 360, 390, 430, 440, 768, 1024, 1280, 1440, 1920, 2560, 3440]) {
+        await page.setViewportSize({ width, height: 900 });
+        await expect(async () => expect(await splitWords(page, [first, last]), `${first} at ${width} px`).toEqual([])).toPass({ timeout: 5000 });
+      }
+    }
+  }
+});
+
+test("a long name never breaks inside a word on the Roster, beside a Trial's review date either", async ({ page, request, baseURL }) => {
+  await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  const [first, last] = ["Mwwyndomwrah", "Wolfsbrwmmer"];
+  await page.route("**/api/teams/*/roster", async (route) => {
+    const response = await route.fetch();
+    const body = (await response.text()).replace(/"firstName":"[^"]+"/g, `"firstName":"${first}"`).replace(/"lastName":"[^"]+"/g, `"lastName":"${last}"`);
+    await route.fulfill({ response, body });
+  });
+  await page.goto("/roster");
+  await expect(page.getByRole("main").getByText(`${first} ${last}`).filter({ visible: true }).first()).toBeVisible();
+  for (const width of [320, 390, 768, 1280, 1440, 2560]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(async () => expect(await splitWords(page, [first, last]), `at ${width} px`).toEqual([])).toPass({ timeout: 5000 });
+  }
+});
+
 test("your own sign-up is one button: Sign up, then Cancel sign-up, and focus stays on it", async ({ page, request, baseURL }) => {
   const { guildIds } = await reset(request, baseURL!);
   await signInAs(page, "leader");
