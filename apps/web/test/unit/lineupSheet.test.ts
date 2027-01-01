@@ -259,6 +259,9 @@ describe("who's already saved (owner, 2027-01-01)", () => {
     const people = [person("Aldo", { role: "TANK", saved: savedTo("h2", "Hyjal Summit 2") }), person("Brumm", { role: "HEALER" })];
     const s: Sheet = { ...empty, spots: [spot("Aldo", "h1"), spot("Brumm", "h1", 1, 2)] };
     expect(roleCounts(s.spots, people, raids)).toEqual({ TANK: 0, HEALER: 1, DAMAGE: 0 });
+    // A sub saved elsewhere blocks Lock in too, so Take out takes them as well.
+    const withSub: Sheet = { ...s, spots: [...s.spots, spot("Aldo", "h1", 0, 1)] };
+    expect(keptOutSpots(withSub, people, raids[1]!)).toHaveLength(2);
     expect(cardFill(s, { raids, people }, cards[1]!).placed).toBe(1);
     expect(buffsOf(s, people, raids[1]!).placed).toBe(1);
     expect(counted(people, spot("Aldo", "h2"), raids)?.key).toBe("Aldo");
