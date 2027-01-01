@@ -1,7 +1,7 @@
 import { authorize, type Actor, type MemberDirectory } from "./accessControl.js";
 import type { Tx } from "./audit.js";
 import { audited } from "./teams.js";
-import { asUuid, cleanNewNight, liveIndexRace, lockNights, lockRaid, lockTeamForRaids, makeNightInTx, notStarted, RAIDS_PER_NIGHT_MAX, RaidRefused, teamOf, type NewNight } from "./raidNights.js";
+import { asUuid, cleanNewNight, liveIndexRace, lockNights, lockRaid, lockTeamForRaids, makeNightInTx, nightOver, notStarted, RAIDS_PER_NIGHT_MAX, RaidRefused, teamOf, type NewNight } from "./raidNights.js";
 import { lastRun, PLACED_INCLUDE, putOnNightInTx, type PlacedRaid } from "./raidPlacing.js";
 import { lockoutOver, resultOf } from "./raidResults.js";
 import type { Raid, RaidNight } from "./generated/prisma/client.js";
@@ -25,8 +25,10 @@ async function movable(tx: Tx, id: string, clock: Parameters<typeof lockoutOver>
 
 /**
  * Moves a raid to another night of its team in its lockout. That night can't
- * have started, except the last one the raid ran on: putting it back there
- * undoes a move, while the night it's on now hasn't started.
+ * have started, except the last one the raid ran on while that one is still
+ * on: putting it back there undoes a move, while the night it's on now hasn't
+ * started. A night that's over takes nothing; correcting its result covers a
+ * raid that moved by mistake.
  */
 export async function moveRaid(directory: MemberDirectory, actor: Actor, input: { raidId: unknown; toNightId: unknown }): Promise<Raid> {
   const id = asUuid(input.raidId);
@@ -42,7 +44,7 @@ export async function moveRaid(directory: MemberDirectory, actor: Actor, input: 
     if (target.id === raid.raidNightId) throw new RaidRefused("same_night");
     if (target.weekStart.getTime() !== raid.weekStart.getTime()) throw new RaidRefused("other_week");
     if (target.cancelledAt) throw new RaidRefused("night_cancelled");
-    const back = lastRun(raid.runs)?.raidNightId === target.id && (raid.night.startsAt > now || raid.night.cancelledAt !== null || raid.night.removedAt !== null);
+    const back = !nightOver(target, now) && lastRun(raid.runs)?.raidNightId === target.id && (raid.night.startsAt > now || raid.night.cancelledAt !== null || raid.night.removedAt !== null);
     if (!back) {
       notStarted(target, now);
       if ((await tx.raid.count({ where: { raidNightId: target.id, removedAt: null } })) >= RAIDS_PER_NIGHT_MAX) throw new RaidRefused("too_many_raids");

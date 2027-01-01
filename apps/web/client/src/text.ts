@@ -886,6 +886,10 @@ export const text = {
       addOnThisDay: "+ Add raid on this day",
       today: "Today",
       nothing: "No raids this day.",
+      // On a raid's box: "Cont'd", then as much of " from Wed · 11/13 bosses" as fits.
+      contd: "Cont'd",
+      moved: "Moved",
+      from: (day: string) => ` from ${day}`,
       tile: (day: string, raids: string) => (raids ? `${day}: ${raids}` : `${day}: no raids`),
       week: (label: string) => `${label}, by day`,
     },
@@ -956,8 +960,9 @@ export const text = {
     mandatoryTag: "Mandatory",
     cancelledTag: "Cancelled",
     movedFrom: (day: string) => `Moved from ${day}`,
-    /** On a phone's raid row, with the short day: "From Wed". */
-    fromShort: (day: string) => `From ${day}`,
+    /** A raid with bosses down (owner, 2026-12-31): "Cont'd from Wed", read out as "Continued from Wednesday". */
+    contdFrom: (day: string) => `Cont'd from ${day}`,
+    continuedFrom: (day: string) => `Continued from ${day}`,
     started: "Started",
     ended: "Ended",
     results: "Results",
@@ -1223,22 +1228,22 @@ export const text = {
       save: "Save",
     },
     done: { saved: "Saved", cancelled: "Cancelled", restored: "Restored", removed: "Removed" },
-    // After the night (officers): marking the exceptions among those who were in.
+    // Attendance (officers, once the night starts): marking the exceptions among those who were in.
     after: {
-      button: "After the night",
-      title: "After the night",
-      officersOnly: "Officers only. Raiders never see these marks.",
-      intro: "Everyone who was in starts as Was there, so tap only the exceptions. Excused means they told an officer late, and counts like a call-out.",
-      introUp: "Everyone who signed up starts as Was there, so tap only the no-shows. They show on the player's page and never count for attendance.",
+      button: "Take attendance",
+      title: "Attendance",
+      intro: "Officers only · tap the exceptions",
+      introUp: "Officers only · doesn't count for attendance",
       states: { THERE: "Was there", NO_SHOW: "No-show", EXCUSED: "Excused" },
-      markLabel: (name: string) => `${name} after the night`,
-      summary: (wereIn: number, there: number, noShows: number, excused: number | null) => [
-        `${wereIn} ${wereIn === 1 ? "was" : "were"} in`,
-        `${there} was there`,
+      markLabel: (name: string) => `Attendance for ${name}`,
+      summary: (there: number, noShows: number, excused: number | null) => [
+        `${there} there`,
         `${noShows} no-show${noShows === 1 ? "" : "s"}`,
         ...(excused === null ? [] : [`${excused} excused`]),
       ],
       saved: (name: string, mark: string) => `Saved: ${name} is ${mark}.`,
+      /** After the first line, once someone is Excused. */
+      excused: "They told an officer late, so it counts like a call-out.",
       undo: "Undo",
       undone: (name: string, mark: string) => `Undone: ${name} is ${mark} again.`,
       done: "Done",

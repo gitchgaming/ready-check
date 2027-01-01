@@ -85,7 +85,7 @@ export const ROUTE_ACTIONS: Readonly<Record<string, RouteAction>> = Object.freez
   "PATCH /api/characters/:characterId": "character.manageOwn",
   "PUT /api/raid-nights/:raidNightId/people/:teamMemberId": "attendance.manage",
   "PUT /api/raid-nights/:raidNightId/marks/:teamMemberId": "attendance.manage",
-  // A Freelancer: signed up or not, brought in from the bench or not, and After the night.
+  // A Freelancer: signed up or not, brought in from the bench or not, and attendance.
   "PUT /api/raid-nights/:raidNightId/members/:memberId": "attendance.manage",
   "PUT /api/raid-nights/:raidNightId/members/:memberId/mark": "attendance.manage",
   "POST /api/dated-raids/:raidId/close": "raid.manage",

@@ -6,8 +6,8 @@ import { readdirSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { EMOJI_DIR, loadAppEmojis } from "@ready-check/core/emojis.js";
 import type { NightFreelancer, RosterPerson } from "@ready-check/core/nightRoster.js";
-import { CALLED_OUT_SHOWN, POST_TEXT_MAX, calledOutText, drawSchedulePost, postTextLength } from "../../src/lib/schedulePosts.js";
-import { payloadText } from "../../../../test/discord.js";
+import { CALLED_OUT_SHOWN, POST_TEXT_MAX, calledOutText, drawSchedulePost, postTextLength, SIGNED_UP_SHOWN, signedUpText } from "../../src/lib/schedulePosts.js";
+import { componentCount, payloadText } from "../../../../test/discord.js";
 import { type SchedulePostState } from "@ready-check/core/schedulePost.js";
 
 /** Every image's emoji, as long as Discord's markup gets: <:name_hash8:19-digit id>. */
@@ -18,20 +18,6 @@ async function loadLongEmojis(names: string[]) {
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const TWELVE = Array.from({ length: 12 }, (_, i) => ({ instance: i % 3 === 0 ? "ONY" : i % 3 === 1 ? "HYJAL" : "BARROW", size: [40, 20, 10][i % 3]!, title: `Group ${String(i + 1).padStart(2, "0")} ${"x".repeat(31)}`, number: null, cancelled: false, movedFrom: new Date("2026-12-30T02:00:00Z"), down: 12, bosses: 13 }));
-
-/** Every component in a payload, nested ones included (Discord counts them all, up to 40). */
-function componentCount(payload: unknown): number {
-  let n = 0;
-  const walk = (v: unknown, inComponents: boolean) => {
-    if (Array.isArray(v)) return v.forEach((x) => walk(x, inComponents));
-    if (!v || typeof v !== "object") return;
-    const o = (typeof (v as { toJSON?: () => unknown }).toJSON === "function" ? (v as { toJSON: () => unknown }).toJSON() : v) as Record<string, unknown>;
-    if (inComponents && typeof o.type === "number") n++;
-    for (const [k, x] of Object.entries(o)) walk(x, inComponents || k === "components" || k === "accessory");
-  };
-  walk(payload, false);
-  return n;
-}
 
 describe("the schedule post's length", () => {
   beforeAll(() => loadLongEmojis(readdirSync(EMOJI_DIR).filter((f) => f.endsWith(".png")).map((f) => f.replace(/\.png$/, ""))));
@@ -65,6 +51,8 @@ describe("the schedule post's length", () => {
       raidersOut: 40,
       trialsOut: 0,
       signedUp: 0,
+      upIds: [],
+      upFreelancers: [],
       broughtIn: guests.slice(0, 2).map((g) => g.personId),
       bench: guests.slice(2).map((g) => g.personId),
       outIds: people.map((p) => p.teamMemberId),
@@ -99,6 +87,13 @@ describe("the schedule post's length", () => {
     expect(json.match(/rc-att:signup:/g)).toHaveLength(2);
     expect(componentCount(biggest)).toBeGreaterThan(20);
     expect(componentCount(biggest)).toBeLessThanOrEqual(40);
+    // An Optional night everyone signed up for fits too, still naming each role's first few.
+    const optional = drawSchedulePost({ ...state, next: { ...night(0, "OFF_NIGHT"), signedUp: 40, upIds: people.map((p) => p.teamMemberId), outIds: [] } }, people, new Date(), "https://example.test/");
+    expect(postTextLength(optional)).toBeLessThanOrEqual(POST_TEXT_MAX);
+    expect(payloadText(optional)).toMatch(/👥 \*\*40\/\d+\*\*\n<:tank_\S+> Tanks 14: Abcdefghijkl0, .+\n<:healer_\S+> Healers 13: .+\n<:dps_\S+> Damage 13: /);
+    // A Freelancer who signed up is listed with the team.
+    const guested = drawSchedulePost({ ...state, next: { ...night(0, "OFF_NIGHT"), signedUp: 1, upFreelancers: [guests[0]!.personId], outIds: [] } }, people, new Date(), "https://example.test/", guests);
+    expect(payloadText(guested)).toMatch(/👥 \*\*1\/\d+\*\*\n<:\w+_\S+> (Tanks|Healers|Damage) 1: \S/);
     // A busy night without titles keeps every icon and all 25 names, the swords included.
     const untitled = (n: (typeof state.raidNights)[number]) => ({ ...n, raids: n.raids.map((r) => ({ ...r, title: null, movedFrom: null, down: null })) });
     const usual = { ...state, next: untitled(state.next!), raidNights: state.raidNights.map(untitled), offNights: state.offNights.map(untitled) };
@@ -109,6 +104,15 @@ describe("the schedule post's length", () => {
     expect(text).toContain("<:mark_dps_0123abcd:");
     // With the names grouped by class (one icon a class), even the bar keeps its own squares.
     expect(text).toContain("<:seg_yellow_");
+  });
+
+  it("lists sign-ups by role, A to Z and escaped, leaving out a role with nobody", () => {
+    const up = (key: string, name: string, role: "TANK" | "HEALER" | "DAMAGE") => ({ key, name, role });
+    expect(signedUpText([])).toEqual([]);
+    const lines = signedUpText([up("1", "Zed", "DAMAGE"), up("2", "[Bree](x)", "TANK"), up("3", "Ada", "DAMAGE")]).map((l) => l.replace(/^<:(\w+?)_\S+>/, "$1"));
+    expect(lines).toEqual([expect.stringMatching(/^tank Tanks 1: \\\[Bree/), "dps Damage 2: Ada, Zed"]);
+    const many = Array.from({ length: SIGNED_UP_SHOWN + 3 }, (_, i) => up(String(i), `N${String(i).padStart(2, "0")}`, "HEALER"));
+    expect(signedUpText(many)[0]).toMatch(/ Healers 23: N00, .+N19, and 3 more$/);
   });
 
   it("groups who called out by class: one line a class, A to Z, the icon once, names A to Z with their marks", () => {

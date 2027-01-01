@@ -15,7 +15,7 @@ import { setBroughtIn } from "@ready-check/core/callOuts.js";
 import { postFor } from "../../src/lib/schedulePosts.js";
 import { addRaid } from "@ready-check/core/raidNights.js";
 import { DateTime } from "luxon";
-import { buttonId, buttonLabels, fakeButton, fakeChatInput, fakeClient, fakeGuild, fakeModalSubmit, fakeSelect, flattenComponents, payloadText } from "../../../../test/discord.js";
+import { buttonId, buttonLabels, componentCount, fakeButton, fakeChatInput, fakeClient, fakeGuild, fakeModalSubmit, fakeSelect, flattenComponents, payloadText } from "../../../../test/discord.js";
 import { makeCharacter, makeForeverTeam, makeGuild, makeGuildMember, makeGuildRole, makePerson, makeRosterCharacter, makeTeamMember, resetForever } from "../../../../test/forever.js";
 import { FakeDirectory } from "../../../../packages/core/test/integration/access/directory.js";
 
@@ -254,6 +254,36 @@ describe("My attendance and /attendance", () => {
     const saved = await run(fakeSelect(selectId(view), [later[0]!.value], base(LYRA)));
     expect(said(updated(saved))).toMatch(/^❌ You're out for/);
     expect(await outCount()).toBe(1);
+  });
+
+  it("puts every later night a Freelancer could sign up for in a dropdown, saved in place, within Discord's 40 components", async () => {
+    for (let d = 1; d <= 7; d++) await weeklyNight(directory, OFFICER, team.id, d, 21, 0, ["ONY"]).catch(() => undefined);
+    const officer = { kind: "person" as const, person: await prisma.person.findFirstOrThrow({ where: { discordId: OFFICER } }) };
+    for (let d = 2; d <= 6; d++) await addRaid(directory, officer, { teamId: team.id, kind: "OFF_NIGHT", date: DateTime.fromJSDate(NOW, { zone: "America/Chicago" }).plus({ days: d }).toISODate(), hour: 12, minute: 0, instance: "BARROW" });
+    const fen = await prisma.person.findFirstOrThrow({ where: { discordId: STRANGER } });
+    await makeGuildMember(guild, fen);
+    await makeCharacter(fen, { firstName: "Fen", lastName: "Oak", class: "DRUID" }, { spec: "Restoration", role: "HEALER" });
+
+    const view = reply(await cmd("attendance", STRANGER));
+    expect(said(view)).toContain(MY_TEXT.furtherSignUp);
+    expect(selectId(view)).toMatch(/^rc-att:mjoin:all:/);
+    const shown = flattenComponents(view).filter((c) => String(c.custom_id ?? c.data?.custom_id ?? "").startsWith("rc-att:mset:")).length;
+    const coming = await prisma.raidNight.count({ where: { teamId: team.id, startsAt: { gt: NOW }, raids: { some: {} } } });
+    const later = optionsOf(view);
+    expect(shown + later.length).toBe(coming);
+    const optional = await prisma.raidNight.findMany({ where: { id: { in: later.map((o) => o.value) }, kind: "OFF_NIGHT" } });
+    expect(optional.length).toBeGreaterThan(0);
+    const mandatory = later.find((o) => !optional.some((n) => n.id === o.value))!;
+    const saved = updated(await run(fakeSelect(selectId(view), [mandatory.value, optional[0]!.id], base(STRANGER))));
+    expect(said(saved)).toMatch(/^✅ You're signed up for <t:\d+:F>\.\n✅ You're signed up for <t:\d+:F>, on the bench\./);
+    expect(await prisma.signUp.count({ where: { endedAt: null } })).toBe(2);
+    expect(said(updated(await run(fakeSelect(selectId(saved), [mandatory.value], base(STRANGER)))))).toMatch(/^You left /);
+    expect(await prisma.signUp.findMany({ where: { endedAt: null }, select: { raidNightId: true } })).toEqual([{ raidNightId: mandatory.value }]);
+
+    // A raider has both dropdowns: later raid nights to call out of, later Optional ones to sign up for.
+    const raider = reply(await cmd("attendance"));
+    expect(said(raider)).toContain(MY_TEXT.furtherBoth);
+    expect(componentCount(raider)).toBeLessThanOrEqual(40);
   });
 
   it("tells someone not on the team there's nothing to call out of, with Ask to join and How it works", async () => {

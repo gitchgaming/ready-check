@@ -49,23 +49,39 @@ export function lockoutDates(weekStart: string, zone: string): string {
 export const lockoutTitle = (which: number, weekStart: string, zone: string) => L.title(which, lockoutDates(weekStart, zone));
 export const lockoutReset = (weekStart: string, zone: string) => L.resets(`${weekdayOf(weekStart, zone)} ${clockOf(weekStart, zone)} ${zoneName(zone)}`);
 
-/** A raid's players and bosses, or how far it is and where it came from (`narrow`: "From Wed", to fit a phone's row). */
-export function raidSub(raid: PageRaid, zone: string, narrow = false): string {
-  if (raid.cancelled) return raid.closed ? R.closed : raid.controls === null ? R.didntRun : raid.controls === "CANCELLED" ? R.cancelled : raid.now ? "" : L.noNight;
-  if (!raid.here) return raid.now ? L.movedTo(weekdayOf(raid.now.startsAt, zone)) : raid.closed ? R.closed : L.noNight;
-  const from = !raid.movedFrom ? "" : narrow ? S.fromShort(weekdayOf(raid.movedFrom, zone, "short")) : S.movedFrom(weekdayOf(raid.movedFrom, zone));
-  const far = raid.before !== null && raid.bosses !== null ? R.bosses(raid.before, raid.bosses) : from ? "" : R.size(raid.size, raid.bosses);
-  return [from, far].filter(Boolean).join(" · ");
+/** A raid's players and bosses, or how far it is and where it came from: "Cont'd from Wed · 12/13 bosses". */
+export function RaidSub({ raid, zone }: { raid: PageRaid; zone: string }) {
+  const words = subWords(raid, zone);
+  if (raid.cancelled || !raid.here || !raid.movedFrom) return <>{words}</>;
+  // Short on the page, said in full.
+  const short = (raid.before ? S.contdFrom : S.movedFrom)(weekdayOf(raid.movedFrom, zone, "short"));
+  return (
+    <>
+      <span aria-hidden="true">{short}</span>
+      <span className="sr-only">{subFrom(raid, zone)}</span>
+      {words && ` · ${words}`}
+    </>
+  );
 }
 
-/** How a raid went on a night, as a word: "Cleared", "12/13 bosses". With `where`, also where it goes: "Not finished · to Monday". */
+/** Where a raid came from, in full, for screen readers: "Continued from Wednesday". */
+export const subFrom = (raid: PageRaid, zone: string): string => (raid.movedFrom ? (raid.before ? S.continuedFrom : S.movedFrom)(weekdayOf(raid.movedFrom, zone)) : "");
+
+function subWords(raid: PageRaid, zone: string): string {
+  if (raid.cancelled) return raid.closed ? R.closed : raid.controls === null ? R.didntRun : raid.controls === "CANCELLED" ? R.cancelled : raid.now ? "" : L.noNight;
+  if (!raid.here) return raid.now ? L.movedTo(weekdayOf(raid.now.startsAt, zone, "short")) : raid.closed ? R.closed : L.noNight;
+  if (raid.before !== null && raid.bosses !== null) return R.bosses(raid.before, raid.bosses);
+  return raid.movedFrom ? "" : R.size(raid.size, raid.bosses);
+}
+
+/** How a raid went on a night, as a word: "Cleared", "12/13 bosses". With `where`, also where it goes: "Not finished · to Mon". */
 export function ResultTag({ raid, zone, where = false }: { raid: PageRaid; zone: string; where?: boolean }) {
   if (raid.result === null) return null;
   if (raid.result === "CLEARED") return <Tag tone="done">{R.cleared}</Tag>;
   if (raid.result === "NOT_FILLED_IN") return <Tag tone={where ? "warn" : "muted"}>{R.notFilledIn}</Tag>;
   const none = raid.result === "NO_KILLS";
   if (!where) return <Tag tone={none ? "muted" : "warn"}>{none ? R.noKills : R.bosses(raid.down ?? 0, raid.bosses ?? 0)}</Tag>;
-  const day = raid.now && !raid.here ? weekdayOf(raid.now.startsAt, zone) : undefined;
+  const day = raid.now && !raid.here ? weekdayOf(raid.now.startsAt, zone, "short") : undefined;
   const waits = raid.now === null && raid.controls === "OPEN";
   const words = none ? (day ? R.noKillsTo(day) : waits ? R.noKillsNoNight : R.noKills) : day ? R.notFinishedTo(day) : waits ? R.notFinishedNoNight : R.notFinished;
   return <Tag tone={day ? "off" : "warn"}>{words}</Tag>;
@@ -89,9 +105,10 @@ export function useRaidControls({ nights, weekDays, zone, manage, canRemove, set
   };
   const moves = (raid: LiveRaid): MenuItem[] => {
     if (!manage || raid.controls !== "OPEN") return [];
-    const items: MenuItem[] = nights.map((n) => {
+    // A night that's over isn't offered (owner, 2026-12-31): its result can still be corrected.
+    const items: MenuItem[] = nights.filter((n) => !n.ended).map((n) => {
       const here = raid.now?.nightId === n.id;
-      const why = here ? M.here : n.cancelled ? S.cancelledTag : n.ended ? S.ended : n.started ? S.started : n.raids >= NIGHT_FULL ? M.full : undefined;
+      const why = here ? M.here : n.cancelled ? S.cancelledTag : n.started ? S.started : n.raids >= NIGHT_FULL ? M.full : undefined;
       return {
         label: label(n),
         sub: why,

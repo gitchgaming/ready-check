@@ -48,6 +48,9 @@ export interface PostNight {
   trialsOut: number;
   /** Who signed up for an Optional night (counted as in the state's totals). */
   signedUp: number;
+  /** Who they are, for the post's names: the team's own by place, Freelancers by person id. */
+  upIds: string[];
+  upFreelancers: string[];
   /** Person ids: the Freelancers brought in from the bench of a Mandatory night, who count as in, and those still on it (freelancerPeople names them). */
   broughtIn: string[];
   bench: string[];
@@ -129,6 +132,8 @@ export async function schedulePostState(teamId: string, now = new Date()): Promi
         raidersOut: count(who.out, "RAIDER"),
         trialsOut: count(who.out, "TRIAL"),
         signedUp: who.signedUp.length + who.freelancers.length,
+        upIds: who.signedUp,
+        upFreelancers: who.freelancers,
         broughtIn: who.broughtIn,
         bench: who.bench,
         outIds: who.out,

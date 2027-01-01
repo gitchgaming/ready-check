@@ -142,7 +142,7 @@ describe("an approved Raider, with the switch on", () => {
   });
 });
 
-describe("After the night and the attendance card", () => {
+describe("Take attendance and the attendance card", () => {
   it("are officers only: a Raider never gets a mark or a card, even about themselves", async () => {
     // A raid night that started an hour ago, with a no-show mark on the raider.
     const { addWeeklyNight, addWeeklyRaid } = await import("@ready-check/core/raidNights.js");

@@ -133,6 +133,12 @@ test("an officer adds a raid night and an Optional one, then opens the night", a
   await edit.getByRole("button", { name: "Save" }).click();
   await expect(page.getByRole("heading", { name: /9:00 PM–12:00 AM/ })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Who signed up" })).toBeVisible();
+  // An Optional night leads with who signed up; Not signed up comes after the roles, its names readable.
+  const top = async (l: import("@playwright/test").Locator) => (await l.boundingBox())!.y;
+  expect(await top(page.getByRole("heading", { name: /^Not signed up/ }))).toBeGreaterThan(await top(page.locator("section[data-role]").last()));
+  const names = page.getByRole("region", { name: /^Not signed up/ }).locator("span.truncate[title].font-semibold");
+  for (const width of await names.evaluateAll((all) => all.slice(0, 10).map((el) => (el as unknown as { clientWidth: number }).clientWidth))) expect(width).toBeGreaterThan(60);
+  await shots(page, "night-optional");
 });
 
 test("a week too busy for the grid shows every week as day tiles", async ({ page, request, baseURL }) => {
@@ -192,13 +198,52 @@ test("a lockout under way: results move raids on, and a cancelled night's raids 
   await expect(results.getByRole("combobox", { name: "Bosses down in Hyjal Summit 2 (20)" })).toHaveValue("12");
   await expect(results.getByText(/^Not finished · to /)).toBeVisible();
   await shots(page, "results");
+  // Attendance: only the exceptions, each saved as it's tapped.
+  await page.getByRole("button", { name: "Take attendance" }).click();
+  const attendance = page.getByRole("dialog", { name: "Attendance" });
+  await expect(attendance.getByText("0 no-shows")).toBeVisible();
+  const person = attendance.getByRole("group", { name: /^Attendance for / }).last();
+  await person.getByRole("radio", { name: "Excused" }).click();
+  await expect(attendance.getByText(/ is Excused\. They told an officer late, so it counts like a call-out\.$/)).toBeInViewport();
+  await expect(attendance.getByText("1 excused")).toHaveCount(1);
+  if (process.env.SCHEDULE_SHOTS) await page.screenshot({ path: `/tmp/schedule-attendance-saved-${test.info().project.name}.png` });
+  await attendance.getByRole("button", { name: "Undo" }).click();
+  await expect(attendance.getByText("0 excused")).toHaveCount(1);
+  await attendance.getByRole("button", { name: "Done" }).click();
+  await page.getByRole("button", { name: "Take attendance" }).click();
+  if (process.env.SCHEDULE_SHOTS) await page.screenshot({ path: `/tmp/schedule-attendance-${test.info().project.name}.png` });
+  await attendance.getByRole("button", { name: "Done" }).click();
   await page.getByRole("link", { name: "← Back to schedule" }).click();
 
   // The lockout says where it all is.
   const coming = lockout.getByRole("article").filter({ hasText: "Barrow Deeps 1" });
   const moved = coming.getByRole("listitem").filter({ hasText: "Hyjal Summit 2" });
-  await expect(moved.getByText(phone ? /^From \w{3} · 12\/13 bosses$/ : /^Moved from .+ · 12\/13 bosses$/)).toBeVisible();
+  await expect(moved.getByText(/^Cont'd from \w{3}Continued from \w+ · 12\/13 bosses$/)).toBeVisible();
   await expect(ended.getByText(/^Moved to /)).toBeVisible();
+  // The calendar fills the browser and marks the raid on its new day only; switching back moves nothing.
+  const add = page.getByRole("button", { name: "Add raid", exact: true });
+  const to = page.getByRole("button", { name: "Calendar" });
+  const sizes = phone ? [390, 768] : [1280, 1920, 2560];
+  const was = page.viewportSize()!;
+  for (const width of sizes) {
+    await page.setViewportSize({ width, height: 900 });
+    const before = [await add.boundingBox(), await to.boundingBox()];
+    await shots(page, `list-${width}`);
+    await to.click();
+    await expect(page.locator("[data-calendar]")).toBeVisible();
+    expect([await add.boundingBox(), await to.boundingBox()]).toEqual(before);
+    if (width >= 1280) {
+      const box = (await page.locator("[data-calendar]").boundingBox())!;
+      expect(box.x + box.width).toBeGreaterThan(width - 60);
+      const week = page.locator("[data-calendar] > section").first();
+      await expect(week.getByText("Cont'd").filter({ visible: true })).toHaveCount(1);
+      await expect(week.getByText(" · 12/13 bosses").filter({ visible: true })).toHaveCount(1);
+    }
+    expect(await page.evaluate("document.documentElement.scrollWidth <= innerWidth")).toBe(true);
+    await shots(page, `calendar-${width}`);
+    await page.getByRole("button", { name: "List" }).click();
+  }
+  await page.setViewportSize(was);
   if (phone) await lockout.getByText("This lockout's raids").click();
   await expect(lockout.getByText("2/5 cleared")).toBeVisible();
   await shots(page, "lockout");

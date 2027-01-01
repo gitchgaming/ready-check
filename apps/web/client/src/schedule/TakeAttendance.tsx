@@ -5,10 +5,10 @@ import { classBg } from "../components/classColors.js";
 import { text } from "../text.js";
 import { markCall, refusedCode, rowKey, type Mark, type NightData, type NightPerson, type Refresh } from "./api.js";
 
-// After the night (officers only): everyone who was in (not called out, and
-// not left on the bench), each with Was there (the default), No-show or
-// Excused. A sign-up (an Optional night, or a Freelancer) is Was there or
-// No-show, and never counts for attendance. Each tap saves at
+// Attendance (officers only, once a night has started): everyone who was in
+// (not called out, and not left on the bench), each with Was there (the
+// default), No-show or Excused. A sign-up (an Optional night, or a Freelancer)
+// is Was there or No-show, and never counts for attendance. Each tap saves at
 // once as one audited mark, with a line naming it and Undo. Raiders never
 // see these marks.
 
@@ -21,7 +21,7 @@ const ON: Record<Mark, string> = { THERE: "has-checked:bg-green-700", NO_SHOW: "
 
 type Line = { words: string; tone: "done" | "problem"; undo?: { person: NightPerson; mark: Mark } };
 
-export function AfterNightDialog({ data, onClose, onChanged }: { data: NightData; onClose: () => void; onChanged: Refresh }) {
+export function TakeAttendanceDialog({ data, onClose, onChanged }: { data: NightData; onClose: () => void; onChanged: Refresh }) {
   const off = data.night.kind === "OFF_NIGHT";
   const wereIn = data.people.filter((p) => (off ? p.signedUp : p.memberId ? p.broughtIn : !p.out));
   const [marks, setMarks] = useState<Record<string, Mark>>(() => ({ ...data.marks }));
@@ -39,33 +39,20 @@ export function AfterNightDialog({ data, onClose, onChanged }: { data: NightData
     }
     setMarks((m) => ({ ...m, [rowKey(person)]: mark }));
     const name = person.name ?? N.noMain;
-    setLine(undoing ? { words: A.undone(name, A.states[mark]), tone: "done" } : { words: A.saved(name, A.states[mark]), tone: "done", undo: { person, mark: before } });
+    setLine(undoing ? { words: A.undone(name, A.states[mark]), tone: "done" } : { words: mark === "EXCUSED" ? `${A.saved(name, A.states[mark])} ${A.excused}` : A.saved(name, A.states[mark]), tone: "done", undo: { person, mark: before } });
     await onChanged();
   };
 
   return (
     <Dialog title={A.title} eyebrow={N.eyebrow(data.teamName)} onClose={onClose}>
-      <p className="rounded-md border border-line-strong bg-zinc-900 px-3 py-2 text-sm text-zinc-300">{A.officersOnly}</p>
-      <p className="text-sm text-muted">{off ? A.introUp : A.intro}</p>
+      <p className="-mt-2 text-sm text-muted">{off ? A.introUp : A.intro}</p>
       <ul className="flex flex-wrap gap-2" aria-label={A.title}>
-        {A.summary(wereIn.length, count("THERE"), count("NO_SHOW"), off ? null : count("EXCUSED")).map((words, i) => (
-          <li key={words} className={`rounded-full border px-3 py-1 text-sm ${i === 2 && count("NO_SHOW") !== 0 ? "border-red-500 text-red-200" : "border-line-strong text-zinc-300"}`}>
+        {A.summary(count("THERE"), count("NO_SHOW"), off ? null : count("EXCUSED")).map((words, i) => (
+          <li key={words} className={`rounded-full border px-3 py-1 text-sm ${i === 1 && count("NO_SHOW") !== 0 ? "border-red-500 text-red-200" : "border-line-strong text-zinc-300"}`}>
             {words}
           </li>
         ))}
       </ul>
-      <div aria-live="polite" className="min-h-6">
-        {line && (
-          <p className={`flex flex-wrap items-center gap-2 text-sm ${line.tone === "problem" ? "text-amber-300" : "text-green-300"}`}>
-            <span>{line.words}</span>
-            {line.undo && (
-              <button type="button" className={`${ghostClass} text-sm`} onClick={() => void send(line.undo!.person, line.undo!.mark, true)}>
-                {A.undo}
-              </button>
-            )}
-          </p>
-        )}
-      </div>
       {wereIn.length === 0 && <p className="text-muted">{A.nobody}</p>}
       {wereIn.length !== 0 && (
         <ul className="flex flex-col gap-2">
@@ -74,9 +61,24 @@ export function AfterNightDialog({ data, onClose, onChanged }: { data: NightData
           ))}
         </ul>
       )}
-      <button type="button" className={buttonClass} onClick={onClose}>
-        {A.done}
-      </button>
+      {/* Pinned, so what a tap saved shows wherever the list is scrolled, and never moves the rows. */}
+      <div className="sticky bottom-0 -mx-5 -mb-5 flex items-center gap-3 border-t border-line bg-surface px-5 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
+        <div aria-live="polite" className="min-w-0 grow">
+          {line && (
+            <p className={`flex flex-wrap items-center gap-x-2 text-sm ${line.tone === "problem" ? "text-amber-300" : "text-green-300"}`}>
+              <span>{line.words}</span>
+              {line.undo && (
+                <button type="button" className={`${ghostClass} -ml-4 text-sm`} onClick={() => void send(line.undo!.person, line.undo!.mark, true)}>
+                  {A.undo}
+                </button>
+              )}
+            </p>
+          )}
+        </div>
+        <button type="button" className={`${buttonClass} shrink-0`} onClick={onClose}>
+          {A.done}
+        </button>
+      </div>
     </Dialog>
   );
 }
@@ -92,10 +94,10 @@ function MarkRow({ person, marks, mark, onPick }: { person: NightPerson; marks: 
         <span className="font-medium">{who}</span>
         <span className="text-sm text-muted">{[cls, person.spec].filter(Boolean).join(" · ")}</span>
       </div>
-      <fieldset className="flex overflow-hidden rounded-lg border border-line-strong">
+      <fieldset className="flex max-sm:w-full overflow-hidden rounded-lg border border-line-strong">
         <legend className="sr-only">{A.markLabel(who)}</legend>
         {marks.map((m) => (
-          <label key={m} className={`relative flex min-h-11 cursor-pointer items-center px-2.5 text-sm font-medium has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-indigo-300 ${ON[m]}`}>
+          <label key={m} className={`relative flex min-h-11 cursor-pointer items-center justify-center px-2.5 max-sm:grow text-sm font-medium has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-indigo-300 ${ON[m]}`}>
             <input type="radio" name={name} className="absolute inset-0 m-0 size-full cursor-pointer appearance-none opacity-0" checked={mark === m} onChange={() => onPick(m)} />
             {A.states[m]}
           </label>

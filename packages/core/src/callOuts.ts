@@ -183,7 +183,7 @@ async function changeInTx(tx: Tx, locked: LockedNight, who: Who, wanted: boolean
   const by = byOfficer ? { byOfficer: true } : undefined;
   if (out) {
     const row = await tx.callOut.create({ data: { guildId: team.guildId, teamId: team.id, raidNightId: id, teamMemberId: place.id, personId: who.personId } });
-    // A call-out takes the place of an After the night mark, and of a sign-up
+    // A call-out takes the place of an attendance mark, and of a sign-up
     // from before they joined, so they aren't coming again if they leave the team.
     await clearMarkInTx(tx, id, who.personId);
     const up = await liveSignUp(tx, id, who.personId);

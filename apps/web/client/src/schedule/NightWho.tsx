@@ -5,7 +5,7 @@ import { ROLE_STYLE, RoleBadge } from "../components/RoleBadge.js";
 import { classText } from "../components/classColors.js";
 import { text } from "../text.js";
 import { addRaidCall, clockOf, localDate, localTime, mineCall, personCall, resultCall, rowKey, shortDate, zoneName, type NightData, type NightPerson, type PageRaid, type Settle, type SpecRole } from "./api.js";
-import { RaidButtons, RaidName, raidSub, ResultTag, type RaidControls } from "./Lockout.js";
+import { RaidButtons, RaidName, RaidSub, ResultTag, type RaidControls } from "./Lockout.js";
 import { RaidTile, raidLabel, raidTitle, sizeTile, Tag } from "./parts.js";
 
 // The Night page's option D (owner and UX, 2026-12-30; the MVP canvas's
@@ -209,7 +209,7 @@ const rowId = (p: NightPerson) => `night-row-${rowKey(p)}`;
 function OutRow({ person: p, data, expects, onSettle, q }: { person: NightPerson; data: NightData; expects: boolean; onSettle: Settle; q: string }) {
   if (data.night.kind === "OFF_NIGHT")
     return (
-      <li className="rounded-lg bg-zinc-900 px-1 py-1">
+      <li className="rounded-lg bg-zinc-900 px-2.5 py-1">
         <PersonLine person={p} data={data} expects={expects} onSettle={onSettle} q={q} out />
       </li>
     );
@@ -234,7 +234,7 @@ function OutRow({ person: p, data, expects, onSettle, q }: { person: NightPerson
  * Who called out (or hasn't signed up): a card, always open. On a raid night it's a plain
  * list (option B): each name goes to their row, which stays in its role (owner, 2026-12-30).
  */
-export function CalledOutCard({ people, data, expects, onSettle, q, across = false }: { people: NightPerson[]; data: NightData; expects: boolean; onSettle: Settle; q: string; /** Names side by side, where the bench takes the rail's room. */ across?: boolean }) {
+export function CalledOutCard({ people, data, expects, onSettle, q, cells = 1 }: { people: NightPerson[]; data: NightData; expects: boolean; onSettle: Settle; q: string; cells?: 1 | 2 | 3 | 4 }) {
   const off = data.night.kind === "OFF_NIGHT";
   const shown = people.filter((p) => matches(p, q)).sort((a, b) => ROLES.indexOf(a.role) - ROLES.indexOf(b.role) || byRoleOrder(a, b));
   let list: ReactNode;
@@ -242,7 +242,7 @@ export function CalledOutCard({ people, data, expects, onSettle, q, across = fal
   else if (shown.length === 0) list = <p className="px-4 pb-3.5 text-sm text-muted">{N.noMatch}</p>;
   else
     list = (
-      <ul className={`gap-1 px-2 pb-2 ${across ? "grid grid-cols-3 min-[1440px]:grid-cols-4" : "flex flex-col"}`}>
+      <ul className={`gap-1 px-2 pb-2 ${cells === 1 ? "flex flex-col" : cells === 2 ? "grid grid-cols-2" : cells === 3 ? "grid grid-cols-3" : "grid grid-cols-4"}`}>
         {shown.map((p) => (
           <OutRow key={rowKey(p)} person={p} data={data} expects={expects} onSettle={onSettle} q={q} />
         ))}
@@ -581,9 +581,7 @@ export function RaidStrip({ data, settle, controls }: { data: NightData; settle:
             </span>
             {raid.before !== null && raid.bosses !== null && <span className="text-[13px] whitespace-nowrap text-muted">{S.result.bosses(raid.before, raid.bosses)}</span>}
             {raid.closed && <Tag tone="muted">{S.result.closed}</Tag>}
-            <span className="[&_button]:size-8 pointer-coarse:[&_button]:size-11">
-              <Menu label={N.raidMenu(raidLabel(raid))} items={controls.more(raid, true)} />
-            </span>
+            <Menu small label={N.raidMenu(raidLabel(raid))} items={controls.more(raid, true)} />
           </li>
         ))}
         <li>
@@ -671,7 +669,7 @@ export function Results({ data, settle, controls }: { data: NightData; settle: S
   const narrow = !useMedia("(min-width: 640px)");
   // On a phone the bosses are right below, in the dropdown's "/ 13 bosses".
   const sub = (raid: PageRaid) => {
-    if (raid.cancelled || (raid.here && (raid.movedFrom || raid.before !== null))) return raidSub(raid, zone, narrow);
+    if (raid.cancelled || (raid.here && (raid.movedFrom || raid.before !== null))) return <RaidSub raid={raid} zone={zone} />;
     return R.size(raid.size, narrow && manage && raid.result !== null ? null : raid.bosses);
   };
   return (

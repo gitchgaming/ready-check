@@ -98,7 +98,7 @@ export type NightData = {
   nights: MoveNight[];
   people: NightPerson[];
   can: { manage: boolean; attendance: boolean; removeOffNight: boolean };
-  /** Officers only, once a night has started: After the night's marks, by `rowKey`. */
+  /** Officers only, once a night has started: attendance marks, by `rowKey`. */
   marks?: Record<string, "NO_SHOW" | "EXCUSED">;
   instances: { code: string; name: string; size: number }[];
 };
@@ -183,7 +183,7 @@ export function dayOf(iso: string, zone: string, weekday: "long" | "short" = "lo
   return new Intl.DateTimeFormat("en-US", { timeZone: zone, weekday, month: "short", day: "numeric" }).format(new Date(iso));
 }
 
-/** "Wednesday". */
+/** "Wednesday", or "Wed" in small supporting text (owner, 2026-12-31). */
 export function weekdayOf(iso: string, zone: string, weekday: "long" | "short" = "long"): string {
   return new Intl.DateTimeFormat("en-US", { timeZone: zone, weekday }).format(new Date(iso));
 }

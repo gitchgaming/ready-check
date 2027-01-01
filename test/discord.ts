@@ -506,3 +506,17 @@ export function buttonLabels(payload: { components?: unknown[] }): { label: stri
     .filter((c) => c.type === 2)
     .map((c) => ({ label: c.label as string, disabled: c.disabled === true, id: c.custom_id as string }));
 }
+
+/** Every component in a payload, nested ones included (Discord counts them all, up to 40). */
+export function componentCount(payload: unknown): number {
+  let n = 0;
+  const walk = (v: unknown, inComponents: boolean) => {
+    if (Array.isArray(v)) return v.forEach((x) => walk(x, inComponents));
+    if (!v || typeof v !== "object") return;
+    const o = (typeof (v as { toJSON?: () => unknown }).toJSON === "function" ? (v as { toJSON: () => unknown }).toJSON() : v) as Record<string, unknown>;
+    if (inComponents && typeof o.type === "number") n++;
+    for (const [k, x] of Object.entries(o)) walk(x, inComponents || k === "components" || k === "accessory");
+  };
+  walk(payload, false);
+  return n;
+}

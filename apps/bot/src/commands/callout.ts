@@ -215,6 +215,36 @@ async function mySet(interaction: ButtonInteraction, scope: string, nightId: str
   return myReply(interaction, scope, said);
 }
 
+/** My attendance's dropdown of later nights to sign up for: on for each ticked, off for each unticked they had signed up for. */
+async function myJoined(interaction: StringSelectMenuInteraction, scope: string, fp: string) {
+  const { laterSignUps } = myNights(await teamsFor(interaction, scope));
+  if (fingerprint(laterSignUps.map((l) => l.night.id)) !== fp) return myReply(interaction, scope, CALLOUT_TEXT.listChanged.replace(" Press Change to see them now.", ""));
+  const directory = directoryOf(interaction);
+  const actor = await actorOf(interaction);
+  const picked = new Set(interaction.values);
+  const ons: string[] = [];
+  const benched: string[] = [];
+  const offs: string[] = [];
+  const skipped: string[] = [];
+  for (const { night, signedUp } of laterSignUps) {
+    const want = picked.has(night.id);
+    if (want === signedUp) continue;
+    try {
+      const r = await setSignUp(directory, actor, { raidNightId: night.id, on: want });
+      if (r.changed) (!r.signedUp ? offs : r.bench ? benched : ons).push(raidTime(r.startsAt));
+    } catch (err) {
+      if (attendanceRefusal(err) === "started") skipped.push(raidTime(night.startsAt));
+      else if (!attendanceRefusal(err)) throw err;
+    }
+  }
+  const lines: string[] = [];
+  if (ons.length) lines.push(MY_TEXT.nowSignedUp(CALLOUT_TEXT.and(ons)));
+  if (benched.length) lines.push(MY_TEXT.nowOnBench(CALLOUT_TEXT.and(benched)));
+  if (offs.length) lines.push(MY_TEXT.nowLeft(CALLOUT_TEXT.and(offs)));
+  if (skipped.length) lines.push(CALLOUT_TEXT.skipped(CALLOUT_TEXT.and(skipped)));
+  return myReply(interaction, scope, lines.length ? lines.join("\n") : MY_TEXT.nothingChanged);
+}
+
 /** My attendance's dropdown of later raid nights: out for each ticked, back in for each unticked they were out of. */
 async function myPicked(interaction: StringSelectMenuInteraction, scope: string, fp: string) {
   const teams = await teamsFor(interaction, scope);
@@ -392,9 +422,9 @@ export async function handleComponent(interaction: ButtonInteraction | StringSel
     const directory = directoryOf(interaction);
     if (interaction.isStringSelectMenu()) {
       const [, , scope, fp] = parts;
-      if (action === "mpick") {
+      if (action === "mpick" || action === "mjoin") {
         if (parts.length !== 4 || !scopeOk(scope) || !/^[0-9a-f]{6}$/.test(fp ?? "") || !(await scopeHere(interaction.guildId, scope))) return void (await fail(CALLOUT_TEXT.notHere));
-        return void (await interaction.update({ ...asV2(await myPicked(interaction, scope, fp!)), allowedMentions: NO_PINGS }));
+        return void (await interaction.update({ ...asV2(await (action === "mpick" ? myPicked : myJoined)(interaction, scope, fp!)), allowedMentions: NO_PINGS }));
       }
       if (action !== "pick" || parts.length !== 4 || !scopeOk(scope) || !/^[0-9a-f]{6}$/.test(fp ?? "") || !(await scopeHere(interaction.guildId, scope))) return void (await fail(CALLOUT_TEXT.notHere));
       return void (await interaction.update({ ...(await savePicked(interaction, scope, fp!)), allowedMentions: NO_PINGS }));

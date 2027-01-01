@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Today } from "./home/Today.js";
@@ -6,6 +6,7 @@ import { Landing } from "./landing/Landing.js";
 import { LiveUpdates, UpdatedJustNow } from "./LiveUpdates.js";
 import { PAGES } from "./pages.js";
 import { SetupBanner, SetupProvider, useSetupBanner, useSetupNext } from "./SetupBanner.js";
+import { useDismiss } from "./components/useDismiss.js";
 import { ViewAsBar, ViewAsMenuItem, ViewAsPicker } from "./components/ViewAs.js";
 import {
   currentPath,
@@ -90,7 +91,7 @@ export function Gate({
   signedOutPage?: (ended: boolean) => ReactNode;
   /** Settings and My character: up to 880 px wide; every other page 1040 px (the spec's column). */
   narrow?: boolean;
-  /** The Night page: no column limit from 1280 px (option D, UX 2026-12-30). */
+  /** The Night page (option D, UX 2026-12-30) and the Schedule (whose calendar fills the browser and the rest keeps its own column; owner, 2027-01-01): no column limit from 1280 px. */
   wide?: boolean;
   /** A focused flow (the setup wizard): no side menu or tab bar. */
   focus?: boolean;
@@ -777,9 +778,13 @@ function TabBar({ pages, path, waiting }: { pages: MenuPage[]; path: string; wai
 function Account({ name }: { name: string }) {
   const [open, setOpen] = useState(false);
   const viewAs = useContext(ViewAsContext);
+  const button = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  useDismiss(open, () => setOpen(false), panel, button);
   return (
     <div className="relative">
       <button
+        ref={button}
         type="button"
         aria-expanded={open}
         aria-haspopup="true"
@@ -800,7 +805,7 @@ function Account({ name }: { name: string }) {
         </svg>
       </button>
       {open && (
-        <div className="absolute right-0 z-30 mt-2 flex w-72 flex-col gap-3 rounded-xl border border-line bg-surface p-4 shadow-xl">
+        <div ref={panel} className="absolute right-0 z-30 mt-2 flex w-72 flex-col gap-3 rounded-xl border border-line bg-surface p-4 shadow-xl">
           {viewAs.state?.canViewAs && (
             <ViewAsMenuItem
               onOpen={() => {

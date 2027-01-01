@@ -99,7 +99,7 @@ function pickLabel({ raid }: LockoutResult, down: number, zone: string): string 
     if (down === 0) parts.push(RESULTS_TEXT.noKills);
     if (down === raid.down && raid.controls === "OPEN") {
       if (raid.now === null) parts.push(RESULTS_TEXT.noNight);
-      else if (!raid.here) parts.push(RESULTS_TEXT.movesTo(local(raid.now.startsAt, zone).toFormat("cccc")));
+      else if (!raid.here) parts.push(RESULTS_TEXT.movesTo(local(raid.now.startsAt, zone).toFormat("ccc")));
     }
   }
   return parts.join(" · ");

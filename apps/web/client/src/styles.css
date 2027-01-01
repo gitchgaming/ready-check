@@ -27,6 +27,13 @@
   color-scheme: dark;
 }
 
+/* The scrollbar keeps its room, so a short page and a long one sit in the same place. Not on narrow screens, which have none to spare. */
+@media (min-width: 64rem) {
+  :root {
+    scrollbar-gutter: stable;
+  }
+}
+
 body {
   @apply bg-ground text-[15px] leading-normal text-zinc-100 antialiased;
 }
@@ -48,10 +55,24 @@ a,
 button {
   transition: color 150ms ease-out, background-color 150ms ease-out, border-color 150ms ease-out;
 }
+/* Switching between the Schedule's List and Calendar, where their widths differ. Not on phones: while it fades, a menu opened in it would sit under the tab bar. */
+@media (min-width: 64rem) {
+  .view-in {
+    animation: view-in 150ms ease-out;
+  }
+}
+@keyframes view-in {
+  from {
+    opacity: 0;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   a,
   button {
     transition: none;
+  }
+  .view-in {
+    animation: none;
   }
 }
 

@@ -9,7 +9,7 @@ import { coveredStart, freelancerCheck } from "./nightRoster.js";
 import { DateTime } from "luxon";
 import type { Guild, NightKind, NightMarkKind } from "./generated/prisma/client.js";
 
-// Piece 8, After the night: once a raid night has started, an officer
+// Piece 8, Take attendance on the Night page: once a raid night has started, an officer
 // (attendance.manage) marks the exceptions among those who were in (not
 // called out): No-show, or Excused (told an officer late; counts like a
 // call-out). Was there is the default and stores nothing, so a normal night

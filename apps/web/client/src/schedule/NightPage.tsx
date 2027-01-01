@@ -25,7 +25,7 @@ import {
   type SpecRole,
 } from "./api.js";
 import { ChangeNightDialog } from "./Changes.js";
-import { AfterNightDialog } from "./AfterNight.js";
+import { TakeAttendanceDialog } from "./TakeAttendance.js";
 import { useRaidControls } from "./Lockout.js";
 import { NightWhen, Tag, ToastLine, useToast, wantedOn } from "./parts.js";
 import { RoleBadge } from "../components/RoleBadge.js";
@@ -214,19 +214,33 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
     </section>
   );
 
-  // Your own card sits in the narrow rail on wide screens, unless the bench takes its room.
-  const rail = wide && (!withBench || big);
+  // Your own card sits in the narrow rail on a wide raid night, unless the bench takes its room.
+  const rail = wide && !off && (!withBench || big);
   const freelancing = n.mine?.freelancer && <MyFreelancerRow data={data} onSettle={settle} rail={rail} />;
   const myRow = me ? <MyRow person={me} data={data} onSettle={settle} rail={rail} /> : freelancing;
   const bench = withBench ? { people: benched, side: wide } : undefined;
+  // Called out leads a raid night; an Optional one leads with who signed up (owner, 2026-12-31).
+  const outCells = off ? cells : rail ? 1 : 3;
+  const notInCard = <CalledOutCard people={notIn} data={data} expects={expects} onSettle={settle} q={q} cells={wide ? outCells : 1} />;
+
   let body: ReactNode;
-  if (wide && !rail) body = (
+  // Wide, Not signed up would be most of the team in a narrow rail, its names cut to a letter: it goes below, in cells.
+  if (wide && off) body = (
+        <>
+          {raids}
+          {myRow}
+          {whoCard}
+          <RoleSections people={others} data={data} expects={expects} onSettle={settle} q={q} cells={cells} foldable={false} />
+          {notInCard}
+        </>
+  );
+  else if (wide && !rail) body = (
         // The bench needs the rail's room below 1760 px, so your row and Called out sit above the roles.
         <>
           {raids}
           {myRow}
           {whoCard}
-          <CalledOutCard people={notIn} data={data} expects={expects} onSettle={settle} q={q} across />
+          {notInCard}
           <RoleSections people={others} data={data} expects={expects} onSettle={settle} q={q} cells={2} foldable={false} bench={bench} />
         </>
   );
@@ -236,7 +250,7 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
           <div className="grid items-start gap-4 [--rail:300px] min-[1440px]:[--rail:330px] min-[1760px]:[--rail:372px] min-[2200px]:[--rail:400px] xl:grid-cols-[var(--rail)_minmax(0,1fr)]">
             <div className="flex flex-col gap-4 xl:sticky xl:top-20">
               {myRow}
-              <CalledOutCard people={notIn} data={data} expects={expects} onSettle={settle} q={q} />
+              {notInCard}
             </div>
             <div className="flex min-w-0 flex-col gap-4">
               {whoCard}
@@ -250,8 +264,9 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
           {raids}
           {myRow}
           {whoCard}
-          <CalledOutCard people={notIn} data={data} expects={expects} onSettle={settle} q={q} />
+          {!off && notInCard}
           <RoleSections people={others} data={data} expects={expects} onSettle={settle} q={q} cells={1} foldable bench={bench} />
+          {off && notInCard}
         </>
   );
   else body = (
@@ -261,8 +276,9 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
           <div className={`${ran ? "col-span-12" : "col-span-7"} flex flex-col gap-4`}>
             {myRow}
             {whoCard}
-            <CalledOutCard people={notIn} data={data} expects={expects} onSettle={settle} q={q} />
+            {!off && notInCard}
             <RoleSections people={others} data={data} expects={expects} onSettle={settle} q={q} cells={1} foldable={false} bench={bench} />
+            {off && notInCard}
           </div>
         </div>
   );
@@ -288,7 +304,7 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
             <div className="flex flex-wrap gap-2">
               {off ? <Tag tone="off">{S.offNightTag}</Tag> : <Tag tone="muted">{S.mandatoryTag}</Tag>}
               {n.cancelled && <Tag tone="muted">{S.cancelledTag}</Tag>}
-              {n.movedFrom && <Tag tone="warn">{S.movedFrom(weekdayOf(n.movedFrom, zone))}</Tag>}
+              {n.movedFrom && <Tag tone="warn">{S.movedFrom(weekdayOf(n.movedFrom, zone, "short"))}</Tag>}
               {n.started && <Tag tone="muted">{n.ended ? S.ended : S.started}</Tag>}
             </div>
             <UpdatedJustNow guildId={data.guildId} />
@@ -327,7 +343,7 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
           onDone={(w) => void finish(w)}
         />
       )}
-      {open?.kind === "after" && <AfterNightDialog data={data} onClose={() => setOpen(undefined)} onChanged={refresh} />}
+      {open?.kind === "after" && <TakeAttendanceDialog data={data} onClose={() => setOpen(undefined)} onChanged={refresh} />}
       {controls.dialog}
       <ToastLine toast={toast} onClose={() => setToast(undefined)} />
     </section>

@@ -24,9 +24,10 @@ import { frontPage } from "./site.js";
 // now offers the way back. Ids, all parsed strictly in callout.ts:
 //   rc-att:my:<teamId|all> (the post's My attendance; /attendance is "all")
 //   rc-att:mset:<teamId|all>:<nightId>:<out|in|on|off> (a night's button)
-//   rc-att:mpick:<teamId|all>:<fp> (later raid nights, in the dropdown)
+//   rc-att:mpick:<teamId|all>:<fp> (later raid nights to call out of, in a dropdown)
+//   rc-att:mjoin:<teamId|all>:<fp> (later nights to sign up for, in a dropdown)
 // At most MY_SHOWN nights fit Discord's 40 components: raid nights first,
-// then off-night raids, with later raid nights in the dropdown.
+// then Optional nights, with every later night in the dropdowns.
 
 export const MY_SHOWN = 8;
 /** Off-night raids keep at least this many of the shown places when there are some. */
@@ -44,8 +45,12 @@ export const MY_TEXT = {
   notSignedUp: "Not signed up",
   cancelled: "Cancelled",
   offNights: "-# **OPTIONAL**",
+  optionalRaid: "Optional · ",
   further: "**Further ahead?** Pick any later raid nights to call out of.",
+  furtherSignUp: "**Further ahead?** Pick any later nights to sign up for.",
+  furtherBoth: "**Further ahead?** Pick any later nights to call out of or sign up for.",
   placeholder: "Call out of later nights…",
+  signUpPlaceholder: "Sign up for later nights…",
   footer: "-# Changes show on the schedule post straight away. Times show in your own timezone.",
   callOut: "Call out",
   imIn: "I'm in",
@@ -69,27 +74,29 @@ export const MY_IDS = {
   open: (scope: string) => `rc-att:my:${scope}`,
   set: (scope: string, nightId: string, to: "out" | "in" | "on" | "off") => `rc-att:mset:${scope}:${nightId}:${to}`,
   pick: (scope: string, fp: string) => `rc-att:mpick:${scope}:${fp}`,
+  join: (scope: string, fp: string) => `rc-att:mjoin:${scope}:${fp}`,
 } as const;
 
 /** `ask`: they sign up for it (an Optional night, or any night for a Freelancer) instead of calling out. */
-type Shown = { team: MyTeam; night: MyNight; ask: boolean; signedUp: boolean; isIn: boolean; status: string };
+type Shown = { optional: boolean; team: MyTeam; night: MyNight; ask: boolean; signedUp: boolean; isIn: boolean; status: string };
 
 const live = (n: MyNight) => !n.cancelled && n.raids.some((r) => !r.cancelled);
 
-/** What the message shows, and the later raid nights for the dropdown. */
-export function myNights(teams: MyTeam[]): { raid: Shown[]; off: Shown[]; later: Shown[] } {
+/** What the message shows, and the later nights for the dropdowns: those they call out of, and those they sign up for. */
+export function myNights(teams: MyTeam[]): { raid: Shown[]; off: Shown[]; later: Shown[]; laterSignUps: Shown[] } {
   const by = (a: Shown, b: Shown) => a.night.startsAt.getTime() - b.night.startsAt.getTime() || a.night.id.localeCompare(b.night.id);
   // A night with no raids expects nobody; one they're out of stays, so they can come back.
   const raid = teams.flatMap((team) => team.nights.filter((n) => live(n) || n.out || n.signedUp || n.cancelled).map((night) => {
     const ask = team.type === "FREE_LANCER";
     const status = !ask ? (night.out ? MY_TEXT.youreOut : MY_TEXT.youreIn) : night.broughtIn ? MY_TEXT.youreIn : night.signedUp ? MY_TEXT.onBench : MY_TEXT.notSignedUp;
-    return { team, night, ask, signedUp: night.signedUp, isIn: ask ? night.broughtIn : !night.out, status };
+    return { optional: false, team, night, ask, signedUp: night.signedUp, isIn: ask ? night.broughtIn : !night.out, status };
   })).sort(by);
-  const off = teams.flatMap((team) => (team.offNights ?? []).filter((n) => live(n) || n.signedUp).map((night) => ({ team, night, ask: true, signedUp: night.signedUp, isIn: night.signedUp, status: night.signedUp ? MY_TEXT.signedUp : MY_TEXT.notSignedUp }))).sort(by);
+  const off = teams.flatMap((team) => (team.offNights ?? []).filter((n) => live(n) || n.signedUp).map((night) => ({ optional: true, team, night, ask: true, signedUp: night.signedUp, isIn: night.signedUp, status: night.signedUp ? MY_TEXT.signedUp : MY_TEXT.notSignedUp }))).sort(by);
   const raidShown = Math.min(raid.length, MY_SHOWN - Math.min(off.length, OFF_KEPT));
   const offShown = Math.min(off.length, MY_SHOWN - raidShown);
   const later = raid.slice(raidShown).filter((s) => !s.ask && (live(s.night) || s.night.out)).slice(0, 25);
-  return { raid: raid.slice(0, raidShown), off: off.slice(0, offShown), later };
+  const laterSignUps = [...raid.slice(raidShown).filter((s) => s.ask), ...off.slice(offShown)].filter((s) => live(s.night) || s.signedUp).sort(by).slice(0, 25);
+  return { raid: raid.slice(0, raidShown), off: off.slice(0, offShown), later, laterSignUps };
 }
 
 const text = (content: string) => new TextDisplayBuilder().setContent(content);
@@ -98,7 +105,7 @@ const btn = (id: string, label: string, style = ButtonStyle.Secondary) => new Bu
 
 /** The private message. `said` is the line on top after a press; `fp` names the dropdown's list. */
 export function drawMyAttendance(teams: MyTeam[], scope: string, said: string | undefined, fp: (ids: string[]) => string, raiders = false) {
-  const { raid, off, later } = myNights(teams);
+  const { raid, off, later, laterSignUps } = myNights(teams);
   const several = teams.length > 1;
   const box = new ContainerBuilder().setAccentColor(0x5865f2);
   const counted = raid.filter((s) => live(s.night));
@@ -125,24 +132,26 @@ export function drawMyAttendance(teams: MyTeam[], scope: string, said: string | 
   for (const s of raid) row(s);
   if (off.length) box.addSeparatorComponents(line()).addTextDisplayComponents(text(MY_TEXT.offNights));
   for (const s of off) row(s);
-  if (later.length) {
-    const menu = new StringSelectMenuBuilder()
-      .setCustomId(MY_IDS.pick(scope, fp(later.map((s) => s.night.id))))
-      .setPlaceholder(MY_TEXT.placeholder)
+  const menuOf = (nights: Shown[], id: (scope: string, fp: string) => string, placeholder: string) =>
+    new StringSelectMenuBuilder()
+      .setCustomId(id(scope, fp(nights.map((s) => s.night.id))))
+      .setPlaceholder(placeholder)
       .setMinValues(0)
-      .setMaxValues(later.length)
+      .setMaxValues(nights.length)
       .addOptions(
-        later.map(({ team, night }) => ({
+        nights.map(({ team, night, ask, signedUp, optional }) => ({
           label: `${several ? `${team.teamName} · ` : ""}${nightLabel(night.startsAt, team.timezone)}`.slice(0, 100),
-          description: raidsShort(night.raids).slice(0, 100),
+          description: `${optional ? MY_TEXT.optionalRaid : ""}${raidsShort(night.raids)}`.slice(0, 100),
           value: night.id,
-          default: night.out,
+          default: ask ? signedUp : night.out,
         })),
       );
+  if (later.length || laterSignUps.length) {
     box
       .addSeparatorComponents(line())
-      .addTextDisplayComponents(text(MY_TEXT.further))
-      .addActionRowComponents(new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(menu));
+      .addTextDisplayComponents(text(!laterSignUps.length ? MY_TEXT.further : later.length ? MY_TEXT.furtherBoth : MY_TEXT.furtherSignUp));
+    const menus = [...(later.length ? [menuOf(later, MY_IDS.pick, MY_TEXT.placeholder)] : []), ...(laterSignUps.length ? [menuOf(laterSignUps, MY_IDS.join, MY_TEXT.signUpPlaceholder)] : [])];
+    for (const menu of menus) box.addActionRowComponents(new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(menu));
   }
   box.addSeparatorComponents(line()).addTextDisplayComponents(text(MY_TEXT.footer));
   const foot = new ActionRowBuilder<ButtonBuilder>().addComponents(btn(POST_IDS.help, MY_TEXT.howItWorks));

@@ -1,5 +1,5 @@
 // Officers and a guild's Freelancers through the site's door: signing them up,
-// Bring in from the bench, After the night, their player page and its note.
+// Bring in from the bench, Take attendance, their player page and its note.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { prisma } from "@ready-check/core/db.js";
 import { freelancerWhere } from "@ready-check/core/nightRoster.js";

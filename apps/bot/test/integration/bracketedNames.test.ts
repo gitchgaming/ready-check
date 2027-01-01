@@ -68,6 +68,8 @@ describe("names with brackets never make a link", () => {
       raidersOut: 0,
       trialsOut: 0,
       signedUp: 0,
+      upIds: [],
+      upFreelancers: [],
       broughtIn: [],
       bench: [],
       outIds: [],
