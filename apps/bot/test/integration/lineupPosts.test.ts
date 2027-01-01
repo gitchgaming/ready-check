@@ -596,7 +596,10 @@ describe("final raids and Post to Discord now", () => {
     // Wednesday's stay where they were, and next week's goes below them.
     expect(titles()).toEqual(["Hyjal Summit 1 (20)", "Hyjal Summit 2 (20)", "Barrow Deeps (10)", "Hyjal Summit 1 (20)"]);
     expect(posts().slice(0, 3)).toEqual(wedPosts);
-    expect(embedOf(posts()[3]!).description).toContain(`<t:${Math.floor(next.night.startsAt.getTime() / 1000)}:`);
+    // Each says its own night first, the date in bold, so two Hyjal 1s never read as one.
+    const t = (d: Date) => Math.floor(d.getTime() / 1000);
+    expect(embedOf(posts()[0]!).description.split("\n")[0]).toBe(`**<t:${t(WED)}:F>** · <t:${t(WED)}:R>`);
+    expect(embedOf(posts()[3]!).description.split("\n")[0]).toBe(`**<t:${t(next.night.startsAt)}:F>** · <t:${t(next.night.startsAt)}:R>`);
     expect(await lineupDiscord(next.night.id)).toMatchObject({ blocker: null, raids: expect.arrayContaining([expect.objectContaining({ raidId: next.raidId, state: "up" })]) });
     // Each comes down an hour after its own night.
     at("2027-01-07T05:00:00Z");

@@ -16,7 +16,7 @@ import {
   type PostChange,
   type StalePost,
 } from "@ready-check/core/lineupPosts.js";
-import { raidTime } from "@ready-check/core/time.js";
+import { discordTime, raidTime } from "@ready-check/core/time.js";
 import { frontPage } from "../commands/site.js";
 import { escapeName } from "./escape.js";
 import { REDRAW_MS, TICK_MS } from "./schedulePosts.js";
@@ -49,6 +49,7 @@ export const LINEUP_TICK_MS = 60 * 1000;
 /** Every word the posts show. Names passed in are escaped by the caller; the author and footer are plain text, which Discord never formats. */
 export const LINEUP_TEXT = {
   author: (team: string) => `${team.toUpperCase()} · LINEUP`,
+  when: (date: string, fromNow: string) => `**${date}** · ${fromNow}`,
   counts: (filled: number, size: number, tanks: number, healers: number, damage: number) => `**${filled}/${size}** · Tanks ${tanks} · Healers ${healers} · Damage ${damage}`,
   changed: (lines: string[]) => `**Changed:** ${lines.join(" · ")}`,
   swap: (name: string, other: string, group: number) => `${name} in for ${other} (group ${group})`,
@@ -174,7 +175,8 @@ function drawFitted(plan: PostContext, raid: LineupPostRaid, site: string | unde
   ];
   const short = shortNames(names);
   const count = (r: SpecRole) => filled.filter((s) => s.person!.role === r).length;
-  const description = [raidTime(night.startsAt), LINEUP_TEXT.counts(filled.length, raid.size, count("TANK"), count("HEALER"), count("DAMAGE"))];
+  // The date stands out, as several nights may be up with raids of the same name (Discord design).
+  const description = [LINEUP_TEXT.when(raidTime(night.startsAt), discordTime(night.startsAt, "R")), LINEUP_TEXT.counts(filled.length, raid.size, count("TANK"), count("HEALER"), count("DAMAGE"))];
   if (raid.changes.length) {
     const lines = raid.changes.slice(0, CHANGES_SHOWN).map((c) => changeLine(c, short));
     if (raid.changes.length > CHANGES_SHOWN) lines.push(LINEUP_TEXT.andMore(raid.changes.length - CHANGES_SHOWN));

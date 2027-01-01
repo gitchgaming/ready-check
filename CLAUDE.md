@@ -648,7 +648,7 @@ Vite 8 with Tailwind 4, in the bot's own process.
   from `POST_BEFORE_MS` (24 hours) before it, each raid with a published spot
   gets a classic embed below the team's schedule post (Components V2 has no
   columns), in the published order: the size's colour, "MAIN RAID · LINEUP",
-  the raid, the night as a timestamp, "4/20 · Tanks 1 · Healers 1 · Damage
+  the raid, the night as a bold date then how far away ("**<t:F>** · <t:R>"; Discord design, so nights with same-named raids stand apart), "4/20 · Tanks 1 · Healers 1 · Damage
   2", one inline field per group (tanks, healers, damage; the class icon, the
   first name, a tank or healer mark for what they play, OS on their OS), a
   card's one bench ("Bench for Hyjal", who's in and on none of its raids) on
