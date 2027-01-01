@@ -29,7 +29,10 @@ export type LineupPerson = {
   outAt: string | null;
   mark: "NO_SHOW" | "EXCUSED" | null;
   attendance: { satOut: number | null; satOutLast: string | null; noShows: number; noShowLast: string | null; calledOut: number; held: number };
+  /** The raids they're saved to this lockout: they can't go in another copy of one (who's already saved). */
+  saved: SavedTo[];
 };
+export type SavedTo = { raidId: string; instance: string; raidName: string };
 
 /** group 0 is a sub (the raid's Subs), whose slot is their place in the list. */
 export type Spot = { raidId: string; group: number; slot: number; key: string; spec: SpotSpec };
@@ -41,6 +44,8 @@ export const isSub = (s: { group: number }): boolean => s.group === SUB_GROUP;
 
 export type SheetData = {
   night: { id: string; startsAt: string; lengthMinutes: number; kind: "MANDATORY" | "OFF_NIGHT"; cancelled: boolean; started: boolean };
+  /** Each raid with saves this lockout: characters saved to it, and how many of them aren't in tonight. */
+  raidSaved: Record<string, { saved: number; out: number }>;
   guildId: string;
   teamId: string;
   teamName: string;

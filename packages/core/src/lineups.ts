@@ -6,6 +6,7 @@ import { audited } from "./teams.js";
 import { lockTeamForRaids, weekStartOf } from "./raidNights.js";
 import { bossTotal, FULL_RAID, instanceName, instanceShort, RAID_ORDER, raidNames } from "./raidInstances.js";
 import { raidOff } from "./raidState.js";
+import { blockedBy, lockoutSaves, savedByPerson, type SavedTo } from "./raidSaves.js";
 import { countedAt, countedPlaces, freelancerCheck, freelancerPeople, whosIn, type RosterPerson } from "./nightRoster.js";
 import type { NightKind, SpecRole, SpecSlot, WowClass } from "./generated/prisma/client.js";
 
@@ -50,6 +51,7 @@ export const LINEUP_REFUSALS = {
   final: "That raid is final, so its spots can't change. Allow changes first.",
   none_final: "No raid is final yet, so Publish night has nothing to publish. Mark a raid as final, or publish it by itself.",
   published_clash: "Someone would be in two raids of one card for raiders.",
+  saved_elsewhere: "Someone is saved to another copy of that raid this lockout, so the game won't let them in. Take them out first.",
   no_subs: "A raid with one boss doesn't take subs.",
 } as const;
 export type LineupRefusalCode = keyof typeof LINEUP_REFUSALS;
@@ -126,6 +128,8 @@ export type PersonState =
 export interface LineupPerson {
   /** Their membership in the guild: what spots name. */
   key: string;
+  /** The raids they're saved to this lockout, by the character they play here: they can't go in another copy of one (raidSaves.ts). */
+  saved: SavedTo[];
   name: string | null;
   wowClass: WowClass | null;
   type: "RAIDER" | "TRIAL" | "FREE_LANCER";
@@ -164,6 +168,8 @@ export interface RaidStamp {
 
 export interface LineupSheet {
   night: { id: string; startsAt: Date; lengthMinutes: number; kind: NightKind; cancelled: boolean; started: boolean };
+  /** Each raid with saves this lockout: how many characters are saved to it, and how many of those aren't in tonight. */
+  raidSaved: Record<string, { saved: number; out: number }>;
   guildId: string;
   teamId: string;
   teamName: string;
@@ -444,6 +450,14 @@ export async function lineupSheet(directory: MemberDirectory, actor: Actor, inpu
     nameOf(night.guildId, night.lineup?.publishedById ?? null),
   ]);
   const markOf = new Map(marks.map((m) => [m.personId, m.mark]));
+  const saved = await savedByPerson(prisma, night, [...byPerson.keys()]);
+  const raidSaved: LineupSheet["raidSaved"] = {};
+  for (const x of await lockoutSaves(prisma, night.guildId, night.weekStart, { forTeamId: night.teamId })) {
+    if (!raidIds.includes(x.raidId)) continue;
+    const r = (raidSaved[x.raidId] ??= { saved: 0, out: 0 });
+    r.saved++;
+    if (byPerson.get(x.personId)?.state !== "IN") r.out++;
+  }
   const people: LineupPerson[] = [...byPerson].flatMap(([personId, { person, state, outAt }]) => {
     const key = keyOf.get(personId);
     if (!key) return [];
@@ -463,6 +477,7 @@ export async function lineupSheet(directory: MemberDirectory, actor: Actor, inpu
         outAt,
         mark: markOf.get(personId) ?? null,
         attendance: attendance.get(personId)!,
+        saved: saved.get(personId) ?? [],
       },
     ];
   });
@@ -477,6 +492,7 @@ export async function lineupSheet(directory: MemberDirectory, actor: Actor, inpu
   ]);
   return {
     night: { id, startsAt: night.startsAt, lengthMinutes: night.lengthMinutes, kind: night.kind, cancelled: night.cancelledAt !== null, started },
+    raidSaved,
     guildId: night.guildId,
     teamId: night.teamId,
     teamName: night.team.name,
@@ -709,6 +725,12 @@ export async function saveLineup(
     const oldClashes = clashes(before);
     const newClashes = [...clashes(spots.map((s) => ({ raidId: s.raidId, personId: personOf.get(s.key)! })))].filter((k) => !oldClashes.has(k));
     if (newClashes.length) throw new LineupRefused("twice", { names: [...new Set(newClashes.map((k) => nameFor(k.split(":")[1]!)))] });
+    // Who's already saved: a character saved to another copy of a raid this lockout can't be put in
+    // it. One already there when the save was recorded stays, marked, until an officer takes them out.
+    const saved = await savedByPerson(tx, night, [...new Set(spots.map((s) => personOf.get(s.key)!))]);
+    const blocked = (s: { raidId: string; key: string }) => blockedBy(saved.get(personOf.get(s.key)!), raidById.get(s.raidId)!);
+    const newlySaved = spots.filter((s) => blocked(s) && !had.has(`${s.raidId}:${personOf.get(s.key)!}`));
+    if (newlySaved.length) throw new LineupRefused("saved_elsewhere", { names: [...new Set(newlySaved.map((s) => nameFor(personOf.get(s.key)!)))], raidIds: [...new Set(newlySaved.map((s) => s.raidId))] });
 
     const raidIds = raids.map((r) => r.id);
     const known = new Set(raidIds);
@@ -725,6 +747,9 @@ export async function saveLineup(
     const upToDate = (r: string) => lineup.publishedOrder.includes(r) && sameSpots(asRows.filter((x) => x.raidId === r), oldPublished.filter((x) => x.raidId === r));
     const toPublish = new Set([...publishRaids, ...(publish ? [...nowFinal].filter((r) => !upToDate(r)) : [])]);
     if (publish && nowFinal.size === 0 && publishRaids.length === 0) throw new LineupRefused("none_final");
+    // Nor published or locked in with one of them still in it.
+    const savedIn = spots.filter((s) => (toPublish.has(s.raidId) || finalOn.includes(s.raidId)) && blocked(s));
+    if (savedIn.length) throw new LineupRefused("saved_elsewhere", { names: [...new Set(savedIn.map((s) => nameFor(personOf.get(s.key)!)))], raidIds: [...new Set(savedIn.map((s) => s.raidId))] });
     const cleanOrder = [...new Set(order.filter((x) => known.has(x)))];
     const finalOrder = [...cleanOrder, ...cards.flatMap((c) => c.raidIds).filter((x) => !cleanOrder.includes(x))];
     const publishedNow = new Set([...lineup.publishedOrder.filter((x) => known.has(x)), ...toPublish]);

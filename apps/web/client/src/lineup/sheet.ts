@@ -16,7 +16,12 @@ import { isSub, SUB_GROUP, SUBS_MAX, type LineupCard, type LineupPerson, type Li
 
 export type Sheet = { spots: Spot[]; order: string[] };
 export type At = { raidId: string; group: number; slot: number };
-export type Change = { sheet: Sheet; label: string };
+/** `blocked` is why nothing changed: someone saved to another copy of that raid (who's already saved). */
+export type Change = { sheet: Sheet; label: string; blocked?: string };
+
+/** The other copy of a raid someone is saved to this lockout, which keeps them out of this one. */
+export const savedElsewhere = (p: Pick<LineupPerson, "saved"> | undefined, raid: Pick<LineupRaid, "id" | "instance"> | undefined) =>
+  raid ? p?.saved.find((s) => s.instance === raid.instance && s.raidId !== raid.id) : undefined;
 
 const T = text.lineup;
 
@@ -61,6 +66,13 @@ export function place(sheet: Sheet, ctx: { cards: readonly LineupCard[]; raids: 
   const isIn = (k: string) => ctx.people.find((p) => p.key === k)?.state === "IN";
   if (!isIn(key) && at.raidId !== from?.raidId) return { sheet, label: "" };
   const name = (k: string) => firstName(ctx.people.find((p) => p.key === k));
+  // Saved to another copy of this raid: the game won't let them in, here or swapped into their old raid.
+  const raidOf = (id: string) => ctx.raids.find((r) => r.id === id);
+  const keptOut = at.raidId !== from?.raidId ? savedElsewhere(person, raidOf(at.raidId)) : undefined;
+  if (keptOut) return { sheet, label: "", blocked: T.savedBlocked(name(key), keptOut.raidName) };
+  const swapped = there && from && there.raidId !== from.raidId ? ctx.people.find((p) => p.key === there.key) : undefined;
+  const swapOut = swapped ? savedElsewhere(swapped, raidOf(from!.raidId)) : undefined;
+  if (swapOut) return { sheet, label: "", blocked: T.savedBlocked(name(there!.key), swapOut.raidName) };
   let spots = sheet.spots.filter((s) => s !== from && s !== there);
   spots = [...spots, { ...at, key, spec: playable(person, spec ?? from?.spec ?? "MAIN") }];
   let label: string;
@@ -150,7 +162,11 @@ export const benchOrder = (a: LineupPerson, b: LineupPerson) =>
 
 /** Who's on the Bench for a card: in tonight, with no spot on it; by role, MS first, then those who can play it as OS. */
 export function bench(sheet: Sheet, people: readonly LineupPerson[], card: LineupCard, filter: BenchFilter, cls: string | null = null) {
-  const everyone = people.filter((p) => p.state === "IN" && !spotOn(sheet, card, p.key)).sort(benchOrder);
+  const free0 = people.filter((p) => p.state === "IN" && !spotOn(sheet, card, p.key)).sort(benchOrder);
+  // Saved to another copy of every raid on this card: folded at the bottom, and they can't be placed here.
+  const keptOut = (p: LineupPerson) => card.raidIds.every((id) => p.saved.some((s) => s.raidId !== id && s.instance === card.instance));
+  const saved = free0.filter(keptOut);
+  const everyone = free0.filter((p) => !keptOut(p));
   // A class pill narrows the roles' list; each class's count follows the role picked (MS or OS), so Healers + Priest counts priest healers.
   const plays = (p: LineupPerson) => filter === "ALL" || p.role === filter || p.offRole === filter;
   const classCounts = new Map<string, number>();
@@ -159,6 +175,7 @@ export function bench(sheet: Sheet, people: readonly LineupPerson[], card: Lineu
   const roles: SpecRole[] = filter === "ALL" ? ["TANK", "HEALER", "DAMAGE"] : [filter];
   return {
     total: everyone.length,
+    saved,
     classCounts,
     groups: roles.flatMap((role) => {
       const ms = free.filter((p) => p.role === role);

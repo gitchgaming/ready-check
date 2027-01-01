@@ -20,6 +20,7 @@ const person = (key: string, over: Partial<LineupPerson> = {}): LineupPerson => 
   outAt: null,
   mark: null,
   attendance: { satOut: null, satOutLast: null, noShows: 0, noShowLast: null, calledOut: 0, held: 0 },
+  saved: [],
   ...over,
 });
 const raid = (id: string, instance: string, size: number, name: string): LineupRaid => ({ id, instance, size, subs: instance !== "ONY", name, label: `${name} (${size})`, groups: size / 5 });
@@ -218,5 +219,29 @@ describe("subs (owner, 2027-01-01)", () => {
     expect(nextSubSlot(s, "h1")).toBeUndefined();
     s = { ...s, spots: s.spots.filter((x) => x.slot !== 4) };
     expect(nextSubSlot(s, "h1")).toBe(4);
+  });
+});
+
+describe("who's already saved (owner, 2027-01-01)", () => {
+  const savedTo = (raidId: string, raidName: string) => [{ raidId, instance: "HYJAL", raidName }];
+  it("keeps someone saved to Hyjal 2 out of Hyjal 1, says why, and lets them into Hyjal 2", () => {
+    const people = [person("Aldo", { saved: savedTo("h2", "Hyjal Summit 2") }), person("Brumm")];
+    const c = place(empty, { ...ctx, people }, "Aldo", at("h1"));
+    expect(c.sheet).toBe(empty);
+    expect(c.label).toBe("");
+    expect(c.blocked).toBe("Aldo is saved to Hyjal Summit 2 this lockout, so they can't join this one. If that's wrong, fix Who was in on that raid's result.");
+    expect(place(empty, { ...ctx, people }, "Aldo", at("h2")).sheet.spots).toHaveLength(1);
+    // A swap that would send them into Hyjal 1 is refused too.
+    const two = { ...empty, spots: [spot("Aldo", "h2"), spot("Brumm", "h1")] };
+    expect(place(two, { ...ctx, people }, "Brumm", at("h2")).blocked).toContain("Aldo is saved to Hyjal Summit 2");
+  });
+
+  it("folds someone saved to another copy of every raid on a card at the bottom of its Bench", () => {
+    const people = [person("Aldo", { saved: savedTo("x", "Hyjal Summit 3 · Alt Raid") }), person("Brumm", { saved: savedTo("h2", "Hyjal Summit 2") }), person("Cedra")];
+    const list = bench(empty, people, cards[1]!, "ALL");
+    expect(list.saved.map((p) => p.key)).toEqual(["Aldo"]);
+    expect(list.total).toBe(2);
+    // Onyxia is another raid's lockout: nobody is kept out of it.
+    expect(bench(empty, people, cards[0]!, "ALL").saved).toEqual([]);
   });
 });

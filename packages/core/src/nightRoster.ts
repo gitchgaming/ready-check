@@ -43,7 +43,7 @@ export interface NightFreelancer extends Omit<RosterPerson, "teamMemberId" | "ty
 const NOT_UNDONE = { OR: [{ endReason: null }, { endReason: { not: "ADD_UNDONE" } }] } satisfies Prisma.TeamMemberWhereInput;
 
 /** Places that counted at a moment gone by: begun by then, and not ended yet. */
-const placeAt = (at: Date) => ({ addedAt: { lte: at }, AND: [{ OR: [{ endedAt: null }, { endedAt: { gt: at } }] }, NOT_UNDONE] });
+export const placeAt = (at: Date) => ({ addedAt: { lte: at }, AND: [{ OR: [{ endedAt: null }, { endedAt: { gt: at } }] }, NOT_UNDONE] });
 
 /** Whether a place covered a started night's start. One made since says nothing about that night. */
 export async function coveredStart(tx: Tx, teamMemberId: string, startsAt: Date): Promise<boolean> {
