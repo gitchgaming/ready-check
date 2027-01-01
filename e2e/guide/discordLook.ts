@@ -10,7 +10,8 @@ const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const ZONE = "America/Chicago";
 
 export type Captured = { payload: Payload; user?: string; command?: string; ephemeral?: boolean };
-type Payload = { content?: string; components?: Component[] };
+type Embed = { color?: number; author?: { name: string }; title?: string; description?: string; fields?: { name: string; value: string; inline?: boolean }[]; footer?: { text: string }; timestamp?: string };
+type Payload = { content?: string; components?: Component[]; embeds?: Embed[] };
 type Emoji = { name?: string; id?: string };
 type Component = {
   type: number;
@@ -141,12 +142,20 @@ function component(c: Component, now: Date, names: Record<string, string>): stri
   }
 }
 
+/** A classic embed (the lineup posts): colour bar, author, title, text, inline fields, footer. */
+function embed(e: Embed, now: Date, names: Record<string, string>): string {
+  const colour = `#${(e.color ?? 0x1e1f22).toString(16).padStart(6, "0")}`;
+  const when = e.timestamp ? ` • ${esc(new Intl.DateTimeFormat("en-US", { timeZone: ZONE, hour: "numeric", minute: "2-digit" }).format(new Date(e.timestamp)))}` : "";
+  const fields = (e.fields ?? []).map((f) => `<div class="field${f.inline ? "" : " wide"}"><div class="fname">${inline(f.name, now, names)}</div><div class="fvalue">${markdown(f.value, now, names)}</div></div>`).join("");
+  return `<div class="embed" style="border-left-color:${colour}">${e.author ? `<div class="eauthor">${esc(e.author.name)}</div>` : ""}${e.title ? `<div class="etitle">${inline(e.title, now, names)}</div>` : ""}${e.description ? `<div class="edesc">${markdown(e.description, now, names)}</div>` : ""}${fields ? `<div class="fields">${fields}</div>` : ""}${e.footer || when ? `<div class="efoot">${esc(e.footer?.text ?? "")}${when}</div>` : ""}</div>`;
+}
+
 /** The whole page: one message, 640 px wide (380 for the phone shot), on Discord's dark chat background. */
 export function discordHtml(message: Captured, now: Date, names: Record<string, string> = {}, width = 640): string {
   const font = dataUri(`${ROOT}node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2`, "font/woff2");
   const icon = dataUri(`${ROOT}branding/ready-check-icon-1024.png`, "image/png");
   const clock = new Intl.DateTimeFormat("en-US", { timeZone: ZONE, hour: "numeric", minute: "2-digit" }).format(now);
-  const body = [message.payload.content ? `<div class="text">${markdown(message.payload.content, now, names)}</div>` : "", ...(message.payload.components ?? []).map((c) => component(c, now, names))].join("");
+  const body = [message.payload.content ? `<div class="text">${markdown(message.payload.content, now, names)}</div>` : "", ...(message.payload.embeds ?? []).map((e) => embed(e, now, names)), ...(message.payload.components ?? []).map((c) => component(c, now, names))].join("");
   const used = message.command ? `<div class="reply"><span class="curve"></span><span class="who">${esc(message.user ?? "")}</span> used <span class="cmd">/${esc(message.command)}</span></div>` : "";
   const only = message.ephemeral
     ? `<div class="only"><svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M12 5C5.6 5 2 12 2 12s3.6 7 10 7 10-7 10-7-3.6-7-10-7Zm0 11a4 4 0 1 1 0-8 4 4 0 0 1 0 8Z"/></svg>Only you can see this · <span class="link">Dismiss message</span></div>`
@@ -187,6 +196,10 @@ blockquote { margin: 2px 0; padding-left: 12px; border-left: 4px solid #4e5058; 
 .select { display: flex; align-items: center; justify-content: space-between; width: 100%; max-width: 560px; height: 40px; padding: 0 8px 0 12px; background: #1e1f22; border: 1px solid #1e1f22; border-radius: 8px; color: #dbdee1; }
 .placeholder { color: #949ba4; }
 .section { display: flex; gap: 16px; align-items: center; margin: 4px 0; } .section-text { flex: 1; min-width: 0; } .accessory { flex: none; }
+.embed { background: #2b2d31; border-left: 4px solid; border-radius: 4px; padding: 10px 16px 14px 12px; margin: 4px 0; max-width: 520px; }
+.eauthor { font-size: 13px; font-weight: 600; color: #f2f3f5; margin-top: 4px; } .etitle { font-size: 16px; font-weight: 700; color: #f2f3f5; margin-top: 6px; } .edesc { font-size: 14px; margin-top: 6px; }
+.fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 12px; margin-top: 8px; } .field.wide { grid-column: 1 / -1; } .fname { font-size: 14px; font-weight: 600; color: #f2f3f5; margin-bottom: 2px; } .fvalue { font-size: 14px; }
+.efoot { font-size: 12px; color: #b5bac1; margin-top: 10px; }
 .only { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #949ba4; margin-top: 6px; }
 </style></head><body><div id="message">${used}<div class="wrap"><img class="avatar" src="${icon}" alt=""><div class="main"><div class="head"><span class="name">Ready Check</span><span class="app">APP</span><span class="time">Today at ${esc(clock)}</span></div>${body}${only}</div></div></div></body></html>`;
 }

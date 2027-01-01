@@ -3,6 +3,7 @@
 // taken at desktop and phone size. Run with `npm run guide:shots`.
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { CHANNEL, apiGet, discord, openPlayer, reset, signInAs, signInAsMember, tile } from "../helpers.js";
+import { fillLineup } from "./fillLineup.js";
 import { saveShot } from "./save.js";
 
 const send = (page: Page, path: string, method: string, body: unknown) =>
@@ -16,9 +17,9 @@ const phone = (page: Page) => (page.viewportSize()?.width ?? 0) < 640;
 /** The page as it is now: animations done, the caret hidden, the live "Updated" note gone. */
 async function take(page: Page, info: TestInfo, name: string, options: { fullPage?: boolean; maxHeight?: number } = {}) {
   await page.waitForTimeout(700);
-  await page.evaluate(() => document.fonts.ready);
+  await page.evaluate(() => (globalThis as unknown as { document: { fonts: { ready: Promise<unknown> } } }).document.fonts.ready.then(() => undefined));
   const size = page.viewportSize()!;
-  const height = options.fullPage ? Math.min(await page.evaluate(() => document.documentElement.scrollHeight), options.maxHeight ?? 1600) : size.height;
+  const height = options.fullPage ? Math.min(await page.evaluate(() => (globalThis as unknown as { document: { documentElement: { scrollHeight: number } } }).document.documentElement.scrollHeight), options.maxHeight ?? 1600) : size.height;
   const png = await page.screenshot({ animations: "disabled", caret: "hide", clip: { x: 0, y: 0, width: size.width, height }, fullPage: !!options.fullPage });
   await saveShot(page.context(), png, name, info.project.name as "desktop" | "phone");
 }
@@ -185,7 +186,7 @@ test("site-night-bench", async ({ page, request, baseURL }, info) => {
   const bench = page.getByRole("heading", { name: /^Bench/ }).first();
   await expect(bench).toBeVisible();
   await bench.evaluate((e) => e.scrollIntoView({ block: "start" }));
-  await page.evaluate(() => window.scrollBy(0, -90));
+  await page.evaluate(() => (globalThis as unknown as { scrollBy(x: number, y: number): void }).scrollBy(0, -90));
   await take(page, info, "site-night-bench");
 });
 
@@ -219,7 +220,7 @@ test("site-settings", async ({ page, request, baseURL }, info) => {
   await expect(posts).toBeVisible();
   if (!phone(page)) {
     await posts.evaluate((e) => e.scrollIntoView({ block: "start" }));
-    await page.evaluate(() => window.scrollBy(0, -90));
+    await page.evaluate(() => (globalThis as unknown as { scrollBy(x: number, y: number): void }).scrollBy(0, -90));
   }
   await take(page, info, "site-settings");
 });
@@ -229,4 +230,34 @@ test("site-wizard-roles", async ({ page, request, baseURL }, info) => {
   await signInAs(page, "leader", `/setup?guild=${guildIds.main}&step=roles`);
   await expect(page.getByText("Guild Leader").first()).toBeVisible();
   await take(page, info, "site-wizard-roles");
+});
+
+/** A night in three days with Onyxia's Lair, two Hyjal Summits and Barrow Deeps; Hyjal 1 filled, published and locked in, Hyjal 2 half done. */
+async function lineupNight(page: Page, teamId: string): Promise<{ night: string; published: string }> {
+  const date = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+  for (const instance of ["HYJAL", "HYJAL", "BARROW"]) expect(await send(page, `/api/teams/${teamId}/raids`, "POST", { kind: "MANDATORY", date, hour: 20, minute: 0, lengthMinutes: 180, instance })).toBe(201);
+  const night = (await nights(page, teamId)).find((n) => n.raids.length === 3)!.id;
+  const sheet = (await apiGet(page, `/api/raid-nights/${night}/lineup`)).body as { version: number; raids: { id: string; size: number; instance: string }[]; cards: { raidIds: string[] }[]; people: { key: string; role: string; state: string }[] };
+  const hyjal = sheet.raids.filter((r) => r.instance === "HYJAL");
+  const spots = fillLineup(hyjal, sheet.people, (r, i) => (i === 0 ? r.size : 12));
+  const body = { version: sheet.version, order: sheet.cards.flatMap((c) => c.raidIds), spots, publishRaids: [hyjal[0]!.id], finalOn: [hyjal[0]!.id] };
+  expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", body)).toBe(200);
+  return { night, published: hyjal[0]!.id };
+}
+
+test("site-lineup", async ({ page, request, baseURL }, info) => {
+  const { guildIds } = await world(page, request, baseURL!);
+  await signInAs(page, "officer");
+  const { night } = await lineupNight(page, await teamOf(page, guildIds.main));
+  await page.goto(`/lineup?night=${night}`);
+  await expect(page.getByText("Locked in").first()).toBeVisible();
+  await take(page, info, "site-lineup");
+});
+
+test("site-lineup-view", async ({ page, request, baseURL }, info) => {
+  const { guildIds } = await world(page, request, baseURL!);
+  const { night, published } = await lineupNight(page, await teamOf(page, guildIds.main));
+  await signInAsMember(page, `/lineup?night=${night}&raid=${published}`);
+  await expect(page.getByText(/Hyjal Summit/).first()).toBeVisible();
+  await take(page, info, "site-lineup-view");
 });

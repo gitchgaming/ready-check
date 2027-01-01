@@ -43,6 +43,14 @@ export const SHOTS: Record<string, { w: number; h: number; phone?: { w: number; 
       "h": 596
     }
   },
+  "discord-lineup-post": {
+    "w": 640,
+    "h": 373,
+    "phone": {
+      "w": 380,
+      "h": 491
+    }
+  },
   "discord-my-attendance": {
     "w": 640,
     "h": 607,
@@ -92,6 +100,22 @@ export const SHOTS: Record<string, { w: number; h: number; phone?: { w: number; 
     }
   },
   "site-home": {
+    "w": 1280,
+    "h": 800,
+    "phone": {
+      "w": 390,
+      "h": 844
+    }
+  },
+  "site-lineup": {
+    "w": 1280,
+    "h": 800,
+    "phone": {
+      "w": 390,
+      "h": 844
+    }
+  },
+  "site-lineup-view": {
     "w": 1280,
     "h": 800,
     "phone": {

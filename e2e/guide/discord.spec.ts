@@ -18,7 +18,7 @@ for (const [name, message] of Object.entries(saved.messages)) {
     const width = variant === "phone" ? 380 : 640;
     await page.setViewportSize({ width, height: 400 });
     await page.setContent(discordHtml(message, new Date(saved.capturedAt), saved.names, width));
-    await page.evaluate(() => document.fonts.ready);
+    await page.evaluate(() => (globalThis as unknown as { document: { fonts: { ready: Promise<unknown> } } }).document.fonts.ready.then(() => undefined));
     const png = await page.locator("#message").screenshot({ animations: "disabled" });
     await saveShot(page.context(), png, name, variant);
   });

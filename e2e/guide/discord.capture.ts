@@ -15,6 +15,10 @@ import * as join from "../../apps/bot/src/commands/join.js";
 import { routeInteraction } from "../../apps/bot/src/interactions/router.js";
 import { drawPost } from "../../apps/bot/src/lib/joinPosts.js";
 import { postFor } from "../../apps/bot/src/lib/schedulePosts.js";
+import { drawLineupPost } from "../../apps/bot/src/lib/lineupPosts.js";
+import { lineupSheet, saveLineup } from "@ready-check/core/lineups.js";
+import { prepareLineupPosts } from "@ready-check/core/lineupPosts.js";
+import { fillLineup } from "./fillLineup.js";
 import { lockoutUnderWay, resetAndSeed } from "../../apps/web/src/testing/seed.js";
 import { CHANNEL, MEMBER, PEOPLE, SERVER, World, extraRaiderIds } from "../../apps/web/src/testing/world.js";
 import { fakeButton, fakeChatInput, fakeClient, fakeGuild } from "../../test/discord.js";
@@ -76,6 +80,16 @@ it("draws the bot's messages for the guide", async () => {
     "discord-results": { payload: plain(await run(fakeChatInput({ commandName: "results", ...base(PEOPLE.officer.discordId) }))), user: PEOPLE.officer.name, command: "results", ephemeral: true },
     "discord-request-post": { payload: plain(drawPost((await requestForPost(pending.id))!, { site: SITE, waiting: 6, joinedAt: new Date(Date.now() - 40 * 86_400_000) })) },
   };
+  // The next night's lineup, published and locked in, as its Discord post looks from 24 hours before.
+  const officer = await prisma.person.findUniqueOrThrow({ where: { discordId: PEOPLE.officer.discordId } });
+  const as = { kind: "person" as const, person: { id: officer.id, discordId: officer.discordId } };
+  const sheet = await lineupSheet(directory, as, { raidNightId: coming.id });
+  const all = sheet.raids.map((r) => r.id);
+  await saveLineup(directory, as, { raidNightId: coming.id, version: sheet.version, order: sheet.cards.flatMap((c) => c.raidIds), spots: fillLineup(sheet.raids, sheet.people), publishRaids: all, finalOn: all });
+  await prisma.team.update({ where: { id: team.id }, data: { messageId: "800000000000000001" } });
+  const plan = (await prepareLineupPosts(team.id, new Date(coming.startsAt.getTime() - 2 * 3_600_000)))!;
+  messages["discord-lineup-post"] = { payload: plain(drawLineupPost(plan, plan.raids[0]!, SITE)) };
+
   const asker = await prisma.person.findUniqueOrThrow({ where: { id: pending.personId } });
   const names = { [asker.discordId]: asker.displayName };
   writeFileSync(OUT, `${JSON.stringify({ capturedAt: new Date().toISOString(), names, messages }, null, 2)}\n`);

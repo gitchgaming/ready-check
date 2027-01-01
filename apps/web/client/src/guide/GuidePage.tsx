@@ -212,10 +212,10 @@ function GuideFrame({ children, onMenu }: { children: ReactNode; onMenu?: () => 
       {children}
       <footer className="border-t border-line px-5 py-6 text-sm text-muted lg:px-8">
         <div className="mx-auto flex max-w-[1240px] flex-wrap items-center gap-x-5 gap-y-2">
-          <a href="/" className="inline-flex min-h-11 items-center hover:text-zinc-100">
+          <a href="/" className="inline-flex min-h-11 min-w-11 items-center hover:text-zinc-100">
             {text.appName}
           </a>
-          <a href="/privacy" className="inline-flex min-h-11 items-center hover:text-zinc-100">
+          <a href="/privacy" className="inline-flex min-h-11 min-w-11 items-center hover:text-zinc-100">
             {text.privacyLink}
           </a>
           <span className="sm:ml-auto">{text.landing.notAffiliated}</span>
@@ -278,7 +278,7 @@ function Contents({ current, role, onPick }: { current?: string; role: GuideRole
                     params={{ slug: a.slug }}
                     onClick={onPick}
                     aria-current={here ? "page" : undefined}
-                    className={`flex min-h-10 items-center gap-2 rounded-lg px-3 py-1.5 text-sm ${here ? "bg-accent-soft font-semibold text-indigo-100" : role && !yours ? "text-muted hover:bg-zinc-800 hover:text-zinc-100" : "text-zinc-200 hover:bg-zinc-800"}`}
+                    className={`flex min-h-11 items-center gap-2 rounded-lg px-3 py-1.5 text-sm ${here ? "bg-accent-soft font-semibold text-indigo-100" : role && !yours ? "text-muted hover:bg-zinc-800 hover:text-zinc-100" : "text-zinc-200 hover:bg-zinc-800"}`}
                   >
                     <span className="grow">{a.title}</span>
                     {yours && (
@@ -384,7 +384,7 @@ export function GuideHome() {
                   <ul className="flex flex-col">
                     {s.articles.map((a) => (
                       <li key={a.slug}>
-                        <Link to="/guide/$slug" params={{ slug: a.slug }} className="flex min-h-10 items-center text-[15px] text-indigo-300 hover:text-indigo-200 hover:underline">
+                        <Link to="/guide/$slug" params={{ slug: a.slug }} className="flex min-h-11 items-center text-[15px] text-indigo-300 hover:text-indigo-200 hover:underline">
                           {a.title}
                         </Link>
                       </li>
@@ -467,7 +467,7 @@ export function GuideArticlePage() {
             <nav aria-label={G.crumb} className="text-sm text-muted">
               <ol className="flex flex-wrap items-center gap-1.5">
                 <li>
-                  <Link to="/guide" className="hover:text-zinc-100">
+                  <Link to="/guide" className="inline-flex min-h-11 min-w-11 items-center hover:text-zinc-100">
                     {G.crumb}
                   </Link>
                 </li>
@@ -532,7 +532,7 @@ export function GuideArticlePage() {
               <ul className="flex flex-col gap-1 border-l border-line">
                 {headings.map((hd) => (
                   <li key={hd.id}>
-                    <a href={`#${hd.id}`} className="-ml-px flex min-h-8 items-center border-l border-transparent pl-3 text-sm text-muted hover:border-indigo-400 hover:text-zinc-100">
+                    <a href={`#${hd.id}`} className="-ml-px flex min-h-11 items-center border-l border-transparent pl-3 text-sm text-muted hover:border-indigo-400 hover:text-zinc-100">
                       {hd.text}
                     </a>
                   </li>
@@ -679,7 +679,7 @@ function Doors({ discord, site, door, setDoor }: { discord: Block[]; site: Block
               type="button"
               aria-pressed={door === d}
               onClick={() => setDoor(d)}
-              className={`min-h-10 rounded-[7px] px-4 text-sm font-semibold ${door === d ? "bg-accent text-white" : "text-zinc-300 hover:bg-zinc-800"}`}
+              className={`min-h-11 rounded-[7px] px-4 text-sm font-semibold ${door === d ? "bg-accent text-white" : "text-zinc-300 hover:bg-zinc-800"}`}
             >
               {G.door[d]}
             </button>
