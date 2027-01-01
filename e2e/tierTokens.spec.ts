@@ -38,7 +38,7 @@ test("a raid's tier tokens light who can use them, and only one thing is lit at 
   const raid = page.getByRole("region", { name: "Barrow Deeps 1 (10)" });
   // On the line under the title, with Show buffs closed: roles, tokens, then the slots (the owner).
   await expect(raid.getByRole("group", { name: "Tier tokens: Gloves, Legs" })).toBeVisible();
-  await expect(raid.getByText("Gloves, Legs", { exact: true })).toBeVisible();
+  await expect(raid.getByText("Gloves, Legs", { exact: true }).first()).toBeVisible();
   const warden = raid.getByRole("button", { name: /^Warden \d+/ });
   await expect(warden).toHaveAttribute("aria-label", /Warden: Hunter, Mage, Druid · Gloves, Legs/);
   await warden.click();
@@ -97,7 +97,7 @@ async function hyjalNight(page: Page, guildId: string): Promise<string> {
   return night;
 }
 
-test("a 498 px Hyjal card keeps its roles and tokens on one line, leaving out slots that don't fit", async ({ page, request, baseURL }) => {
+test("a 498 px Hyjal card keeps its tokens and roles on one row, the slots on two small lines", async ({ page, request, baseURL }) => {
   test.skip(isPhone(page), "The desktop's cards.");
   const { guildIds } = await reset(request, baseURL!);
   await signInAs(page, "officer");
@@ -108,21 +108,33 @@ test("a 498 px Hyjal card keeps its roles and tokens on one line, leaving out sl
   await expect(tokens).toBeVisible();
   await expect(raid.getByRole("button", { name: /^(Harbinger|Warden) \d\d/ }).first()).toBeVisible();
   await raid.evaluate((el) => { el.style.width = "498px"; el.style.flex = "none"; });
-  await page.waitForTimeout(200);
+  const slots = raid.getByText("Shoulders, Chest, Boots", { exact: true }).first();
+  // Three slots at 498 px go on two 11 px lines, whole, and the row keeps its height.
+  await expect.poll(() => slots.evaluate((el) => el.ownerDocument.defaultView!.getComputedStyle(el).fontSize)).toBe("11px");
   const card = (await raid.boundingBox())!;
   const pills = await raid.getByRole("button", { name: /^(\d+ (tanks?|healers?|damage dealers?)\.|Harbinger|Sentinel|Warden)/ }).all();
   expect(pills).toHaveLength(6);
   const boxes = await Promise.all(pills.map((p) => p.boundingBox()));
-  for (const b of boxes) {
-    expect(Math.round(b!.height)).toBe(24);
-    expect(Math.abs(b!.y - boxes[0]!.y)).toBeLessThan(1);
+  // One row: role circles 24 px, token headers 28 px, centred on one line, all inside the card, the circles at the far right.
+  const mid = (b: { y: number; height: number }) => b.y + b.height / 2;
+  for (const [i, b] of boxes.entries()) {
+    expect(Math.round(b!.height)).toBe(i < 3 ? 28 : 24);
+    expect(Math.abs(mid(b!) - mid(boxes[0]!))).toBeLessThan(1.5);
     expect(b!.x + b!.width).toBeLessThanOrEqual(card.x + card.width - 8);
   }
-  // Whole or not at all, never cut.
-  const slots = raid.getByText("Shoulders, Chest, Boots", { exact: true });
-  const shown = await slots.evaluate((el) => getComputedStyle(el).visibility === "visible");
-  if (shown) expect((await slots.boundingBox())!.x + (await slots.boundingBox())!.width).toBeLessThanOrEqual(card.x + card.width);
-  if (SHOTS) await raid.screenshot({ path: `${SHOTS}/tokens-hyjal-498.png` });
+  expect(boxes[2]!.x + boxes[2]!.width).toBeLessThan(boxes[3]!.x);
+  const s = (await slots.boundingBox())!;
+  expect(s.height).toBeGreaterThan(20);
+  expect(s.height).toBeLessThanOrEqual(28);
+  expect(s.x + s.width).toBeLessThanOrEqual(boxes[0]!.x);
+  // Selected: a soft grey background, not the white ring.
+  const warden = raid.getByRole("button", { name: /^Warden \d+/ });
+  await warden.click();
+  await expect(warden).toHaveAttribute("aria-pressed", "true");
+  await expect(warden).not.toHaveClass(/buff-on/);
+  await expect.poll(() => warden.evaluate((el) => el.ownerDocument.defaultView!.getComputedStyle(el).backgroundColor)).toBe("rgb(63, 63, 70)");
+  await page.mouse.move(0, 0);
+  if (SHOTS) await raid.screenshot({ path: `${SHOTS}/tokens-hyjal-498-warden.png` });
 });
 
 test("tier token screenshots for review", async ({ page, request, baseURL }) => {

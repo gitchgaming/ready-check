@@ -45,7 +45,7 @@ import { classBg, classText } from "../components/classColors.js";
 import { GroupBuffs, RaidBuffs } from "./Buffs.js";
 import { HighlightContext, lights, pressBench, sameLight, useHighlight, type BenchPick, type Light, type LightOf } from "./highlight.js";
 import { tokenCounts, tokenSlots } from "./tierTokens.js";
-import { TokenLine } from "./TokenLine.js";
+import { RaidHeadRow, TokenHeaders } from "./TokenLine.js";
 import { canGive } from "./buffList.js";
 import { specIn } from "./sheet.js";
 import { ReadOnlyLineup } from "./ReadOnly.js";
@@ -1193,7 +1193,7 @@ export function ColorsButton({ classColors, setClassColors }: { classColors: boo
 const ROLE_SYMBOL_ON_COUNTS = false;
 
 /** A raid's role counts, colour and number only (the owner, 2027-01-01): each lights that role's people everywhere, as they play tonight, the same pill lit on every card (UX). */
-function RoleCounts({ raid, sheet, people, large = false }: { raid: LineupRaid; sheet: Sheet; people: readonly LineupPerson[]; large?: boolean }) {
+export function RoleCounts({ raid, sheet, people, large = false }: { raid: LineupRaid; sheet: Sheet; people: readonly LineupPerson[]; large?: boolean }) {
   const counts = roleCounts(sheet.spots.filter((s) => s.raidId === raid.id), people);
   const h = useHighlight();
   return (
@@ -1233,7 +1233,7 @@ function RaidCard(props: Shared & { raid: LineupRaid }) {
         </span>
       </div>
       <LockedLines {...props} />
-      <TokenLine roles={<RoleCounts raid={raid} sheet={sheet} people={data.people} />} {...tokensOf(sheet, data.people, raid)} />
+      <RaidHeadRow roles={<RoleCounts raid={raid} sheet={sheet} people={data.people} />} {...tokensOf(sheet, data.people, raid)} />
       <div className={`grid gap-1.5 [grid-template-columns:repeat(auto-fit,minmax(220px,1fr))] ${groupsWidth(raid.groups)}`}>
         {Array.from({ length: raid.groups }, (_, g) => (
           <div key={g} className="flex min-w-0 flex-col gap-[3px] rounded-lg border border-line bg-bar p-[5px]">
@@ -1451,7 +1451,11 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
           })}
         </div>
       )}
-      <TokenLine roles={<RoleCounts raid={raid} sheet={sheet} people={data.people} large />} {...tokensOf(sheet, data.people, raid)} large />
+      {/* Until the phone's card and its Details panel arrive (the Lineup Builder's work): the role circles, then the tokens. */}
+      <div className="flex items-center gap-1.5">
+        <RoleCounts raid={raid} sheet={sheet} people={data.people} large />
+      </div>
+      <TokenHeaders {...tokensOf(sheet, data.people, raid)} />
       <LockedLines {...props} raid={raid} />
       {/* The first section draws its own line above it, so this box has none (UX). */}
       <div className="flex flex-wrap items-start justify-between gap-2">

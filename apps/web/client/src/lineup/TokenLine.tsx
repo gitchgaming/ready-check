@@ -5,59 +5,36 @@ import { classWord } from "./buffWords.js";
 import { useHighlight } from "./highlight.js";
 import { GROUP_CLASSES, type TokenCount, type TokenSlot } from "./tierTokens.js";
 
-// A raid card's line under its title (the owner, 2027-01-01; UX's
-// role-pills board): the role counts as colour and number, a divider, a plain
-// grey pill per tier token group with how many placed can use it (a thin
-// stripe of its three class colours under the words), then the slots it drops
-// in muted text. Every pill lights who it names, as the page's one highlight
-// (highlight.ts). It never wraps: slots that don't fit whole are left out, and
-// the token pills' tooltip and label always name them and the classes.
+// A raid card's tier tokens (the owner, 2027-01-01; UX's
+// heading-desktop-and-phone board): the slots the raid drops in muted text,
+// then a plain header per token group, "Harbinger 3" with a thin stripe of its
+// three class colours under it, with no pill or border. A header lights who
+// can use that token, as the page's one highlight (highlight.ts); selected, it
+// takes a soft grey background. The class names are only in the tooltip and
+// label. TokenHeaders is the part the phone's Details panel reuses; RaidHeadRow
+// is the desktop card's second row, with the role circles at the far right.
 
 const T = text.lineup;
 
 const classesOf = (c: TokenCount) => GROUP_CLASSES[c.group].map(classWord).join(", ");
 
-/** Shows its words only where they fit whole, so a narrow card leaves them out rather than cutting or wrapping them. */
-function IfFits({ words }: { words: string }) {
-  const box = useRef<HTMLSpanElement>(null);
-  const inner = useRef<HTMLSpanElement>(null);
-  const [fits, setFits] = useState(true);
-  useLayoutEffect(() => {
-    const b = box.current;
-    const i = inner.current;
-    if (!b || !i) return;
-    const check = () => setFits(i.scrollWidth <= b.clientWidth + 0.5);
-    check();
-    const watch = new ResizeObserver(check);
-    watch.observe(b);
-    return () => watch.disconnect();
-  }, [words]);
-  return (
-    <span ref={box} aria-hidden="true" className="min-w-0 flex-1 overflow-hidden whitespace-nowrap text-zinc-400">
-      <span ref={inner} className={`inline-block ${fits ? "" : "invisible"}`}>
-        {words}
-      </span>
-    </span>
-  );
-}
-
-function TokenPill({ c, large, slots }: { c: TokenCount; large: boolean; slots: string }) {
+function TokenHeader({ c, slots }: { c: TokenCount; slots: string }) {
   const h = useHighlight();
   const on = h?.light?.kind === "token" && h.light.group === c.group;
-  const who = T.tokenWho(T.tokenGroup[c.group], classesOf(c));
+  const who = `${T.tokenWho(T.tokenGroup[c.group], classesOf(c))} · ${slots}`;
   const words = T.tokenPill(T.tokenGroup[c.group], c.count);
   return (
     <button
       type="button"
-      title={`${who} · ${slots}`}
+      title={who}
       aria-pressed={on}
-      aria-label={T.tokenLabel(words, `${who} · ${slots}`)}
+      aria-label={T.tokenLabel(words, who)}
       onClick={() => h?.toggle({ kind: "token", group: c.group })}
-      className={`inline-flex shrink-0 cursor-pointer flex-col justify-center rounded-full border border-transparent bg-zinc-800 whitespace-nowrap text-zinc-100 hover:border-zinc-500 ${large ? "min-h-11 gap-1 px-3 text-sm" : "h-6 gap-[2px] px-2 pt-px pb-[3px] text-xs"} ${on ? "buff-on" : ""}`}
+      className={`inline-flex h-7 shrink-0 cursor-pointer flex-col items-stretch justify-center gap-[3px] rounded-[7px] px-[7px] text-xs leading-[14px] whitespace-nowrap pointer-coarse:h-11 ${on ? "bg-[#3f3f46] text-white" : "text-[#e4e4e7] hover:bg-zinc-800"}`}
     >
       {/* Room for a small icon before the words later (the owner asked; none yet). */}
-      <span className={large ? "leading-5" : "leading-[14px]"}>{words}</span>
-      <span aria-hidden="true" className={`flex gap-[2px] ${large ? "h-1" : "h-[3px]"}`}>
+      <span>{words}</span>
+      <span aria-hidden="true" className="flex h-[3px] gap-[2px]">
         {GROUP_CLASSES[c.group].map((cls) => (
           <span key={cls} className={`flex-1 rounded-full ${classBg(cls)}`} />
         ))}
@@ -66,33 +43,60 @@ function TokenPill({ c, large, slots }: { c: TokenCount; large: boolean; slots: 
   );
 }
 
-/** The line: one line on a card; on a phone the role pills and slots on a line, the 44 px token pills under them. */
-export function TokenLine({ roles, slots, counts, large = false }: { roles: ReactNode; slots: readonly TokenSlot[]; counts: TokenCount[]; large?: boolean }) {
+/**
+ * The slots and the three token headers, or nothing for a raid with no tokens.
+ * `tight` puts the slots on two 11 px lines, for a card too narrow for one.
+ */
+export function TokenHeaders({ slots, counts, tight = false }: { slots: readonly TokenSlot[]; counts: TokenCount[]; tight?: boolean }) {
+  if (slots.length === 0) return null;
   const slotWords = slots.map((s) => T.tokenSlot[s]).join(", ");
-  const tokens = slots.length > 0 && (
-    <div role="group" aria-label={T.tokenLine(slotWords)} className={`flex shrink-0 items-center ${large ? "gap-1.5" : "gap-1"}`}>
+  return (
+    <div role="group" aria-label={T.tokenLine(slotWords)} className="flex shrink-0 items-center gap-1">
+      <span aria-hidden="true" className={`mr-1 shrink-0 text-zinc-400 ${tight ? "max-w-[6.5rem] text-[11px] leading-[13px]" : "text-xs whitespace-nowrap"}`}>
+        {slotWords}
+      </span>
       {counts.map((c) => (
-        <TokenPill key={c.group} c={c} large={large} slots={slotWords} />
+        <TokenHeader key={c.group} c={c} slots={slotWords} />
       ))}
     </div>
   );
-  const slotsText = slots.length > 0 && <IfFits words={slotWords} />;
-  if (large)
-    return (
-      <div className="flex flex-col gap-1.5 text-xs">
-        <div className="flex min-w-0 items-center gap-1.5">
-          {roles}
-          <span className="ml-1 flex min-w-0 flex-1">{slotsText}</span>
-        </div>
-        {tokens}
-      </div>
-    );
+}
+
+/** A desktop raid card's second row: tokens at the left, role circles at the far right, never wrapping. */
+export function RaidHeadRow({ roles, slots, counts }: { roles: ReactNode; slots: readonly TokenSlot[]; counts: TokenCount[] }) {
+  const row = useRef<HTMLDivElement>(null);
+  const [tight, setTight] = useState(false);
+  const slotWords = slots.map((s) => T.tokenSlot[s]).join(", ");
+  useLayoutEffect(() => {
+    const el = row.current;
+    if (!el) return;
+    // Whether the row fits with the slots on one 12 px line, measured from a hidden copy so going tight never flips it back.
+    const check = () => {
+      const probe = el.querySelector<HTMLElement>("[data-probe]");
+      const group = el.querySelector<HTMLElement>("[role=group]");
+      const circles = el.querySelector<HTMLElement>("[data-roles]");
+      if (!probe || !group || !circles) return;
+      const slotsNow = group.firstElementChild as HTMLElement;
+      const need = group.scrollWidth - slotsNow.offsetWidth + probe.offsetWidth + circles.offsetWidth + 12;
+      setTight(need > el.clientWidth);
+    };
+    check();
+    const watch = new ResizeObserver(check);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [slotWords, counts]);
   return (
-    <div className="flex min-w-0 items-center gap-1 text-xs">
-      {roles}
-      {tokens && <span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-[#3f3f46]" />}
-      {tokens}
-      <span className="ml-1 flex min-w-0 flex-1">{slotsText}</span>
+    <div ref={row} className="relative flex min-h-7 min-w-0 items-center gap-3">
+      <TokenHeaders slots={slots} counts={counts} tight={tight} />
+      <span className="flex-1" />
+      <span data-roles className="flex shrink-0 items-center gap-1">
+        {roles}
+      </span>
+      {slots.length > 0 && (
+        <span data-probe aria-hidden="true" className="pointer-events-none invisible absolute top-0 left-0 text-xs whitespace-nowrap">
+          {slotWords}
+        </span>
+      )}
     </div>
   );
 }
