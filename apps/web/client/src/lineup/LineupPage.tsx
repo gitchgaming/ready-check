@@ -655,8 +655,9 @@ function Cards({ cards, current, onPick, reorder, setReorder, onMove, sheet, ctx
   return (
     <>
       {reorder && <Reorder cards={cards} ctx={ctx} onMove={onMove} done={() => setReorder(false)} />}
+      {/* Cards keep their own width and sit at the left, however wide the window (the owner). */}
       <div className="flex items-stretch gap-2">
-      <div role="group" aria-label={T.cardsLabel} className="grid min-w-0 flex-1 auto-cols-[minmax(220px,1fr)] grid-flow-col gap-2 overflow-x-auto">
+      <div role="group" aria-label={T.cardsLabel} className="grid min-w-0 auto-cols-[minmax(220px,380px)] grid-flow-col gap-2 overflow-x-auto">
         {cards.map((c) => {
           const f = cardFill(sheet, ctx, c);
           const on = c.key === current;
