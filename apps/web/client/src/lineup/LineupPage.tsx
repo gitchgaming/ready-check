@@ -599,7 +599,7 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
           onDragEnd={drop}
         >
           <Cards cards={cards} current={card!.key} onPick={(k) => { setCardKey(k); setPick(null); setFilter("ALL"); setCls(null); }} reorder={reorder} setReorder={setReorder} onMove={(k, by) => apply(moveCard(sheet, data.cards, k, by))} sheet={sheet} ctx={ctx}
-            aside={pickedPerson ? <SelectionBox {...shared} person={pickedPerson} when={when} /> : <p className="flex w-[440px] shrink-0 items-center px-3 text-[13px] text-muted">{T.pickHint}</p>} />
+            aside={pickedPerson ? <SelectionBox {...shared} person={pickedPerson} when={when} /> : <p className="flex w-[320px] shrink-0 items-center px-3 text-[13px] text-muted min-[1440px]:w-[440px]">{T.pickHint}</p>} />
           <div className="grid min-h-0 flex-1 grid-cols-[324px_minmax(0,1fr)] items-stretch gap-3 min-[2200px]:grid-cols-[560px_minmax(0,1fr)] min-[3000px]:grid-cols-[820px_minmax(0,1fr)]">
             <BenchPanel {...shared} filter={filter} setFilter={setFilter} cls={cls} setCls={setCls} outPeople={outPeople} when={when} />
             <CardArea {...shared} setClassColors={(on) => { setClassColors(on); localStorage.setItem(COLORS_KEY, on ? "1" : "0"); }} setShowBuffs={setShowBuffs} />
@@ -687,10 +687,10 @@ function Cards({ cards, current, onPick, reorder, setReorder, onMove, sheet, ctx
           const on = c.key === current;
           return (
             <button key={c.key} type="button" aria-pressed={on} onClick={() => onPick(c.key)} className={`flex min-w-0 flex-col items-start gap-1 rounded-xl px-3 py-2 text-left text-sm ${on ? "border-2 border-indigo-400 bg-indigo-950" : "border border-line bg-surface hover:border-line-strong"}`}>
-              <span className="flex items-center gap-2 font-bold">
+              <span className="flex max-w-full min-w-0 items-center gap-2 font-bold whitespace-nowrap">
                 <SizeTile size={cardSize(c, ctx.raids)} />
-                {c.name}
-                {c.raidIds.length > 1 && <span className="font-normal text-zinc-300">{T.cardRaids(c.raidIds.length)}</span>}
+                <span className="truncate">{c.name}</span>
+                {c.raidIds.length > 1 && <span className="shrink-0 font-normal text-zinc-300">{T.cardRaids(c.raidIds.length)}</span>}
               </span>
               <span className="flex flex-wrap gap-1.5">
                 <span className={`${chip} ${f.placed >= f.size ? "bg-[#1f3a2c] text-[#b7f0cf]" : f.placed === 0 ? "bg-zinc-800 text-zinc-300" : "bg-[#3d331a] text-[#ffe08a]"}`}>
@@ -831,7 +831,7 @@ function BenchPanel(props: Shared & { filter: BenchFilter; setFilter: (f: BenchF
         </p>
       )}
       {/* Its own scroll, so the raids never move while picking (the canvas's full-height board). */}
-      <div tabIndex={0} aria-label={T.benchScroll} className="relative flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto overscroll-contain pr-1">
+      <div tabIndex={0} aria-label={T.benchScroll} className="relative flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto overscroll-contain p-[3px] pr-1">
         {list.groups.map((g) => (
           <div key={`${g.role}${g.os}`} className="flex flex-col gap-[3px]">
             <h4 className="mt-1.5 mb-0.5 text-[11px] font-semibold tracking-[0.06em] text-zinc-400 uppercase">{g.os ? T.benchOs(T.roleWord[g.role], g.people.length) : T.benchMs(T.filter[g.role], g.people.length)}</h4>
@@ -877,7 +877,7 @@ function SelectionBox({ data, sheet, card, person, pick, setPick, apply, ctx, wh
   // Two lines, as tall as the raid cards (UX): who and where with Done, then attendance on one line; the full words are its tooltip.
   const full = a.held === 0 ? T.attNoNights : [T.attHeading(a.held), `${T.satOut}: ${a.satOut === null ? T.attNotYet : a.satOut ? T.attLast(a.satOut, day(a.satOutLast)) : T.attNone}`, `${T.noShows}: ${a.noShows ? T.attNoShow(a.noShows, day(a.noShowLast)) : T.attNone}`, `${T.calledOutAtt}: ${a.calledOut ? T.attToldUs(a.calledOut) : T.attNone}`].join(". ");
   return (
-    <div className="flex w-[440px] shrink-0 flex-col justify-center gap-1 overflow-hidden rounded-xl border border-accent bg-surface px-3 py-2 text-[13px]" aria-live="polite" data-selection>
+    <div className="flex w-[320px] shrink-0 flex-col justify-center gap-1 overflow-hidden rounded-xl min-[1440px]:w-[440px] border border-accent bg-surface px-3 py-2 text-[13px]" aria-live="polite" data-selection>
       <div className="flex min-w-0 items-center gap-2">
         <span className="min-w-0 truncate">
           <strong>{person.name ?? T.noName}</strong> · {spot && raid ? T.where(raid.name, spot.group) : T.benchWord}

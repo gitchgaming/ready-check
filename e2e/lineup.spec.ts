@@ -266,6 +266,8 @@ test("the Bench and the raids never move when someone is picked, switched or let
     // The Bench, the raids, every raid card and Change order: nothing moves (the owner).
     const where = async () => [await bench.boundingBox(), await raid.boundingBox(), ...(await cards.evaluateAll((els) => els.map((e) => { const r = (e as unknown as { getBoundingClientRect(): { x: number; y: number; width: number; height: number } }).getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; }))), await page.getByRole("button", { name: "Change order" }).boundingBox()];
     const still = await where();
+    // Every raid card's text fits: nothing wraps into being cut (UX, at 1280 with all three cards).
+    for (const cut of await cards.evaluateAll((els) => els.map((e) => { const el = e as unknown as { scrollHeight: number; clientHeight: number; textContent: string }; return el.scrollHeight > el.clientHeight + 1 ? el.textContent : ""; }))) expect(cut, `${w}: card text cut`).toBe("");
     // The longest name, then someone else, then Done.
     await bench.locator("[data-bench-row]").filter({ hasText: "Mwwyndomwrah" }).click();
     await expect(page.locator("[data-selection]")).toBeVisible();
@@ -324,7 +326,7 @@ test("selecting a buff pill lights everyone who can bring it, on the Bench and i
   await expect(pill).toHaveAttribute("aria-label", /\d+ tonight\)$/);
   await pill.click();
   await expect(pill).toHaveAttribute("aria-pressed", "true");
-  await expect(pill).toContainText(/\d+ can bring this/);
+  await expect(raid.getByText(/^· \d+ can bring Power Word: Fortitude$/).first()).toBeVisible();
   // Every Priest on the Bench is lit, and nobody else.
   const priests = bench.locator("[data-bench-row]").filter({ hasText: /Priest|Holy|Discipline|Shadow/ });
   await expect(bench.locator("[data-bench-row].lit").first()).toBeVisible();

@@ -1728,7 +1728,7 @@ export const text = {
     // The chip's hover: who can bring it, and what replaces it.
     givenBy: (who: string) => `Brought by: ${who}.`,
     showGivers: (buff: string, n: number) => `${buff}: light everyone who can bring it (${n === 0 ? "nobody tonight" : `${n} tonight`})`,
-    canBring: (n: number) => (n === 0 ? " · nobody tonight can bring this" : ` · ${n} can bring this`),
+    canBring: (n: number, buff: string) => (n === 0 ? `· nobody tonight can bring ${buff}` : `· ${n} can bring ${buff}`),
     giverSpec: (cls: string, specs: string) => `${cls} (${specs})`,
     giverPet: (cls: string, pet: string) => `${cls} (${pet} pet)`,
     classPlural: (cls: string) => `${cls}s`,
