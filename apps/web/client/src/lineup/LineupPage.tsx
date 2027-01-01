@@ -146,10 +146,42 @@ type Banner = { tone: "problem" | "done" | "info"; words: string; theirs?: boole
 const saved = (d: SheetData): Sheet => ({ spots: d.spots.filter((s) => !d.carried.includes(s.raidId)), order: orderOf(d.cards) });
 const working = (d: SheetData): Sheet => ({ spots: d.spots, order: orderOf(d.cards) });
 
+/**
+ * Unsaved work is kept in this tab's session storage, so being signed out (or
+ * a reload) never loses it. It comes back only over the same save it started
+ * from; over someone's newer save it would quietly undo theirs.
+ */
+const unsavedKey = (night: string) => `lineup-unsaved:${night}`;
+function readUnsaved(d: SheetData): { sheet: Sheet | null; dropped: boolean } {
+  try {
+    const raw = sessionStorage.getItem(unsavedKey(d.night.id));
+    if (!raw) return { sheet: null, dropped: false };
+    const kept = JSON.parse(raw) as { version: number; sheet: Sheet };
+    const raids = new Set(d.raids.map((r) => r.id));
+    if (kept.version !== d.version || !Array.isArray(kept.sheet?.spots) || kept.sheet.spots.some((x) => !raids.has(x.raidId))) {
+      sessionStorage.removeItem(unsavedKey(d.night.id));
+      return { sheet: null, dropped: true };
+    }
+    const people = new Set(d.people.map((p) => p.key));
+    return { sheet: { spots: kept.sheet.spots.filter((x) => people.has(x.key)), order: orderOf(d.cards) }, dropped: false };
+  } catch {
+    return { sheet: null, dropped: false };
+  }
+}
+function keepUnsaved(night: string, version: number, sheet: Sheet | null) {
+  try {
+    if (sheet) sessionStorage.setItem(unsavedKey(night), JSON.stringify({ version, sheet }));
+    else sessionStorage.removeItem(unsavedKey(night));
+  } catch {
+    // Storage full or off: the sheet still works, it just isn't kept.
+  }
+}
+
 function Builder({ first, refetch, control }: { first: SheetData; refetch: Refetch; control: GateControl }) {
+  const [restored] = useState(() => readUnsaved(first));
   const [data, setData] = useState(first);
   const [base, setBase] = useState(() => saved(first));
-  const [sheet, setSheet] = useState(() => working(first));
+  const [sheet, setSheet] = useState(() => restored.sheet ?? working(first));
   const [history, setHistory] = useState<Step[]>([]);
   const [version, setVersion] = useState(first.version);
   const [lineupState, setLineupState] = useState(first.state);
@@ -160,7 +192,7 @@ function Builder({ first, refetch, control }: { first: SheetData; refetch: Refet
   const [showBuffs, setShowBuffs] = useState(false);
   const [reorder, setReorder] = useState(false);
   const [saving, setSaving] = useState<"draft" | "publish" | null>(null);
-  const [banner, setBanner] = useState<Banner>(null);
+  const [banner, setBanner] = useState<Banner>(() => (restored.sheet ? { tone: "info", words: T.restored } : restored.dropped ? { tone: "info", words: T.restoreDropped } : null));
   const [announce, setAnnounce] = useState("");
   const [blink, setBlink] = useState<{ raidId: string; role: SpecRole; n: number } | null>(null);
   const [dragging, setDragging] = useState<{ key: string; at?: At } | null>(null);
@@ -171,6 +203,7 @@ function Builder({ first, refetch, control }: { first: SheetData; refetch: Refet
   const dirty = !sameSheet(sheet, base);
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
+  useEffect(() => keepUnsaved(data.night.id, version, dirty ? sheet : null), [data.night.id, version, dirty, sheet]);
   const ctx = useMemo(() => ({ cards: data.cards, raids: data.raids, people: data.people }), [data]);
   const personOf = useCallback((key: string) => data.people.find((p) => p.key === key), [data.people]);
 
@@ -482,7 +515,7 @@ function Builder({ first, refetch, control }: { first: SheetData; refetch: Refet
       {bannerLine}
       {/* Always one line tall, so the sheet never jumps at the first change. */}
       {desktop && <p className="-mt-1 h-5 truncate text-right text-[13px] text-muted">{lastStep ? T.lastChange(lastStep.label) : ""}</p>}
-      {leaving.status === "blocked" && <LeaveDialog T={T} btn={btn} primary={primary} onSave={() => void save(false).then((ok) => (ok ? leaving.proceed() : stay()))} onLeave={() => leaving.proceed()} onStay={stay} />}
+      {leaving.status === "blocked" && <LeaveDialog T={T} btn={btn} primary={primary} onSave={() => void save(false).then((ok) => (ok ? leaving.proceed() : stay()))} onLeave={() => { keepUnsaved(data.night.id, version, null); leaving.proceed(); }} onStay={stay} />}
       {copiedNote && (
         <p role="note" className="rounded-xl border border-accent-line bg-accent-soft px-3 py-2 text-sm">
           {T.copied(listNames(data.carried.map((id) => data.raids.find((r) => r.id === id)?.name ?? "").filter(Boolean)))}

@@ -192,6 +192,30 @@ test("by keyboard, Enter on a benched person places them and focus returns to th
   await expect(page.locator(":focus")).toHaveAttribute("aria-label", /^Select /);
 });
 
+test("being signed out keeps unsaved changes: signing in again in the same tab brings them back", async ({ page, request, baseURL }) => {
+  test.skip(isPhone(page), "The same handling at both sizes.");
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  const { night } = await lineupNight(page, guildIds.main);
+  await page.goto(`/lineup?night=${night}`);
+  await page.getByRole("region", { name: /^Bench for/ }).locator("[data-bench-row]").first().focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Unsaved changes", { exact: true })).toBeVisible();
+  await page.context().clearCookies();
+  page.on("dialog", (d) => void d.accept());
+  await signInAs(page, "officer");
+  await page.goto(`/lineup?night=${night}`);
+  await expect(page.getByRole("status").filter({ hasText: "unsaved changes from before are back" })).toBeVisible();
+  await expect(page.getByText("Unsaved changes", { exact: true })).toBeVisible();
+  await expect(page.getByText("1/40", { exact: true })).toBeVisible();
+  // Saved, nothing is kept: a fresh visit opens plainly.
+  await page.getByRole("button", { name: "Save draft" }).click();
+  await expect(page.getByRole("status").filter({ hasText: /^Draft saved$/ })).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("Draft saved", { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "from before are back" })).toHaveCount(0);
+});
+
 test("leaving by a link with unsaved changes asks: Stay keeps them, Save draft and leave saves them", async ({ page, request, baseURL }) => {
   const { guildIds } = await reset(request, baseURL!);
   await signInAs(page, "officer");
