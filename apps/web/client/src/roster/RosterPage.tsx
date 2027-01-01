@@ -9,7 +9,7 @@ import { fetchHome, siteFeatures, type ApiResult, type Person } from "../session
 import { text } from "../text.js";
 import { getRoster, getTeams, type RosterData, type RosterPlace, type TeamsData } from "./api.js";
 import { ICON_LARGE_SPOT, ROLE_STYLE, RoleBadge, RoleIcon, type SpecRole } from "../components/RoleBadge.js";
-import { RANK_STYLE, RankIcon, RankMark, rankOf, type Rank } from "../components/RankBadge.js";
+import { RANK_STYLE, RankedName, RankIcon, rankOf, type Rank } from "../components/RankBadge.js";
 import { PageHeader } from "../components/PageHeader.js";
 import { getRequests } from "../requests/api.js";
 import { AddButton, AddForm, UndoLine, type LastChange } from "./Manage.js";
@@ -378,7 +378,7 @@ function TeamRoster({ guildId, teamId, control, picker }: { guildId: string; tea
                         </button>
                       </h4>
                       {open && (
-                        <ul className="grid grid-cols-1 gap-2 xl:grid-cols-2" aria-labelledby={headingId}>
+                        <ul className={ROSTER_CARDS} aria-labelledby={headingId}>
                           {people.map((place) => (
                             <RosterRow key={place.teamMemberId ?? place.personId} place={place} canManage={canManage} sharedFirstNames={sharedFirstNames} />
                           ))}
@@ -436,6 +436,12 @@ function specLine(place: RosterPlace): string {
   return [[main.main, T.className[main.class]].filter(Boolean).join(" "), off].filter(Boolean).join(" · ");
 }
 
+/**
+ * A wider browser gets more columns, not wider cards (owner, 2027-01-01): as many of at least 320 px as fit, sharing
+ * the row so none of it is left empty. Two from 1280 px, where the rail leaves each a little less.
+ */
+const ROSTER_CARDS = "grid grid-cols-[repeat(auto-fill,minmax(min(100%,320px),1fr))] gap-2 xl:max-[1439px]:grid-cols-2";
+
 /** One person, as a card: a link to their player page for officers, plain for everyone else. */
 function RosterRow({ place, canManage, sharedFirstNames }: { place: RosterPlace; canManage: boolean; sharedFirstNames: Set<string> }) {
   const main = mainOf(place);
@@ -446,13 +452,13 @@ function RosterRow({ place, canManage, sharedFirstNames }: { place: RosterPlace;
     <>
       <RoleBadge role={roleOf(place)} off={off && off !== roleOf(place) ? off : null} />
       <span className="flex min-w-0 grow flex-col">
-        <span className="flex min-w-0 items-center">
-          <span className={`truncate font-semibold ${classText(main?.class)}`} title={name}>
+        {/* A long name or spec takes a second line rather than being cut. */}
+        <span className="min-w-0 leading-snug">
+          <RankedName rank={rankOf(place.type, place.lead)} className={`font-semibold ${classText(main?.class)}`}>
             {name}
-          </span>
-          <RankMark rank={rankOf(place.type, place.lead)} />
+          </RankedName>
         </span>
-        <span className="truncate text-[13px] text-muted">{specLine(place)}</span>
+        <span className="text-[13px] leading-snug text-muted">{specLine(place)}</span>
         {alts.length > 0 && (
           // The first alt, then "+N more" when there are others: never several alts cut to two letters (UX).
           <span className="flex min-w-0 text-[13px] text-muted" title={alts.map((alt) => altLine(alt, main!, { className: T.className[alt.class], fullMain: sharedFirstNames.has(main!.firstName) })).join("\n")}>

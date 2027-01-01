@@ -34,7 +34,7 @@ export async function toggleMine(night: PageNight, zone: string) {
   return done;
 }
 
-export function MyNightRow({ night, zone, onToggle, control }: { night: PageNight; zone: string; onToggle?: (night: PageNight) => void; /** An officer's switch for someone else, under the state. */ control?: ReactNode }) {
+export function MyNightRow({ night, zone, onToggle, control }: { night: PageNight; zone: string; onToggle?: (night: PageNight) => void; /** An officer's button for someone else, under the state. */ control?: ReactNode }) {
   const off = night.kind === "OFF_NIGHT";
   const mine = night.mine ?? { out: false, signedUp: false, freelancer: false, broughtIn: false };
   const signsUp = off || mine.freelancer;
@@ -68,7 +68,7 @@ export function MyNightRow({ night, zone, onToggle, control }: { night: PageNigh
       {!onToggle && !(control && canChange) && <span className={`shrink-0 text-[13px] font-semibold ${tone}`}>{state}</span>}
       {canChange && control && (
         <span className="flex shrink-0 flex-col items-end gap-1">
-          {signsUp && mine.signedUp && !off && <span className={`text-[13px] font-semibold ${tone}`}>{state}</span>}
+          {signsUp && <span className={`text-[13px] font-semibold ${tone}`}>{state}</span>}
           {control}
         </span>
       )}

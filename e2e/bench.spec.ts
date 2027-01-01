@@ -1,7 +1,7 @@
 // The bench (a Mandatory night's signed-up Freelancers) and Bring in on the
 // Night page, at both sizes, and what the Freelancer and a Raider see.
 import { expect, test, type Page } from "@playwright/test";
-import { apiGet, reset, signInAs, signInAsMember } from "./helpers.js";
+import { apiGet, reset, signInAs, signInAsFreelancer, signInAsMember } from "./helpers.js";
 
 const send = (page: Page, path: string, method: string, body: unknown) =>
   page.evaluate(
@@ -9,16 +9,16 @@ const send = (page: Page, path: string, method: string, body: unknown) =>
     [path, method, JSON.stringify(body)] as const,
   );
 
-/** A Mandatory night in three days with three Freelancers signed up, as the officer signed in on this page. */
-async function nightWithBench(page: Page, guildId: string, kind: "MANDATORY" | "OFF_NIGHT" = "MANDATORY"): Promise<string> {
+/** A night, in three days with three Freelancers signed up unless asked, as the officer signed in on this page. */
+async function nightWithBench(page: Page, guildId: string, kind: "MANDATORY" | "OFF_NIGHT" = "MANDATORY", signedUp = 3, inDays = 3): Promise<string> {
   const { teams } = (await apiGet(page, `/api/guilds/${guildId}/teams`)).body as { teams: { id: string }[] };
   const teamId = teams[0]!.id;
-  const date = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+  const date = new Date(Date.now() + inDays * 86_400_000).toISOString().slice(0, 10);
   expect(await send(page, `/api/teams/${teamId}/raids`, "POST", { kind, date, hour: 20, minute: 0, lengthMinutes: 180, instance: "ONY" })).toBe(201);
   const { weeks } = (await apiGet(page, `/api/teams/${teamId}/schedule`)).body as { weeks: { nights: { id: string }[] }[] };
-  const night = weeks.flatMap((w) => w.nights)[0]!.id;
+  const night = weeks.flatMap((w) => w.nights).at(-1)!.id;
   const { roster } = (await apiGet(page, `/api/teams/${teamId}/roster`)).body as { roster: { memberId: string | null }[] };
-  for (const f of roster.filter((r) => r.memberId).slice(0, 3)) expect(await send(page, `/api/raid-nights/${night}/members/${f.memberId}`, "PUT", { signedUp: true })).toBe(200);
+  for (const f of roster.filter((r) => r.memberId).slice(0, signedUp)) expect(await send(page, `/api/raid-nights/${night}/members/${f.memberId}`, "PUT", { signedUp: true })).toBe(200);
   return night;
 }
 
@@ -197,7 +197,7 @@ for (const kind of ["MANDATORY", "OFF_NIGHT"] as const)
     await signInAs(page, "officer");
     await page.goto(`/night?id=${await nightWithBench(page, guildIds.main, kind)}`);
     await expect(page.getByRole("main").getByText("Grumbark Mossmane", { exact: true }).filter({ visible: true }).first()).toBeVisible();
-    for (const width of [390, 439, 440, 768, 1023, 1024, 1280, 1920, 2560]) {
+    for (const width of [390, 439, 440, 768, 1023, 1024, 1280, 1920, 2560, 3440]) {
       await page.setViewportSize({ width, height: 900 });
       await expect.poll(async () => (await widestGap(page, PEOPLE_ROWS)).rows).toBeGreaterThan(20);
       const widest = await widestGap(page, PEOPLE_ROWS);
@@ -205,3 +205,48 @@ for (const kind of ["MANDATORY", "OFF_NIGHT"] as const)
       expect(await page.evaluate(() => (globalThis as unknown as PageDom).document.documentElement.scrollWidth <= (globalThis as unknown as PageDom).innerWidth), `no sideways scroll at ${width} px`).toBe(true);
     }
   });
+
+test("your own sign-up is one button: Sign up, then Cancel sign-up, and focus stays on it", async ({ page, request, baseURL }) => {
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "leader");
+  expect(await send(page, `/api/guilds/${guildIds.main}/raider-sign-in`, "PUT", { on: true })).toBe(200);
+  const optional = await nightWithBench(page, guildIds.main, "OFF_NIGHT", 0);
+  const mandatory = await nightWithBench(page, guildIds.main, "MANDATORY", 0, 4);
+  const up = page.getByRole("button", { name: "Sign up", exact: true });
+  const cancel = page.getByRole("button", { name: "Cancel sign-up" });
+  const there = async (night: string, before: string, after: string) => {
+    await expect(page).toHaveURL(new RegExp(night));
+    const main = page.getByRole("main");
+    await expect(main.getByText(before, { exact: true })).toBeVisible();
+    await expect(main.getByRole("radio")).toHaveCount(0);
+    await up.press("Enter");
+    await expect(main.getByText(after, { exact: true })).toBeVisible();
+    await expect(up).toHaveCount(0);
+    await expect(cancel).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(main.getByText(before, { exact: true })).toBeVisible();
+    await expect(up).toBeFocused();
+  };
+  await signInAsMember(page, `/night?id=${optional}`);
+  await there(optional, "You're not signed up", "You're signed up");
+  await signInAsFreelancer(page, `/night?id=${optional}`);
+  await there(optional, "You're not signed up", "You're signed up");
+  // A Mandatory night puts a Freelancer on the bench, where their card is a new one.
+  await page.goto(`/night?id=${mandatory}`);
+  await there(mandatory, "You're not signed up", "You're signed up, on the bench");
+});
+
+test("a Freelancer's player page signs them up with one button, with the state beside it", async ({ page, request, baseURL }) => {
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  await nightWithBench(page, guildIds.main, "OFF_NIGHT", 0);
+  const { teams } = (await apiGet(page, `/api/guilds/${guildIds.main}/teams`)).body as { teams: { id: string }[] };
+  const { roster } = (await apiGet(page, `/api/teams/${teams[0]!.id}/roster`)).body as { roster: { memberId: string | null }[] };
+  await page.goto(`/player?member=${roster.find((r) => r.memberId)!.memberId}`);
+  const nights = page.getByRole("region", { name: "Coming nights" });
+  await expect(nights.getByText("Not signed up", { exact: true })).toBeVisible();
+  await nights.getByRole("button", { name: /^Sign up .+ for / }).click();
+  await expect(nights.getByText("Signed up", { exact: true })).toBeVisible();
+  await nights.getByRole("button", { name: /^Remove .+'s sign-up for / }).click();
+  await expect(nights.getByText("Not signed up", { exact: true })).toBeVisible();
+});

@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { RankedName, rankOf } from "../components/RankBadge.js";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { buttonClass, Gate, secondaryClass, type GateControl } from "../App.js";
+import { Gate, secondaryClass, type GateControl } from "../App.js";
 import { Menu, type MenuItem } from "../components/Menu.js";
 import { PageHeader } from "../components/PageHeader.js";
 import { UpdatedJustNow } from "../LiveUpdates.js";
@@ -12,7 +12,6 @@ import {
   dayOf,
   fromNow,
   getNight, lockoutGone,
-  mineCall,
   nightStateCall,
   refusedCode,
   removeNightCall,
@@ -30,7 +29,7 @@ import { useRaidControls } from "./Lockout.js";
 import { barLevel, type BarLevel, LEVEL_FILL, NightWhen, Tag, ToastLine, useToast, wantedOn } from "./parts.js";
 import { RoleBadge } from "../components/RoleBadge.js";
 import { classText } from "../components/classColors.js";
-import { CalledOutCard, RaidList, RaidStrip, Results, RoleSections, SearchBox, StateSwitch, matches, nameOf, useMedia } from "./NightWho.js";
+import { CalledOutCard, RaidList, RaidStrip, MySignUp, Results, RoleSections, SearchBox, StateSwitch, matches, nameOf, useMedia } from "./NightWho.js";
 
 // The Night page: one night's raids, and one list of who's coming, by role
 // (Tanks, Healers, Damage, A to Z), each row with a role badge and its role
@@ -369,7 +368,6 @@ const mineWords = (rail: boolean) => `flex min-w-0 flex-col ${rail ? "flex-1" : 
 function MyFreelancerRow({ data, onSettle, rail }: { data: NightData; onSettle: Settle; rail: boolean }) {
   const n = data.night;
   if (n.started || n.cancelled || !n.raids.some((r) => !r.cancelled)) return null;
-  const sign = async () => onSettle(await mineCall(n.id, { signedUp: true }), "");
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-lg border border-accent-line p-3">
       <div className={mineWords(rail)}>
@@ -380,14 +378,14 @@ function MyFreelancerRow({ data, onSettle, rail }: { data: NightData; onSettle: 
         </span>
         <span className="text-sm text-muted">{N.mine.notUp}</span>
       </div>
-      <button type="button" className={`${buttonClass} ${rail ? "w-full" : "max-sm:w-full"}`} onClick={() => void sign()}>
-        {N.mine.signUp}
-      </button>
+      <div className={rail ? "basis-full" : "max-sm:basis-full"}>
+        <MySignUp data={data} signedUp={false} onSettle={onSettle} fill={rail} />
+      </div>
     </div>
   );
 }
 
-/** The raider's own row, on top, with the In / Out switch one size up (full width under the words on phones and in the rail). */
+/** The raider's own row, on top, with the In / Out switch one size up, or Sign up where they sign up (full width under the words on phones and in the rail). */
 function MyRow({ person, data, onSettle, rail }: { person: NightPerson; data: NightData; onSettle: Settle; rail: boolean }) {
   const n = data.night;
   const off = n.kind === "OFF_NIGHT";
@@ -403,13 +401,13 @@ function MyRow({ person, data, onSettle, rail }: { person: NightPerson; data: Ni
         <span className="min-w-0">
           <RankedName rank={rankOf(person.type, person.lead)} className={`font-medium ${classText(person.wowClass)}`}>{`${nameOf(person)} · ${N.you}`}</RankedName>
         </span>
-        <span className={`text-sm ${waiting ? "text-sky-300" : yes ? "text-green-300" : "text-amber-300"}`}>{state}</span>
+        <span role="status" className={`text-sm ${waiting ? "text-sky-300" : yes ? "text-green-300" : "text-amber-300"}`}>{state}</span>
         <RoleLine person={person} />
       </div>
       {canChange && (
         // Inside the card, full width under the words on phones, never pinned over the page (UX).
         <div className={rail ? "basis-full" : "max-sm:basis-full"}>
-          <StateSwitch person={person} data={data} onSettle={onSettle} mine fill={rail} />
+          {signsUp ? <MySignUp data={data} signedUp={yes} onSettle={onSettle} fill={rail} /> : <StateSwitch person={person} data={data} onSettle={onSettle} mine fill={rail} />}
         </div>
       )}
     </div>

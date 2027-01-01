@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { buttonClass, secondaryClass } from "../App.js";
 import { RankedName, RankGlyph, rankOf } from "../components/RankBadge.js";
 import { Menu, type MenuItem } from "../components/Menu.js";
 import { ROLE_STYLE, RoleBadge } from "../components/RoleBadge.js";
@@ -63,37 +64,21 @@ function Highlight({ words, q }: { words: string; q: string }) {
 export const specClass = (p: NightPerson) => [p.spec, p.wowClass ? (N.classes[p.wowClass] ?? p.wowClass) : null].filter(Boolean).join(" ");
 
 /**
- * In and Out (or Signed up and Not signed up) as two native radios, 44 × 36 each. `mine` is
- * your own card's, one size up (56 × 40, 44 px tall, as wide as the card on phones), sent as your own.
+ * In and Out as two native radios, 44 × 36 each. `mine` is your own card's, one size up
+ * (56 × 40, 44 px tall, as wide as the card on phones), sent as your own. A sign-up is never
+ * this switch but a button, Sign up or taking it back (owner, 2027-01-01).
  */
 export function StateSwitch({ person, data, onSettle, mine = false, fill = false }: { person: NightPerson; data: NightData; onSettle: Settle; mine?: boolean; /** Yours, in the narrow rail: as wide as the card, as on phones. */ fill?: boolean }) {
-  // Your own on an Optional night, and a Freelancer's own on any night, is a sign-up; other people's are SignUpButton.
-  const off = data.night.kind === "OFF_NIGHT" || (mine && person.memberId !== null);
-  const yes = off ? person.signedUp : !person.out;
-  // No toast: a mis-tap is put right in place (UX, option B).
-  const pick = (value: boolean) => {
-    const change = off ? { signedUp: value } : { out: !value };
-    void (mine ? mineCall(data.night.id, change) : personCall(data.night.id, person, change)).then((r) => onSettle(r, ""));
-  };
-  const legend = mine ? (off ? N.mine.signUpLabel : N.mine.stateLabel) : N.stateLabel(nameOf(person));
-  return <TwoWaySwitch legend={legend} signUp={off} yes={yes} onPick={pick} mine={mine} fill={fill} />;
-}
-
-/** The switch itself: In / Out, or Signed up / Not for a sign-up. */
-export function TwoWaySwitch({ legend, signUp, yes, onPick, mine = false, fill = false }: { legend: string; signUp: boolean; yes: boolean; onPick: (yes: boolean) => void; mine?: boolean; fill?: boolean }) {
   const name = useId();
-  const options = signUp
-    ? [
-        { value: true, label: N.states.up, on: "has-checked:bg-indigo-600 has-checked:text-white" },
-        { value: false, label: N.states.not, name: N.states.notUp, on: "has-checked:bg-zinc-600 has-checked:text-white" },
-      ]
-    : [
-        { value: true, label: N.states.in, on: "has-checked:bg-[#15803d] has-checked:text-white" },
-        { value: false, label: N.states.out, on: "has-checked:bg-[#9a3412] has-checked:text-white" },
-      ];
+  // No toast: a mis-tap is put right in place (UX, option B).
+  const pick = (out: boolean) => void (mine ? mineCall(data.night.id, { out }) : personCall(data.night.id, person, { out })).then((r) => onSettle(r, ""));
+  const options = [
+    { out: false, label: N.states.in, on: "has-checked:bg-[#15803d] has-checked:text-white" },
+    { out: true, label: N.states.out, on: "has-checked:bg-[#9a3412] has-checked:text-white" },
+  ];
   return (
     <fieldset className={`flex shrink-0 overflow-hidden rounded-[10px] border border-line-strong ${fill ? "grid w-full grid-cols-2" : mine ? "max-sm:grid max-sm:w-full max-sm:grid-cols-2" : ""}`}>
-      <legend className="sr-only">{legend}</legend>
+      <legend className="sr-only">{mine ? N.mine.stateLabel : N.stateLabel(nameOf(person))}</legend>
       {options.map((o) => (
         <label
           key={o.label}
@@ -103,9 +88,8 @@ export function TwoWaySwitch({ legend, signUp, yes, onPick, mine = false, fill =
             type="radio"
             name={name}
             className="absolute inset-0 m-0 size-full cursor-pointer appearance-none opacity-0"
-            aria-label={"name" in o ? o.name : undefined}
-            checked={yes === o.value}
-            onChange={() => onPick(o.value)}
+            checked={person.out === o.out}
+            onChange={() => pick(o.out)}
           />
           {o.label}
         </label>
@@ -277,8 +261,8 @@ const BENCH_SIDE = "w-[304px] border-l border-[#0c4a6e] bg-[#0b2233] min-[1440px
 
 /** Who a button just moved, until the row they move to appears: whichever refresh brings it, this page's or a live update's. */
 let arriving: string | undefined;
-async function moved(p: NightPerson, call: Promise<Sent>) {
-  arriving = rowKey(p);
+async function moved(key: string, call: Promise<Sent>) {
+  arriving = key;
   const sent = await call;
   if (refusedCode(sent)) arriving = undefined;
   return sent;
@@ -304,7 +288,7 @@ function MoveButton({ person: p, data, onSettle, to }: { person: NightPerson; da
   const button = useFocusOnArrival(rowKey(p));
   const move = async () => {
     setBusy(true);
-    await onSettle(await moved(p, personCall(data.night.id, p, { out: to === "bench" })), (to === "in" ? N.bench.broughtInName : N.bench.benchedName)(nameOf(p)), undefined, true);
+    await onSettle(await moved(rowKey(p), personCall(data.night.id, p, { out: to === "bench" })), (to === "in" ? N.bench.broughtInName : N.bench.benchedName)(nameOf(p)), undefined, true);
     setBusy(false);
   };
   return (
@@ -321,6 +305,10 @@ function MoveButton({ person: p, data, onSettle, to }: { person: NightPerson; da
   );
 }
 
+/** Someone else's Sign up or Remove: here, and on a Freelancer's player page. */
+export const signUpClass =
+  "inline-flex h-9 min-w-[76px] shrink-0 items-center justify-center rounded-[10px] border border-line-strong px-2.5 text-[13px] font-semibold text-zinc-100 hover:bg-zinc-800 pointer-coarse:h-11";
+
 /**
  * An Optional night's row moves between its role and Not signed up, so each list has one button (owner, 2027-01-01):
  * Remove, or Sign up. Each undoes the other, and focus follows them to it. A short message names them, as their new
@@ -331,7 +319,7 @@ function SignUpButton({ person: p, data, onSettle }: { person: NightPerson; data
   const button = useFocusOnArrival(rowKey(p));
   const press = async () => {
     setBusy(true);
-    await onSettle(await moved(p, personCall(data.night.id, p, { signedUp: !p.signedUp })), (p.signedUp ? N.signUpRemoved : N.signUpAdded)(nameOf(p)), undefined, true);
+    await onSettle(await moved(rowKey(p), personCall(data.night.id, p, { signedUp: !p.signedUp })), (p.signedUp ? N.signUpRemoved : N.signUpAdded)(nameOf(p)), undefined, true);
     setBusy(false);
   };
   return (
@@ -341,9 +329,30 @@ function SignUpButton({ person: p, data, onSettle }: { person: NightPerson; data
       disabled={busy}
       aria-label={(p.signedUp ? N.removeSignUpName : N.addSignUpName)(nameOf(p))}
       onClick={() => void press()}
-      className="inline-flex h-9 min-w-[76px] shrink-0 items-center justify-center rounded-[10px] border border-line-strong px-2.5 text-[13px] font-semibold text-zinc-100 hover:bg-zinc-800 pointer-coarse:h-11"
+      className={signUpClass}
     >
       {p.signedUp ? N.removeSignUp : N.addSignUp}
+    </button>
+  );
+}
+
+/**
+ * Your own sign-up, on your card: Sign up, or Cancel sign-up once you have (owner, 2027-01-01). The card says which
+ * beside it. On a Mandatory night a Freelancer's card is another one once they sign up, so focus follows to it.
+ */
+export function MySignUp({ data, signedUp, onSettle, fill }: { data: NightData; signedUp: boolean; onSettle: Settle; fill: boolean }) {
+  const busy = useRef(false);
+  const button = useFocusOnArrival("mine");
+  const press = async () => {
+    if (busy.current) return;
+    busy.current = true;
+    const call = mineCall(data.night.id, { signedUp: !signedUp });
+    await onSettle(await (data.night.kind === "OFF_NIGHT" ? call : moved("mine", call)), "");
+    busy.current = false;
+  };
+  return (
+    <button ref={button} type="button" className={`${signedUp ? secondaryClass : buttonClass} ${fill ? "w-full" : "max-sm:w-full"}`} onClick={() => void press()}>
+      {signedUp ? N.mine.cancelSignUp : N.mine.signUp}
     </button>
   );
 }

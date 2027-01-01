@@ -71,6 +71,12 @@ export const MEMBER = (() => {
   return { discordId: seedDiscordId(p.key), name: p.displayName, character: p.characters[p.places[0]!.main]! };
 })();
 
+/** A seeded Freelancer, on no team, still in the server. */
+export const FREELANCER = (() => {
+  const p = SEED_PLAN.find((s) => s.status === "APPROVED" && !s.leftDiscord && s.places.every((pl) => pl.ended))!;
+  return { discordId: seedDiscordId(p.key), name: p.displayName };
+})();
+
 function freshWorld(): FakeSiteDirectory {
   const d = new FakeSiteDirectory()
     .nameServer(SERVER.main, SERVER_NAME.main)

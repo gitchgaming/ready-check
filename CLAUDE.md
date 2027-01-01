@@ -695,8 +695,10 @@ Vite 8 with Tailwind 4, in the bot's own process.
   green at it, yellow from 75%, `barLevel` in `parts.tsx`, red below, in the calendar too; an Optional night against
   its raids' sizes added up), with "N short of 40." under the bar.
 - **One button where pressing moves the person** (owner, 2027-01-01). A two-way
-  switch is only for someone who stays put: a Mandatory night's In / Out, your own
-  card, and the player page's nights. Where pressing moves them to another list,
+  switch is only for someone who stays put: a Mandatory night's In / Out, on your own
+  card too. A sign-up is a button everywhere (owner, 2027-01-01): your own says Sign up or
+  Cancel sign-up (`MySignUp`), and a Freelancer's nights on the player page Sign up or
+  Remove, with the state in words beside it. Where pressing moves them to another list,
   each list has one plain button saying what it does, with their name for screen
   readers: Bring in and Bench, and on an Optional night Remove and Sign up
   (`SignUpButton`). Keyboard focus follows them, and there's no Undo; a
@@ -707,7 +709,7 @@ Vite 8 with Tailwind 4, in the bot's own process.
   columns, never wider cards; below 440 px they're one ruled column. Your own
   card and Attendance give the words a set width with the switch after them, so
   a press never moves it. `e2e/bench.spec.ts` measures the gap (at most 200 px)
-  from 390 to 2560 px.
+  from 390 to 3440 px.
 - **Change type and Remove from the guild** (feature 4 slices 2 and 3, the
   site first; Discord's Manage doesn't have them yet). Change type takes the
   place's version, tells the person, and its Undo puts the old type and
@@ -825,9 +827,10 @@ Vite 8 with Tailwind 4, in the bot's own process.
   grouped Tanks, Healers, Damage, each person a card (name with rank mark,
   "Restoration Druid · OS Damage", a Trial's review chip; review due edged
   amber). From 1280 px (`Gate wide`) a rail holds Trial reviews (soonest
-  first, officers only) and the waiting-to-join card beside the roles in two
-  columns; below that it's one column with a sticky Tanks, Healers, Damage
-  jump bar, and each role folds.
+  first, officers only) and the waiting-to-join card beside the roles; below that the roles have a sticky Tanks,
+  Healers, Damage jump bar, and each folds. Each role's cards (`ROSTER_CARDS`) take as
+  many columns of at least 320 px as fit and fill the row (1 on phones, 2 at 1280 px, 5 at
+  2560, 8 at 3440; owner, 2027-01-01), and a long name or spec wraps rather than being cut.
 - **Undo only where a change is hard to put back** (UX's rule,
   2026-12-30): cancelling a night or raid, and Take off.
   Everything else that saves at once shows "Saved ✓" beside

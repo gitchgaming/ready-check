@@ -104,3 +104,21 @@ test("the tiles filter the list, search narrows it, and the header says what it 
   await classes.getByRole("button", { name: "All classes 46" }).click();
   await expect(page.getByRole("heading", { name: /^Healers \d+$/ })).toBeVisible();
 });
+
+test("a wider browser gets more columns of players, filling the row", async ({ page, request, baseURL }) => {
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer", `/roster?guild=${guildIds.main}`);
+  const list = page.getByRole("list", { name: /^Damage/ });
+  await expect(list).toBeVisible();
+  for (const [width, columns] of [[390, 1], [768, 2], [1280, 2], [1440, 2], [1920, 3], [2560, 5], [3440, 8]] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    const boxes = async () => Promise.all((await list.getByRole("listitem").all()).slice(0, columns + 1).map((li) => li.boundingBox()));
+    // That many share the first row, and the next is under the first.
+    await expect.poll(async () => new Set((await boxes()).slice(0, columns).map((b) => b!.y)).size, { message: `one row at ${width} px` }).toBe(1);
+    const all = await boxes();
+    expect(all[columns]!.y, `${columns} columns at ${width} px`).toBeGreaterThan(all[0]!.y);
+    const row = (await list.boundingBox())!;
+    const last = all[columns - 1]!;
+    expect(row.x + row.width - (last.x + last.width), `no empty space at the right at ${width} px`).toBeLessThan(2);
+  }
+});

@@ -1220,10 +1220,9 @@ export const text = {
     removeSignUp: "Remove",
     removeSignUpName: (name: string) => `Remove ${name}'s sign-up`,
     you: "You",
-    /** `not` is the switch's short word for notUp, which screen readers get in full. */
-    states: { in: "In", out: "Out", up: "Signed up", not: "Not", notUp: "Not signed up" },
+    states: { in: "In", out: "Out" },
     markedByYou: "Marked out by you",
-    mine: { in: "You're in", out: "You called out", up: "You're signed up", notUp: "You're not signed up", bench: "You're signed up, on the bench", callOut: "Call out", imIn: "I'm in", signUp: "Sign up", cancelSignUp: "Cancel sign-up", stateLabel: "Your attendance", signUpLabel: "Your sign-up" },
+    mine: { in: "You're in", out: "You called out", up: "You're signed up", notUp: "You're not signed up", bench: "You're signed up, on the bench", callOut: "Call out", imIn: "I'm in", signUp: "Sign up", cancelSignUp: "Cancel sign-up", stateLabel: "Your attendance" },
     /** The toast after a change, in the bot's words: "You're out for Wed, Dec 30." */
     toast: {
       out: (day: string) => `You're out for ${day}.`,
@@ -1450,8 +1449,9 @@ export const text = {
     since: (date: string) => `On the team since ${date}.`,
     changed: (name: string, place: string) => `${name} is now a ${place}.`,
     nights: "Coming nights",
-    /** A Freelancer's switch on a night, for screen readers. */
-    nightSignUp: (name: string, day: string) => `${name}'s sign-up for ${day}`,
+    /** A Freelancer's button on a night, for screen readers. */
+    signUpNight: (name: string, day: string) => `Sign up ${name} for ${day}`,
+    removeNight: (name: string, day: string) => `Remove ${name}'s sign-up for ${day}`,
     noNights: "No nights coming up.",
     pastLater: "Past attendance shows here once attendance marking arrives.",
     character: "Character",

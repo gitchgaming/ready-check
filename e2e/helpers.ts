@@ -1,7 +1,7 @@
 import { expect, type APIRequestContext, type Page } from "@playwright/test";
 import type { Seeded } from "../apps/web/src/testing/seed.js";
 import type { HookBody } from "../apps/web/src/testing/discordHook.js";
-import { MEMBER, PEOPLE, type Who } from "../apps/web/src/testing/world.js";
+import { FREELANCER, MEMBER, PEOPLE, type Who } from "../apps/web/src/testing/world.js";
 
 export * from "../apps/web/src/testing/world.js";
 
@@ -27,6 +27,12 @@ export async function signInAs(page: Page, who: Who, next = "/"): Promise<void> 
 /** Signs in as the world's seeded Main Raid Raider (MEMBER), who gets in only where the guild lets raiders sign in. */
 export async function signInAsMember(page: Page, next = "/"): Promise<void> {
   const params = new URLSearchParams({ discordId: MEMBER.discordId, name: MEMBER.name, next });
+  await page.goto(`/auth/test-signin?${params}`);
+}
+
+/** Signs in as the world's seeded Freelancer, where the guild lets raiders sign in. */
+export async function signInAsFreelancer(page: Page, next = "/"): Promise<void> {
+  const params = new URLSearchParams({ discordId: FREELANCER.discordId, name: FREELANCER.name, next });
   await page.goto(`/auth/test-signin?${params}`);
 }
 

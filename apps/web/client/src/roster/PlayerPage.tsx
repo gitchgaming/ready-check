@@ -13,7 +13,7 @@ import { sendApi } from "../session.js";
 import type { Saving } from "../me/api.js";
 import { text } from "../text.js";
 import { MyNightRow } from "../schedule/MyNights.js";
-import { TwoWaySwitch } from "../schedule/NightWho.js";
+import { signUpClass } from "../schedule/NightWho.js";
 import { refusedCode, shortDate } from "../schedule/api.js";
 import { PageHeader } from "../components/PageHeader.js";
 import { changePlaceType, getPlayer, getTeams, playerPath, takeOff, type PlayerData, type PlayerSpec as Spec, type SignUpsData } from "./api.js";
@@ -277,7 +277,7 @@ function PlaceCard({ data, team, placeId, name, onChange }: { data: PlayerData; 
   );
 }
 
-/** The spec's Coming nights: their next four, with their state; for a Freelancer, a switch that signs them up. */
+/** The spec's Coming nights: their next four, with their state; for a Freelancer, a button that signs them up or takes it back. */
 function NightsCard({ data, name, refetch }: { data: PlayerData; name: string; refetch: Saving }) {
   const zone = data.guild.timezone;
   const [problem, setProblem] = useState<string>();
@@ -300,7 +300,13 @@ function NightsCard({ data, name, refetch }: { data: PlayerData; name: string; r
               key={n.id}
               night={n}
               zone={zone}
-              control={memberId && <TwoWaySwitch legend={P.nightSignUp(name, shortDate(n.startsAt, zone))} signUp yes={n.mine?.signedUp ?? false} onPick={(on) => void sign(n.id, on)} />}
+              control={
+                memberId && (
+                  <button type="button" className={signUpClass} aria-label={(n.mine?.signedUp ? P.removeNight : P.signUpNight)(name, shortDate(n.startsAt, zone))} onClick={() => void sign(n.id, !n.mine?.signedUp)}>
+                    {n.mine?.signedUp ? text.night.removeSignUp : text.night.addSignUp}
+                  </button>
+                )
+              }
             />
           ))}
         </ul>
