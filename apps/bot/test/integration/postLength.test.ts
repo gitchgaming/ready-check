@@ -80,18 +80,18 @@ describe("the schedule post's length", () => {
     // At its biggest it leaves out what's least missed, and still fits.
     const biggest = drawSchedulePost(state, people, new Date(), "https://example.test/", guests);
     expect(postTextLength(biggest)).toBeLessThanOrEqual(POST_TEXT_MAX);
-    expect(payloadText(biggest)).toContain("👥 **2/40** · 40 called out");
+    expect(payloadText(biggest)).toContain("**2/40** in · 40 called out");
     expect(payloadText(biggest)).toContain("**+10 on the bench**");
     // Each Optional night keeps its + Sign up (owner, 2026-12-30), within Discord's 40 components.
     const json = JSON.stringify(biggest);
     expect(json.match(/rc-att:signup:/g)).toHaveLength(2);
     expect(componentCount(biggest)).toBeGreaterThan(20);
     expect(componentCount(biggest)).toBeLessThanOrEqual(40);
-    // An Optional night everyone signed up for fits too, still naming each role's first few.
+    // An Optional night everyone signed up for fits too, still naming the first few, in Called out's layout.
     const optional = drawSchedulePost({ ...state, next: { ...night(0, "OFF_NIGHT"), signedUp: 40, upIds: people.map((p) => p.teamMemberId), outIds: [] } }, people, new Date(), "https://example.test/");
     expect(postTextLength(optional)).toBeLessThanOrEqual(POST_TEXT_MAX);
-    expect(payloadText(optional)).toMatch(/👥 \*\*40\/\d+\*\* {3}<:tank_\S+> Tanks 14 {3}<:healer_\S+> Healers 13 {3}<:dps_\S+> Damage 13\n/);
-    expect(payloadText(optional)).toMatch(/\n<:tank_\S+> Abcdefghijkl0, .+\n<:healer_\S+> .+\n<:dps_\S+> /);
+    expect(payloadText(optional)).toMatch(/\*\*40\/\d+\*\* signed up {3}<:tank_\S+> Tanks 14 {3}<:healer_\S+> Healers 13 {3}<:dps_\S+> Damage 13\n/);
+    expect(payloadText(optional)).toMatch(/-# \*\*SIGNED UP · 40\*\*\nAbcdefghijkl0, .+/);
     expect(componentCount(optional)).toBeLessThanOrEqual(40);
     // Once it starts, it's sign-ups that close.
     const begun = drawSchedulePost({ ...state, next: { ...night(0, "OFF_NIGHT"), signedUp: 40, upIds: people.map((p) => p.teamMemberId), outIds: [] } }, people, new Date(startsAt.getTime() + 60_000));
@@ -102,7 +102,7 @@ describe("the schedule post's length", () => {
     expect(postTextLength(long)).toBeLessThanOrEqual(POST_TEXT_MAX);
     // A Freelancer who signed up is listed with the team.
     const guested = drawSchedulePost({ ...state, next: { ...night(0, "OFF_NIGHT"), signedUp: 1, upFreelancers: [guests[0]!.personId], outIds: [] } }, people, new Date(), "https://example.test/", guests);
-    expect(payloadText(guested)).toMatch(/👥 \*\*1\/\d+\*\* {3}<:\w+_\S+> (Tanks|Healers|Damage) 1\n/);
+    expect(payloadText(guested)).toMatch(/\*\*1\/\d+\*\* signed up {3}<:\w+_\S+> (Tanks|Healers|Damage) 1\n/);
     // With that night next, being in by default is about Mandatory nights only.
     expect(payloadText(optional)).toContain(" is in on Mandatory nights unless they call out.");
     expect(payloadText(biggest)).toContain(" is in unless they call out.");
@@ -116,30 +116,23 @@ describe("the schedule post's length", () => {
     expect(text).toContain("<:mark_dps_0123abcd:");
     // With the names grouped by class (one icon a class), even the bar keeps its own squares.
     expect(text).toContain("<:seg_yellow_");
-    // So does an Optional night 40 people signed up for: everyone named, each with their class icon.
+    // So does an Optional night 40 people signed up for: everyone named, each with their role mark.
     const full = drawSchedulePost({ ...usual, next: { ...untitled(night(0, "OFF_NIGHT")), signedUp: 40, upIds: people.map((p) => p.teamMemberId), outIds: [] } }, people, new Date(), "https://example.test/");
     expect(postTextLength(full)).toBeLessThanOrEqual(POST_TEXT_MAX);
-    expect(payloadText(full).match(/<:warlock_\S+ Abcdefghijkl\d+/g)).toHaveLength(40);
+    expect(payloadText(full).match(/Abcdefghijkl\d+ <:mark_/g)).toHaveLength(40);
   });
 
-  it("lists sign-ups by role, A to Z and escaped, leaving out a role with nobody", () => {
+  it("lists sign-ups in Called out's layout, with the roles counted beside the total", async () => {
     const up = (key: string, name: string, role: "TANK" | "HEALER" | "DAMAGE", wowClass: RosterPerson["wowClass"] = "DRUID") => ({ key, name, role, wowClass });
-    expect(signedUpText([])).toEqual([]);
-    const three = [up("1", "Zed", "DAMAGE", "MAGE"), up("2", "[Bree](x)", "TANK"), up("3", "Ada", "DAMAGE", "ROGUE")];
-    const plain = (lines: string[]) => lines.map((l) => l.replace(/<:(\w+?)_0123abcd:\d+>/g, "($1)"));
-    expect(plain(signedUpText(three))).toEqual([expect.stringMatching(/^\(tank\) \(druid\) \\\[Bree/), "(dps) (rogue) Ada  (mage) Zed"]);
-    expect(plain(signedUpCounts(three))).toEqual(["(tank) Tanks 1", "(dps) Damage 2"]);
-    // Without class icons (no room, or someone has no class) names are kept apart by commas.
-    expect(plain(signedUpText(three, { classes: false, signedUp: 20 }))[1]).toBe("(dps) Ada, Zed");
-    expect(plain(signedUpText([...three, up("4", "Cal", "DAMAGE", null)]))[1]).toBe("(dps) (rogue) Ada, Cal, (mage) Zed");
+    const three = [up("1", "Zed", "DAMAGE", "MAGE"), up("2", "[Bree](x)", "TANK"), up("3", "Ada", "DAMAGE", "MAGE")];
+    const plain = (t: string) => t.replace(/<:(\w+?)_0123abcd:\d+>/g, "($1)").split("\n");
+    expect(plain(signedUpText(three))).toEqual(["-# **SIGNED UP · 3**", expect.stringMatching(/^\(druid\) \\\[Bree.* \(mark_tank\)$/), "(mage) Ada (mark_dps), Zed (mark_dps)"]);
+    expect(signedUpCounts(three).flatMap(plain)).toEqual(["(tank) Tanks 1", "(dps) Damage 2"]);
     const many = Array.from({ length: SIGNED_UP_SHOWN + 3 }, (_, i) => up(String(i), `N${String(i).padStart(2, "0")}`, "HEALER"));
-    expect(plain(signedUpText(many))[0]).toMatch(/^\(healer\) \(druid\) N00 .+ N19  and 3 more$/);
-  });
-
-  it("names roles in words when the emojis didn't load", async () => {
+    expect(plain(signedUpText(many)).at(-1)).toBe("and 3 more");
+    // Plain names, and roles in words, when the emojis didn't load.
     await loadAppEmojis({ application: { emojis: { fetch: async () => new Map() } } } as never);
-    const people = [{ key: "1", name: "Zed", role: "TANK" as const, wowClass: "MAGE" as const }, { key: "2", name: "Ada", role: "TANK" as const, wowClass: "MAGE" as const }];
-    expect([...signedUpCounts(people), ...signedUpText(people)]).toEqual(["Tanks 2", "Tanks: Ada, Zed"]);
+    expect([...signedUpCounts([three[0]!]), signedUpText([three[0]!, three[2]!])]).toEqual(["Damage 1", "-# **SIGNED UP · 2**\nAda, Zed"]);
     await loadLongEmojis(readdirSync(EMOJI_DIR).filter((f) => f.endsWith(".png")).map((f) => f.replace(/\.png$/, "")));
   });
 

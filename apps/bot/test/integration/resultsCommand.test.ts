@@ -208,7 +208,7 @@ describe("the schedule post in a lockout under way", () => {
     await pick(menuOf(await results(), hyjal).id, "12");
     // Wednesday still runs: how each went, and Monday already has Hyjal.
     expect(await post()).toContain("\nOnyxia's Lair (40) · 1/1 boss\nHyjal Summit (20) · 12/13 bosses\n");
-    expect(await post()).toContain("\n-# 👥 **1/40** · Barrow Deeps (10) ×3\n-# ↪ Hyjal Summit (20) · cont'd from Wed · 12/13 bosses");
+    expect(await post()).toContain("\n-# **1/40** in · Barrow Deeps (10) ×3\n-# ↪ Hyjal Summit (20) · cont'd from Wed · 12/13 bosses");
     // With none down there's nothing to continue.
     await pick(menuOf(await results(), hyjal).id, "0");
     expect(await post()).toContain("\n-# ↪ Hyjal Summit (20) · moved from Wed · 0/13 bosses");
@@ -223,14 +223,14 @@ describe("the schedule post in a lockout under way", () => {
     const { addRaid } = await import("@ready-check/core/raidNights.js");
     const officer = { kind: "person" as const, person: await prisma.person.findFirstOrThrow({ where: { discordId: OFFICER } }) };
     for (const instance of ["HYJAL", "BARROW"]) await addRaid(directory, officer, { teamId: team.id, date: "2027-01-09", hour: 20, minute: 0, instance, kind: "OFF_NIGHT" });
-    expect(await post()).toMatch(/-# \*\*OPTIONAL\*\*\n\*\*<t:\d+:F>\*\*\n-# 👥 \*\*0\/30\*\* · Hyjal Summit \(20\) · Barrow Deeps \(10\)/);
+    expect(await post()).toMatch(/-# \*\*OPTIONAL\*\*\n\*\*<t:\d+:F>\*\*\n-# \*\*0\/30\*\* signed up · Hyjal Summit \(20\) · Barrow Deeps \(10\)/);
     vi.setSystemTime(THURSDAY);
-    expect(await post()).toMatch(/· \*\*Optional\*\* · Hyjal Summit 2 \(20\) · Barrow Deeps 4 \(10\)\n👥 \*\*0\/30\*\*(\n|$)/);
-    // Then who signed up, by role (owner, 2026-12-31).
+    expect(await post()).toMatch(/· \*\*Optional\*\* · Hyjal Summit 2 \(20\) · Barrow Deeps 4 \(10\)\n\*\*0\/30\*\* signed up(\n|$)/);
+    // Then who signed up, in Called out's layout (owner, 2027-01-01).
     const { setSignUp } = await import("@ready-check/core/callOuts.js");
     const night = await prisma.raidNight.findFirstOrThrow({ where: { teamId: team.id, kind: "OFF_NIGHT" } });
     const rae = { kind: "person" as const, person: await prisma.person.findFirstOrThrow({ where: { discordId: RAE } }) };
     await setSignUp(directory, rae, { raidNightId: night.id, on: true });
-    expect(await post()).toMatch(/👥 \*\*1\/30\*\* {3}Damage 1\nDamage: \S/);
+    expect(await post()).toMatch(/\*\*1\/30\*\* signed up {3}Damage 1\n-# \*\*SIGNED UP · 1\*\*\n\S/);
   });
 });

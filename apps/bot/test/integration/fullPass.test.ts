@@ -133,19 +133,19 @@ describe("the whole stack, every switch off", () => {
     await weeklyNight(directory, OFFICER, team.id, 1, 19, 0, ["ONY", "BARROW"]);
     await postSchedule(client, OFFICER, team.id, SCHEDULE, directory);
     expect(post()).toContain("Onyxia's Lair (40) · Barrow Deeps (10)");
-    expect(post()).toContain("👥 **1/40** · 0 called out");
+    expect(post()).toContain("**1/40** in · 0 called out");
 
     // Lyra calls out with Call out on the post; it names her under Called out, and I'm in brings her back.
     const night = await prisma.raidNight.findFirstOrThrow({ where: { teamId: team.id }, orderBy: { startsAt: "asc" } });
     const out = await run(fakeButton(`rc-att:out:${night.id}`, base(LYRA)));
     expect(said(out)).toMatch(/^❌ You're out for/);
     await settle();
-    expect(post()).toContain("👥 **0/40** · 1 called out");
+    expect(post()).toContain("**0/40** in · 1 called out");
     expect(post()).toContain("CALLED OUT · 1");
     expect(post()).toContain("Lyra");
     expect(said(await run(fakeButton(`rc-att:in:${night.id}`, base(LYRA))))).toMatch(/^✅ You're back in/);
     await settle();
-    expect(post()).toContain("👥 **1/40**");
+    expect(post()).toContain("**1/40** in");
 
     // /character shows her card; /help says nothing about switched-off things.
     const card = await cmd("character", {}, LYRA);
@@ -157,7 +157,7 @@ describe("the whole stack, every switch off", () => {
     const place = await prisma.teamMember.findFirstOrThrow({ where: { teamId: team.id, personId: lyra.id, endedAt: null } });
     expect((await site("POST", `/api/places/${place.id}/type`, officer, { type: "TRIAL", version: place.version })).status).toBe(200);
     await settle();
-    expect(post()).toContain("👥 **1/40**");
+    expect(post()).toContain("**1/40** in");
     const preview = await site("GET", `/api/guilds/${guild.id}/members/${lyra.id}/removal`, officer);
     expect(preview.body).toMatchObject({ ok: true, teams: ["Main Raid"] });
     const { version, fingerprint } = preview.body as { version: number; fingerprint: string };

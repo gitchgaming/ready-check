@@ -43,7 +43,7 @@ export const POST_TEXT = {
   cancelled: "Cancelled",
   movedFrom: (weekday: string) => `Moved from ${weekday}`,
   /** Who's in out of the night's spots, or how many signed up. */
-  count: (inn: number, spots: number) => `👥 **${inn}/${spots}**`,
+  count: (n: number, spots: number, optional: boolean) => `**${n}/${spots}** ${optional ? "signed up" : "in"}`,
   lastBeforeReset: "last before reset",
   optional: "**Optional**",
   /** A raid moved here from an earlier night this lockout. */
@@ -59,6 +59,7 @@ export const POST_TEXT = {
   roles: (roles: string[]) => roles.join("   "),
   role: { TANK: "Tanks", HEALER: "Healers", DAMAGE: "Damage" },
   calledOutLabel: (n: number) => `-# **CALLED OUT · ${n}**`,
+  signedUpLabel: (n: number) => `-# **SIGNED UP · ${n}**`,
   /** Freelancers who signed up and haven't been brought in. */
   bench: (n: number, names: string[]) => `**+${n} on the bench**${names.length ? `: ${names.join(", ")}` : ""}`,
   andMore: (n: number) => `and ${n} more`,
@@ -84,8 +85,8 @@ const CLEARED_NAMED = 3;
 
 /** The Called out list stops here and says how many more. */
 export const CALLED_OUT_SHOWN = 25;
-/** Each role of an Optional night's sign-ups stops here and says how many more. */
-export const SIGNED_UP_SHOWN = 20;
+/** An Optional night's Signed up list stops here and says how many more: a full 40-player raid. */
+export const SIGNED_UP_SHOWN = 40;
 
 /** The bench's names stop here and say how many more. */
 export const BENCH_SHOWN = 5;
@@ -166,31 +167,47 @@ function shortNames(people: (RosterPerson | NightFreelancer)[]): Map<string, str
   return new Map(people.map((p) => [keyOf(p), !p.name ? "?" : (firsts.get(p.name.split(" ")[0]!) ?? 0) > 1 ? p.name : p.name.split(" ")[0]!]));
 }
 
+/** Someone in Called out or Signed up, by the name the post shows (shortNames). */
+export interface Listed {
+  key: string;
+  name: string;
+  role: SpecRole;
+  wowClass: RosterPerson["wowClass"];
+}
+
+const listed = (p: RosterPerson | NightFreelancer, names: Map<string, string>): Listed => ({ key: keyOf(p), name: names.get(keyOf(p)) ?? "?", role: p.role, wowClass: p.wowClass });
+
 /**
- * Who called out, one line per class (the approved board, owner 2026-12-30):
- * the class icon once, then that class's names A to Z, each with its role
- * mark. Classes A to Z; past `fit.calledOut` names, "and N more".
+ * Names one line per class (the approved board, owner 2026-12-30): the class
+ * icon once, then that class's names A to Z, each with its role mark.
+ * Classes A to Z; past `most` names, "and N more". Called out and an Optional
+ * night's Signed up share it, so they look the same (owner, 2027-01-01).
  */
+function namesByClass(label: string, people: Listed[], most: number, fit: Pick<Fit, "marks" | "classes">): string {
+  const shown = [...people].sort((a, b) => (a.wowClass ?? "~").localeCompare(b.wowClass ?? "~") || a.name.localeCompare(b.name) || a.key.localeCompare(b.key)).slice(0, most);
+  const lines = [...new Set(shown.map((p) => p.wowClass))].map((cls) => {
+    const icon = fit.classes ? CLASS_ICON(cls) : "";
+    const names = shown
+      .filter((p) => p.wowClass === cls)
+      .map((p) => {
+        const mark = fit.marks ? appEmoji(ROLE_MARK[p.role]) : "";
+        return `${escapeName(p.name)}${mark ? ` ${mark}` : ""}`;
+      });
+    return `${icon ? `${icon} ` : ""}${names.join(", ")}`;
+  });
+  if (people.length > shown.length) lines.push(POST_TEXT.andMore(people.length - shown.length));
+  return [label, ...lines].join("\n");
+}
+
+/** Who called out of a Mandatory night. */
 export function calledOutText(people: RosterPerson[], outIds: string[], fit: Pick<Fit, "marks" | "classes" | "calledOut"> = FULL): string {
   const names = shortNames(people);
-  const out = people
-    .filter((p) => outIds.includes(p.teamMemberId))
-    .sort((a, b) => (a.wowClass ?? "~").localeCompare(b.wowClass ?? "~") || (names.get(a.teamMemberId) ?? "").localeCompare(names.get(b.teamMemberId) ?? "") || a.teamMemberId.localeCompare(b.teamMemberId));
-  const shown = out.slice(0, fit.calledOut);
-  const lines: string[] = [];
-  for (const cls of [...new Set(shown.map((p) => p.wowClass ?? ""))]) {
-    const icon = fit.classes ? CLASS_ICON(cls || null) : "";
-    const list = shown
-      .filter((p) => (p.wowClass ?? "") === cls)
-      .map((p) => {
-        const marked = fit.marks ? appEmoji(ROLE_MARK[p.role]) : "";
-        return `${escapeName(names.get(p.teamMemberId) ?? "?")}${marked ? ` ${marked}` : ""}`;
-      });
-    lines.push(`${icon ? `${icon} ` : ""}${list.join(", ")}`);
-  }
-  const more = out.length - shown.length;
-  return [POST_TEXT.calledOutLabel(out.length), lines.join("\n") + (more > 0 ? `\n${POST_TEXT.andMore(more)}` : "")].join("\n");
+  const out = people.filter((p) => outIds.includes(p.teamMemberId)).map((p) => listed(p, names));
+  return namesByClass(POST_TEXT.calledOutLabel(out.length), out, fit.calledOut, fit);
 }
+
+/** Who signed up for an Optional night, in Called out's layout. */
+export const signedUpText = (people: Listed[], fit: Pick<Fit, "marks" | "classes" | "signedUp"> = FULL): string => namesByClass(POST_TEXT.signedUpLabel(people.length), people, fit.signedUp, fit);
 
 /** "+3 on the bench: Brakka, Bjorna, Ivra", A to Z, the first few named. */
 function benchText(people: RosterPerson[], guests: NightFreelancer[], bench: NightFreelancer[], shown: number): string {
@@ -200,41 +217,17 @@ function benchText(people: RosterPerson[], guests: NightFreelancer[], bench: Nig
   return POST_TEXT.bench(bench.length, list.length && sorted.length > shown ? [...list, POST_TEXT.andMore(sorted.length - shown)] : list);
 }
 
-/** Someone signed up, by the name the post shows (shortNames). */
-export interface SignedUp {
-  key: string;
-  name: string;
-  role: SpecRole;
-  wowClass: RosterPerson["wowClass"];
-}
-
 const ROLES = ["TANK", "HEALER", "DAMAGE"] as const;
 const ROLE_ICON = { TANK: "tank", HEALER: "healer", DAMAGE: "dps" } as const;
 /** "🛡 Tanks 2". */
 const roleCount = (role: SpecRole, n: number) => `${appEmoji(ROLE_ICON[role])} ${POST_TEXT.role[role]} ${n}`.trim();
 
 /** Beside an Optional night's total (owner, 2027-01-01): "Tanks 2", "Healers 3", leaving out a role with nobody. */
-export const signedUpCounts = (people: Pick<SignedUp, "role">[]): string[] =>
+export const signedUpCounts = (people: Pick<Listed, "role">[]): string[] =>
   ROLES.flatMap((role) => {
     const n = people.filter((p) => p.role === role).length;
     return n ? [roleCount(role, n)] : [];
   });
-
-/**
- * Who signed up for an Optional night (owner, 2026-12-31 and 2027-01-01): a line a role that has
- * anyone, starting with only its icon, then names A to Z, each after its class icon. With no
- * icons, the role's word and commas instead.
- */
-export function signedUpText(people: SignedUp[], fit: Pick<Fit, "signedUp" | "classes"> = FULL): string[] {
-  return ROLES.flatMap((role) => {
-    const all = people.filter((p) => p.role === role).sort((a, b) => a.name.localeCompare(b.name) || a.key.localeCompare(b.key));
-    if (all.length === 0) return [];
-    const shown = all.slice(0, fit.signedUp).map((p) => ({ name: escapeName(p.name), icon: fit.classes ? CLASS_ICON(p.wowClass) : "" }));
-    const names = shown.map((p) => (p.icon ? `${p.icon} ${p.name}` : p.name));
-    if (all.length > names.length) names.push(POST_TEXT.andMore(all.length - names.length));
-    return `${appEmoji(ROLE_ICON[role], `${POST_TEXT.role[role]}:`)} ${names.join(shown.every((p) => p.icon) ? "  " : ", ")}`;
-  });
-}
 
 /** The post's button ids (commands/callout.ts answers them). */
 export const POST_IDS = {
@@ -265,9 +258,9 @@ const spots = (n: PostNight) => (n.kind === "MANDATORY" ? FULL_RAID : n.raids.re
 /** One night of Coming up or Optional: the start in bold, then who's in and its raids in small grey, and a line for each raid under way. */
 function nightLines(n: PostNight, tz: string, fit: Pick<Fit, "comingTitles" | "comingLines">, team = 0): string {
   if (n.cancelled) return `~~**${raidTime(n.startsAt)}**~~\n-# ${POST_TEXT.cancelled}`;
-  // The count first (owner, 2026-12-30): "👥 38/40".
+  // The count first (owner, 2026-12-30): "38/40 in".
   const second: string[] = [];
-  if (nightExpectsPeople(n) && (n.kind === "OFF_NIGHT" || team > 0)) second.push(POST_TEXT.count(n.kind === "OFF_NIGHT" ? n.signedUp : team - n.outIds.length + n.broughtIn.length, spots(n)));
+  if (nightExpectsPeople(n) && (n.kind === "OFF_NIGHT" || team > 0)) second.push(POST_TEXT.count(n.kind === "OFF_NIGHT" ? n.signedUp : team - n.outIds.length + n.broughtIn.length, spots(n), n.kind === "OFF_NIGHT"));
   if (n.movedFrom) second.push(POST_TEXT.movedFrom(weekday(n.movedFrom, tz)));
   const raids = untitled(n.raids, fit.comingTitles);
   const own = fit.comingLines ? raids.filter(underWay) : [];
@@ -304,8 +297,8 @@ const FITS: Fit[] = [
   { ...FULL, comingTitles: false, barIcons: false, nextTitles: false, marks: false },
   { ...FULL, comingTitles: false, barIcons: false, nextTitles: false, marks: false, classes: false },
   { ...FULL, comingTitles: false, comingLines: false, barIcons: false, nextTitles: false, marks: false, classes: false },
-  { ...FULL, comingTitles: false, comingLines: false, barIcons: false, nextTitles: false, marks: false, classes: false, calledOut: 10, signedUp: 5, bench: 0 },
-  { ...FULL, comingTitles: false, comingLines: false, barIcons: false, nextTitles: false, marks: false, classes: false, calledOut: 10, signedUp: 5, bench: 0, raidNights: 2, offNights: 1 },
+  { ...FULL, comingTitles: false, comingLines: false, barIcons: false, nextTitles: false, marks: false, classes: false, calledOut: 10, signedUp: 15, bench: 0 },
+  { ...FULL, comingTitles: false, comingLines: false, barIcons: false, nextTitles: false, marks: false, classes: false, calledOut: 10, signedUp: 15, bench: 0, raidNights: 2, offNights: 1 },
 ];
 
 /** The text a payload holds, as Discord counts it toward POST_TEXT_MAX. */
@@ -355,35 +348,32 @@ function drawFitted(s: SchedulePostState, people: RosterPerson[], now: Date, sit
     head.push(sub.filter(Boolean).join(" · "));
     if (!n.cancelled) head.push(...raids.lines);
     const expects = nightExpectsPeople(n);
-    let signedUp: string[] = [];
+    let names = "";
     const broughtIn = guests.filter((p) => n.broughtIn.includes(p.personId));
     const bench = guests.filter((p) => n.bench.includes(p.personId));
     if (n.kind === "OFF_NIGHT") {
       // Freelancers are listed with the team: everyone here signed up.
-      const names = shortNames([...people, ...guests]);
-      const up = [...people.filter((p) => n.upIds.includes(p.teamMemberId)), ...guests.filter((p) => n.upFreelancers.includes(p.personId))].map((p) => ({ key: keyOf(p), name: names.get(keyOf(p)) ?? "?", role: p.role, wowClass: p.wowClass }));
-      if (expects) head.push(POST_TEXT.roles([POST_TEXT.count(n.signedUp, spots(n)), ...signedUpCounts(up)]));
-      if (expects) signedUp = signedUpText(up, fit);
+      const short = shortNames([...people, ...guests]);
+      const up = [...people.filter((p) => n.upIds.includes(p.teamMemberId)), ...guests.filter((p) => n.upFreelancers.includes(p.personId))].map((p) => listed(p, short));
+      if (expects) head.push(POST_TEXT.roles([POST_TEXT.count(n.signedUp, spots(n), true), ...signedUpCounts(up)]));
+      if (expects && up.length) names = signedUpText(up, fit);
     } else if (expects) {
       const total = people.length + broughtIn.length;
       const out = n.outIds.length;
       if (total === 0) head.push(POST_TEXT.nobody);
       else {
-        head.push(`${bar(total - out, out, spots(n), fit.barIcons)}\n${POST_TEXT.count(total - out, spots(n))} · ${POST_TEXT.calledOutCount(out)}`);
+        head.push(`${bar(total - out, out, spots(n), fit.barIcons)}\n${POST_TEXT.count(total - out, spots(n), false)} · ${POST_TEXT.calledOutCount(out)}`);
         const inn = [...people.filter((p) => !n.outIds.includes(p.teamMemberId)), ...broughtIn];
         const count = (r: SpecRole) => inn.filter((p) => p.role === r).length;
         head.push(POST_TEXT.roles(ROLES.map((role) => roleCount(role, count(role)))));
       }
       if (bench.length) head.push(benchText(people, guests, bench, fit.bench));
+      if (n.outIds.length) names = calledOutText(people, n.outIds, fit);
     }
-    // The names sit between two dividers, apart from the night above and the rest below.
-    const rest = signedUp.length ? [] : head;
-    if (s.cleared.length) rest.push(s.cleared.length <= CLEARED_NAMED ? POST_TEXT.thisLockout(untitled(s.cleared, fit.nextTitles).map((r) => escapeName(raidNames([r])[0]!.name))) : POST_TEXT.thisLockoutCount(s.cleared.length));
-    if (started) rest.push(POST_TEXT.started(n.kind === "OFF_NIGHT"));
+    if (s.cleared.length) head.push(s.cleared.length <= CLEARED_NAMED ? POST_TEXT.thisLockout(untitled(s.cleared, fit.nextTitles).map((r) => escapeName(raidNames([r])[0]!.name))) : POST_TEXT.thisLockoutCount(s.cleared.length));
+    if (started) head.push(POST_TEXT.started(n.kind === "OFF_NIGHT"));
     box.addTextDisplayComponents(text(head.join("\n")));
-    if (signedUp.length) box.addSeparatorComponents(line()).addTextDisplayComponents(text(signedUp.join("\n")));
-    if (signedUp.length && rest.length) box.addSeparatorComponents(line()).addTextDisplayComponents(text(rest.join("\n")));
-    if (n.kind === "MANDATORY" && expects && n.outIds.length > 0) box.addSeparatorComponents(line()).addTextDisplayComponents(text(calledOutText(people, n.outIds, fit)));
+    if (names) box.addSeparatorComponents(line()).addTextDisplayComponents(text(names));
     const row = new ActionRowBuilder<ButtonBuilder>();
     if (!started && !n.cancelled && expects) {
       if (n.kind === "OFF_NIGHT") row.addComponents(button(POST_IDS.signUp(n.id), POST_TEXT.signUp, icons.signUp()));

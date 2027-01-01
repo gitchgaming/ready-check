@@ -613,7 +613,7 @@ Vite 8 with Tailwind 4, in the bot's own process.
   bosses", as much as fits). Once every day can have 150 px all seven are
   equal, so the weeks line up (UX).
 - **The schedule post** (piece 5, redrawn for the bot MVP, `lib/schedulePosts.ts`,
-  `drawSchedulePost`, Components V2). Next Up's night has "👥 35/40"
+  `drawSchedulePost`, Components V2). Next Up's night has "35/40 in"
   (against 40 on a Mandatory night, its raids' sizes added up on an Optional
   one), a bar out of the same 40 (the rest empty), the roles and who called out (first names, `CALLED_OUT_SHOWN`), with
   Call out or I'm in for each raider's own answer; Coming Up lists up to
@@ -839,13 +839,12 @@ Vite 8 with Tailwind 4, in the bot's own process.
   bar's custom squares, then titles, then role marks and class icons, then
   names past 10 and later nights), never the counts. An Optional night in Next
   up names who signed up instead (`signedUpText`; owner, 2026-12-31), as its Night page
-  leads with them: the role counts beside the total, then between two dividers a
-  line a role, starting with only its icon, each name after its class icon (option A;
-  owner, 2027-01-01). Without class icons, names are kept apart by commas; 40
-  people with every icon fit. In a channel it
+  leads with them: the role counts beside the total, then **Signed up** in Called
+  out's own layout, both drawn by `namesByClass` (a line a class, each name with its
+  role mark; owner, 2027-01-01), naming up to 40. In a channel it
   shares with the Ask to join post, the Join post is posted first
   (`schedulePostsBelowJoin` reposts a schedule post left above it). Coming
-  up shows each night's "👥 38/40". Its site links show only while
+  up shows each night's "38/40 in" ("8/10 signed up" on an Optional one), in words with no people icon (owner, 2027-01-01). Its site links show only while
   raiders can sign in.
 - **Rank badges** (owner, 2026-12-30; `components/RankBadge.tsx`, words in
   `text.rank`): Guild Leader (gold crown), Officer (slate pip), Raider
