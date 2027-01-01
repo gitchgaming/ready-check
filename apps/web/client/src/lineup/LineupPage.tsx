@@ -19,6 +19,7 @@ import {
   clashes,
   elsewhere,
   fill,
+  fillOffered,
   firstName,
   moveCard,
   openSlot,
@@ -879,7 +880,7 @@ function CardArea(props: Shared & { setClassColors: (on: boolean) => void; setSh
             </svg>
             {showBuffs ? T.hideBuffs : T.showBuffs}
           </button>
-          {above && empty && (
+          {above && empty && fillOffered(data.raids, above, card) && (
             <span className="flex items-center gap-2">
               <button type="button" className={btn} title={T.fillTitle} onClick={() => apply(fill(sheet, ctx, above, card))}>
                 {T.fillFrom(above.short)}
