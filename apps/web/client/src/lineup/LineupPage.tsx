@@ -771,6 +771,9 @@ function PublishHint({ data, published, when, postWhen }: { data: SheetData; pub
   );
 }
 
+/** A button to give focus back to, or a row to keep in sight. */
+type ElRef = RefObject<HTMLElement | null>;
+
 type Shared = {
   data: SheetData;
   sheet: Sheet;
@@ -1407,7 +1410,7 @@ function RoleTotals({ raid, sheet, people, wide = false }: { raid: LineupRaid; s
   );
 }
 
-type PanelProps = Shared & { raid: LineupRaid; g: number; back: RefObject<HTMLElement | null>; top: RefObject<HTMLElement | null>; close: () => void };
+type PanelProps = Shared & { raid: LineupRaid; g: number; back: ElRef; top: ElRef; close: () => void };
 
 /** The phone's Bench for one spot: the group's five spots, the role filters, then everyone to pick from (the owner). */
 function PhoneBenchPanel(props: PanelProps & { panel: { slot: number; swap?: boolean } | null; setSlot: (slot: number) => void; openPerson: (slot: number) => void; filter: BenchFilter; setFilter: (f: BenchFilter) => void; cls: string | null; setCls: (c: string | null) => void; add: (key: string, spec?: SpotSpec) => void; outPeople: LineupPerson[]; said: string }) {
@@ -1570,7 +1573,7 @@ function lightName(l: Light): string {
  * back to the button that opened it. With closeOnLight, lighting something in it closes it, so
  * the players it lights show.
  */
-export function BottomSheet({ open, title, sub, aside, onClose, back, top, closeOnLight = false, children }: { open: boolean; title: string; sub?: string; aside?: ReactNode; onClose: () => void; back: RefObject<HTMLElement | null>; top?: RefObject<HTMLElement | null>; closeOnLight?: boolean; children: ReactNode }) {
+export function BottomSheet({ open, title, sub, aside, onClose, back, top, closeOnLight = false, children }: { open: boolean; title: string; sub?: string; aside?: ReactNode; onClose: () => void; back: ElRef; top?: ElRef; closeOnLight?: boolean; children: ReactNode }) {
   const panel = useRef<HTMLDivElement>(null);
   // The card's top row (name, status, totals) stays in sight above the panel, undimmed and only for
   // reading: it's brought under the site's top bar if it's off screen, the panel never covers it, and
