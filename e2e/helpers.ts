@@ -17,23 +17,29 @@ export async function reset(request: APIRequestContext, baseURL: string): Promis
   return (await discord(request, baseURL, { op: "reset" })) as Seeded;
 }
 
+/**
+ * Opens the fake sign-in from a blank page. Signing in ends the page's old
+ * session, so a call the old page still had in flight would answer "ended" and
+ * clear the cookie, now and then after the new one was set.
+ */
+async function testSignIn(page: Page, who: { discordId: string; name: string }, next: string): Promise<void> {
+  await page.goto("about:blank");
+  await page.goto(`/auth/test-signin?${new URLSearchParams({ discordId: who.discordId, name: who.name, next })}`);
+}
+
 /** Signs this page in as someone, through the fake sign-in, landing on `next`. */
 export async function signInAs(page: Page, who: Who, next = "/"): Promise<void> {
-  const p = PEOPLE[who];
-  const params = new URLSearchParams({ discordId: p.discordId, name: p.name, next });
-  await page.goto(`/auth/test-signin?${params}`);
+  await testSignIn(page, PEOPLE[who], next);
 }
 
 /** Signs in as the world's seeded Main Raid Raider (MEMBER), who gets in only where the guild lets raiders sign in. */
 export async function signInAsMember(page: Page, next = "/"): Promise<void> {
-  const params = new URLSearchParams({ discordId: MEMBER.discordId, name: MEMBER.name, next });
-  await page.goto(`/auth/test-signin?${params}`);
+  await testSignIn(page, MEMBER, next);
 }
 
 /** Signs in as the world's seeded Freelancer, where the guild lets raiders sign in. */
 export async function signInAsFreelancer(page: Page, next = "/"): Promise<void> {
-  const params = new URLSearchParams({ discordId: FREELANCER.discordId, name: FREELANCER.name, next });
-  await page.goto(`/auth/test-signin?${params}`);
+  await testSignIn(page, FREELANCER, next);
 }
 
 /**
