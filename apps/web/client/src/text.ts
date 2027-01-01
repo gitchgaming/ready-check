@@ -1282,7 +1282,18 @@ export const text = {
   night: {
     eyebrow: (team: string) => `Night · ${team}`,
     back: "Back to schedule",
-    backLink: "← Back to schedule",
+    backLink: "← Schedule",
+    /** The top line's kind and when: "Mandatory · in 5 days". */
+    kindWhen: (kind: string, when: string | null) => (when ? `${kind} · ${when}` : kind),
+    /** A class's panel heading when grouped by class. */
+    classGroup: { DRUID: "Druids", HUNTER: "Hunters", MAGE: "Mages", PALADIN: "Paladins", PRIEST: "Priests", ROGUE: "Rogues", SHAMAN: "Shamans", WARLOCK: "Warlocks", WARRIOR: "Warriors" } as Record<string, string>,
+    noClass: "No class",
+    /** Called out's one line: as many first names as fit, then this, which opens them all. */
+    moreOut: (n: number) => `+${n} more`,
+    allOut: "Everyone who called out",
+    showRow: (name: string) => `${name}: show their row`,
+    /** The phone's folded raids: "3 raids", then their names. */
+    raidsFolded: (n: number) => `${n} raid${n === 1 ? "" : "s"}`,
     left: "Left since",
     gone: "That night isn't there any more.",
     noAccess: "Only people in the guild can see this night.",
@@ -1336,6 +1347,7 @@ export const text = {
     bench: {
       title: "Bench",
       section: (role: string, n: number) => `Bench: ${role}, ${n}`,
+      label: (n: number) => `Bench, ${n}`,
       bringIn: "Bring in",
       bringInName: (name: string) => `Bring in ${name}`,
       broughtInName: (name: string) => `Brought in ${name}`,
@@ -1438,6 +1450,11 @@ export const text = {
     classes: {
       DRUID: "Druid", HUNTER: "Hunter", MAGE: "Mage", PALADIN: "Paladin", PRIEST: "Priest", ROGUE: "Rogue", SHAMAN: "Shaman", WARLOCK: "Warlock", WARRIOR: "Warrior",
     } as Record<string, string>,
+  },
+  // Roster panels (components/RosterPanels.tsx): the Night page's Group by, and the Roster page's to come.
+  rosterPanels: {
+    groupBy: "Group by",
+    grouping: { role: "Role", class: "Class" },
   },
   // The attendance card (officers only), on the player page and My character.
   attendance: {
@@ -2059,6 +2076,8 @@ export const text = {
       toFill: (n: number) => `${n} spot${n === 1 ? "" : "s"} to fill`,
       unpublished: (raids: string) => `Raiders can't see a lineup for ${raids} on this night yet. Open the lineup and publish to show it.`,
       state: { NEW: "Not started", DRAFT: "Draft, not published", PUBLISHED: "Published", PUBLISHED_DRAFT: "Published · newer draft" },
+      /** Beside Open lineup: "Lineup not started". */
+      stateLine: (state: string) => `Lineup ${String(state).charAt(0).toLowerCase()}${String(state).slice(1)}`,
       yours: "Your lineup",
       placed: (raid: string, group: number, os: string | null) => `${raid}: group ${group}${os ? ` · plays ${os}` : ""}`,
       sub: (raid: string) => `${raid}: sub`,

@@ -152,3 +152,16 @@ button {
 .sheet-top { height: var(--edge, 0px); }
 .sheet-dim { top: var(--edge, 0px); }
 .sheet-panel { max-height: min(85dvh, calc(100dvh - var(--edge, 0px))); }
+
+/* Roster panels (components/RosterPanels.tsx; the Night page's layout B, UX 2027-01-01): a panel of N card columns
+   is at least N cards of 280 px wide and at most N of 340 px, with 8 px gaps and its 26 px of padding and border,
+   and takes its share of spare width by its columns. Its cards read down each column, then the next, in N rows. */
+@utility panel-cols-* {
+  flex: --value(integer) 1 calc(--value(integer) * 288px + 18px);
+  max-width: calc(--value(integer) * 348px + 18px);
+}
+@utility read-down-* {
+  grid-auto-flow: column;
+  grid-template-rows: repeat(--value(integer), auto);
+}
+@source inline("panel-cols-{1..12} read-down-{1..80} grid-cols-{1..12}");

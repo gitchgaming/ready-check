@@ -1,4 +1,10 @@
-import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { RosterPanels, type PanelSection } from "../components/RosterPanels.js";
+import { useWidth } from "../components/useWidth.js";
+
+/** The night page's groupings (Role to start). */
+export const NIGHT_GROUPINGS = ["role", "class"] as const;
+export type Grouping = (typeof NIGHT_GROUPINGS)[number];
 import { buttonClass, secondaryClass } from "../App.js";
 import { RankedName, RankGlyph, rankOf } from "../components/RankBadge.js";
 import { Menu, type MenuItem } from "../components/Menu.js";
@@ -10,13 +16,13 @@ import { BossCount, RaidButtons, RaidName, RaidSub, ResultTag, type RaidControls
 import { WhoWasInDialog } from "./WhoWasIn.js";
 import { RaidTile, raidLabel, raidTitle, sizeTile, Tag } from "./parts.js";
 
-// The Night page's option D (owner and UX, 2026-12-30; the MVP canvas's
-// "Night page on wide screens" boards): the raids along the top, who called
-// out in a rail on the left, and those who are in by role, in cells that
-// fill across. A name filter narrows the rail and every role. Phones stack
-// it: raids (folded past 3 when there are 5 or more), who's coming, called
-// out, a role bar that sticks under the top bar, then the roles, each
-// folding from its heading (remembered per device and team).
+// The Night page's parts. Layout B (owner and UX, 2027-01-01,
+// /mnt/project-files/reviews/ux-night-roster/build-spec.md): the roster comes
+// first, as panels (components/RosterPanels.tsx) grouped by role or class,
+// with who called out as one line above it. A name filter narrows every
+// panel. Phones stack it: raids folded into one line, your own card, who's
+// coming, then the panels, each folding from its heading (remembered per
+// device and team), with a role bar that sticks under the top bar.
 
 const N = text.night;
 const S = text.schedule;
@@ -266,8 +272,6 @@ export function CalledOutCard({ people, data, expects, onSettle, q }: { people: 
   );
 }
 
-/** Its own fixed width, so nothing in it reflows while the column opens or closes around it. */
-const BENCH_SIDE = "w-[304px] border-l border-[#0c4a6e] bg-[#0b2233] min-[1440px]:w-[312px]";
 
 /** Who a button just moved, until the row they move to appears: whichever refresh brings it, this page's or a live update's. */
 let arriving: string | undefined;
@@ -409,27 +413,49 @@ function rowBox(list: boolean, freelancer: boolean): string {
 }
 
 const foldKey = (teamId: string) => `rc-night-fold:${teamId}`;
-function readFolded(teamId: string): SpecRole[] {
+function readFolded(teamId: string): string[] {
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(foldKey(teamId)) ?? "[]");
-    return Array.isArray(saved) ? saved.filter((r): r is SpecRole => ROLES.includes(r as SpecRole)) : [];
+    return Array.isArray(saved) ? saved.filter((r): r is string => typeof r === "string") : [];
   } catch {
     return [];
   }
 }
 
 /**
- * Those who are in, by role, in one card. `foldable` makes each
- * heading fold its role, as on phones, with a role bar that sticks under the top bar.
+ * Who goes last (owner, 2027-01-01): on a Mandatory night those out sit at the end of their section, as they were
+ * when the page opened (or the grouping changed). A switch, or a live update, changes a row's look and the counts
+ * but never its place; someone new takes their place as they are when they first appear.
  */
-export function RoleSections({
+export function useOutLast(people: NightPerson[], on: boolean, reset: unknown): (p: NightPerson) => boolean {
+  const seen = useRef(new Map<string, boolean>());
+  const last = useRef(reset);
+  if (last.current !== reset) {
+    seen.current = new Map();
+    last.current = reset;
+  }
+  for (const p of people) if (!seen.current.has(rowKey(p))) seen.current.set(rowKey(p), on && p.out);
+  return (p) => seen.current.get(rowKey(p)) ?? false;
+}
+
+const classKey = (p: NightPerson) => p.wowClass ?? "~";
+const className_ = (key: string) => (key === "~" ? N.noClass : (N.classGroup[key] ?? key));
+
+/**
+ * The roster (layout B, owner and UX, 2027-01-01): by role, Tanks, Healers and Damage side by side; by class, a
+ * panel per class with anyone in it, A to Z, in two rows. Those out go last as the page opened (`outLast`). The
+ * Bench is the last column while there's anyone on it. Phones stack the panels, each folding from its heading, with
+ * a role bar that sticks under the top bar when grouped by role.
+ */
+export function NightRoster({
   people,
   data,
   expects,
   onSettle,
   q,
-  foldable,
-  before,
+  grouping,
+  outLast,
+  phone,
   bench,
 }: {
   people: NightPerson[];
@@ -437,24 +463,21 @@ export function RoleSections({
   expects: boolean;
   onSettle: Settle;
   q: string;
-  foldable: boolean;
-  /** What sits between the role bar and the first role on phones (nothing elsewhere). */
-  before?: ReactNode;
-  /** A Mandatory night's signed-up Freelancers who aren't in: down the side lined up with the roles, or under each role that has any. */
-  bench?: { people: NightPerson[]; side: boolean } | undefined;
+  grouping: Grouping;
+  outLast: (p: NightPerson) => boolean;
+  phone: boolean;
+  /** A Mandatory night's signed-up Freelancers who aren't brought in yet. */
+  bench: NightPerson[] | undefined;
 }) {
-  const [folded, setFolded] = useState<SpecRole[]>(() => (foldable ? readFolded(data.teamId) : []));
+  const [folded, setFolded] = useState<string[]>(() => (phone ? readFolded(data.teamId) : []));
   const ruled = useRuledRows();
   const [current, setCurrent] = useState<SpecRole>("TANK");
   const off = data.night.kind === "OFF_NIGHT";
   const isIn = (p: NightPerson) => (off ? p.signedUp : !p.out);
-  const side = bench?.side === true;
-  // Empty, the side bench slides shut and the roles take its room; it opens again when someone's waiting.
-  const shut = side && bench?.people.length === 0;
-  const heads = useRef<Partial<Record<SpecRole, HTMLElement | null>>>({});
   const id = useId();
-  const setFold = (role: SpecRole, closed: boolean) => {
-    const next = closed ? [...new Set([...folded, role])] : folded.filter((r) => r !== role);
+  const keyOf = (p: NightPerson) => (grouping === "role" ? p.role : classKey(p));
+  const setFold = (key: string, closed: boolean) => {
+    const next = closed ? [...new Set([...folded, key])] : folded.filter((r) => r !== key);
     setFolded(next);
     try {
       localStorage.setItem(foldKey(data.teamId), JSON.stringify(next));
@@ -462,19 +485,19 @@ export function RoleSections({
       // A private window without storage just forgets.
     }
   };
-  // The Called out list's names: unfold the role and ring the row; the effect below scrolls and
+  // Called out's names: unfold the section and ring the row; the effect below scrolls and
   // focuses once React has drawn it. `n` makes a second tap on the same name run again (engineer).
   const [ring, setRing] = useState<{ id: string; n: number } | null>(null);
   const ringTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const latest = useRef({ people, folded, setFold });
-  latest.current = { people, folded, setFold };
+  const latest = useRef({ people, folded, setFold, keyOf });
+  latest.current = { people, folded, setFold, keyOf };
   useEffect(() => {
     const show = (e: Event) => {
       const id = (e as CustomEvent<string>).detail;
-      const { people: all, folded: closed, setFold: unfold } = latest.current;
+      const { people: all, folded: closed, setFold: unfold, keyOf: key } = latest.current;
       const person = all.find((p) => rowKey(p) === id);
       if (!person) return;
-      if (closed.includes(person.role)) unfold(person.role, false);
+      if (closed.includes(key(person))) unfold(key(person), false);
       setRing((r) => ({ id, n: (r?.n ?? 0) + 1 }));
       clearTimeout(ringTimer.current);
       ringTimer.current = setTimeout(() => setRing(null), 2000);
@@ -494,8 +517,9 @@ export function RoleSections({
     target?.focus({ preventScroll: true });
   }, [ring?.id, ring?.n]);
   const ringed = ring?.id ?? null;
+  const roleBar = phone && grouping === "role";
   useEffect(() => {
-    if (!foldable) return;
+    if (!roleBar) return;
     const seen = new Map<SpecRole, boolean>();
     const watch = new IntersectionObserver(
       (entries) => {
@@ -505,15 +529,76 @@ export function RoleSections({
       },
       { rootMargin: "-112px 0px -40% 0px" },
     );
-    for (const r of ROLES) {
-      const el = heads.current[r];
-      if (el) watch.observe(el);
-    }
+    for (const el of document.querySelectorAll<HTMLElement>("section[data-role]")) watch.observe(el);
     return () => watch.disconnect();
-  }, [foldable, people.length]);
+  }, [roleBar, people.length]);
+
+  // Within a section: those out last (as the page opened), then by role where classes are grouped, then the owner's order.
+  const order = (a: NightPerson, b: NightPerson) =>
+    Number(outLast(a)) - Number(outLast(b)) || (grouping === "class" ? ROLES.indexOf(a.role) - ROLES.indexOf(b.role) : 0) || byRoleOrder(a, b);
+  const keys = grouping === "role" ? ROLES.map(String) : [...new Set(people.map(classKey))].sort((a, b) => className_(a).localeCompare(className_(b)));
+  const sections: PanelSection<NightPerson>[] = keys.map((key) => {
+    const all = people.filter((p) => keyOf(p) === key).sort(order);
+    const inCount = all.filter(isIn).length;
+    const outCount = all.length - inCount;
+    const role = grouping === "role" ? (key as SpecRole) : null;
+    const title = role ? N.group[role] : className_(key);
+    return {
+      key,
+      label: off ? N.roleSection(title, inCount) : N.roleSectionOut(title, inCount, outCount),
+      heading: (
+        <>
+          <span className={`text-xs font-bold tracking-[0.05em] uppercase ${role ? ROLE_STYLE[role].words : classText(key === "~" ? null : key)}`}>{title}</span>
+          <span className="text-xs text-muted">{off ? N.countIn(inCount) : N.countInOut(inCount, outCount)}</span>
+        </>
+      ),
+      items: all.filter((p) => matches(p, q)),
+      size: all.length,
+      empty: all.length === 0 ? N.nobody : N.noMatch,
+      ...(role ? { dataRole: role } : {}),
+    };
+  });
+  const row = (p: NightPerson) => (
+    <li
+      key={rowKey(p)}
+      id={rowId(p)}
+      className={`scroll-mt-28 ${rowBox(ruled, p.memberId !== null)} ${isIn(p) ? "" : "bg-[#1c1407]"} ${ringed === rowKey(p) ? "rounded-[10px] ring-2 ring-indigo-400" : ""}`}
+    >
+      <PersonLine person={p} data={data} expects={expects} onSettle={onSettle} q={q} out={!isIn(p)} />
+    </li>
+  );
+  const waiting = (bench ?? []).slice().sort((a, b) => ROLES.indexOf(a.role) - ROLES.indexOf(b.role) || byRoleOrder(a, b));
+  const benchShown = waiting.filter((p) => matches(p, q));
+  // The bench goes away with its last person (owner, 2027-01-01).
+  const side =
+    waiting.length === 0
+      ? undefined
+      : {
+          label: N.bench.label(waiting.length),
+          node: (
+            <>
+              <h3 className="flex items-center gap-2 px-3 pt-3 pb-2 text-xs font-bold tracking-[0.05em] text-[#7dd3fc] uppercase">
+                <RankGlyph rank="FREELANCER" size={14} />
+                {N.bench.title}
+                <span className="font-normal text-muted">{waiting.length}</span>
+              </h3>
+              <div className="px-3 pb-3">
+                {benchShown.length === 0 ? (
+                  <p className="text-sm text-muted">{N.noMatch}</p>
+                ) : (
+                  <ul className={PEOPLE_CARDS}>
+                    {benchShown.map((p) => (
+                      <BenchRow key={rowKey(p)} person={p} data={data} onSettle={onSettle} q={q} />
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </>
+          ),
+        };
   return (
     <>
-      {foldable && (
+      {roleBar && (
         <nav aria-label={N.roleBar} className="sticky top-14 z-10 -mx-1 bg-ground px-1 py-2">
           <div className="grid grid-cols-3 overflow-hidden rounded-[10px] border border-line-strong">
             {ROLES.map((r) => (
@@ -523,7 +608,7 @@ export function RoleSections({
                 aria-current={current === r ? "true" : undefined}
                 onClick={() => {
                   setFold(r, false);
-                  requestAnimationFrame(() => heads.current[r]?.scrollIntoView({ behavior: "smooth", block: "start" }));
+                  requestAnimationFrame(() => document.querySelector(`section[data-role="${r}"]`)?.scrollIntoView({ behavior: "smooth", block: "start" }));
                 }}
                 className={`flex h-11 items-center justify-center gap-1.5 text-[13px] font-semibold not-first:border-l not-first:border-line-strong ${current === r ? `bg-zinc-800 ${ROLE_STYLE[r].words}` : "text-muted"}`}
               >
@@ -533,110 +618,116 @@ export function RoleSections({
           </div>
         </nav>
       )}
-      {before}
-      <div className={`rounded-[14px] border border-line bg-surface ${side ? `grid overflow-hidden transition-[grid-template-columns] duration-200 motion-reduce:transition-none ${shut ? "grid-cols-[1fr_0px]" : "grid-cols-[1fr_304px] min-[1440px]:grid-cols-[1fr_312px]"}` : "flex flex-col"}`}>
-        {side && (
-          <>
-            <h3 className="min-w-0 px-4 pt-3.5 pb-1 text-base font-bold">{data.teamName}</h3>
-            <h3 aria-hidden={shut || undefined} className={`flex items-center gap-2 px-4 pt-3.5 pb-1 text-base font-bold text-[#7dd3fc] ${BENCH_SIDE}`}>
-              <RankGlyph rank="FREELANCER" size={16} />
-              {N.bench.title}
-              <span className="text-[13px] font-normal text-muted">{bench?.people.length}</span>
-            </h3>
-          </>
-        )}
-        {ROLES.map((role) => {
-          const all = people.filter((p) => p.role === role).sort(byRoleOrder);
-          const inCount = all.filter(isIn).length;
-          const outCount = all.length - inCount;
-          const shown = all.filter((p) => matches(p, q));
-          const closed = foldable && folded.includes(role);
-          const headWords = (
-            <>
-              <span className={`text-xs font-bold tracking-[0.05em] uppercase ${ROLE_STYLE[role].words}`}>{N.group[role]}</span>
-              <span className="text-xs text-muted">{off ? N.countIn(inCount) : N.countInOut(inCount, outCount)}</span>
-              <span className={`h-px grow opacity-30 ${ROLE_STYLE[role].line}`} aria-hidden="true" />
-            </>
-          );
-          const waiting = (bench?.people ?? []).filter((p) => p.role === role).sort(byRoleOrder);
-          const benchShown = waiting.filter((p) => matches(p, q));
-          const benchList = (
-            <ul className={PEOPLE_CARDS}>
-              {benchShown.map((p) => (
-                <BenchRow key={rowKey(p)} person={p} data={data} onSettle={onSettle} q={q} />
-              ))}
-            </ul>
-          );
-          return (
-            <Fragment key={role}>
-            <section aria-label={off ? N.roleSection(N.group[role], inCount) : N.roleSectionOut(N.group[role], inCount, outCount)} data-role={role} ref={(el) => void (heads.current[role] = el)} className="min-w-0 scroll-mt-28">
-              {foldable ? (
-                <h4>
-                  <button
-                    type="button"
-                    aria-expanded={!closed}
-                    aria-controls={`${id}-${role}`}
-                    onClick={() => setFold(role, !closed)}
-                    className="flex min-h-11 w-full items-center gap-2 px-4 pt-1 text-left"
-                  >
-                    {headWords}
-                    <span aria-hidden="true" className={`text-muted transition-transform ${closed ? "-rotate-90" : ""}`}>
-                      ▾
-                    </span>
-                  </button>
-                </h4>
-              ) : (
-                <h4 className="flex items-center gap-2 px-4 pt-3 pb-2">{headWords}</h4>
-              )}
-              {!closed && (
-                <div id={`${id}-${role}`} className="px-4 pb-3">
-                  {shown.length === 0 ? (
-                    <p className="text-sm text-muted">{all.length === 0 ? N.nobody : N.noMatch}</p>
-                  ) : (
-                    <ul className={ruled ? "flex flex-col" : PEOPLE_CARDS}>
-                      {shown.map((p) => (
-                        <li
-                          key={rowKey(p)}
-                          id={rowId(p)}
-                          className={`scroll-mt-28 ${rowBox(ruled, p.memberId !== null)} ${isIn(p) ? "" : "bg-[#1c1407]"} ${ringed === rowKey(p) ? "rounded-[10px] ring-2 ring-indigo-400" : ""}`}
-                        >
-                          <PersonLine person={p} data={data} expects={expects} onSettle={onSettle} q={q} out={!isIn(p)} />
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  {!side && benchShown.length !== 0 && (
-                    <section aria-label={N.bench.section(N.group[role], waiting.length)} className="mt-2 flex flex-col gap-2 rounded-xl border border-[#0c4a6e] bg-[#0b2233] p-2.5">
-                      <h5 className="flex items-center gap-2 text-sm font-bold text-[#7dd3fc]">
-                        <RankGlyph rank="FREELANCER" size={16} />
-                        {N.bench.title}
-                        <span className="text-[13px] font-normal text-muted">{waiting.length}</span>
-                      </h5>
-                      {benchList}
-                    </section>
-                  )}
-                </div>
-              )}
-            </section>
-            {side && (
-              <div className={`px-4 pb-3 ${BENCH_SIDE}`}>
-                {waiting.length !== 0 && (
-                  <section aria-label={N.bench.section(N.group[role], waiting.length)}>
-                    <h4 className="flex items-center gap-2 pt-3 pb-2">
-                      <span className={`text-xs font-bold tracking-[0.05em] uppercase ${ROLE_STYLE[role].words}`}>{N.group[role]}</span>
-                      <span className="text-xs text-muted">{waiting.length}</span>
-                      <span className={`h-px grow opacity-30 ${ROLE_STYLE[role].line}`} aria-hidden="true" />
-                    </h4>
-                    {benchShown.length === 0 ? <p className="text-sm text-muted">{N.noMatch}</p> : benchList}
-                  </section>
-                )}
-              </div>
-            )}
-            </Fragment>
-          );
-        })}
-      </div>
+      <RosterPanels
+        sections={sections}
+        shape={grouping === "role" ? "row" : "rows"}
+        item={row}
+        stackedList={ruled ? "flex flex-col" : PEOPLE_CARDS}
+        side={side}
+        fold={phone ? { closed: folded, toggle: (key) => setFold(key, !folded.includes(key)), ids: id } : undefined}
+      />
     </>
+  );
+}
+
+/**
+ * A raid night's Called out, always one line, so nothing below moves when someone is switched (layout B): first
+ * names as chips in their class colour, each going to their row, as many as fit, then "+N more", which opens them
+ * all. With nobody out it reads "Called out 0".
+ */
+export function CalledOutLine({ people }: { people: NightPerson[] }) {
+  const [box, width] = useWidth<HTMLDivElement>();
+  const measure = useRef<HTMLUListElement>(null);
+  const [fit, setFit] = useState(people.length);
+  const [open, setOpen] = useState(false);
+  const more = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const shown = people.slice().sort((a, b) => Number(a.memberId !== null) - Number(b.memberId !== null) || ROLES.indexOf(a.role) - ROLES.indexOf(b.role) || byRoleOrder(a, b));
+  const names = shown.map((p) => rowKey(p)).join();
+  useLayoutEffect(() => {
+    const chips = [...(measure.current?.children ?? [])] as HTMLElement[];
+    // Room for "+NN more" unless every name fits.
+    const MORE = 92;
+    let used = 0;
+    let n = 0;
+    for (let i = 0; i < chips.length; i++) {
+      const w = chips[i]!.offsetWidth + 6;
+      const rest = i === chips.length - 1 ? 0 : MORE;
+      if (used + w + rest > width) break;
+      used += w;
+      n++;
+    }
+    setFit(n);
+  }, [width, names]);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => {
+      if (!panel.current?.contains(e.target as Node) && !more.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setOpen(false);
+      more.current?.focus();
+    };
+    document.addEventListener("mousedown", away);
+    document.addEventListener("keydown", key);
+    return () => {
+      document.removeEventListener("mousedown", away);
+      document.removeEventListener("keydown", key);
+    };
+  }, [open]);
+  useEffect(() => {
+    if (shown.length <= fit) setOpen(false);
+  }, [shown.length, fit]);
+  const first = (p: NightPerson) => nameOf(p).split(" ")[0] ?? nameOf(p);
+  const chip = (p: NightPerson, close: boolean) => (
+    <li key={rowKey(p)}>
+      <button
+        type="button"
+        aria-label={N.showRow(nameOf(p))}
+        onClick={() => {
+          if (close) setOpen(false);
+          window.dispatchEvent(new CustomEvent(SHOW_ROW, { detail: rowKey(p) }));
+        }}
+        className={`inline-flex h-8 items-center rounded-md bg-[#1c1407] px-2 text-[13px] font-semibold whitespace-nowrap hover:bg-[#2a1d0a] pointer-coarse:h-11 ${classText(p.wowClass)}`}
+      >
+        {first(p)}
+      </button>
+    </li>
+  );
+  const hidden = shown.length - fit;
+  return (
+    <section aria-labelledby="out-title" className="relative flex min-w-0 flex-1 items-center gap-2.5">
+      <h3 id="out-title" className="shrink-0 text-sm font-bold whitespace-nowrap">
+        {N.calledOutTitle} <span className="text-amber-300">{people.length}</span>
+      </h3>
+      <div ref={box} className="relative flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
+        <ul ref={measure} aria-hidden="true" className="pointer-events-none invisible absolute top-0 left-0 flex gap-1.5">
+          {shown.map((p) => (
+            <li key={rowKey(p)} className="inline-flex h-8 items-center rounded-md px-2 text-[13px] font-semibold whitespace-nowrap">
+              {first(p)}
+            </li>
+          ))}
+        </ul>
+        <ul className="flex min-w-0 gap-1.5">{shown.slice(0, fit).map((p) => chip(p, false))}</ul>
+        {hidden > 0 && (
+          <button
+            ref={more}
+            type="button"
+            aria-expanded={open}
+            onClick={() => setOpen((o) => !o)}
+            className="inline-flex h-8 shrink-0 items-center rounded-md px-2 text-[13px] font-semibold whitespace-nowrap text-amber-200 hover:bg-[#2a1d0a] pointer-coarse:h-11"
+          >
+            {N.moreOut(hidden)}
+          </button>
+        )}
+      </div>
+      {open && (
+        <div ref={panel} role="group" aria-label={N.allOut} className="absolute top-full left-0 z-20 mt-1.5 w-[min(640px,calc(100vw-2rem))] rounded-[12px] border border-line-strong bg-surface p-2.5 shadow-xl">
+          <ul className="flex flex-wrap gap-1.5">{shown.map((p) => chip(p, true))}</ul>
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -665,12 +756,11 @@ function AddRaid({ data, settle, chip }: { data: NightData; settle: Settle; chip
   );
 }
 
-/** Wide screens: "5 RAIDS", then slim chips that wrap, then "+ Add a raid". */
+/** Wide screens: slim chips that wrap, then "+ Add a raid" (layout B: no heading, the chips say it). */
 export function RaidStrip({ data, settle, controls }: { data: NightData; settle: Settle; controls: RaidControls }) {
   const raids = data.night.raids;
   return (
-    <section aria-label={N.raidsLabel} className="flex flex-col gap-2">
-      <h3 className="text-xs font-bold tracking-[0.05em] text-muted uppercase">{N.raidCount(raids.length)}</h3>
+    <section aria-label={N.raidsLabel} className="flex min-w-0 flex-col gap-2">
       {raids.length === 0 && <p className="text-muted">{N.noRaids}</p>}
       <ul className="flex flex-wrap gap-2">
         {raids.map((raid) => (
@@ -695,14 +785,42 @@ export function RaidStrip({ data, settle, controls }: { data: NightData; settle:
   );
 }
 
+/** Phones (layout B): the raids folded into one line, "3 raids  Onyxia's Lair · Hyjal Summit 1", which opens the Raids card. */
+export function RaidsFolded({ data, settle, controls }: { data: NightData; settle: Settle; controls: RaidControls }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const raids = data.night.raids;
+  if (raids.length === 0 && !canAddRaid(data)) return <RaidList data={data} settle={settle} controls={controls} />;
+  return (
+    <section aria-label={N.raidsLabel} className="flex flex-col gap-2">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={() => setOpen((o) => !o)}
+        className="flex min-h-12 items-center gap-2.5 rounded-[14px] border border-line bg-surface px-4 text-left"
+      >
+        <span className="shrink-0 text-sm font-bold">{N.raidsFolded(raids.length)}</span>
+        <span className="min-w-0 flex-1 truncate text-sm text-muted">{raids.map((r) => raidTitle(r)).join(" · ")}</span>
+        <span aria-hidden="true" className={`text-muted transition-transform ${open ? "rotate-180" : ""}`}>
+          ▾
+        </span>
+      </button>
+      <div id={id} hidden={!open}>
+        {open && <RaidList data={data} settle={settle} controls={controls} inside />}
+      </div>
+    </section>
+  );
+}
+
 /** Phones and the slim layout: a Raids card of 44 px rows, folded after 3 when there are 5 or more. */
-export function RaidList({ data, settle, controls }: { data: NightData; settle: Settle; controls: RaidControls }) {
+export function RaidList({ data, settle, controls, inside = false }: { data: NightData; settle: Settle; controls: RaidControls; /** Inside the folded line's region, so not a region of its own. */ inside?: boolean }) {
   const raids = data.night.raids;
   const [all, setAll] = useState(false);
   const folds = raids.length >= 5;
   const shown = folds && !all ? raids.slice(0, 3) : raids;
   return (
-    <section aria-label={N.raidsLabel} className={`flex flex-col rounded-[14px] border border-line bg-surface ${!folds && !canAddRaid(data) ? "pb-2" : ""}`}>
+    <section aria-label={inside ? undefined : N.raidsLabel} className={`flex flex-col rounded-[14px] border border-line bg-surface ${!folds && !canAddRaid(data) ? "pb-2" : ""}`}>
       <h3 className="px-4 pt-3 pb-1 text-xs font-bold tracking-[0.05em] text-muted uppercase">{N.raidCount(raids.length)}</h3>
       {raids.length === 0 && <p className="px-4 pb-3 text-muted">{N.noRaids}</p>}
       <ul className="flex flex-col">

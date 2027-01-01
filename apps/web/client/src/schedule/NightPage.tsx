@@ -1,10 +1,10 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { GroupBySwitch, useGrouping } from "../components/RosterPanels.js";
 import { RankedName, rankOf } from "../components/RankBadge.js";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Gate, secondaryClass, type GateControl } from "../App.js";
 import { Menu, type MenuItem } from "../components/Menu.js";
-import { PageHeader } from "../components/PageHeader.js";
 import { UpdatedJustNow } from "../LiveUpdates.js";
 import { PAGES } from "../pages.js";
 import { text } from "../text.js";
@@ -24,26 +24,28 @@ import {
   type SpecRole,
 } from "./api.js";
 import { ChangeNightDialog } from "./Changes.js";
-import { LineupLines } from "../lineup/NightLineup.js";
+import { LineupButton, LineupNotes } from "../lineup/NightLineup.js";
 import { TakeAttendanceDialog } from "./TakeAttendance.js";
 import { useRaidControls } from "./Lockout.js";
-import { barLevel, type BarLevel, LEVEL_FILL, NightWhen, Tag, ToastLine, useToast, wantedOn } from "./parts.js";
+import { barLevel, type BarLevel, LEVEL_FILL, NightWhen, ToastLine, useToast, wantedOn } from "./parts.js";
 import { RoleBadge } from "../components/RoleBadge.js";
 import { classText } from "../components/classColors.js";
-import { CalledOutCard, RaidList, RaidStrip, MySignUp, Results, RoleSections, SearchBox, StateSwitch, matches, nameOf, useMedia } from "./NightWho.js";
+import { CalledOutCard, CalledOutLine, NightRoster, RaidStrip, RaidsFolded, MySignUp, Results, SearchBox, StateSwitch, matches, nameOf, NIGHT_GROUPINGS, useMedia, useOutLast } from "./NightWho.js";
 
-// The Night page: one night's raids, and one list of who's coming, by role
-// (Tanks, Healers, Damage, A to Z), each row with a role badge and its role
-// in words. Officers change anyone's state, the night's day or time, and
-// move or cancel a raid; a raider sees their own row on top with one big
-// button. An Optional night lists who signed up instead of who called out.
-// Once it has started, its raids' results take the raids' place.
+// The Night page, layout B (owner and UX, 2027-01-01; build-spec.md in
+// /mnt/project-files/reviews/ux-night-roster/): the roster first. One line
+// with the night and its buttons, one with the raids (or, once it has started,
+// their results) and your own card, one with who's coming, Called out, Group
+// by and search, then the roster as panels by role or class. Officers change
+// anyone's state, the night's day or time, and move or cancel a raid. An
+// Optional night lists who signed up, with Not signed up below. Phones stack
+// it, the raids folded into one line.
 
 const N = text.night;
 const S = text.schedule;
 
 export function NightPage() {
-  return <Gate wide open={(_person, control) => <Night control={control} />} />;
+  return <Gate wide tight open={(_person, control) => <Night control={control} />} />;
 }
 
 function Night({ control }: { control: GateControl }) {
@@ -97,8 +99,7 @@ function LiveNight({ id, raid, who, guildId, control }: { id: string; raid: stri
   // Opened at its raid once: a refresh or Back doesn't jump there again.
   const cameAt = () => void navigate({ to: PAGES.night, search: { id }, replace: true, resetScroll: false });
   const phone = !useMedia("(min-width: 1024px)");
-  const wide = useMedia("(min-width: 1280px)");
-  const big = useMedia("(min-width: 1760px)");
+  const [grouping, setGrouping] = useGrouping("rc-night-group", NIGHT_GROUPINGS);
   const result = night.data;
   const refresh = () => queries.invalidateQueries({ queryKey: key });
   // A change's toast; a cancel's comes with Undo, which restores it.
@@ -141,6 +142,8 @@ function LiveNight({ id, raid, who, guildId, control }: { id: string; raid: stri
     canRemove: loaded?.can.removeOffNight ?? false,
     settle: (sent, done, undo) => settle(sent, done, undo),
   });
+  // Those out go last as the page opened, and again when the grouping changes (owner, 2027-01-01).
+  const outLast = useOutLast(loaded?.people ?? [], loaded?.night.kind === "MANDATORY", grouping);
   useEffect(() => {
     if (result?.status === "signedOut") control.signedOut();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -168,7 +171,6 @@ function LiveNight({ id, raid, who, guildId, control }: { id: string; raid: stri
   const yes = (p: NightPerson) => (off ? p.signedUp : !p.out);
   const me = data.people.find((p) => p.me);
   const inPeople = people.filter(yes);
-  const roleCount = (r: SpecRole) => inPeople.filter((p) => p.role === r).length;
   const counts = { everyone: people.length, yes: inPeople.length, no: people.length - inPeople.length };
   // Your own row is on top for a quick Call out, and you're listed with everyone else too, marked You,
   // so the sections add up to the counts and search finds you (owner, 2026-12-30). On a raid night
@@ -193,154 +195,145 @@ function LiveNight({ id, raid, who, guildId, control }: { id: string; raid: stri
         ];
   const title = `${dayOf(n.startsAt, zone)}`;
   const ran = n.started && !n.cancelled && n.raids.length !== 0;
-  const Raids = wide ? RaidStrip : RaidList;
-  const raidsOnly = ran ? <Results data={data} settle={settle} controls={controls} at={raid} openWho={who} onAt={cameAt} /> : <Raids data={data} settle={settle} controls={controls} />;
-  const raids = (
-    <>
-      {raidsOnly}
-      <LineupLines data={data} />
-    </>
+  const results = ran ? <Results data={data} settle={settle} controls={controls} at={raid} openWho={who} onAt={cameAt} /> : null;
+  const freelancing = n.mine?.freelancer && <MyFreelancerRow data={data} onSettle={settle} phone={phone} />;
+  const myRow = me ? <MyRow person={me} data={data} onSettle={settle} phone={phone} /> : freelancing;
+  // The kind and when, then what happened to the night, in muted words on the top line (layout B).
+  const kindWhen = N.kindWhen(off ? S.offNightTag : S.mandatoryTag, n.started ? null : fromNow(n.startsAt));
+  const states = [n.cancelled ? S.cancelledTag : null, n.started ? (n.ended ? S.ended : S.started) : null].filter((w) => w !== null);
+  const moved = n.movedFrom ? S.movedFrom(weekdayOf(n.movedFrom, zone, "short")) : null;
+  const backLink = (
+    <Link to={PAGES.schedule} search={{ guild: data.guildId, team: data.teamId, ...(lockoutGone(data.weekStart) ? { tab: "past" as const } : {}) }} className="inline-flex min-h-8 shrink-0 items-center text-sm text-indigo-300 hover:underline pointer-coarse:min-h-11">
+      {N.backLink}
+    </Link>
   );
-  const whoCard = (
-    <section aria-labelledby="who-title" className="flex flex-col gap-2 rounded-[14px] border border-line bg-surface px-4 pt-3.5 pb-3.5">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h3 id="who-title" className="text-base font-bold">
-          {off ? N.whoOff : N.who}
-        </h3>
-        <p className="text-[13px] font-semibold">
-          {/* Out of the night's spots, as on the Schedule page. Called out has its own card. */}
-          <span className={level ? LEVEL_TEXT[level] : off ? "text-indigo-200" : "text-[#4ade80]"}>{target !== null ? N.countOf(counts.yes, target) : off ? N.countUp(counts.yes) : N.countIn(counts.yes)}</span>
-          {benched.length !== 0 && <span className="text-[#7dd3fc]">{` · ${N.onBench(benched.length)}`}</span>}
-        </p>
-      </div>
-      <Bar part={counts.yes} whole={target ?? counts.everyone} bench={n.started ? 0 : benched.length} level={level} off={off} />
-      <p className="text-[13px] text-muted">
-        {target !== null && level !== "full" && level !== null && (
-          <span className={`font-semibold ${LEVEL_TEXT[level]}`}>{`${N.short(target - counts.yes, target)} `}</span>
-        )}
-        {off ? N.ruleOff : `${N.ofThoseIn(N.roles(roleCount("TANK"), roleCount("HEALER"), roleCount("DAMAGE")))}${expects && !n.started ? ` ${N.rule}` : ""}`}
-      </p>
-      <SearchBox q={q} setQ={setQ} shown={data.people.filter((p) => matches(p, q)).length} of={data.people.length} wide={wide} />
-    </section>
+  const heading = (
+    <h2 id="night-title" className={`font-bold ${phone ? "text-[24px] leading-tight" : "text-[21px] leading-7 whitespace-nowrap"} ${n.cancelled ? "text-muted line-through" : ""}`}>
+      <NightWhen startsAt={n.startsAt} endsAt={n.endsAt} zone={zone} />
+    </h2>
   );
-
-  // Your own card sits in the narrow rail on a wide raid night, unless the bench takes its room.
-  const rail = wide && !off && (!withBench || big);
-  const freelancing = n.mine?.freelancer && <MyFreelancerRow data={data} onSettle={settle} rail={rail} />;
-  const myRow = me ? <MyRow person={me} data={data} onSettle={settle} rail={rail} /> : freelancing;
-  const bench = withBench ? { people: benched, side: wide } : undefined;
-  // Called out leads a raid night; an Optional one leads with who signed up (owner, 2026-12-31).
-  const notInCard = <CalledOutCard people={notIn} data={data} expects={expects} onSettle={settle} q={q} />;
+  const kindLine = (
+    <span className="text-[13px] text-muted">
+      {[kindWhen, ...states].join(" · ")}
+      {moved && <span className="text-amber-300">{` · ${moved}`}</span>}
+    </span>
+  );
+  const attendanceButton = data.marks && !n.cancelled && expects && (
+    <button type="button" className={`${secondaryClass} min-h-11`} onClick={() => setOpen({ kind: "after" })}>
+      {N.after.button}
+    </button>
+  );
+  const editButton = manage && !n.cancelled && (
+    <button type="button" className={`${secondaryClass} min-h-11 ${phone ? "w-full" : ""}`} onClick={() => setOpen({ kind: "change" })}>
+      {N.editNight}
+    </button>
+  );
+  const menu = nightItems.length > 0 && <Menu label={S.nightMenu(title)} items={nightItems} />;
+  const search = <SearchBox q={q} setQ={setQ} shown={data.people.filter((p) => matches(p, q)).length} of={data.people.length} wide={!phone} />;
+  const countWords = (
+    <p className="text-[13px] font-semibold whitespace-nowrap">
+      {/* Out of the night's spots, as on the Schedule page. */}
+      <span className={level ? LEVEL_TEXT[level] : off ? "text-indigo-200" : "text-[#4ade80]"}>{target !== null ? N.countOf(counts.yes, target) : off ? N.countUp(counts.yes) : N.countIn(counts.yes)}</span>
+      {benched.length !== 0 && <span className="text-[#7dd3fc]">{` · ${N.onBench(benched.length)}`}</span>}
+    </p>
+  );
+  const short = target !== null && level !== "full" && level !== null && <span className={`text-[13px] font-semibold whitespace-nowrap ${LEVEL_TEXT[level]}`}>{N.short(target - counts.yes, target)}</span>;
+  const bar = <Bar part={counts.yes} whole={target ?? counts.everyone} bench={n.started ? 0 : benched.length} level={level} off={off} />;
+  const groupBy = <GroupBySwitch choices={NIGHT_GROUPINGS.map((g) => ({ value: g, label: text.rosterPanels.grouping[g] }))} grouping={grouping} onChange={setGrouping} />;
+  // Called out is one line on a raid night; an Optional night's Not signed up is a panel under the roster.
+  const outLine = !off && <CalledOutLine people={notIn} />;
+  const roster = <NightRoster people={others} data={data} expects={expects} onSettle={settle} q={q} grouping={grouping} outLast={outLast} phone={phone} bench={withBench ? benched : undefined} />;
+  const notUpCard = off && <CalledOutCard people={notIn} data={data} expects={expects} onSettle={settle} q={q} />;
 
   let body: ReactNode;
-  // Wide, Not signed up would be most of the team in a narrow rail, its names cut to a letter: it goes below, in cells.
-  if (wide && off) body = (
-        <>
-          {raids}
-          {myRow}
-          {whoCard}
-          <RoleSections people={others} data={data} expects={expects} onSettle={settle} q={q} foldable={false} />
-          {notInCard}
-        </>
-  );
-  else if (wide && !rail) body = (
-        // The bench needs the rail's room below 1760 px, so your row and Called out sit above the roles.
-        <>
-          {raids}
-          {myRow}
-          {whoCard}
-          {notInCard}
-          <RoleSections people={others} data={data} expects={expects} onSettle={settle} q={q} foldable={false} bench={bench} />
-        </>
-  );
-  else if (wide) body = (
-        <>
-          {raids}
-          <div className="grid items-start gap-4 [--rail:300px] min-[1440px]:[--rail:330px] min-[1760px]:[--rail:372px] min-[2200px]:[--rail:400px] xl:grid-cols-[var(--rail)_minmax(0,1fr)]">
-            <div className="flex flex-col gap-4 xl:sticky xl:top-20">
-              {myRow}
-              {notInCard}
+  if (phone)
+    body = (
+      <>
+        <header className="flex flex-col gap-2">
+          <div className="flex items-center justify-between gap-2">
+            {backLink}
+            {menu}
+          </div>
+          {heading}
+          <p className="flex flex-wrap items-center gap-x-1">
+            <span className="text-[13px] text-muted">{`${data.teamName} · `}</span>
+            {kindLine}
+          </p>
+          <UpdatedJustNow guildId={data.guildId} />
+          {(editButton || data.lineup?.state) && (
+            <div className="grid grid-cols-2 gap-2.5">
+              <LineupButton data={data} fill stateShown={false} />
+              {editButton}
             </div>
-            <div className="flex min-w-0 flex-col gap-4">
-              {whoCard}
-              <RoleSections people={others} data={data} expects={expects} onSettle={settle} q={q} foldable={false} bench={bench} />
+          )}
+          {attendanceButton}
+          <LineupNotes data={data} />
+        </header>
+        {results ?? <RaidsFolded data={data} settle={settle} controls={controls} />}
+        {myRow}
+        <section aria-labelledby="who-title" className="flex flex-col gap-2.5 rounded-[14px] border border-line bg-surface px-4 py-3.5">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h3 id="who-title" className="text-base font-bold">
+              {off ? N.whoOff : N.who}
+            </h3>
+            {countWords}
+          </div>
+          {bar}
+          {short}
+          {groupBy}
+          {search}
+          {outLine && <div className="border-t border-line pt-2.5">{outLine}</div>}
+        </section>
+        {roster}
+        {notUpCard}
+      </>
+    );
+  else
+    body = (
+      <>
+        <header className="flex flex-col gap-2">
+          <div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-2">
+            {backLink}
+            {heading}
+            <span className="text-xs font-bold tracking-[0.05em] whitespace-nowrap text-indigo-300 uppercase">{data.teamName}</span>
+            {kindLine}
+            <UpdatedJustNow guildId={data.guildId} />
+            <div className="ml-auto flex flex-wrap items-center gap-2.5">
+              {attendanceButton}
+              {editButton}
+              <LineupButton data={data} />
+              {menu}
             </div>
           </div>
-        </>
-  );
-  else if (phone) body = (
-        <>
-          {raids}
-          {myRow}
-          {whoCard}
-          {!off && notInCard}
-          <RoleSections people={others} data={data} expects={expects} onSettle={settle} q={q} foldable bench={bench} />
-          {off && notInCard}
-        </>
-  );
-  else body = (
-        <div className="grid grid-cols-12 items-start gap-5">
-          {/* Results need the width; the raids before the night don't. */}
-          <div className={ran ? "col-span-12" : "col-span-5 flex flex-col gap-4 lg:sticky lg:top-20"}>{raids}</div>
-          <div className={`${ran ? "col-span-12" : "col-span-7"} flex flex-col gap-4`}>
-            {myRow}
-            {whoCard}
-            {!off && notInCard}
-            <RoleSections people={others} data={data} expects={expects} onSettle={settle} q={q} foldable={false} bench={bench} />
-            {off && notInCard}
-          </div>
+          <LineupNotes data={data} />
+        </header>
+        {/* Your own card at the right of the raids (or of the results, once the night has started). */}
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 flex-[1_1_480px]">{results ?? <RaidStrip data={data} settle={settle} controls={controls} />}</div>
+          {myRow && <div className="ml-auto max-w-full">{myRow}</div>}
         </div>
-  );
+        <section aria-labelledby="who-title" className="flex min-h-10 flex-wrap items-center gap-x-5 gap-y-2">
+          <div className="flex items-center gap-3">
+            <h3 id="who-title" className="text-base font-bold whitespace-nowrap">
+              {off ? N.whoOff : N.who}
+            </h3>
+            {countWords}
+            <div className="w-[200px] shrink-0">{bar}</div>
+            {short}
+          </div>
+          {outLine || <span className="flex-1" />}
+          <div className="ml-auto flex flex-wrap items-center gap-3">
+            {groupBy}
+            {search}
+          </div>
+        </section>
+        {roster}
+        {notUpCard}
+      </>
+    );
 
   return (
-    <section className="flex flex-col gap-5" aria-labelledby="night-title">
-      <PageHeader
-        id="night-title"
-        above={
-          <Link to={PAGES.schedule} search={{ guild: data.guildId, team: data.teamId, ...(lockoutGone(data.weekStart) ? { tab: "past" as const } : {}) }} className="inline-flex min-h-8 items-center self-start pointer-coarse:min-h-11 text-sm text-indigo-300 hover:underline">
-            {N.backLink}
-          </Link>
-        }
-        eyebrow={N.eyebrow(data.teamName)}
-        title={
-          <span className={n.cancelled ? "text-muted line-through" : ""}>
-            <NightWhen startsAt={n.startsAt} endsAt={n.endsAt} zone={zone} />
-          </span>
-        }
-        intro={
-          <div className="flex flex-col gap-2">
-            {!n.started && <p>{N.soon(fromNow(n.startsAt))}</p>}
-            <div className="flex flex-wrap gap-2">
-              {off ? <Tag tone="off">{S.offNightTag}</Tag> : <Tag tone="muted">{S.mandatoryTag}</Tag>}
-              {n.cancelled && <Tag tone="muted">{S.cancelledTag}</Tag>}
-              {n.movedFrom && <Tag tone="warn">{S.movedFrom(weekdayOf(n.movedFrom, zone, "short"))}</Tag>}
-              {n.started && <Tag tone="muted">{n.ended ? S.ended : S.started}</Tag>}
-            </div>
-            <UpdatedJustNow guildId={data.guildId} />
-          </div>
-        }
-        actions={
-          <>
-            {data.marks && !n.cancelled && expects && (
-              <button type="button" className={secondaryClass} onClick={() => setOpen({ kind: "after" })}>
-                {N.after.button}
-              </button>
-            )}
-            {manage && !n.cancelled && (
-              <button type="button" className={secondaryClass} onClick={() => setOpen({ kind: "change" })}>
-                {N.editNight}
-              </button>
-            )}
-            {nightItems.length > 0 && (
-              <span className="max-sm:hidden">
-                <Menu label={S.nightMenu(title)} items={nightItems} />
-              </span>
-            )}
-          </>
-        }
-        titleAction={nightItems.length > 0 && <Menu label={S.nightMenu(title)} items={nightItems} />}
-      />
-
+    <section className="flex flex-col gap-3" aria-labelledby="night-title">
       {body}
 
       {open?.kind === "change" && (
@@ -369,15 +362,17 @@ function RoleLine({ person }: { person: NightPerson }) {
 }
 
 /** Your own card's words: a set width beside the switch, so it's near your name and a press never moves it (owner, 2027-01-01). */
-const mineWords = (rail: boolean) => `flex min-w-0 flex-col ${rail ? "flex-1" : "max-sm:flex-1 sm:w-[280px]"}`;
+const mineWords = "flex min-w-0 flex-col max-sm:flex-1 sm:w-[240px]";
+/** Your own card: one line on a wide screen (layout B), the switch full width under the words on a narrow phone. */
+const MINE = "flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-accent-line px-3 py-2";
 
 /** A Freelancer who hasn't signed up isn't in the lists, so their own card carries only the switch. */
-function MyFreelancerRow({ data, onSettle, rail }: { data: NightData; onSettle: Settle; rail: boolean }) {
+function MyFreelancerRow({ data, onSettle, phone }: { data: NightData; onSettle: Settle; phone: boolean }) {
   const n = data.night;
   if (n.started || n.cancelled || !n.raids.some((r) => !r.cancelled)) return null;
   return (
-    <div className="flex flex-wrap items-center gap-3 rounded-lg border border-accent-line p-3">
-      <div className={mineWords(rail)}>
+    <div className={MINE}>
+      <div className={mineWords}>
         <span className="min-w-0 font-medium">
           <RankedName rank="FREELANCER" className={classText(data.notUp?.wowClass ?? null)}>
             {data.notUp?.name ? `${data.notUp.name} · ${N.you}` : N.you}
@@ -385,15 +380,15 @@ function MyFreelancerRow({ data, onSettle, rail }: { data: NightData; onSettle: 
         </span>
         <span className="text-sm text-muted">{N.mine.notUp}</span>
       </div>
-      <div className={rail ? "basis-full" : "max-sm:basis-full"}>
-        <MySignUp data={data} signedUp={false} onSettle={onSettle} fill={rail} />
+      <div className="max-sm:basis-full">
+        <MySignUp data={data} signedUp={false} onSettle={onSettle} fill={false} />
       </div>
     </div>
   );
 }
 
 /** The raider's own row, on top, with the In / Out switch one size up, or Sign up where they sign up (full width under the words on phones and in the rail). */
-function MyRow({ person, data, onSettle, rail }: { person: NightPerson; data: NightData; onSettle: Settle; rail: boolean }) {
+function MyRow({ person, data, onSettle, phone }: { person: NightPerson; data: NightData; onSettle: Settle; phone: boolean }) {
   const n = data.night;
   const off = n.kind === "OFF_NIGHT";
   const signsUp = off || person.memberId !== null;
@@ -402,19 +397,19 @@ function MyRow({ person, data, onSettle, rail }: { person: NightPerson; data: Ni
   const canChange = !n.started && !n.cancelled && n.raids.some((r) => !r.cancelled);
   const state = waiting ? N.mine.bench : off ? (yes ? N.mine.up : N.mine.notUp) : yes ? N.mine.in : N.mine.out;
   return (
-    <div className="flex flex-wrap items-center gap-3 rounded-lg border border-accent-line p-3">
+    <div className={MINE}>
       <RoleBadge role={person.role} off={person.offRole} />
-      <div className={mineWords(rail)}>
+      <div className={mineWords}>
         <span className="min-w-0">
           <RankedName rank={rankOf(person.type, person.lead)} className={`font-medium ${classText(person.wowClass)}`}>{`${nameOf(person)} · ${N.you}`}</RankedName>
         </span>
         <span role="status" className={`text-sm ${waiting ? "text-sky-300" : yes ? "text-green-300" : "text-amber-300"}`}>{state}</span>
-        <RoleLine person={person} />
+        {phone && <RoleLine person={person} />}
       </div>
       {canChange && (
         // Inside the card, full width under the words on phones, never pinned over the page (UX).
-        <div className={rail ? "basis-full" : "max-sm:basis-full"}>
-          {signsUp ? <MySignUp data={data} signedUp={yes} onSettle={onSettle} fill={rail} /> : <StateSwitch person={person} data={data} onSettle={onSettle} mine fill={rail} />}
+        <div className="max-sm:basis-full">
+          {signsUp ? <MySignUp data={data} signedUp={yes} onSettle={onSettle} fill={false} /> : <StateSwitch person={person} data={data} onSettle={onSettle} mine />}
         </div>
       )}
     </div>
