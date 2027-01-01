@@ -9,7 +9,7 @@ import { moveRaid } from "@ready-check/core/raidMoves.js";
 import { cancelNight, cancelRaid, restoreNight } from "@ready-check/core/raidNights.js";
 import { closeRaid, reopenRaid, setRaidResult } from "@ready-check/core/raidResults.js";
 import { setNightMark } from "@ready-check/core/nightMarks.js";
-import { lineupCards, lineupSheet, LineupRefused, nightLineupSummary, publishedRaid, saveLineup, type LineupRaid, type SheetSpot } from "@ready-check/core/lineups.js";
+import { lineupCards, lineupSheet, LineupRefused, POST_BEFORE_MS, nightLineupSummary, publishedRaid, saveLineup, type LineupRaid, type SheetSpot } from "@ready-check/core/lineups.js";
 import { endPlace } from "@ready-check/core/teams.js";
 import type { Guild, GuildMember, Person, RaidNight, Team, TeamMember } from "@ready-check/core/generated/prisma/client.js";
 import { makeCharacter, makeForeverTeam, makeGuild, makeGuildMember, makeGuildRole, makePerson, makeRosterCharacter, makeSpec, makeTeamMember, resetForever } from "../../../../../test/forever.js";
@@ -40,8 +40,20 @@ const refused = async (p: Promise<unknown>) => {
 const sheet = (night = wed, who = officer) => lineupSheet(directory, as(who), { raidNightId: night.id });
 /** The night's raids as a sheet opened now knows them: what a save sends as its order. */
 const raidsNow = async (night = wed) => (await sheet(night)).raids.map((r) => r.id);
-const save = async (spots: SheetSpot[], opts: { version?: number; publish?: boolean; night?: RaidNight; who?: Person; order?: string[] } = {}) =>
-  saveLineup(directory, as(opts.who ?? officer), { raidNightId: (opts.night ?? wed).id, version: opts.version ?? 0, order: opts.order ?? (await raidsNow(opts.night ?? wed)), spots, publish: opts.publish });
+type SaveOpts = { version?: number; publish?: boolean; publishRaids?: string[]; finalOn?: string[]; finalOff?: string[]; night?: RaidNight; who?: Person; order?: string[] };
+/** `publish` here publishes every raid on the night (each by name); Publish night itself is `night: true` on saveLineup. */
+const save = async (spots: SheetSpot[], opts: SaveOpts = {}) => {
+  const order = opts.order ?? (await raidsNow(opts.night ?? wed));
+  return saveLineup(directory, as(opts.who ?? officer), {
+    raidNightId: (opts.night ?? wed).id,
+    version: opts.version ?? 0,
+    order,
+    spots,
+    publishRaids: opts.publish ? order : opts.publishRaids,
+    finalOn: opts.finalOn,
+    finalOff: opts.finalOff,
+  });
+};
 const spot = (raidId: string, i: number, group = 1, slot = i + 1, spec: "MAIN" | "OFF" = "MAIN"): SheetSpot => ({ raidId, group, slot, key: raiders[i]!.member.id, spec });
 
 beforeEach(async () => {
@@ -237,7 +249,9 @@ describe("what raiders see", () => {
   });
   afterEach(async () => (await import("@ready-check/core/features.js")).setFeatures());
 
-  it("sees only what's published, never the draft", async () => {
+  it("sees only what's published, never the draft, even more than a day before the night's Discord post (the owner)", async () => {
+    // Raiders see a published lineup on the site at once; only the Discord post waits for POST_BEFORE_MS.
+    expect(wed.startsAt.getTime() - Date.now()).toBeGreaterThan(POST_BEFORE_MS);
     const [h1] = await hyjal();
     const me = raiders[1]!.person;
     await save([spot(h1!.id, 0)]);
@@ -667,5 +681,186 @@ describe("refusals (Security review 1)", () => {
     const [h1] = await hyjal();
     const answer = await namesOf(save([spot(h1!.id, 0), spot(h1!.id, 0, 2, 1)]));
     expect(answer.code).toBe("twice");
+  });
+});
+
+describe("publishing one raid (the owner: per raid or per night)", () => {
+  beforeEach(async () => {
+    await prisma.guild.update({ where: { id: guild.id }, data: { raidersSignIn: true } });
+    const { setFeatures } = await import("@ready-check/core/features.js");
+    setFeatures({ raidersOnSite: true });
+  });
+  afterEach(async () => (await import("@ready-check/core/features.js")).setFeatures());
+  const rows = (raidId: string) => prisma.lineupSpot.findMany({ where: { raidNightId: wed.id, raidId, published: true }, orderBy: [{ group: "asc" }, { slot: "asc" }], select: { id: true, personId: true, group: true, slot: true, spec: true } });
+
+  it("publishes only the raid named: raiders see it and nothing of the others", async () => {
+    const [h1, h2] = await hyjal();
+    const b = await barrow();
+    const me = raiders[5]!.person;
+    const result = await save([spot(h1!.id, 0), spot(h2!.id, 1), spot(b.id, 2)], { publishRaids: [b.id] });
+    expect(result).toMatchObject({ published: [b.id], state: "PUBLISHED_DRAFT", raidStatus: { [h1!.id]: "NONE", [h2!.id]: "NONE", [b.id]: "PUBLISHED" } });
+    expect((await publishedRaid(directory, as(me), { raidNightId: wed.id, raidId: b.id })).spots).toHaveLength(1);
+    for (const r of [h1!, h2!]) expect(await refused(publishedRaid(directory, as(me), { raidNightId: wed.id, raidId: r.id }))).toBe("not_found");
+    const summary = await nightLineupSummary(wed.id, me.id, false);
+    expect(summary.publishedRaidIds).toEqual([b.id]);
+    expect(JSON.stringify(summary)).not.toMatch(/Aldo|Brumm|Hyjal|final/i);
+    const s = await sheet();
+    expect(s.raidStatus).toEqual({ [h1!.id]: "NONE", [h2!.id]: "NONE", [b.id]: "PUBLISHED" });
+    expect(Object.keys(s.raidPublished)).toEqual([b.id]);
+    expect((await nightLineupSummary(wed.id, officer.id, true)).state).toBe("PUBLISHED_DRAFT");
+    const audit = await prisma.auditLog.findFirstOrThrow({ where: { action: "lineup.publish" } });
+    expect(audit.change).toMatchObject({ published: [b.id] });
+    expect(JSON.stringify(audit.change)).not.toMatch(/Aldo|Barrow/);
+  });
+
+  it("leaves another raid's published spots alone, row for row, and says which raid changed since", async () => {
+    const [h1] = await hyjal();
+    const b = await barrow();
+    await save([spot(h1!.id, 0), spot(b.id, 2)], { publishRaids: [h1!.id, b.id] });
+    const before = await rows(b.id);
+    const result = await save([spot(h1!.id, 1), spot(b.id, 3)], { version: 1, publishRaids: [h1!.id] });
+    expect(await rows(b.id)).toEqual(before);
+    expect(result.raidStatus).toMatchObject({ [h1!.id]: "PUBLISHED", [b.id]: "CHANGED" });
+    // Publishing them all one at a time reads the same as publishing them together.
+    const all = await save([spot(h1!.id, 1), spot(b.id, 3)], { version: 2, publishRaids: [b.id] });
+    expect(all.state).toBe("PUBLISHED_DRAFT");
+    const [, h2] = await hyjal();
+    expect((await save([spot(h1!.id, 1), spot(b.id, 3)], { version: 3, publishRaids: [h2!.id] })).state).toBe("PUBLISHED");
+  });
+
+  it("refuses raids that aren't this night's, and a list that isn't one", async () => {
+    const [h1] = await hyjal();
+    const audits = await prisma.auditLog.count();
+    expect(await refused(save([spot(h1!.id, 0)], { publishRaids: ["00000000-0000-4000-8000-000000000001"] }))).toBe("bad_request");
+    expect(await refused(saveLineup(directory, as(officer), { raidNightId: wed.id, version: 0, order: await raidsNow(), spots: [], publishRaids: "all" }))).toBe("bad_request");
+    expect(await refused(saveLineup(directory, as(officer), { raidNightId: wed.id, version: 0, order: await raidsNow(), spots: [], publishRaids: [h1!.id], finalOn: [h1!.id], finalOff: [h1!.id] }))).toBe("bad_request");
+    expect(await prisma.auditLog.count()).toBe(audits);
+  });
+
+  it("is officers' only, never the agent's", async () => {
+    const [h1] = await hyjal();
+    expect(await refused(save([], { who: raiders[0]!.person, publishRaids: [h1!.id] }))).toBe("access");
+    expect(await refused(save([], { who: raiders[0]!.person, finalOn: [h1!.id] }))).toBe("access");
+    expect(await refused(saveLineup(directory, { kind: "agent", officer }, { raidNightId: wed.id, version: 0, order: await raidsNow(), spots: [], finalOn: [h1!.id] }))).toBe("access");
+  });
+
+  it("asks to publish both where raiders would see someone in two raids of a card (UX, QA 2)", async () => {
+    const [h1, h2] = await hyjal();
+    await save([spot(h1!.id, 0)], { publishRaids: [h1!.id] });
+    // Aldo moves to Hyjal 2; publishing only Hyjal 2 would show him in both.
+    let code = "passed";
+    let detail: LineupRefused["detail"] = {};
+    try {
+      await save([spot(h2!.id, 0)], { version: 1, publishRaids: [h2!.id] });
+    } catch (err) {
+      if (!(err instanceof LineupRefused)) throw err;
+      code = err.code;
+      detail = err.detail;
+    }
+    expect(code).toBe("published_clash");
+    expect(detail).toMatchObject({ names: ["Aldo Vale"], raidIds: [h1!.id] });
+    expect(await save([spot(h2!.id, 0)], { version: 1, publishRaids: [h2!.id, h1!.id] })).toMatchObject({ state: "PUBLISHED_DRAFT" });
+    expect(await rows(h1!.id)).toEqual([]);
+  });
+
+  it("never tells a raider they're not placed, or sits them out, while a raid of their card is unpublished (QA 3)", async () => {
+    const [h1, h2] = await hyjal();
+    const b = await barrow();
+    await save([spot(h1!.id, 0), spot(h2!.id, 1), spot(b.id, 2)], { publishRaids: [h1!.id, b.id] });
+    expect((await nightLineupSummary(wed.id, raiders[0]!.person.id, false)).mine).toEqual([
+      { card: "Hyjal Summit", raidId: h1!.id, raid: h1!.name, group: 1, os: null, state: "placed" },
+      { card: "Barrow Deeps", raidId: null, raid: null, group: null, os: null, state: "not_placed" },
+    ]);
+    // Brumm is only in Hyjal 2's draft: Hyjal says nothing to him.
+    expect((await nightLineupSummary(wed.id, raiders[1]!.person.id, false)).mine).toEqual([
+      { card: "Barrow Deeps", raidId: null, raid: null, group: null, os: null, state: "not_placed" },
+    ]);
+    vi.setSystemTime(new Date(wed.startsAt.getTime() + 3600_000));
+    const att = async (i: number) => (await sheet()).people.find((p) => p.key === raiders[i]!.member.id)!.attendance;
+    expect((await att(3)).satOut).toBe(1); // Barrow only
+    await save([spot(h1!.id, 0), spot(h2!.id, 1), spot(b.id, 2)], { version: 1, publishRaids: [h2!.id] });
+    expect((await att(3)).satOut).toBe(2);
+    expect((await att(1)).satOut).toBe(1);
+  });
+});
+
+describe("Final (the owner's locked in)", () => {
+  const publishNight = async (spots: SheetSpot[], version: number, extra: { finalOn?: string[]; finalOff?: string[] } = {}) =>
+    saveLineup(directory, as(officer), { raidNightId: wed.id, version, order: await raidsNow(), spots, publish: true, ...extra });
+
+  it("marks a raid final and keeps its spots: every change to it is refused, the rest still save", async () => {
+    const [h1, h2] = await hyjal();
+    const b = await barrow();
+    const base = [spot(h1!.id, 0), spot(h1!.id, 3, 2, 1), spot(b.id, 2)];
+    const marked = await save(base, { finalOn: [h1!.id] });
+    expect(marked.final).toEqual([h1!.id]);
+    const audit = await prisma.auditLog.findFirstOrThrow({ where: { action: "lineup.final" } });
+    expect(audit.change).toMatchObject({ final: [h1!.id] });
+    const s = await sheet();
+    expect(s.final).toEqual([h1!.id]);
+    expect(Object.keys(s.finalBy)).toEqual([h1!.id]);
+    const v = marked.version;
+    const changes: SheetSpot[][] = [
+      [...base, spot(h1!.id, 4, 1, 2)], // add
+      [spot(h1!.id, 0), spot(b.id, 2)], // take out
+      [spot(h1!.id, 0, 1, 2), spot(h1!.id, 3, 2, 1), spot(b.id, 2)], // move within
+      [spot(h1!.id, 3), spot(h1!.id, 0, 2, 1), spot(b.id, 2)], // swap
+      [spot(h1!.id, 0, 1, 1, "OFF"), spot(h1!.id, 3, 2, 1), spot(b.id, 2)], // MS to OS
+      [spot(h2!.id, 0), spot(h1!.id, 3, 2, 1), spot(b.id, 2)], // out to another raid
+    ];
+    for (const c of changes) expect(await refused(save(c, { version: v }))).toBe("final");
+    expect(await refused(save([...base], { version: v, publishRaids: [h1!.id, h2!.id], order: (await raidsNow()).reverse() }))).toBe("passed");
+    // Sent in another order is no change; other raids change freely.
+    expect(await refused(save([spot(b.id, 5, 1, 1), spot(h1!.id, 3, 2, 1), spot(h1!.id, 0)], { version: v + 1 }))).toBe("passed");
+    expect((await sheet()).final).toEqual([h1!.id]);
+  });
+
+  it("allows changes again, and a change in the same save", async () => {
+    const [h1] = await hyjal();
+    const m = await save([spot(h1!.id, 0)], { finalOn: [h1!.id] });
+    const open = await save([spot(h1!.id, 1)], { version: m.version, finalOff: [h1!.id] });
+    expect(open.final).toEqual([]);
+    expect((await prisma.auditLog.findMany({ where: { action: "lineup.final" }, orderBy: { at: "asc" } })).map((a) => a.change)).toEqual([
+      expect.objectContaining({ final: [h1!.id] }),
+      expect.objectContaining({ allowChanges: [h1!.id] }),
+    ]);
+    // Twice is harmless: no second mark.
+    const again = await save([spot(h1!.id, 1)], { version: open.version, finalOff: [h1!.id] });
+    expect(again.final).toEqual([]);
+  });
+
+  it("keeps a call-out in a final raid as a gap, never blocking saves of the others", async () => {
+    const [h1, h2] = await hyjal();
+    const m = await save([spot(h1!.id, 0), spot(h1!.id, 1)], { finalOn: [h1!.id] });
+    await setAttendance(directory, as(raiders[1]!.person), { raidNightId: wed.id, out: true });
+    expect(await refused(save([spot(h1!.id, 0), spot(h1!.id, 1), spot(h2!.id, 2)], { version: m.version }))).toBe("passed");
+    expect((await sheet()).spots.filter((s) => s.raidId === h1!.id)).toHaveLength(2);
+  });
+
+  it("Publish night publishes only final raids, says so when none is, and leaves those up to date alone", async () => {
+    const [h1, h2] = await hyjal();
+    const b = await barrow();
+    const spots = [spot(h1!.id, 0), spot(h2!.id, 1), spot(b.id, 2)];
+    expect(await refused(publishNight(spots, 0))).toBe("none_final");
+    const first = await publishNight(spots, 0, { finalOn: [h1!.id, b.id] });
+    expect(first.published.sort()).toEqual([h1!.id, b.id].sort());
+    expect(first.raidStatus[h2!.id]).toBe("NONE");
+    const at = (await prisma.nightLineup.findFirstOrThrow({ where: { raidNightId: wed.id } })).raidPublished as Record<string, { at: string }>;
+    // Nothing changed: nothing to publish again, and their publish times stay.
+    vi.setSystemTime(new Date(NOW.getTime() + 60_000));
+    const again = await publishNight(spots, first.version);
+    expect(again.published).toEqual([]);
+    expect((await prisma.nightLineup.findFirstOrThrow({ where: { raidNightId: wed.id } })).raidPublished).toEqual(at);
+    // Final stops edits, not publishing.
+    const forced = await save(spots, { version: again.version, publishRaids: [h2!.id] });
+    expect(forced.state).toBe("PUBLISHED");
+  });
+
+  it("can be undone after the night starts, for swaps made on the night", async () => {
+    const [h1] = await hyjal();
+    const m = await save([spot(h1!.id, 0)], { finalOn: [h1!.id] });
+    vi.setSystemTime(new Date(wed.startsAt.getTime() + 600_000));
+    expect(await refused(save([spot(h1!.id, 1)], { version: m.version }))).toBe("final");
+    expect(await refused(save([spot(h1!.id, 1)], { version: m.version, finalOff: [h1!.id] }))).toBe("passed");
   });
 });

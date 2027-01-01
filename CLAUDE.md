@@ -657,7 +657,16 @@ Vite 8 with Tailwind 4, in the bot's own process.
   first. A new order, a new raid, a reposted schedule post or a post deleted
   by hand posts again from the first out of place on (message ids count up);
   a cancelled night, a raid left out, a changed channel or no schedule post
-  deletes them. Rows have no links to nights, raids or teams, so a post
+  deletes them. A raid goes up only once it's published and either final
+  (`NightLineup.finalRaidIds`) within the 24 hours or after the night's Post
+  to Discord now (`postNightAt`), or posted now by itself (`postRaidIds`,
+  final or not; `postLineupNow`, `lineup.manage`, audited `lineup.postNow`,
+  `POST /api/raid-nights/:id/lineup/post-now`; owner, 2027-01-01); once up
+  (`postedRaidIds`) it stays up, final or not. A card's bench goes up only
+  once all of its raids, drafts included, are due. The sheet's `discord`
+  (`lineupDiscord`) says each raid's state and why nothing can go up
+  (`no_schedule_post`, `other_night_up`). Each post's footer names who
+  published that raid (`raidPublished`). Rows have no links to nights, raids or teams, so a post
   outlives what it showed until the bot deletes it; every change in the
   guild, a one-minute tick and the boot sweep run a round (each `TICK_MS`
   fetches every post). Nothing pings. It needs no new permission: a bot

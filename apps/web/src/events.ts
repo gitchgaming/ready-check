@@ -155,8 +155,8 @@ export function eventRoutes(
     gathering = [];
   }
 
-  /** Changes only officers see: saving a lineup's draft (publishing it tells everyone). */
-  const OFFICERS_ONLY: ReadonlySet<string> = new Set(["lineup.save"]);
+  /** Changes only officers see: saving a lineup's draft, marking a raid final or allowing changes (publishing tells everyone). */
+  const OFFICERS_ONLY: ReadonlySet<string> = new Set(["lineup.save", "lineup.final"]);
 
   /** One batch of changes: sessions that ended close their streams; the rest become change messages. */
   async function deliver(batch: { event: ChangeEvent; seq: number }[]) {
