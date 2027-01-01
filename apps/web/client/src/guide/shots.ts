@@ -123,6 +123,14 @@ export const SHOTS: Record<string, { w: number; h: number; phone?: { w: number; 
       "h": 844
     }
   },
+  "site-lineup-saved": {
+    "w": 1280,
+    "h": 800,
+    "phone": {
+      "w": 390,
+      "h": 844
+    }
+  },
   "site-lineup-view": {
     "w": 1280,
     "h": 800,
@@ -236,6 +244,14 @@ export const SHOTS: Record<string, { w: number; h: number; phone?: { w: number; 
     }
   },
   "site-take-attendance": {
+    "w": 1280,
+    "h": 800,
+    "phone": {
+      "w": 390,
+      "h": 844
+    }
+  },
+  "site-who-was-in": {
     "w": 1280,
     "h": 800,
     "phone": {
