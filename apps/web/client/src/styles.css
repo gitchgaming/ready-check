@@ -102,6 +102,8 @@ button {
 .class-plates .plate:not(.stale) .plate-spec { color: #e4e4e7; }
 /* Picked: a light, steady outline with a soft glow, so it pops among the class colours without dimming anyone (the owner). Unlike the moving ring (lit) or the gold OS ring. */
 .plate.picked { background: #312e81; border-color: #818cf8; outline: 2px solid #e0e7ff; outline-offset: 1px; box-shadow: 0 0 0 4px rgb(165 180 252 / 0.28), 0 0 14px 2px rgb(165 180 252 / 0.45); position: relative; z-index: 2; }
+/* Someone saved elsewhere keeps their red outline when picked; the picked rule above would otherwise paint over it. */
+.plate.picked[data-saved-elsewhere] { outline-color: #ef4444; }
 .plate.stale { background: #2a1515; border-color: #7f1d1d; border-style: dashed; }
 .plate.lifted { opacity: 0.35; border-style: dashed; }
 /* A Freelancer keeps the bench's dashed outline (owner, 2027-01-01). */
