@@ -174,6 +174,8 @@ export function SearchBox({ q, setQ, shown, of, wide }: { q: string; setQ: (q: s
     return () => document.removeEventListener("keydown", key);
   }, []);
   const typing = q.trim().length > 0;
+  // The short box (below 1600 px, and beside Group by on a phone) says only "Find someone" (UX).
+  const roomy = useMedia("(min-width: 1600px)");
   return (
     <div className="flex flex-wrap items-center gap-3">
       <div className={`relative flex h-10 items-center rounded-[10px] border bg-ground ${typing ? "border-indigo-400" : "border-line-strong"} ${wide ? "w-[170px] min-[1600px]:w-[280px] min-[2200px]:w-[320px]" : "w-full"} pointer-coarse:h-[46px]`}>
@@ -189,7 +191,7 @@ export function SearchBox({ q, setQ, shown, of, wide }: { q: string; setQ: (q: s
           onKeyDown={(e) => {
             if (e.key === "Escape") setQ("");
           }}
-          placeholder={N.search}
+          placeholder={roomy ? N.search : N.searchShort}
           autoComplete="off"
           className="h-full min-w-0 grow rounded-[10px] bg-transparent pr-2 pl-3 text-sm outline-none placeholder:text-muted [&::-webkit-search-cancel-button]:hidden"
         />
@@ -636,19 +638,21 @@ export function NightRoster({
  * names as chips in their class colour, each going to their row, as many as fit, then "+N more", which opens them
  * all. With nobody out it reads "Called out 0".
  */
-export function CalledOutLine({ people }: { people: NightPerson[] }) {
+/** `onShow` runs before a name shows its row, so a search that hides the person can clear first (QA). */
+export function CalledOutLine({ people, onShow }: { people: NightPerson[]; onShow: (p: NightPerson) => void }) {
   const [box, width] = useWidth<HTMLDivElement>();
   const measure = useRef<HTMLUListElement>(null);
   const [fit, setFit] = useState(people.length);
   const [open, setOpen] = useState(false);
   const more = useRef<HTMLButtonElement>(null);
+  const moreWidth = useRef<HTMLSpanElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const shown = people.slice().sort((a, b) => Number(a.memberId !== null) - Number(b.memberId !== null) || ROLES.indexOf(a.role) - ROLES.indexOf(b.role) || byRoleOrder(a, b));
   const names = shown.map((p) => rowKey(p)).join();
   useLayoutEffect(() => {
     const chips = [...(measure.current?.children ?? [])] as HTMLElement[];
-    // Room for "+NN more" unless every name fits.
-    const MORE = 92;
+    // Room for "+NN more" unless every name fits (its real width, measured beside the names).
+    const MORE = (moreWidth.current?.offsetWidth ?? 76) + 6;
     let used = 0;
     let n = 0;
     for (let i = 0; i < chips.length; i++) {
@@ -688,6 +692,7 @@ export function CalledOutLine({ people }: { people: NightPerson[] }) {
         aria-label={N.showRow(nameOf(p))}
         onClick={() => {
           if (close) setOpen(false);
+          onShow(p);
           window.dispatchEvent(new CustomEvent(SHOW_ROW, { detail: rowKey(p) }));
         }}
         className={`inline-flex h-8 items-center rounded-md bg-[#1c1407] px-2 text-[13px] font-semibold whitespace-nowrap hover:bg-[#2a1d0a] pointer-coarse:h-11 ${classText(p.wowClass)}`}
@@ -710,6 +715,9 @@ export function CalledOutLine({ people }: { people: NightPerson[] }) {
             </li>
           ))}
         </ul>
+        <span ref={moreWidth} aria-hidden="true" className="pointer-events-none invisible absolute top-0 left-0 px-2 text-[13px] font-semibold whitespace-nowrap">
+          {N.moreOut(people.length)}
+        </span>
         <ul className="flex min-w-0 gap-1.5">{shown.slice(0, fit).map((p) => chip(p, false))}</ul>
         {hidden > 0 && (
           <button
@@ -719,7 +727,7 @@ export function CalledOutLine({ people }: { people: NightPerson[] }) {
             onClick={() => setOpen((o) => !o)}
             className="inline-flex h-8 shrink-0 items-center rounded-md px-2 text-[13px] font-semibold whitespace-nowrap text-amber-200 hover:bg-[#2a1d0a] pointer-coarse:h-11"
           >
-            {N.moreOut(hidden)}
+            {fit === 0 ? N.showOut(hidden) : N.moreOut(hidden)}
           </button>
         )}
       </div>

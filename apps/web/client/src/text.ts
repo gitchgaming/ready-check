@@ -1290,6 +1290,8 @@ export const text = {
     noClass: "No class",
     /** Called out's one line: as many first names as fit, then this, which opens them all. */
     moreOut: (n: number) => `+${n} more`,
+    /** Where no name fits beside Called out: the button opens them all. */
+    showOut: (n: number) => `Show ${n}`,
     allOut: "Everyone who called out",
     showRow: (name: string) => `${name}: show their row`,
     /** The phone's folded raids: "3 raids", then their names. */
@@ -1335,6 +1337,7 @@ export const text = {
     showAllRaids: (n: number) => `Show all ${n} raids`,
     showFewerRaids: "Show fewer",
     search: "Find someone by name",
+    searchShort: "Find someone",
     searchKey: "/",
     clearSearch: "Clear search",
     matches: (n: number, of: number) => `${n} of ${of} match`,

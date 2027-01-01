@@ -239,9 +239,9 @@ function LiveNight({ id, raid, who, guildId, control }: { id: string; raid: stri
   );
   const short = target !== null && level !== "full" && level !== null && <span className={`text-[13px] font-semibold whitespace-nowrap ${LEVEL_TEXT[level]}`}>{N.short(target - counts.yes, target)}</span>;
   const bar = <Bar part={counts.yes} whole={target ?? counts.everyone} bench={n.started ? 0 : benched.length} level={level} off={off} />;
-  const groupBy = <GroupBySwitch quiet={!phone} choices={NIGHT_GROUPINGS.map((g) => ({ value: g, label: text.rosterPanels.grouping[g] }))} grouping={grouping} onChange={setGrouping} />;
+  const groupBy = <GroupBySwitch quiet choices={NIGHT_GROUPINGS.map((g) => ({ value: g, label: text.rosterPanels.grouping[g] }))} grouping={grouping} onChange={setGrouping} />;
   // Called out is one line on a raid night; an Optional night's Not signed up is a panel under the roster.
-  const outLine = !off && <CalledOutLine people={notIn} />;
+  const outLine = !off && <CalledOutLine people={notIn} onShow={(p) => !matches(p, q) && setQ("")} />;
   const roster = <NightRoster people={others} data={data} expects={expects} onSettle={settle} q={q} grouping={grouping} outLast={outLast} phone={phone} bench={withBench ? benched : undefined} />;
   const notUpCard = off && <CalledOutCard people={notIn} data={data} expects={expects} onSettle={settle} q={q} />;
 
@@ -280,8 +280,11 @@ function LiveNight({ id, raid, who, guildId, control }: { id: string; raid: stri
           </div>
           {bar}
           {short}
-          {groupBy}
-          {search}
+          {/* Group by beside the search, so the first person is on the first screen (QA, 390 x 844). */}
+          <div className="flex items-center gap-2.5">
+            {groupBy}
+            <div className="min-w-0 flex-1">{search}</div>
+          </div>
           {outLine && <div className="border-t border-line pt-2.5">{outLine}</div>}
         </section>
         {roster}
