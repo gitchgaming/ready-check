@@ -80,8 +80,7 @@ describe("signing up", () => {
   });
 
   it("names a Freelancer who hasn't signed up on their own page only", async () => {
-    await makeCharacter(finn, { firstName: "Finn", lastName: "Reed", class: "HUNTER" });
-    expect((await page(wed, finn)).notUp).toEqual({ name: "Finn Reed", wowClass: "HUNTER" });
+    expect((await page(wed, finn)).notUp).toEqual({ name: "Finn Drift", wowClass: "WARRIOR" });
     expect((await page(wed)).notUp).toBeNull();
     await signUp(wed);
     expect((await page(wed, finn)).notUp).toBeNull();
