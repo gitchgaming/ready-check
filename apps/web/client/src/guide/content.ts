@@ -618,7 +618,7 @@ export const GUIDE_SECTIONS: Section[] = [
           p("Once a raid kills a boss, everyone who was in it is **saved** to it until the weekly reset, as in the game. A raid with saves shows a chip like **21 saved · 2 out**."),
           list(
             "Someone saved to another copy of the same raid is folded at the bottom of the bench, under **Saved to** that raid, marked **Can't join**. The sheet won't place them in another copy: tap or click them to see where they're saved, with a link to that raid's **Who was in**.",
-            "Someone placed before their save came in stays where they are, outlined in red and marked **Saved: Hyjal 1** (the raid they're saved to). They don't count toward the raid. On a computer, the raid's red **Take out** chip takes them all out at once. You can't publish or lock in that raid until they're out.",
+            "Someone placed before their save came in stays where they are, outlined in red and marked **Saved: Hyjal 1** (the raid they're saved to). They don't count toward the raid. The raid's red **Take out** chip takes them all out at once. On a phone, it's in **Details**. You can't publish or lock in that raid until they're out.",
           ),
           shot("site-lineup-saved", "Two people saved to Hyjal 1, still placed in Hyjal 2."),
           p("Who's saved comes from [Who was in](raid-results#who-was-in) on each night's Results."),
