@@ -241,7 +241,8 @@ describe("the guild's own setting", () => {
     expect((await send("PUT", `/api/guilds/${seeded.guildIds.main}/raider-sign-in`, { on: "yes" }, officer)).status).toBe(400);
     expect((await send("PUT", `/api/guilds/${seeded.guildIds.main}/raider-sign-in`, { on: true }, officer)).status).toBe(200);
     expect((await get("/api/me")).status).toBe(200);
-  });
+    // It signs in and calls the site a dozen times, so a busy CI runner can pass 5 s (QA's M2).
+  }, 20_000);
 });
 
 describe("an officer", () => {
