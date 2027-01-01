@@ -460,7 +460,7 @@ export function setupRoutes(app: Hono, endSessions: EndSessions = endSessionsIfR
 function chosenChannel(channels: SiteChannel[], id: string | null) {
   if (!id) return null;
   const found = channels.find((ch) => ch.id === id);
-  return found ? channelJson(found) : { id, name: null, missing: ["view", "send", "history"] as const, everyoneCanView: false };
+  return found ? channelJson(found) : { id, name: null, missing: ["view", "send", "history"] as const, everyoneCanView: false, embedLinks: false };
 }
 
 /** What the bot is missing in a channel to post join requests and edit them later. */
@@ -473,6 +473,8 @@ export const channelJson = (channel: SiteChannel) => ({
   name: channel.name,
   missing: missingPermissions(channel),
   everyoneCanView: channel.everyoneCanView,
+  // Lineup posts are embeds: without Embed Links the schedule post still works but they can't go up, so Settings warns.
+  embedLinks: channel.botCan.embed,
   category: channel.category ?? null,
 });
 

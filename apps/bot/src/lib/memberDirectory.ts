@@ -125,6 +125,7 @@ export function siteDirectory(client: Client): SiteDirectory {
               view: bot?.has(PermissionFlagsBits.ViewChannel) ?? false,
               send: bot?.has(PermissionFlagsBits.SendMessages) ?? false,
               history: bot?.has(PermissionFlagsBits.ReadMessageHistory) ?? false,
+              embed: bot?.has(PermissionFlagsBits.EmbedLinks) ?? false,
             },
             everyoneCanView: everyone?.has(PermissionFlagsBits.ViewChannel) ?? false,
             category: c.parent?.name ?? null,

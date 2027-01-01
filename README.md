@@ -51,7 +51,8 @@ test and production bots share one Discord application, run
 3. **OAuth2 → General** → copy the **Client ID** into `.env` as
    `DISCORD_CLIENT_ID`.
 4. **OAuth2 → URL Generator** → scopes: `bot` and `applications.commands`.
-   Bot permissions: `Send Messages`, `Read Message History`.
+   Bot permissions: `Send Messages`, `Read Message History`, `Embed Links`
+   (the lineup posts are embeds).
    Open the generated URL to invite the bot to your server.
 5. **Installation** → set **Install Link** to **None**, then **Bot** → turn
    off **Public Bot**, so only you can add the bot to a server. A server's

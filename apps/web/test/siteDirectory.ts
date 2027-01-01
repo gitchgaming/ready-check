@@ -20,10 +20,10 @@ export class FakeSiteDirectory extends FakeDirectory {
   defineChannel(
     serverId: string,
     id: string,
-    { name = id, view = true, send = true, history = true, everyone = false }: { name?: string; view?: boolean; send?: boolean; history?: boolean; everyone?: boolean } = {},
+    { name = id, view = true, send = true, history = true, embed = true, everyone = false }: { name?: string; view?: boolean; send?: boolean; history?: boolean; embed?: boolean; everyone?: boolean } = {},
   ): this {
     const list = this.channels.get(serverId) ?? [];
-    this.channels.set(serverId, [...list.filter((c) => c.id !== id), { id, name, position: list.length, botCan: { view, send, history }, everyoneCanView: everyone }]);
+    this.channels.set(serverId, [...list.filter((c) => c.id !== id), { id, name, position: list.length, botCan: { view, send, history, embed }, everyoneCanView: everyone }]);
     return this;
   }
 

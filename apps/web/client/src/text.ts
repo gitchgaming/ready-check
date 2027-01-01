@@ -758,6 +758,7 @@ export const text = {
       gone: "This channel no longer exists, or Ready Check can't see it. Pick another.",
       visitorsCantSee: "Visitors can't see this channel, so they can't ask to join.",
       raidersMayNotSee: "Not everyone in the server can see this channel. Check that your raiders can.",
+      noEmbeds: "Ready Check can post the schedule here, but not the lineups. Give it Embed Links in this channel.",
       posted: "Posted.",
       posting: "Ready Check posts it within a minute.",
       message: "Message (optional)",

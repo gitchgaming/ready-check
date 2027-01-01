@@ -15,6 +15,7 @@ export function ChannelNotes({ channel, posted, join }: { channel: SetupChannel 
   return (
     <>
       {!channel.everyoneCanView && <p className="text-amber-200">{join ? P.visitorsCantSee : P.raidersMayNotSee}</p>}
+      {!join && channel.embedLinks === false && <p className="text-amber-200">{P.noEmbeds}</p>}
       <p className="text-sm text-muted">{posted ? P.posted : P.posting}</p>
     </>
   );

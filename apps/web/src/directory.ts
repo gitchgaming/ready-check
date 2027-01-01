@@ -26,12 +26,13 @@ export interface SiteDirectory extends MemberDirectory {
 /** `color`: the role's colour as #rrggbb, or null when it has none. */
 export type SiteRole = { id: string; name: string; managed: boolean; everyone: boolean; position: number; color?: string | null };
 export type SiteMember = { discordId: string; displayName: string };
-/** A text channel, and whether the bot can View, Send and Read Message History there, and @everyone can view it. */
+/** A text channel, and whether the bot can View, Send, Read Message History and Embed Links there, and @everyone can view it. */
 export type SiteChannel = {
   id: string;
   name: string;
   position: number;
-  botCan: { view: boolean; send: boolean; history: boolean };
+  /** `embed`: Embed Links, which only the lineup posts need (they're embeds); the schedule post works without it. */
+  botCan: { view: boolean; send: boolean; history: boolean; embed: boolean };
   everyoneCanView: boolean;
   /** Its category's name, so a search tells apart channels named alike ("in RAIDING"); null when it has none. */
   category?: string | null;

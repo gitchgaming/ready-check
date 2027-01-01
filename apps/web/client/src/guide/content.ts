@@ -739,7 +739,7 @@ export const GUIDE_SECTIONS: Section[] = [
             ["**Ask to join post**", "A channel everyone in the server can see. You can add your own message."],
             ["**Schedule post**", "One per team, in the channel its raiders read."],
           ),
-          p("The channel pickers group channels by who can see them, and say when the bot can't post in one. The bot needs **View channel**, **Send messages** and **Read message history** there."),
+          p("The channel pickers group channels by who can see them, and say when the bot can't post in one. The bot needs **View channel**, **Send messages** and **Read message history** there, and in a schedule post's channel **Embed links** too, for the lineup posts. Settings warns when it's missing."),
           h("Repost"),
           p("In **Settings**, each post shows when it was last posted. **Repost** takes it down and posts it again within a minute, at the bottom of the channel. If someone deletes a post by hand, the bot posts it again."),
           shot("site-settings", "Settings: the Discord posts card."),

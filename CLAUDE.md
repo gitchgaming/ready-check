@@ -676,8 +676,10 @@ Vite 8 with Tailwind 4, in the bot's own process.
   published that raid (`raidPublished`). Rows have no links to nights, raids or teams, so a post
   outlives what it showed until the bot deletes it; every change in the
   guild, a one-minute tick and the boot sweep run a round (each `TICK_MS`
-  fetches every post). Nothing pings. It needs no new permission: a bot
-  deletes its own messages.
+  fetches every post). Nothing pings. Being embeds, they need Embed Links in the
+  schedule post's channel (`botCan.embed`; the schedule post works without it,
+  and Settings warns, `embedLinks` on the channel); deleting needs nothing, as a
+  bot deletes its own messages.
 - **Discord posts** (core's `discordPosts.ts`, the bot's `lib/discordPosts.ts`,
   the site's `posts.ts` and the wizard's `PostCards` in `setup/WizardSteps.tsx`). The bot
   posts by itself: officers choose where on the site (`PUT

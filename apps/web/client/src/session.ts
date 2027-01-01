@@ -254,6 +254,8 @@ export type SetupChannel = {
   name: string | null;
   missing: ChannelPermission[];
   everyoneCanView: boolean;
+  /** Whether the bot may Embed Links there, which the lineup posts need (they're embeds). */
+  embedLinks?: boolean;
   /** Hidden from @everyone and visible to a mapped role, from Discord's permissions (the channels list only). */
   officerOnly?: boolean;
   /** Its Discord category, shown under a search result; null when none (or not known). */
