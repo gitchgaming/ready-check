@@ -863,7 +863,8 @@ model NightMark {
   guildId      String        @db.Uuid
   teamId       String        @db.Uuid
   raidNightId  String        @db.Uuid
-  // Null for a no-show on a sign-up, which never counts for attendance
+  // Null for a no-show on a sign-up, which counts for attendance only when
+  // they were in the lineup (countedNoShows.ts)
   // (rule night_mark_sign_up: only NO_SHOW is allowed there).
   teamMemberId String?       @db.Uuid
   personId     String        @db.Uuid

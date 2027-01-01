@@ -5,7 +5,8 @@ import type { AttendanceData, NightState } from "./attendance.js";
 
 // The attendance card (officers only; never sent to a Raider): the last four
 // lockout weeks as tiles and a strip of raid nights, one state each, then one
-// line since joining. Sat out waits for published lineups.
+// line since joining. An Optional night is there only as a counted no-show, and
+// its square says so. Sat out waits for published lineups.
 
 const T = text.attendance;
 const SQUARE: Record<NightState, string> = {
@@ -50,12 +51,12 @@ export function AttendanceCard({ data, zone, heading = T.heading }: { data: Atte
           </span>
           <ol aria-label={T.stripLabel} className="grid grid-cols-8 gap-1">
             {data.nights.map((n) => (
-              <li key={n.id} aria-label={T.square(shortDate(n.startsAt, zone), T.states[n.state] ?? n.state)} className={`flex flex-col items-center gap-[3px] rounded-lg border py-1.5 ${SQUARE[n.state]}`}>
+              <li key={n.id} aria-label={T.square(shortDate(n.startsAt, zone), n.kind === "OFF_NIGHT" ? T.optionalNoShow : (T.states[n.state] ?? n.state))} className={`flex flex-col items-center gap-[3px] rounded-lg border py-1.5 ${SQUARE[n.state]}`}>
                 <span aria-hidden="true" className="text-[11px] text-muted">
                   {shortDate(n.startsAt, zone)}
                 </span>
                 <span aria-hidden="true" className="text-[11px] font-bold">
-                  {T.short[n.state]}
+                  {n.kind === "OFF_NIGHT" ? T.optionalShort : T.short[n.state]}
                 </span>
               </li>
             ))}

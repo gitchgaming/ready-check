@@ -12,7 +12,7 @@ test("an officer adds a raid night and an Optional one, then opens the night", a
   const { guildIds } = await reset(request, baseURL!);
   await signInAs(page, "officer", `/schedule?guild=${guildIds.main}&tab=weekly`);
   await expect(page.getByRole("heading", { name: "Schedule" })).toBeVisible();
-  await expect(page.getByText(/^Mandatory nights count for attendance\. Optional ones never do\. Times are .+ \(.+\)\.$/)).toBeVisible();
+  await expect(page.getByText(/^Mandatory nights count for attendance\. On Optional ones, only a no-show counts: signed up, put in the lineup and didn't come\. Times are .+ \(.+\)\.$/)).toBeVisible();
 
   // Weekly: a raid night with its length, then a raid on it.
   await page.getByRole("button", { name: "+ Add a raid night" }).click();
@@ -68,7 +68,7 @@ test("an officer adds a raid night and an Optional one, then opens the night", a
   // Calendar: a legend, the week's days, and the Optional night among them.
   await page.getByRole("button", { name: "Calendar" }).click();
   await expect(page.getByRole("button", { name: "Calendar" })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByText("Optional: sign up, never counts")).toBeVisible();
+  await expect(page.getByText("Optional: sign up; only a no-show from the lineup counts")).toBeVisible();
   if (test.info().project.name === "phone") {
     await page.getByRole("radio", { name: /^Thursday, .+Barrow Deeps \(10\), Optional$/ }).first().check();
     await expect(page.getByText("0/10").locator("visible=true").first()).toBeVisible();
