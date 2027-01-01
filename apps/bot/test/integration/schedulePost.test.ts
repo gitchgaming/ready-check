@@ -88,10 +88,10 @@ describe("the schedule post", () => {
     const tonight = Math.floor(new Date("2027-01-05T01:00:00Z").getTime() / 1000);
     expect(drawn).toContain("-# **MAIN RAID · NEXT UP**\n");
     expect(drawn).toContain(`## <t:${tonight}:F> – <t:${tonight + 3 * 3600}:t>\n<t:${tonight}:R> · Onyxia's Lair (40)`);
-    expect(drawn).toContain("**4/40** in · 0 called out");
+    expect(drawn).toContain("**4/40** ready · 0 called out");
     expect(drawn).toContain("-# **COMING UP**\n**<t:");
     // Each coming raid night's attendance comes first, counted as Next up's (owner, 2026-12-30).
-    expect(drawn).toMatch(/-# \*\*4\/40\*\* in · Hyjal Summit \(20\)/);
+    expect(drawn).toMatch(/-# \*\*4\/40\*\* ready · Hyjal Summit \(20\)/);
     expect(here.sent.at(-1)!.payloads[0]).toMatchObject({ allowedMentions: { parse: [] } });
     // My attendance (owner, 2026-12-30): Coming up has no buttons; Next up keeps Call out and I'm in.
     const ids = JSON.stringify(here.sent.at(-1)!.payloads.at(-1)).match(/rc-att:[a-z]+:[0-9a-f-]+/g) ?? [];
@@ -116,8 +116,8 @@ describe("the schedule post", () => {
     const place = await prisma.teamMember.findFirstOrThrow({ where: { teamId: team.id } });
     await prisma.callOut.create({ data: { guildId: guild.id, teamId: team.id, raidNightId: later.id, teamMemberId: place.id, personId: place.personId } });
     await post();
-    expect(text(here)).toContain("**4/40** in · 0 called out");
-    expect(text(here)).toMatch(/-# \*\*3\/40\*\* in · Hyjal Summit \(20\)/);
+    expect(text(here)).toContain("**4/40** ready · 0 called out");
+    expect(text(here)).toMatch(/-# \*\*3\/40\*\* ready · Hyjal Summit \(20\)/);
   });
 
   it("says when a night has no raids, so nobody is expected, and when one is cancelled", async () => {
@@ -181,9 +181,9 @@ describe("the schedule post", () => {
     expect(drawn.length).toBeLessThanOrEqual(2000);
     expect(drawn).not.toContain("…");
     expect(drawn).toContain("Onyxia's Lair 1 (40) · Onyxia's Lair 2 (40) · Hyjal Summit (20)");
-    expect(drawn).toContain("**40/40** in");
+    expect(drawn).toContain("**40/40** ready");
     expect(drawn).toContain("Onyxia's Lair (40) ×2 · Hyjal Summit (20)");
-    expect(drawn.match(/^-# \*\*40\/40\*\* in · /gm)).toHaveLength(4);
+    expect(drawn.match(/^-# \*\*40\/40\*\* ready · /gm)).toHaveLength(4);
   });
 
   it("forgets a post deleted by hand, so redraws stop (the sweep posts it again)", async () => {

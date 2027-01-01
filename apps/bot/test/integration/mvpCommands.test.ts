@@ -166,12 +166,12 @@ describe("Call out and I'm in on the post", () => {
     expect(said(reply(first))).toMatch(/^🟦 You're signed up for/);
     expect(said(reply(first))).toContain(CALLOUT_TEXT.benchMore);
     expect(buttonLabels(reply(first)).map((b) => b.label)).toEqual([CALLOUT_TEXT.undo]);
-    expect(await post()).toContain("**1/40** in");
+    expect(await post()).toContain("**1/40** ready");
     expect(await post()).toContain("**+1 on the bench**: Fen");
     expect(said(reply(await cmd("attendance", STRANGER)))).toMatch(/🟦 \*\*<t:\d+:F>\*\*\n.* · On the bench/);
 
     await setBroughtIn(directory, officer, { raidNightId: tonight!.id, memberId: member.id, in: true });
-    expect(await post()).toContain("**2/40** in");
+    expect(await post()).toContain("**2/40** ready");
     expect(await post()).not.toContain("on the bench");
     const broughtIn = said(reply(await cmd("attendance", STRANGER)));
     expect(marksOf(broughtIn)[0]).toBe("✅");

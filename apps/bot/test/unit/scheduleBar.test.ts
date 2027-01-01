@@ -14,7 +14,7 @@ describe("the schedule post's bar", () => {
     [40, 0, "🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩"],
     [42, 12, "🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩"],
     [0, 3, "🟨⬛⬛⬛⬛⬛⬛⬛⬛⬛"],
-    [0, 0, ""],
+    [0, 0, "⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛"],
   ])("%i in and %i called out of 40", (inn, out, drawn) => {
     expect(bar(inn, out, 40)).toBe(drawn);
   });

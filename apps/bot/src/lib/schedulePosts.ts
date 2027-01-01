@@ -42,8 +42,8 @@ export const POST_TEXT = {
   noRaids: "No raids planned",
   cancelled: "Cancelled",
   movedFrom: (weekday: string) => `Moved from ${weekday}`,
-  /** Who's in out of the night's spots, or how many signed up. */
-  count: (n: number, spots: number, optional: boolean) => `**${n}/${spots}** ${optional ? "signed up" : "in"}`,
+  /** Who's in, or signed up on an Optional night, out of the night's spots. "Ready" on both (owner, 2027-01-01). */
+  count: (n: number, spots: number) => `**${n}/${spots}** ready`,
   lastBeforeReset: "last before reset",
   optional: "**Optional**",
   /** A raid moved here from an earlier night this lockout. */
@@ -149,7 +149,7 @@ const weekday = (at: Date, tz: string) => DateTime.fromJSDate(at).setZone(tz).se
  * in or out shows at least one square while there's room.
  */
 export function bar(inn: number, out: number, spots: number, icons = true): string {
-  if (inn + out === 0 || spots === 0) return "";
+  if (spots === 0) return "";
   const squares = (n: number) => (n === 0 ? 0 : Math.max(1, Math.floor((n / spots) * 10)));
   const green = Math.min(10, squares(inn));
   const yellow = Math.min(10 - green, squares(out));
@@ -222,12 +222,8 @@ const ROLE_ICON = { TANK: "tank", HEALER: "healer", DAMAGE: "dps" } as const;
 /** "🛡 Tanks 2". */
 const roleCount = (role: SpecRole, n: number) => `${appEmoji(ROLE_ICON[role])} ${POST_TEXT.role[role]} ${n}`.trim();
 
-/** Beside an Optional night's total (owner, 2027-01-01): "Tanks 2", "Healers 3", leaving out a role with nobody. */
-export const signedUpCounts = (people: Pick<Listed, "role">[]): string[] =>
-  ROLES.flatMap((role) => {
-    const n = people.filter((p) => p.role === role).length;
-    return n ? [roleCount(role, n)] : [];
-  });
+/** "🛡 Tanks 2   ✚ Healers 3   ⚔ Damage 3", under the total on either kind of night. */
+export const roleCounts = (people: Pick<Listed, "role">[]): string => POST_TEXT.roles(ROLES.map((role) => roleCount(role, people.filter((p) => p.role === role).length)));
 
 /** The post's button ids (commands/callout.ts answers them). */
 export const POST_IDS = {
@@ -258,9 +254,9 @@ const spots = (n: PostNight) => (n.kind === "MANDATORY" ? FULL_RAID : n.raids.re
 /** One night of Coming up or Optional: the start in bold, then who's in and its raids in small grey, and a line for each raid under way. */
 function nightLines(n: PostNight, tz: string, fit: Pick<Fit, "comingTitles" | "comingLines">, team = 0): string {
   if (n.cancelled) return `~~**${raidTime(n.startsAt)}**~~\n-# ${POST_TEXT.cancelled}`;
-  // The count first (owner, 2026-12-30): "38/40 in".
+  // The count first (owner, 2026-12-30): "38/40 ready".
   const second: string[] = [];
-  if (nightExpectsPeople(n) && (n.kind === "OFF_NIGHT" || team > 0)) second.push(POST_TEXT.count(n.kind === "OFF_NIGHT" ? n.signedUp : team - n.outIds.length + n.broughtIn.length, spots(n), n.kind === "OFF_NIGHT"));
+  if (nightExpectsPeople(n) && (n.kind === "OFF_NIGHT" || team > 0)) second.push(POST_TEXT.count(n.kind === "OFF_NIGHT" ? n.signedUp : team - n.outIds.length + n.broughtIn.length, spots(n)));
   if (n.movedFrom) second.push(POST_TEXT.movedFrom(weekday(n.movedFrom, tz)));
   const raids = untitled(n.raids, fit.comingTitles);
   const own = fit.comingLines ? raids.filter(underWay) : [];
@@ -355,17 +351,19 @@ function drawFitted(s: SchedulePostState, people: RosterPerson[], now: Date, sit
       // Freelancers are listed with the team: everyone here signed up.
       const short = shortNames([...people, ...guests]);
       const up = [...people.filter((p) => n.upIds.includes(p.teamMemberId)), ...guests.filter((p) => n.upFreelancers.includes(p.personId))].map((p) => listed(p, short));
-      if (expects) head.push(POST_TEXT.roles([POST_TEXT.count(n.signedUp, spots(n), true), ...signedUpCounts(up)]));
-      if (expects && up.length) names = signedUpText(up, fit);
+      if (expects) head.push(bar(n.signedUp, 0, spots(n), fit.barIcons), POST_TEXT.count(n.signedUp, spots(n)));
+      if (expects && up.length) {
+        head.push(roleCounts(up));
+        names = signedUpText(up, fit);
+      }
     } else if (expects) {
       const total = people.length + broughtIn.length;
       const out = n.outIds.length;
       if (total === 0) head.push(POST_TEXT.nobody);
       else {
-        head.push(`${bar(total - out, out, spots(n), fit.barIcons)}\n${POST_TEXT.count(total - out, spots(n), false)} · ${POST_TEXT.calledOutCount(out)}`);
+        head.push(`${bar(total - out, out, spots(n), fit.barIcons)}\n${POST_TEXT.count(total - out, spots(n))} · ${POST_TEXT.calledOutCount(out)}`);
         const inn = [...people.filter((p) => !n.outIds.includes(p.teamMemberId)), ...broughtIn];
-        const count = (r: SpecRole) => inn.filter((p) => p.role === r).length;
-        head.push(POST_TEXT.roles(ROLES.map((role) => roleCount(role, count(role)))));
+        head.push(roleCounts(inn));
       }
       if (bench.length) head.push(benchText(people, guests, bench, fit.bench));
       if (n.outIds.length) names = calledOutText(people, n.outIds, fit);
