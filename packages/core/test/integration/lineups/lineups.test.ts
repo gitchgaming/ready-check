@@ -383,7 +383,7 @@ describe("many saves at once (QA B7)", () => {
     const results = await Promise.all(Array.from({ length: 10 }, (_, i) => refused(save([spot(h1!.id, i % 12)], { order }))));
     expect(Date.now() - started).toBeLessThan(3000);
     expect(results.filter((r) => r === "passed")).toHaveLength(1);
-    expect(results.filter((r) => r !== "passed").every((r) => r === "stale")).toBe(true);
+    expect(results.filter((r) => r !== "passed"), JSON.stringify(results)).toEqual(Array(9).fill("stale"));
   });
 });
 
@@ -637,5 +637,33 @@ describe("a published raid moved before it starts (QA S6)", () => {
     // A raid added to a published night is named too.
     await addRaid(directory, as(officer), { teamId: team.id, kind: "MANDATORY", date: "2027-01-08", hour: 19, minute: 0, instance: "ONY" });
     expect((await nightLineupSummary(fri.id, officer.id, true)).unpublished).toHaveLength(1);
+  });
+});
+
+describe("refusals (Security review 1)", () => {
+  const namesOf = async (work: Promise<unknown>) => {
+    try {
+      await work;
+    } catch (err) {
+      if (err instanceof LineupRefused) return { code: err.code, names: (err.detail as { names?: string[] }).names };
+      throw err;
+    }
+    return { code: "passed", names: undefined };
+  };
+
+  it("never names a forgotten person, even to an officer", async () => {
+    const [h1, h2] = await hyjal();
+    await save([spot(h1!.id, 0)]);
+    await prisma.person.update({ where: { id: raiders[0]!.person.id }, data: { forgottenAt: new Date() } });
+    const s = await sheet();
+    const answer = await namesOf(save([spot(h2!.id, 0)], { version: s.version }));
+    expect(answer.code).toBe("not_in");
+    expect(answer.names).toEqual(["Someone"]);
+  });
+
+  it("refuses someone twice in one raid as twice, even where an old save had them twice on the card", async () => {
+    const [h1] = await hyjal();
+    const answer = await namesOf(save([spot(h1!.id, 0), spot(h1!.id, 0, 2, 1)]));
+    expect(answer.code).toBe("twice");
   });
 });

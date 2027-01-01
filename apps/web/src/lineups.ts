@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@ready-check/core/db.js";
 import { AccessDenied, type Target } from "@ready-check/core/accessControl.js";
 import { lineupSheet, LineupRefused, publishedRaid, saveLineup } from "@ready-check/core/lineups.js";
+import { TeamRemoved } from "@ready-check/core/teams.js";
 import { actorFor, guardedRoute, signedIn, siteContext, siteReason } from "./access.js";
 
 // The lineup builder's API: a night's sheet and saving or publishing it
@@ -30,6 +31,7 @@ const STATUS: Record<string, 400 | 404 | 409> = { bad_request: 400, too_many: 40
 function refusal(c: Context, err: unknown) {
   if (err instanceof AccessDenied) return c.json({ error: "not_allowed", reason: siteReason(err.rule) }, 403);
   if (err instanceof LineupRefused) return c.json({ error: err.code, ...err.detail }, STATUS[err.code] ?? 409);
+  if (err instanceof TeamRemoved) return c.json({ error: "team_removed" }, 404);
   throw err;
 }
 

@@ -550,8 +550,9 @@ export async function saveLineup(
     const before = [...opened.stored, ...opened.carried];
     const had = new Set(before.map((b) => `${b.raidId}:${b.personId}`));
     const hadSpec = new Map(before.map((b) => [`${b.raidId}:${b.personId}`, b.spec]));
-    const { byPerson } = await nightPeople(night, [...new Set(spots.map((s) => personOf.get(s.key)!))], now, tx);
-    const nameFor = (personId: string) => byPerson.get(personId)?.person.name ?? "Someone";
+    const { byPerson, forgotten } = await nightPeople(night, [...new Set(spots.map((s) => personOf.get(s.key)!))], now, tx);
+    // A forgotten person is never named, even to an officer.
+    const nameFor = (personId: string) => (forgotten.has(personId) ? null : byPerson.get(personId)?.person.name) ?? "Someone";
     // Someone placed who isn't in: only if they already held that raid's spot (it stays marked).
     const notIn = spots.filter((s) => {
       const personId = personOf.get(s.key)!;
@@ -575,6 +576,10 @@ export async function saveLineup(
       }
       return new Set([...count].filter(([, n]) => n > 1).map(([k]) => k));
     };
+    // Twice in one raid is never allowed, whatever an old save held.
+    const inRaid = new Set<string>();
+    const sameRaid = spots.map((s) => `${s.raidId}:${personOf.get(s.key)!}`).filter((k) => (inRaid.has(k) ? true : (inRaid.add(k), false)));
+    if (sameRaid.length) throw new LineupRefused("twice", { names: [...new Set(sameRaid.map((k) => nameFor(k.split(":")[1]!)))] });
     const oldClashes = clashes(before);
     const newClashes = [...clashes(spots.map((s) => ({ raidId: s.raidId, personId: personOf.get(s.key)! })))].filter((k) => !oldClashes.has(k));
     if (newClashes.length) throw new LineupRefused("twice", { names: [...new Set(newClashes.map((k) => nameFor(k.split(":")[1]!)))] });
