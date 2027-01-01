@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Link, useBlocker, useSearch } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { DndContext, DragOverlay, PointerSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
@@ -45,7 +45,7 @@ import { classBg, classText } from "../components/classColors.js";
 import { GroupBuffs, RaidBuffs } from "./Buffs.js";
 import { HighlightContext, lights, pressBench, sameLight, useHighlight, type BenchPick, type Light, type LightOf } from "./highlight.js";
 import { tokenCounts, tokenSlots } from "./tierTokens.js";
-import { canGive } from "./buffList.js";
+import { BUFFS, canGive } from "./buffList.js";
 import { specIn } from "./sheet.js";
 import { ReadOnlyLineup } from "./ReadOnly.js";
 import { Menu } from "../components/Menu.js";
@@ -682,7 +682,7 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
       </button>
     </div>
   );
-  const shared = { data, sheet, cards, card: card!, ctx, pick, setPick, pickPerson, placeAt, placeFirstOpen, apply, personOf, classColors, showBuffs, dragging, say: (words: string) => setBanner({ tone: "info", words }), base, busy: saving !== null, raidAction, when, phone: !desktop };
+  const shared = { data, sheet, cards, card: card!, ctx, pick, setPick, pickPerson, placeAt, placeFirstOpen, apply, personOf, classColors, showBuffs, dragging, say: (words: string) => setBanner({ tone: "info", words }), base, busy: saving !== null, raidAction, when, phone: !desktop, hitLocked: (raidId: string) => { setLockedHit(raidId); setAnnounce(T.lockedNote(data.raids.find((r) => r.id === raidId)?.name ?? "")); } };
   // The top row's right: the locked-in line, the picked person's box, or the hint (always there, so nothing moves).
   const lockedAside = <div className="flex w-[320px] shrink-0 items-center min-[1440px]:w-[440px]">{lockedLine}</div>;
   const pickedAside = pickedPerson ? <SelectionBox {...shared} person={pickedPerson} when={when} /> : null;
@@ -795,6 +795,8 @@ type Shared = {
   /** The phone's layout: 44 px controls. */
   phone: boolean;
   when: (iso: string | null) => string | null;
+  /** A locked-in raid was pressed: one line says so, with Unlock. */
+  hitLocked: (raidId: string) => void;
 };
 
 /** A raid's status as the officer sees it: the server's, or Changed where this sheet has unsaved changes to a published raid. */
@@ -806,6 +808,11 @@ function statusOf(p: Pick2, raidId: string): RaidPublishState {
 }
 type Pick2 = { data: SheetData; sheet: Sheet; base: Sheet };
 
+/** "Warden ✕" floats just above the bottom bar where it can't sit beside the group tabs: 8 groups, or under 380 px (UX). */
+const FLOAT_CHIP = "fixed right-3 bottom-[calc(6rem+env(safe-area-inset-bottom))] z-30 shadow-lg";
+const FLOAT_CHIP_NARROW = "max-[379px]:fixed max-[379px]:right-3 max-[379px]:bottom-[calc(6rem+env(safe-area-inset-bottom))] max-[379px]:z-30 max-[379px]:shadow-lg";
+/** The phone heading's status, in words with no pill (the owner's v3). */
+const STATUS_WORD_TONE: Record<RaidPublishState, string> = { PUBLISHED: "text-[#86efac]", CHANGED: "text-[#ffe08a]", NONE: "text-[#a1a1aa]" };
 const STATUS_TONE: Record<RaidPublishState, string> = {
   NONE: "bg-zinc-800 text-zinc-300",
   PUBLISHED: "bg-[#1f3a2c] text-[#b7f0cf]",
@@ -827,7 +834,7 @@ function LockedLines(props: Shared & { raid: LineupRaid }) {
 
 /** One raid's status, Locked in and its ··· menu: one tidy set per raid (UX). */
 /** The raid's status, Locked in, then anything passed (its count), with ··· always furthest right (the owner). */
-function RaidControls(props: Shared & { raid: LineupRaid; before?: ReactNode }) {
+function RaidControls(props: Shared & { raid: LineupRaid; before?: ReactNode; noStatus?: boolean }) {
   const { raid, data } = props;
   const status = statusOf(props, raid.id);
   const isLocked = data.final.includes(raid.id);
@@ -838,9 +845,11 @@ function RaidControls(props: Shared & { raid: LineupRaid; before?: ReactNode }) 
   const off = props.busy || data.night.cancelled;
   return (
     <span className="flex items-center gap-1.5" data-raid-controls={raid.id}>
-      <span className={`${chip} whitespace-nowrap ${STATUS_TONE[status]}`} title={T.raidStatusTitle[status]} data-raid-status={status}>
-        {T.raidStatus[status]}
-      </span>
+      {!props.noStatus && (
+        <span className={`${chip} whitespace-nowrap ${STATUS_TONE[status]}`} title={T.raidStatusTitle[status]} data-raid-status={status}>
+          {T.raidStatus[status]}
+        </span>
+      )}
       {props.before}
       <Menu
         small={!props.phone}
@@ -1069,6 +1078,16 @@ function BenchPanel(props: Shared & { filter: BenchFilter; cls: string | null; p
         ))}
         {list.total === 0 && <p className="text-xs text-muted">{data.night.kind !== "MANDATORY" && !data.people.some((p) => p.state === "IN") ? T.benchNobody : T.benchEmpty(card.short)}</p>}
       </div>
+      <CalledOutList outPeople={outPeople} />
+    </section>
+    </div>
+  );
+}
+
+/** Who called out: tanks, then healers, then damage, each name in its class colour with its role's badge (the owner). */
+function CalledOutList({ outPeople }: { outPeople: LineupPerson[] }) {
+  return (
+    <>
       {outPeople.length > 0 && (
         <div className="flex flex-col gap-0.5 border-t border-line pt-2">
           <h4 className="text-[11px] font-semibold tracking-[0.06em] text-zinc-400 uppercase">{T.calledOut(outPeople.length)}</h4>
@@ -1087,8 +1106,7 @@ function BenchPanel(props: Shared & { filter: BenchFilter; cls: string | null; p
           <span className="text-xs text-muted">{T.calledOutNote}</span>
         </div>
       )}
-    </section>
-    </div>
+    </>
   );
 }
 
@@ -1367,65 +1385,369 @@ function Slot(props: Shared & { at: At; raid: LineupRaid; clash: Set<string> }) 
 
 // ---------------------------------------------------------------- the phone: one group at a time
 
+/** The whole raid's tanks, healers and damage, as plain coloured numbers that always show on the phone (the owner). */
+function RoleTotals({ raid, sheet, people, wide = false }: { raid: LineupRaid; sheet: Sheet; people: readonly LineupPerson[]; wide?: boolean }) {
+  const c = roleCounts(sheet.spots.filter((s) => s.raidId === raid.id), people);
+  return (
+    <span className={`inline-flex items-baseline font-bold ${wide ? "gap-2.5 text-base" : "gap-1.5 text-[15px]"}`} data-role-totals>
+      <span aria-hidden="true" className="text-[#fca5a5]">{c.TANK}</span>
+      <span aria-hidden="true" className="text-[#86efac]">{c.HEALER}</span>
+      <span aria-hidden="true" className="text-[#93c5fd]">{c.DAMAGE}</span>
+      <span className="sr-only">{T.roleTotals(c.TANK, c.HEALER, c.DAMAGE)}</span>
+    </span>
+  );
+}
+
+type PanelProps = Shared & { raid: LineupRaid; g: number; back: RefObject<HTMLElement | null>; top: RefObject<HTMLElement | null>; close: () => void };
+
+/** The phone's Bench for one spot: the group's five spots, the role filters, then everyone to pick from (the owner). */
+function PhoneBenchPanel(props: PanelProps & { panel: { slot: number; swap?: boolean } | null; setSlot: (slot: number) => void; openPerson: (slot: number) => void; filter: BenchFilter; setFilter: (f: BenchFilter) => void; cls: string | null; setCls: (c: string | null) => void; add: (key: string, spec?: SpotSpec) => void; outPeople: LineupPerson[]; said: string }) {
+  const { data, sheet, card, raid, g, panel, filter, cls, personOf, outPeople } = props;
+  const h = useHighlight();
+  const list = bench(sheet, data.people, card, filter, cls);
+  const classes = [...list.classCounts.keys()].sort((a, b) => (CLASS_WORD[a] ?? a).localeCompare(CLASS_WORD[b] ?? b, "en"));
+  const swapping = panel?.swap ? spotAt(sheet, { raidId: raid.id, group: g, slot: panel.slot }) : undefined;
+  const swapPerson = swapping ? personOf(swapping.key) : undefined;
+  return (
+    <BottomSheet open={!!panel} title={T.bench} sub={T.group(g)} onClose={props.close} back={props.back} top={props.top}>
+      <p role="status" className="sr-only">
+        {props.said}
+      </p>
+      {panel && (
+        <>
+          {swapPerson && <p className="text-sm text-indigo-200">{T.tapToSwap(firstName(swapPerson))}</p>}
+          <div role="group" aria-label={T.groupSpots(g)} className="grid grid-cols-5 gap-1">
+            {[1, 2, 3, 4, 5].map((slot) => {
+              const spot = spotAt(sheet, { raidId: raid.id, group: g, slot });
+              const p = spot ? personOf(spot.key) : undefined;
+              const on = panel.slot === slot;
+              if (!p) {
+                return (
+                  <button key={slot} type="button" aria-pressed={on} aria-label={T.openSpot(raid.name, g, slot)} onClick={() => props.setSlot(slot)} className={`min-h-11 rounded-lg border px-1 text-xs font-semibold ${on ? "border-indigo-400 bg-indigo-800 text-white" : "border-dashed border-zinc-600 text-zinc-300"}`}>
+                    {T.open}
+                  </button>
+                );
+              }
+              return (
+                <button key={slot} type="button" aria-pressed={on} aria-label={T.selectPlate(p.name ?? T.noName)} onClick={() => props.openPerson(slot)} className={`relative min-h-11 min-w-0 overflow-hidden rounded-lg border px-1 text-xs font-semibold ${on ? "border-indigo-400 bg-indigo-800" : "border-line-strong bg-zinc-800"}`}>
+                  <span className="block truncate">{firstName(p)}</span>
+                  <i aria-hidden="true" className={`absolute inset-x-1.5 bottom-0.5 block h-[3px] rounded plate-bar cc-${p.wowClass ?? ""}`} />
+                </button>
+              );
+            })}
+          </div>
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label={T.benchFilters}>
+            {(["ALL", ...ROLES] as BenchFilter[]).map((f) => (
+              <button key={f} type="button" aria-pressed={filter === f} onClick={() => props.setFilter(filter === f && f !== "ALL" ? "ALL" : f)} className={`min-h-11 rounded-full border px-3 text-sm font-semibold ${filter === f ? "border-indigo-400 bg-indigo-900 text-white" : `border-line-strong ${f === "ALL" ? "text-zinc-300" : ROLE_FILTER_TEXT[f]}`}`}>
+                {`${T.filter[f]} ${list.counts[f]}`}
+              </button>
+            ))}
+          </div>
+          <div className="flex flex-col gap-1.5">
+            {list.groups.map((grp) => (
+              <div key={`${grp.role}${grp.os}`} className="flex flex-col gap-1">
+                <h4 className="mt-1 text-[11px] font-semibold tracking-[0.06em] text-zinc-400 uppercase">{grp.os ? T.benchOs(T.roleWord[grp.role], grp.people.length) : T.benchMs(T.filter[grp.role], grp.people.length)}</h4>
+                {grp.people.map((p) => (
+                  <div key={p.key} className={`relative ${plateClass({ person: p, spec: grp.os ? "OFF" : "MAIN", large: true, lit: !!h && lights(h.light, h.bench, p, { specs: [p.spec, p.offSpec], roles: [p.role, p.offRole] }) })}`}>
+                    <button type="button" aria-label={`${swapPerson ? T.inFor(firstName(swapPerson)) : T.addToGroup(g)}: ${p.name ?? T.noName}`} onClick={() => props.add(p.key)} className="absolute inset-0 rounded-[5px]" />
+                    <PlateBody person={p} spec={grp.os ? "OFF" : "MAIN"} large onSpec={(s) => props.add(p.key, s)} />
+                  </div>
+                ))}
+              </div>
+            ))}
+            {list.total === 0 && <p className="text-[13px] text-muted">{data.night.kind !== "MANDATORY" && !data.people.some((p) => p.state === "IN") ? T.benchNobody : T.benchEmpty(card.short)}</p>}
+          </div>
+          {/* Kept within reach at the end: the class filter, Freelancers waiting and Called out. */}
+          {classes.length > 1 && (
+            <div className="flex flex-wrap gap-1.5 border-t border-line pt-2" role="group" aria-label={T.classFilters}>
+              {classes.map((c) => {
+                const on = cls === c;
+                return (
+                  <button key={c} type="button" aria-pressed={on} onClick={() => props.setCls(on ? null : c)} className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3 text-sm font-semibold ${on ? "border-indigo-400 bg-indigo-900" : "border-line-strong"}`}>
+                    <span aria-hidden="true" className={`size-2 rounded-full ${classBg(c)}`} />
+                    <span className={classText(c)}>{CLASS_WORD[c] ?? c}</span>
+                    <span className="text-muted">{list.classCounts.get(c)}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          {data.waiting > 0 && (
+            <p className="text-sm text-sky-300">
+              {T.waiting(data.waiting)}{" "}
+              <Link to={PAGES.night} search={{ id: data.night.id }} className="underline">
+                {T.waitingLink}
+              </Link>
+            </p>
+          )}
+          <CalledOutList outPeople={outPeople} />
+        </>
+      )}
+    </BottomSheet>
+  );
+}
+
+/** One placed person's choices on the phone: MS or OS, Swap with someone, Move to another group, Take out (the owner). */
+function PhonePersonPanel(props: PanelProps & { slot: number | null; swap: (slot: number) => void; moving: boolean; setMoving: (on: boolean) => void; moveTo: (n: number) => void; full: string | null }) {
+  const { data, sheet, ctx, raid, g, slot, personOf, apply, card } = props;
+  const spot = slot === null ? undefined : spotAt(sheet, { raidId: raid.id, group: g, slot });
+  const p = spot ? personOf(spot.key) : undefined;
+  const row = "flex min-h-12 w-full items-center justify-between gap-2 border-t border-line text-left";
+  return (
+    <BottomSheet open={!!spot && !!p} title={p?.name ?? T.noName} sub={T.group(g)} onClose={props.close} back={props.back} top={props.top}>
+      {spot && p && (
+        <>
+          <div role="radiogroup" aria-label={T.playsHereAs} className="grid grid-cols-2 gap-1.5">
+            {(["MAIN", "OFF"] as SpotSpec[]).filter((s) => s === "MAIN" || p.offSpec).map((s) => {
+              const on = spot.spec === s;
+              const role = s === "OFF" ? p.offRole! : p.role;
+              return (
+                <button key={s} type="button" role="radio" aria-checked={on} onClick={() => apply(setSpec(sheet, data.people, spot, s))} className={`inline-flex min-h-12 items-center justify-center gap-1.5 rounded-lg border px-2 text-sm font-semibold ${on ? "border-indigo-400 bg-indigo-800" : "border-line-strong bg-ground"}`}>
+                  <span className={ROLE_FILTER_TEXT[role]}>
+                    <RoleGlyph role={role} size={14} />
+                  </span>
+                  {`${(s === "OFF" ? p.offSpec : p.spec) ?? T.noSpec} (${s === "OFF" ? "OS" : "MS"})`}
+                </button>
+              );
+            })}
+          </div>
+          {!p.offSpec && <span className="text-sm text-muted">{T.noOs}</span>}
+          <div className="flex flex-col">
+            <button type="button" className={row} onClick={() => props.swap(spot.slot)}>
+              <span className="font-semibold">{T.swapWith}</span>
+              <span className="text-sm text-muted">{T.opensBench}</span>
+            </button>
+            {raid.groups > 1 && (
+              <button type="button" className={row} aria-expanded={props.moving} onClick={() => props.setMoving(!props.moving)}>
+                <span className="font-semibold">{T.moveToGroup}</span>
+                <span className="text-sm text-muted">{props.moving ? "" : T.pickAGroup}</span>
+              </button>
+            )}
+            {props.moving && (
+              <div role="group" aria-label={T.moveToGroup} className="flex flex-wrap gap-1.5 pb-2">
+                {Array.from({ length: raid.groups }, (_, i) => i + 1).filter((n) => n !== g).map((n) => {
+                  const free = [1, 2, 3, 4, 5].filter((k) => !spotAt(sheet, { raidId: raid.id, group: n, slot: k })).length;
+                  return (
+                    <button key={n} type="button" disabled={free === 0} onClick={() => props.moveTo(n)} className={`${btn} min-h-11 disabled:opacity-50`}>
+                      {T.groupOpen(n, free)}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {props.full && <p role="status" className="pb-2 text-sm text-amber-200">{props.full}</p>}
+            <button type="button" className={row} onClick={() => { apply(takeOut(sheet, ctx, spot)); props.close(); }}>
+              <span className="font-semibold text-[#fca5a5]">{T.takeOut(card.short)}</span>
+              <span className="text-sm text-muted">{T.backToBench}</span>
+            </button>
+          </div>
+        </>
+      )}
+    </BottomSheet>
+  );
+}
+
+/** What's lit, in words: a buff, a token group or a role (the phone's chip beside Details). */
+function lightName(l: Light): string {
+  if (l.kind === "buff") return BUFFS.find((b) => b.id === l.id)?.name ?? l.id;
+  if (l.kind === "token") return T.tokenGroup[l.group];
+  if (l.kind === "role") return T.filter[l.role];
+  return "";
+}
+
+/**
+ * A panel from the bottom of the phone, with Done (the owner's Version 3: Details; next, the
+ * Bench). It holds focus while open, closes on Done, Escape or a tap outside, and gives focus
+ * back to the button that opened it. With closeOnLight, lighting something in it closes it, so
+ * the players it lights show.
+ */
+export function BottomSheet({ open, title, sub, aside, onClose, back, top, closeOnLight = false, children }: { open: boolean; title: string; sub?: string; aside?: ReactNode; onClose: () => void; back: RefObject<HTMLElement | null>; top?: RefObject<HTMLElement | null>; closeOnLight?: boolean; children: ReactNode }) {
+  const panel = useRef<HTMLDivElement>(null);
+  // The card's top row (name, status, totals) stays in sight above the panel, undimmed and only for
+  // reading: it's brought under the site's top bar if it's off screen, the panel never covers it, and
+  // the page goes back where it was on close (the owner).
+  const [edge, setEdge] = useState(0);
+  const scrolled = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (!open || !top?.current) return;
+    const row = top.current;
+    const r = row.getBoundingClientRect();
+    if (r.top < 56 || r.bottom > window.innerHeight * 0.45) {
+      scrolled.current = window.scrollY;
+      const card = row.closest("section") ?? row;
+      window.scrollTo({ top: card.getBoundingClientRect().top + window.scrollY - 60, behavior: "instant" });
+    }
+    setEdge(Math.round(row.getBoundingClientRect().bottom) + 6);
+    return () => {
+      if (scrolled.current !== null) window.scrollTo({ top: scrolled.current, behavior: "instant" });
+      scrolled.current = null;
+    };
+  }, [open, top]);
+  const id = useId();
+  const light = useHighlight()?.light;
+  const lit = useRef(light?.n);
+  const close = useCallback(() => {
+    onClose();
+    requestAnimationFrame(() => back.current?.focus());
+  }, [onClose, back]);
+  useEffect(() => {
+    if (open) lit.current = light?.n;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+  useEffect(() => {
+    if (open && closeOnLight && light && light.n !== lit.current) close();
+  }, [open, closeOnLight, light, close]);
+  useEffect(() => {
+    if (!open) return;
+    panel.current?.querySelector<HTMLElement>("[data-sheet-done]")?.focus();
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        close();
+      } else if (e.key === "Tab" && panel.current) {
+        const all = [...panel.current.querySelectorAll<HTMLElement>("button:not([disabled]), [href], input, select, textarea, [tabindex]:not([tabindex='-1'])")];
+        const first = all[0];
+        const last = all[all.length - 1];
+        if (!first || !last) return;
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
+    document.addEventListener("keydown", key);
+    return () => document.removeEventListener("keydown", key);
+  }, [open, close]);
+  if (!open) return null;
+  return (
+    <div className="fixed inset-0 z-50 flex flex-col justify-end">
+      {/* Above the card's top row: a clear layer, so the row shows as it is and a tap there closes, like a tap outside. */}
+      <button type="button" tabIndex={-1} aria-hidden="true" className="sheet-top absolute inset-x-0 top-0" onClick={close} ref={(el) => el?.style.setProperty("--edge", `${edge}px`)} />
+      <button type="button" tabIndex={-1} aria-hidden="true" className="sheet-dim absolute inset-x-0 bottom-0 bg-black/60" onClick={close} ref={(el) => el?.style.setProperty("--edge", `${edge}px`)} />
+      <div ref={(el) => { panel.current = el; el?.style.setProperty("--edge", `${edge}px`); }} role="dialog" aria-modal="true" aria-labelledby={id} className="sheet-panel relative flex flex-col gap-2 overflow-y-auto rounded-t-2xl border-t border-line-strong bg-surface px-4 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+        <div className="flex items-center justify-between gap-2">
+          <h2 id={id} className="min-w-0 truncate text-base font-bold">
+            {title}
+            {sub && <span className="ml-2 text-sm font-normal text-muted">{sub}</span>}
+          </h2>
+          <span className="flex shrink-0 items-center gap-3">
+            {aside}
+            <button type="button" data-sheet-done onClick={close} className="min-h-11 px-1 text-sm font-semibold text-indigo-300">
+              {T.done}
+            </button>
+          </span>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
 function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassColors: (on: boolean) => void; setShowBuffs: (on: boolean) => void; onMove: (k: string, by: -1 | 1) => void; reorder: boolean; setReorder: (on: boolean) => void }) {
   const { data, sheet, cards, card, ctx, pick, setPick, apply, personOf, classColors, setClassColors, showBuffs, setShowBuffs } = props;
   const raids = card.raidIds.map((id) => data.raids.find((r) => r.id === id)!).filter(Boolean);
   const [raidId, setRaidId] = useState(raids[0]?.id ?? "");
   const raid = raids.find((r) => r.id === raidId) ?? raids[0]!;
   const [group, setGroup] = useState(1);
+  // A raid tab on another card switches the card, then this raid.
+  const wanted = useRef<string | null>(null);
   useEffect(() => {
-    setRaidId(raids[0]?.id ?? "");
+    setRaidId(wanted.current && raids.some((r) => r.id === wanted.current) ? wanted.current : (raids[0]?.id ?? ""));
+    wanted.current = null;
     setGroup(1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [card.key]);
+  const [details, setDetails] = useState(false);
+  const detailsButton = useRef<HTMLButtonElement>(null);
+  const topRow = useRef<HTMLDivElement>(null);
   const g = Math.min(group, raid.groups);
   const spots = [1, 2, 3, 4, 5].map((slot) => ({ slot, spot: spotAt(sheet, { raidId: raid.id, group: g, slot }) }));
   const filled = spots.filter((s) => s.spot).length;
   const buffs = buffsOf(sheet, data.people, raid);
-  const list = bench(sheet, data.people, card, "ALL");
   const nextOpen = Array.from({ length: raid.groups }, (_, i) => i + 1).find((n) => n !== g && openSlot(sheet, raid.id, n) !== undefined);
-  const selected = pick?.at ? spotAt(sheet, pick.at) : undefined;
-  const selectedPerson = selected ? personOf(selected.key) : undefined;
   const h = useHighlight();
   const twice = clashes(sheet, data.cards, card);
   const [full, setFull] = useState<string | null>(null);
-  function add(key: string, spec: SpotSpec = "MAIN") {
+  // The phone's panels (the owner's Version 3): the Bench for one spot of this group, or one placed person's choices.
+  const [panel, setPanel] = useState<{ kind: "bench"; slot: number; swap?: boolean } | { kind: "person"; slot: number } | null>(null);
+  const [filter, setFilter] = useState<BenchFilter>("ALL");
+  const [cls, setCls] = useState<string | null>(null);
+  const [moving, setMoving] = useState(false);
+  const [said, setSaid] = useState("");
+  const opener = useRef<HTMLElement | null>(null);
+  const held = data.final.includes(raid.id);
+  const outPeople = data.people.filter((p) => p.state === "OUT");
+  const open = (next: NonNullable<typeof panel>, from: HTMLElement | null) => {
     setFull(null);
-    // With someone selected, a Bench tap puts this person in for them.
-    const slot = selected ? undefined : openSlot(sheet, raid.id, g);
-    const at = selected && pick?.at ? pick.at : slot !== undefined ? { raidId: raid.id, group: g, slot } : undefined;
-    if (!at) return;
+    setMoving(false);
+    if (from) opener.current = from;
+    // A locked-in raid keeps today's rule: one line says so, with Unlock.
+    if (held && next.kind === "bench") return props.hitLocked(raid.id);
+    setPanel(next);
+  };
+  /** Puts someone in the Bench panel's spot, then moves on to the group's next open spot, or closes when it's full. */
+  function add(key: string, spec: SpotSpec = "MAIN") {
+    if (panel?.kind !== "bench") return;
+    const at = { raidId: raid.id, group: g, slot: panel.slot };
     const c = place(sheet, ctx, key, at);
     const spot = spotAt(c.sheet, at);
-    apply(spec === "OFF" && spot ? { sheet: setSpec(c.sheet, data.people, spot, "OFF").sheet, label: c.label } : c);
-    setPick(null);
-    focusSpot(at);
+    const next = spec === "OFF" && spot ? setSpec(c.sheet, data.people, spot, "OFF").sheet : c.sheet;
+    apply({ sheet: next, label: c.label });
+    // Said inside the panel, as the page's own announcements sit behind it: who went in, then the new totals.
+    const t = roleCounts(next.spots.filter((x) => x.raidId === raid.id), data.people);
+    setSaid(`${T.placedWho(firstName(personOf(key)))} ${T.roleTotals(t.TANK, t.HEALER, t.DAMAGE)}.`);
+    const slot = panel.swap ? undefined : openSlot(next, raid.id, g);
+    setPanel(slot === undefined ? null : { kind: "bench", slot });
+    if (slot === undefined) requestAnimationFrame(() => opener.current?.focus());
+  }
+  function moveTo(n: number) {
+    if (panel?.kind !== "person") return;
+    const spot = spotAt(sheet, { raidId: raid.id, group: g, slot: panel.slot });
+    const slot = openSlot(sheet, raid.id, n);
+    if (!spot) return;
+    if (slot === undefined) return setFull(T.groupFull(n));
+    apply(place(sheet, ctx, spot.key, { raidId: raid.id, group: n, slot }));
+    setPanel(null);
+    setGroup(n);
   }
   function tile(n: number) {
     setFull(null);
-    // With someone selected, a group tile moves them to its first open spot.
-    if (selected && pick?.at) {
-      if (n === pick.at.group && pick.at.raidId === raid.id) return;
-      const slot = openSlot(sheet, raid.id, n);
-      if (slot === undefined) return setFull(T.groupFull(n));
-      apply(place(sheet, ctx, selected.key, { raidId: raid.id, group: n, slot }));
-      setPick(null);
-      focusSpot({ raidId: raid.id, group: n, slot });
-    }
+    setPanel(null);
     setGroup(n);
   }
   const tab = (on: boolean) => `min-h-11 shrink-0 rounded-full border px-3 text-sm font-semibold whitespace-nowrap ${on ? "border-indigo-400 bg-indigo-900" : "border-line bg-surface"}`;
+  const pickRaid = (c: LineupCard, r: LineupRaid) => {
+    setPick(null);
+    setFull(null);
+    if (c.key !== card.key) {
+      wanted.current = r.id;
+      props.setCardKey(c.key);
+    } else {
+      setRaidId(r.id);
+      setGroup(1);
+    }
+  };
+  const lit = h?.light && h.light.kind !== "bench" ? lightName(h.light) : null;
+  const many = raid.groups > 4;
   return (
     <div className="flex flex-col gap-3">
+      {/* Version 3 (the owner): one row of raid tabs, one per raid, with the night's ··· at the right. */}
       <div className="flex items-start gap-1.5">
-        <div role="tablist" aria-label={T.cardTabs} className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto">
-          {cards.map((c) => {
-            const f = cardFill(sheet, ctx, c);
-            return (
-              <button key={c.key} type="button" role="tab" aria-selected={c.key === card.key} className={tab(c.key === card.key)} onClick={() => props.setCardKey(c.key)}>
-                {`${c.short} · ${f.placed}/${f.size}`}
-              </button>
-            );
+        <div role="tablist" aria-label={T.raidTabs} className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto">
+          {cards.flatMap((c) => {
+            const rs = c.raidIds.map((id) => data.raids.find((r) => r.id === id)!).filter(Boolean);
+            return rs.map((r) => {
+              const on = r.id === raid.id && c.key === card.key;
+              const n = sheet.spots.filter((x) => x.raidId === r.id && personOf(x.key)?.state === "IN").length;
+              return (
+                <button key={r.id} type="button" role="tab" aria-selected={on} aria-label={T.raidTab(rs.length > 1 ? shortRaid(r.name, c.short) : c.short, n, r.size)} className={tab(on)} onClick={() => pickRaid(c, r)}>
+                  {rs.length > 1 ? shortRaid(r.name, c.short) : c.short}
+                </button>
+              );
+            });
           })}
         </div>
         <PhoneMenu
@@ -1437,45 +1759,14 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
         />
       </div>
       {props.reorder && <Reorder cards={cards} ctx={ctx} onMove={props.onMove} done={() => props.setReorder(false)} />}
-      {raids.length > 1 && (
-        <div role="tablist" aria-label={T.raidTabs} className="flex gap-1.5 overflow-x-auto">
-          {raids.map((r) => {
-            const n = sheet.spots.filter((s) => s.raidId === r.id && personOf(s.key)?.state === "IN").length;
-            return (
-              <button key={r.id} type="button" role="tab" aria-selected={r.id === raid.id} className={tab(r.id === raid.id)} onClick={() => { setRaidId(r.id); setGroup(1); setPick(null); }}>
-                {`${shortRaid(r.name, card.short)} · ${n}/${r.size}`}
-              </button>
-            );
-          })}
-        </div>
-      )}
-      <div className="flex flex-wrap items-center gap-2">
-        <RoleCounts raid={raid} sheet={sheet} people={data.people} large />
-      </div>
       <LockedLines {...props} raid={raid} />
-      {/* The first section draws its own line above it, so this box has none (UX). */}
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0 flex-1">
-          <RaidBuffs key={String(showBuffs)} missing={buffs.missing} present={buffs.present} placed={buffs.placed} blessings={buffs.blessings} tokens={tokensOf(sheet, data.people, raid)} open={showBuffs} />
+      <BottomSheet open={details} title={raid.label} onClose={() => setDetails(false)} back={detailsButton} top={topRow} closeOnLight>
+        <div className="flex items-center justify-between gap-2 border-b border-line pb-2">
+          <span className="text-sm font-semibold">{T.roles}</span>
+          <RoleCounts raid={raid} sheet={sheet} people={data.people} large />
         </div>
-      </div>
-      <div role="group" aria-label={T.groupTiles} className="grid grid-cols-4 gap-1.5">
-        {Array.from({ length: raid.groups }, (_, i) => {
-          const n = i + 1;
-          const dots = [1, 2, 3, 4, 5].map((slot) => spotAt(sheet, { raidId: raid.id, group: n, slot }));
-          return (
-            <button key={n} type="button" aria-pressed={n === g} onClick={() => tile(n)} className={`flex min-h-[52px] flex-col items-start gap-1.5 rounded-[10px] border p-[7px] text-xs font-semibold ${n === g ? "border-2 border-accent bg-indigo-900" : "border-line-strong bg-bar"}`}>
-              {T.group(n)}
-              <span className="flex gap-[3px]" aria-hidden="true">
-                {dots.map((s, k) => {
-                  const p = s ? personOf(s.key) : undefined;
-                  return <i key={k} className={`block size-[9px] rounded-[3px] ${p ? `plate-bar cc-${p.wowClass ?? ""}` : "border border-zinc-700"}`} />;
-                })}
-              </span>
-            </button>
-          );
-        })}
-      </div>
+        <RaidBuffs key={String(showBuffs)} missing={buffs.missing} present={buffs.present} placed={buffs.placed} blessings={buffs.blessings} tokens={tokensOf(sheet, data.people, raid)} open={showBuffs} />
+      </BottomSheet>
       <p role="status" className={full ? "text-sm text-amber-200" : "sr-only"}>
         {full ?? ""}
       </p>
@@ -1484,85 +1775,67 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
         <div className="sticky top-14 z-10 has-[button[aria-expanded=true]]:z-[35] -mx-3 -mt-3 flex flex-col gap-0.5 rounded-t-[14px] bg-surface px-3 pt-3 pb-1">
           {/* The raid's own heading carries its status, Locked in and its options, apart from the night's ··· (UX). */}
           {/* The name stays whole on one line; the controls drop below it when both don't fit. */}
-          <div className="-my-1.5 flex flex-wrap items-center justify-between gap-x-2">
-            <h3 className="text-lg font-bold whitespace-nowrap">{`${shortRaid(raid.name, card.short)} · ${T.group(g)}`}</h3>
-            <RaidControls {...props} raid={raid} />
+          {/* The name with its status in words under it; the totals, ··· and the lock on the right (the owner's v3). */}
+          <div ref={topRow} className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-col">
+              <h3 className="truncate text-lg leading-tight font-bold">{raids.length > 1 ? shortRaid(raid.name, card.short) : card.short}</h3>
+              <span className={`text-xs ${STATUS_WORD_TONE[statusOf(props, raid.id)]}`} title={T.raidStatusTitle[statusOf(props, raid.id)]} data-raid-status={statusOf(props, raid.id)}>
+                {T.raidStatus[statusOf(props, raid.id)]}
+              </span>
+            </div>
+            <RaidControls {...props} raid={raid} noStatus before={<span className="mr-1"><RoleTotals raid={raid} sheet={sheet} people={data.people} wide /></span>} />
           </div>
-          {filled < 5 && <span className="text-[13px] text-muted">{T.openCount(5 - filled)}</span>}
+          {/* Groups as number tabs (with someone selected, a tab moves them there), then what's lit and Details (the owner's Version 3). */}
+          <div className="flex items-center gap-2">
+            <div role="group" aria-label={T.groupTiles} className="flex min-w-0 flex-1 items-center gap-0.5">
+              {!many && <span className="pr-1 text-sm text-muted" aria-hidden="true">{T.groupWord}</span>}
+              {Array.from({ length: raid.groups }, (_, i) => i + 1).map((n) => (
+                <button key={n} type="button" aria-pressed={n === g} aria-label={T.group(n)} onClick={() => tile(n)} className={`min-h-11 shrink-0 border-b-2 text-base font-semibold ${many ? "relative w-11 -mx-[5px] first:ml-0 max-[379px]:-mx-[7px] max-[379px]:first:ml-0 focus-visible:z-10" : "min-w-11 px-2"} ${n === g ? "border-indigo-400 text-zinc-100" : "border-transparent text-muted"}`}>
+                  {n}
+                </button>
+              ))}
+            </div>
+            {lit && (
+              <button type="button" onClick={() => h!.toggle(h!.light!)} aria-label={T.clearLight(lit)} className={`inline-flex min-h-11 shrink-0 items-center gap-1 rounded-lg bg-zinc-700 px-2.5 text-sm font-semibold ${many ? FLOAT_CHIP : FLOAT_CHIP_NARROW}`}>
+                {`${lit} ✕`}
+              </button>
+            )}
+            <button ref={detailsButton} type="button" aria-haspopup="dialog" aria-expanded={details} onClick={() => setDetails(true)} className="min-h-11 shrink-0 px-1 text-sm font-semibold text-indigo-300">
+              {T.details}
+            </button>
+          </div>
         </div>
         {spots.map(({ slot, spot }) => {
           const p = spot ? personOf(spot.key) : undefined;
           if (!spot || !p) {
+            // An open spot opens the Bench for it (the owner).
             return (
-              <div key={slot} className="flex min-h-12 items-center rounded-lg border border-dashed border-zinc-700 px-3 text-sm text-zinc-400">
+              <button key={slot} type="button" aria-haspopup="dialog" aria-label={T.openSpot(raid.name, g, slot)} onClick={(e) => open({ kind: "bench", slot }, e.currentTarget)} className="flex min-h-12 items-center gap-2 rounded-lg border border-dashed border-zinc-600 px-3 text-left text-sm text-zinc-300 hover:border-zinc-400">
+                <span aria-hidden="true" className="text-base">+</span>
                 {T.open}
-              </div>
+              </button>
             );
           }
           const at = { raidId: raid.id, group: g, slot };
-          const isPicked = !!pick?.at && same(pick.at, at);
-          // A plain box: one button to select them, and the MS and OS badges as their own buttons.
+          const isPicked = panel?.kind === "person" && panel.slot === slot;
+          // A plain box: one button for their choices, and the MS and OS badges as their own buttons.
           return (
             <div key={slot} className={`relative ${plateClass({ person: p, spec: spot.spec, stale: p.state !== "IN" || twice.has(p.key), picked: isPicked, large: true, lit: !!h && lights(h.light, h.bench, p, spotPlays(p, spot)) })}`}>
-              <button type="button" aria-pressed={isPicked} aria-label={T.selectPlate(p.name ?? T.noName)} onClick={() => setPick(isPicked ? null : { key: spot.key, at })} data-spot={spotKey(at)} className="absolute inset-0 rounded-[5px]" />
+              <button type="button" aria-haspopup="dialog" aria-label={T.selectPlate(p.name ?? T.noName)} onClick={(e) => open({ kind: "person", slot }, e.currentTarget)} data-spot={spotKey(at)} className="absolute inset-0 rounded-[5px]" />
               <PlateBody person={p} spec={spot.spec} stale={p.state !== "IN" || twice.has(p.key)} clash={twice.has(p.key) && p.state === "IN" ? alsoIn(sheet, data.raids, data.cards, spot, p.key) : undefined} large onSpec={(s) => apply(setSpec(sheet, data.people, spot, s))} />
             </div>
           );
         })}
-        {selected && selectedPerson && (
-          <div className="flex flex-col gap-2 rounded-[10px] border border-accent bg-indigo-950 p-2.5 text-sm">
-            <span className="font-semibold">{T.playsHereAs}</span>
-            <div role="radiogroup" aria-label={T.playsHereAs} className="flex flex-wrap gap-1.5">
-              {(["MAIN", "OFF"] as SpotSpec[]).filter((s) => s === "MAIN" || selectedPerson.offSpec).map((s) => {
-                const on = selected.spec === s;
-                const role = s === "OFF" ? selectedPerson.offRole! : selectedPerson.role;
-                return (
-                  <button key={s} type="button" role="radio" aria-checked={on} onClick={() => apply(setSpec(sheet, data.people, selected, s))} className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg border px-2.5 text-sm ${on ? "border-indigo-400 bg-indigo-900" : "border-line-strong bg-ground"}`}>
-                    <span className={ROLE_FILTER_TEXT[role]}>
-                      <RoleGlyph role={role} size={14} />
-                    </span>
-                    {`${(s === "OFF" ? selectedPerson.offSpec : selectedPerson.spec) ?? T.noSpec} (${s === "OFF" ? "OS" : "MS"})`}
-                  </button>
-                );
-              })}
-            </div>
-            {!selectedPerson.offSpec && <span className="text-indigo-200">{T.noOs}</span>}
-            <div className="flex flex-wrap gap-1.5">
-              <button type="button" className={`${btn} min-h-11`} onClick={() => { apply(takeOut(sheet, ctx, selected)); setPick(null); }}>
-                {T.takeOut(card.short)}
-              </button>
-              <button type="button" className={`${btn} min-h-11`} onClick={() => setPick(null)}>
-                {T.done}
-              </button>
-            </div>
+        {filled === 5 && nextOpen && (
+          <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2">
+            <span className="text-[13px] text-muted">{T.groupFull(g)}</span>
+            <button type="button" className={`${btn} min-h-11`} onClick={() => setGroup(nextOpen)}>
+              {T.goToGroup(nextOpen)}
+            </button>
           </div>
         )}
-        {filled < 5 || selectedPerson ? (
-          <div className="flex flex-col gap-1.5 border-t border-line pt-2">
-            <span className="text-[13px] text-muted">{selectedPerson ? T.tapToSwap(firstName(selectedPerson)) : T.tapToAdd}</span>
-            {list.groups.map((grp) => (
-              <div key={grp.role} className="flex flex-col gap-1">
-                <h4 className="text-[11px] font-semibold tracking-[0.06em] text-zinc-400 uppercase">{T.benchMs(T.filter[grp.role], grp.people.length)}</h4>
-                {grp.people.map((p) => (
-                  <div key={p.key} className={`relative ${plateClass({ person: p, spec: "MAIN", large: true, lit: !!h && lights(h.light, h.bench, { ...p, state: "IN" }, benchPlays(p)) })}`}>
-                    <button type="button" aria-label={`${selectedPerson ? T.inFor(firstName(selectedPerson)) : T.addToGroup(g)}: ${p.name ?? T.noName}`} onClick={() => add(p.key)} className="absolute inset-0 rounded-[5px]" />
-                    <PlateBody person={p} spec="MAIN" large onSpec={(s) => add(p.key, s)} />
-                  </div>
-                ))}
-              </div>
-            ))}
-            {list.total === 0 && <p className="text-[13px] text-muted">{data.night.kind !== "MANDATORY" && !data.people.some((p) => p.state === "IN") ? T.benchNobody : T.benchEmpty(card.short)}</p>}
-          </div>
-        ) : (
-          nextOpen && (
-            <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2">
-              <span className="text-[13px] text-muted">{T.groupFull(g)}</span>
-              <button type="button" className={`${btn} min-h-11`} onClick={() => setGroup(nextOpen)}>
-                {T.goToGroup(nextOpen)}
-              </button>
-            </div>
-          )
-        )}
+        <PhoneBenchPanel {...props} raid={raid} g={g} panel={panel?.kind === "bench" ? panel : null} setSlot={(slot) => setPanel({ kind: "bench", slot })} openPerson={(slot) => setPanel({ kind: "person", slot })} close={() => setPanel(null)} back={opener} top={topRow} filter={filter} setFilter={setFilter} cls={cls} setCls={setCls} add={add} outPeople={outPeople} said={said} />
+        <PhonePersonPanel {...props} raid={raid} g={g} slot={panel?.kind === "person" ? panel.slot : null} close={() => setPanel(null)} back={opener} top={topRow} swap={(slot) => setPanel({ kind: "bench", slot, swap: true })} moving={moving} setMoving={setMoving} moveTo={moveTo} full={full} />
         <GroupBuffs key={String(showBuffs)} buffs={buffs.groups[g - 1] ?? []} open={showBuffs} />
       </section>
     </div>

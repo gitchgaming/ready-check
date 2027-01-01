@@ -33,6 +33,15 @@ async function lineupNight(page: Page, guildId: string): Promise<{ night: string
 
 const isPhone = (page: Page) => (page.viewportSize()?.width ?? 0) < 1024;
 
+/** The phone's way to place people (the owner's Version 3): an open spot opens the Bench, each tap places the next. */
+async function phoneAdd(page: import("@playwright/test").Page, times = 1) {
+  await page.getByRole("button", { name: /^Open spot/ }).first().click();
+  const dialog = page.getByRole("dialog");
+  for (let i = 0; i < times; i++) await dialog.getByRole("button", { name: /^Add to group \d: / }).first().click();
+  if (await dialog.count()) await dialog.getByRole("button", { name: "Done" }).click();
+  await expect(dialog).toHaveCount(0);
+}
+
 test("an officer opens the lineup from the Night page, places people, saves a draft and it stays", async ({ page, request, baseURL }) => {
   const { guildIds } = await reset(request, baseURL!);
   await signInAs(page, "officer");
@@ -44,12 +53,16 @@ test("an officer opens the lineup from the Night page, places people, saves a dr
   // By Publish night, always: when it posts in Discord (the owner).
   await expect(page.locator("[data-discord-hint]").first()).toContainText(/Discord it posts below the schedule post (24 hours before the night|as soon as you publish)/);
   if (isPhone(page)) {
-    await page.getByRole("tab", { name: /^Hyjal/ }).click();
-    const add = page.getByRole("button", { name: /^Add to group 1: / });
+    await page.getByRole("tab", { name: /^Hyjal/ }).first().click();
+    // An open spot opens the Bench; it stays open and moves on to the next spot (the owner).
+    await page.getByRole("button", { name: /^Open spot/ }).first().click();
+    const add = page.getByRole("dialog").getByRole("button", { name: /^Add to group 1: / });
     const first = (await add.first().getAttribute("aria-label"))!.replace("Add to group 1: ", "");
     await add.first().click();
     await add.first().click();
-    await expect(page.getByText("3 open")).toBeVisible();
+    await expect(page.getByRole("dialog").getByRole("status")).toContainText(/placed\. \d+ tanks?, \d+ healers?, \d+ damage\./);
+    await page.getByRole("dialog").getByRole("button", { name: "Done" }).click();
+    await expect(page.getByRole("button", { name: /^Open spot/ })).toHaveCount(3);
     await expect(page.getByRole("button", { name: new RegExp(`^Select ${first.split(" ")[0]}`) }).first()).toBeVisible();
   } else {
     await page.getByRole("button", { name: /^Hyjal Summit/ }).click();
@@ -109,47 +122,91 @@ test("Undo takes back each change, by button and by Ctrl+Z, and MS or OS switche
   await expect(page.getByText("Gold ring", { exact: true })).toBeVisible();
 });
 
-test("on a phone, a selected person swaps with a Bench tap or moves to a group tile, and a grey badge adds them on OS", async ({ page, request, baseURL }) => {
+test("on a phone, a placed person's panel swaps them, moves them to another group or takes them out, and a grey badge adds someone on OS", async ({ page, request, baseURL }) => {
   test.skip(!isPhone(page), "The phone's own flow.");
   const { guildIds } = await reset(request, baseURL!);
   await signInAs(page, "officer");
   const { night } = await lineupNight(page, guildIds.main);
   await page.goto(`/lineup?night=${night}`);
-  await page.getByRole("tab", { name: /^Hyjal/ }).click();
-  const add = page.getByRole("button", { name: /^Add to group 1: / });
+  await page.getByRole("tab", { name: /^Hyjal/ }).first().click();
+  const open = page.getByRole("button", { name: /^Open spot/ });
+  await open.first().click();
+  const dialog = page.getByRole("dialog");
+  const add = dialog.getByRole("button", { name: /^Add to group 1: / });
   const name = (await add.first().getAttribute("aria-label"))!.replace("Add to group 1: ", "");
   await add.first().click();
-  await expect(page.getByText("4 open")).toBeVisible();
-  // Selected, a Bench tap puts someone in for them.
+  await dialog.getByRole("button", { name: "Done" }).click();
+  await expect(open).toHaveCount(4);
+  // Swap with someone: the Bench opens for their spot, and a tap puts someone in for them.
   await page.getByRole("button", { name: `Select ${name}` }).click();
-  const swap = page.getByRole("button", { name: /^In for / });
+  await dialog.getByRole("button", { name: /^Swap with someone/ }).click();
+  const swap = dialog.getByRole("button", { name: /^In for / });
   const other = (await swap.first().getAttribute("aria-label"))!.replace(/^In for [^:]+: /, "");
   await swap.first().click();
+  await expect(dialog).toHaveCount(0);
   await expect(page.getByRole("button", { name: `Select ${other}` })).toBeVisible();
   await expect(page.getByRole("button", { name: `Select ${name}` })).toHaveCount(0);
-  await expect(page.getByText("4 open")).toBeVisible();
-  // Selected, a group tile moves them there.
+  await expect(open).toHaveCount(4);
+  // Move to another group.
   await page.getByRole("button", { name: `Select ${other}` }).click();
-  await page.getByRole("group", { name: /group/i }).getByRole("button", { name: /^Group 2/ }).click();
+  await dialog.getByRole("button", { name: /^Move to another group/ }).click();
+  await dialog.getByRole("button", { name: /^Group 2 · / }).click();
+  await expect(dialog).toHaveCount(0);
   await expect(page.getByRole("button", { name: `Select ${other}` })).toBeVisible();
-  await expect(page.getByText("4 open")).toBeVisible();
-  await page.getByRole("button", { name: /^Group 1/ }).click();
-  await expect(page.getByText("5 open")).toBeVisible();
-  // A grey OS badge on the Bench adds them playing their OS.
-  const os = page.getByRole("button", { name: /^Play .+ instead$/ });
+  await expect(page.getByRole("button", { name: "Group 2", pressed: true })).toBeVisible();
+  await expect(open).toHaveCount(4);
+  // Take out.
+  await page.getByRole("button", { name: `Select ${other}` }).click();
+  await dialog.getByRole("button", { name: /^Take out of/ }).click();
+  await expect(open).toHaveCount(5);
+  // A grey OS badge on the Bench adds them playing their OS; focus goes back to the open spot's place.
+  await page.getByRole("button", { name: "Group 1" }).click();
+  await open.first().click();
+  const os = dialog.getByRole("button", { name: /^Play .+ instead$/ });
   await expect(os.first()).toBeVisible();
   await os.first().click();
-  await expect(page.getByText("4 open")).toBeVisible();
+  await dialog.getByRole("button", { name: "Done" }).click();
+  await expect(open).toHaveCount(4);
   await expect(page.getByRole("button", { name: /^OS · .+ · playing$/ }).first()).toBeVisible();
 });
 
-test("on a phone, the ··· menu holds Change order, colors and buffs, and a full group says so under the tiles", async ({ page, request, baseURL }) => {
+test("on a phone, the Bench panel keeps the card's top row in sight, closes on Escape or a tap outside, and gives focus back", async ({ page, request, baseURL }) => {
+  test.skip(!isPhone(page), "The phone's own panel.");
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  const { night } = await lineupNight(page, guildIds.main);
+  for (const [w, h] of [[390, 844], [360, 640]] as const) {
+    await page.setViewportSize({ width: w, height: h });
+    await page.goto(`/lineup?night=${night}`);
+    const spot = page.getByRole("button", { name: /^Open spot/ }).nth(2);
+    await spot.click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    // The top row (name, status and totals) shows above the panel, never under it.
+    const row = (await page.locator("[data-role-totals]").first().boundingBox())!;
+    expect(row.y, `${w} × ${h}`).toBeGreaterThanOrEqual(0);
+    expect(row.y + row.height, `${w} × ${h}`).toBeLessThanOrEqual((await dialog.boundingBox())!.y);
+    // Focus stays in the panel.
+    for (let i = 0; i < 30; i++) await page.keyboard.press("Tab");
+    expect(await dialog.evaluate((d) => d.contains((d as unknown as { ownerDocument: { activeElement: unknown } }).ownerDocument.activeElement as never))).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(spot).toBeFocused();
+    // A tap on the top row closes it too, as a tap outside; its lock doesn't respond.
+    await spot.click();
+    await page.mouse.click(row.x + row.width / 2, row.y + row.height / 2);
+    await expect(dialog).toHaveCount(0);
+    await expect(page.locator("[data-locked-in]")).toHaveCount(0);
+  }
+});
+
+test("on a phone, the ··· menu holds Change order, colors and buffs, and a full group says so", async ({ page, request, baseURL }) => {
   test.skip(!isPhone(page), "The phone's own menu.");
   const { guildIds } = await reset(request, baseURL!);
   await signInAs(page, "officer");
   const { night } = await lineupNight(page, guildIds.main);
   await page.goto(`/lineup?night=${night}`);
-  await page.getByRole("tab", { name: /^Hyjal/ }).click();
+  await page.getByRole("tab", { name: /^Hyjal/ }).first().click();
   await expect(page.getByRole("button", { name: "Show buffs" })).toHaveCount(0);
   const more = page.getByRole("button", { name: /^More: / });
   await more.click();
@@ -160,18 +217,16 @@ test("on a phone, the ··· menu holds Change order, colors and buffs, and a fu
   await expect(page.getByRole("button", { name: "Role colors" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: "Role colors" })).toHaveCount(0);
-  // Fill group 1, select someone in group 2, then tap group 1: it's full, said under the tiles.
-  for (let i = 0; i < 5; i++) await page.getByRole("button", { name: /^Add to group 1: / }).first().click();
-  await page.getByRole("button", { name: /^Group 2/ }).click();
-  await page.getByRole("button", { name: /^Add to group 2: / }).first().click();
+  // Fill group 1: the Bench closes when it's full, and the card says so with the next group.
+  await phoneAdd(page, 5);
+  await expect(page.getByText("Group 1 is full")).toBeVisible();
+  await page.getByRole("button", { name: /^Go to group 2/ }).click();
+  await expect(page.getByRole("button", { name: "Group 2", pressed: true })).toBeVisible();
+  // From group 2, a full group 1 can't be picked to move to.
+  await phoneAdd(page);
   await page.getByRole("button", { name: /^Select / }).first().click();
-  await page.getByRole("button", { name: /^Group 1/ }).click();
-  const full = page.getByRole("status").filter({ hasText: "Group 1 is full" });
-  await expect(full).toBeVisible();
-  const tiles = await page.getByRole("group", { name: /group/i }).boundingBox();
-  expect((await full.boundingBox())!.y).toBeGreaterThan(tiles!.y);
-  await page.getByRole("button", { name: /^Group 3/ }).click();
-  await expect(full).toHaveCount(0);
+  await page.getByRole("dialog").getByRole("button", { name: /^Move to another group/ }).click();
+  await expect(page.getByRole("dialog").getByRole("button", { name: /^Group 1 · 0 open/ })).toBeDisabled();
 });
 
 test("placing by mouse or tap never scrolls: the Bench and the phone page stay where they were", async ({ page, request, baseURL }) => {
@@ -192,12 +247,15 @@ test("placing by mouse or tap never scrolls: the Bench and the phone page stay w
     const after = await scroller.evaluate((el) => (el as unknown as { scrollTop: number }).scrollTop);
     expect(Math.abs(after - before)).toBeLessThan(40);
   } else {
-    await page.getByRole("tab", { name: /^Hyjal/ }).click();
-    const add = page.getByRole("button", { name: /^Add to group 1: / });
-    await add.nth(3).scrollIntoViewIfNeeded();
+    await page.getByRole("tab", { name: /^Hyjal/ }).first().click();
+    await page.mouse.wheel(0, 2000);
+    await page.waitForTimeout(200);
     const before = await page.evaluate(() => (globalThis as unknown as { scrollY: number }).scrollY);
-    expect(before).toBeGreaterThan(300);
-    await add.nth(3).click();
+    expect(before).toBeGreaterThan(50);
+    // The Bench may bring the card's top row into sight, and puts the page back on close.
+    await page.getByRole("button", { name: /^Open spot/ }).last().click();
+    await page.getByRole("dialog").getByRole("button", { name: /^Add to group 1: / }).first().click();
+    await page.getByRole("dialog").getByRole("button", { name: "Done" }).click();
     await page.waitForTimeout(300);
     const after = await page.evaluate(() => (globalThis as unknown as { scrollY: number }).scrollY);
     expect(Math.abs(after - before)).toBeLessThan(80);
@@ -537,7 +595,7 @@ test("leaving by a link with unsaved changes asks: Stay keeps them, Save draft a
   // In from the Night page, so the browser's Back stays on the site.
   await page.goto(`/night?id=${night}`);
   await page.getByRole("link", { name: "Open lineup" }).click();
-  if (isPhone(page)) await page.getByRole("button", { name: /^Add to group 1: / }).first().click();
+  if (isPhone(page)) await phoneAdd(page);
   else {
     await page.getByRole("region", { name: /^Bench for/ }).locator("[data-bench-row]").nth(1).click();
     await page.getByRole("button", { name: /^Place / }).first().click();
@@ -729,7 +787,7 @@ test("on a phone Publish is fully on screen at every width, and pressing it publ
     }
   };
   await fits();
-  await page.getByRole("button", { name: /^Add to group 1: / }).first().click();
+  await phoneAdd(page);
   await expect(page.getByText("Unsaved changes")).toBeVisible();
   await fits();
   // Publish night publishes the locked-in raids (the owner): lock Onyxia in from its own menu on the raid's heading.
@@ -737,8 +795,8 @@ test("on a phone Publish is fully on screen at every width, and pressing it publ
   await expect(page.locator("[data-locked-in]")).toBeVisible();
   await publish.click();
   await expect(page.getByRole("status").filter({ hasText: /^Published Onyxia's Lair\. Not locked in, so left out: / }).first()).toBeVisible();
-  await page.getByRole("tab", { name: /^Hyjal/ }).click();
-  await page.getByRole("button", { name: /^Add to group 1: / }).first().click();
+  await page.getByRole("tab", { name: /^Hyjal/ }).first().click();
+  await phoneAdd(page);
   await fits();
   const sheet = (await apiGet(page, `/api/raid-nights/${night}/lineup`)).body as { state: string; raidStatus: Record<string, string> };
   expect(sheet.state).toBe("PUBLISHED_DRAFT");
@@ -758,8 +816,8 @@ test("on a phone nothing covers Undo, Save draft or Publish as the page scrolls 
   for (const [w, h] of [[390, 844], [360, 740], [390, 664], [320, 568]] as const) {
   await page.setViewportSize({ width: w, height: h });
   await page.goto(`/lineup?night=${night}`);
-  await page.getByRole("tab", { name: /^Barrow/ }).click();
-  await expect(page.getByRole("heading", { name: /^Barrow.* · Group 1$/ })).toBeVisible();
+  await page.getByRole("tab", { name: /^Barrow/ }).first().click();
+  await expect(page.getByRole("heading", { name: /^Barrow/ })).toBeVisible();
   const height = await page.evaluate(() => (globalThis as unknown as { document: { documentElement: { scrollHeight: number } } }).document.documentElement.scrollHeight);
   for (let y = 0; y <= height; y += 40) {
     await page.mouse.wheel(0, 40);
@@ -841,13 +899,15 @@ test("each raid publishes by itself, locks in and unlocks, and Publish night pub
     await page.getByRole("menuitem", { name: new RegExp(`^${item}`) }).click();
   };
   const ony = page.locator("[data-raid-controls]").first();
-  await expect(ony.locator("[data-raid-status]")).toHaveText("Not published");
+  // The phone writes the status under the raid's name (the owner's v3), the desktop in its controls.
+  const status = page.locator("[data-raid-status]").first();
+  await expect(status).toHaveText("Not published");
   // Publish night with nothing locked in says why nothing happened (UX).
   await page.getByRole("button", { name: phone ? "Publish" : "Publish night" }).click();
   await expect(page.getByRole("alert")).toContainText("No raids are locked in yet");
   // One raid, published by itself.
   await menu(/Onyxia's Lair/, "Publish and post now");
-  await expect(ony.locator("[data-raid-status]")).toHaveText("Published");
+  await expect(status).toHaveText("Published");
   if (!phone) {
     await expect(page.locator("[data-card-status]").first()).toHaveText("Published");
     await expect(page.locator("[data-card-status]").nth(1)).toHaveText("0/2 published");
@@ -857,10 +917,15 @@ test("each raid publishes by itself, locks in and unlocks, and Publish night pub
   const lock = page.getByRole("button", { name: "Lock in Onyxia's Lair" }).first();
   await expect(lock).toHaveAttribute("aria-pressed", "false");
   const before = await page.getByRole("region", { name: /^Onyxia's Lair/ }).first().boundingBox();
+  const lockAt = (await lock.boundingBox())!;
   await lock.click();
   await expect(lock).toHaveAttribute("aria-pressed", "true");
   await expect(ony.locator("[data-locked-in]")).toBeVisible();
-  expect(await page.getByRole("region", { name: /^Onyxia's Lair/ }).first().boundingBox()).toEqual(before);
+  // The lock stays where it was in the card's heading (a save clears the banner above the card, so the card itself may shift).
+  const after = (await page.getByRole("region", { name: /^Onyxia's Lair/ }).first().boundingBox())!;
+  expect(after.width).toBe(before!.width);
+  const lockNow = (await lock.boundingBox())!;
+  expect([lockNow.x, lockNow.y - after.y]).toEqual([lockAt.x, lockAt.y - before!.y]);
   // It sits after the ···.
   const menuBox = (await page.getByRole("button", { name: "Onyxia's Lair options" }).first().boundingBox())!;
   expect((await lock.boundingBox())!.x).toBeGreaterThan(menuBox.x);
@@ -885,7 +950,7 @@ test("each raid publishes by itself, locks in and unlocks, and Publish night pub
   await expect(page.getByRole("status").filter({ hasText: "Nothing new to publish" }).first()).toBeVisible();
   await page.reload();
   await expect(page.locator("[data-raid-controls]").first().locator("[data-locked-in]")).toBeVisible();
-  await expect(page.locator("[data-raid-controls]").first().locator("[data-raid-status]")).toHaveText("Published");
+  await expect(page.locator("[data-raid-status]").first()).toHaveText("Published");
 });
 
 test("a raider can't open the sheet", async ({ page, request, baseURL }) => {
@@ -919,7 +984,7 @@ test("screenshots for review", async ({ page, request, baseURL }) => {
     await page.setViewportSize({ width: s.w, height: s.h });
     await page.goto(`/lineup?night=${night}`);
     if (!isPhone(page)) await page.getByRole("button", { name: /^Hyjal Summit/ }).click();
-    else await page.getByRole("tab", { name: /^Hyjal/ }).click();
+    else await page.getByRole("tab", { name: /^Hyjal/ }).first().click();
     await page.waitForTimeout(300);
     await page.screenshot({ path: `${SHOTS}/${s.n}-hyjal.png`, fullPage: isPhone(page) });
     if (!isPhone(page)) {
@@ -980,7 +1045,7 @@ test("screenshots of publishing per raid and Locked in, for review", async ({ pa
     await page.waitForTimeout(250);
     await page.screenshot({ path: `${SHOTS}/per-raid-${name}.png`, fullPage: full });
   };
-  const sizes = isPhone(page) ? [{ w: 390, h: 844, n: "390" }] : [{ w: 1280, h: 800, n: "1280" }, { w: 1440, h: 900, n: "1440" }];
+  const sizes = isPhone(page) ? [{ w: 390, h: 844, n: "390" }, { w: 360, h: 740, n: "360" }] : [{ w: 1280, h: 800, n: "1280" }, { w: 1440, h: 900, n: "1440" }];
   for (const s of sizes) {
     await page.setViewportSize({ width: s.w, height: s.h });
     await page.goto(`/lineup?night=${night}`);
@@ -1001,12 +1066,51 @@ test("screenshots of publishing per raid and Locked in, for review", async ({ pa
       await shot(`${s.n}-locked-press`);
       await page.locator("[data-locked-note]").getByRole("button", { name: "Close" }).click();
     } else {
-      await page.getByRole("tab", { name: /^Barrow/ }).click();
-      await shot(`${s.n}-barrow-locked`, true);
-      await page.getByRole("button", { name: /options$/ }).first().click();
+      // Version 3 (the owner): one raid tab per raid, the card with its group tabs and Details.
+      await page.getByRole("tab", { name: /^Barrow 1,/ }).click();
+      await shot(`${s.n}-barrow-locked`);
+      await page.getByRole("button", { name: /options$/ }).nth(0).click();
       await shot(`${s.n}-menu-open`);
       await page.keyboard.press("Escape");
+      await page.getByRole("tab", { name: /^Onyxia/ }).click();
+      await page.getByRole("button", { name: "Details" }).click();
+      await expect(page.getByRole("dialog")).toBeVisible();
+      await shot(`${s.n}-details`);
+      await page.getByRole("dialog").getByRole("button", { name: /^Warden/ }).first().click();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await page.waitForTimeout(600);
+      await shot(`${s.n}-details-warden-lit`);
+      await page.getByRole("button", { name: /^Stop highlighting/ }).click();
+      // The Bench from an open spot, and a placed person's panel.
+      await page.getByRole("tab", { name: /^Barrow 2,/ }).click();
+      await page.getByRole("button", { name: /^Select / }).first().click();
+      await shot(`${s.n}-person-panel`);
+      await page.getByRole("dialog").getByRole("button", { name: "Done" }).click();
+      await page.getByRole("tab", { name: /^Hyjal 2,/ }).click();
+      await page.getByRole("button", { name: /^Open spot/ }).first().click();
+      await shot(`${s.n}-bench-panel`);
+      await page.getByRole("dialog").getByRole("button", { name: /^Add to group/ }).first().click();
+      await shot(`${s.n}-bench-panel-after-pick`);
+      await page.keyboard.press("Escape");
     }
+  }
+  if (isPhone(page)) {
+    // A short phone with the Bench open: the card's top row stays in sight above it.
+    await page.setViewportSize({ width: 360, height: 640 });
+    await page.goto(`/lineup?night=${night}`);
+    await page.getByRole("tab", { name: /^Hyjal 2,/ }).click();
+    await page.mouse.wheel(0, 600);
+    await page.getByRole("button", { name: /^Open spot/ }).last().click();
+    await shot("360x640-bench-panel");
+    await page.keyboard.press("Escape");
+    // Onyxia's eight groups: "Warden ✕" floats above the bottom bar.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole("tab", { name: /^Onyxia/ }).click();
+    await page.getByRole("button", { name: "Details" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: /^Warden/ }).first().click();
+    await page.waitForTimeout(500);
+    await shot("390-onyxia-warden-floating");
+    await page.getByRole("button", { name: /^Stop highlighting/ }).click();
   }
   // The selected-pill highlight: rings on who gives it, everyone else dimmed (the owner's S3).
   if (!isPhone(page)) {
@@ -1040,8 +1144,8 @@ test("screenshots of publishing per raid and Locked in, for review", async ({ pa
   expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: sheet.version, order, spots: next })).toBe(200);
   await page.goto(`/lineup?night=${night}`);
   if (!isPhone(page)) await page.getByRole("button", { name: /^Hyjal Summit/ }).click();
-  else await page.getByRole("tab", { name: /^Hyjal/ }).click();
-  if (isPhone(page)) await page.getByRole("tab", { name: /Hyjal 2/ }).click().catch(() => {});
+  else await page.getByRole("tab", { name: /^Hyjal/ }).first().click();
+  if (isPhone(page)) await page.getByRole("tab", { name: /^Hyjal 2,/ }).click();
   await page.getByRole("button", { name: /^Hyjal Summit 2 options$/ }).first().click();
   await page.getByRole("menuitem", { name: /^Publish and post now/ }).click();
   await expect(page.getByRole("alert")).toContainText("Publish both?");
