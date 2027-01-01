@@ -99,6 +99,9 @@ describe("the schedule post's length", () => {
     const optional = drawSchedulePost({ ...state, next: { ...night(0, "OFF_NIGHT"), signedUp: 40, upIds: people.map((p) => p.teamMemberId), outIds: [] } }, people, new Date(), "https://example.test/");
     expect(postTextLength(optional)).toBeLessThanOrEqual(POST_TEXT_MAX);
     expect(payloadText(optional)).toMatch(/👥 \*\*40\/\d+\*\*\n<:tank_\S+> Tanks 14: Abcdefghijkl0, .+\n<:healer_\S+> Healers 13: .+\n<:dps_\S+> Damage 13: /);
+    // With that night next, being in by default is about Mandatory nights only.
+    expect(payloadText(optional)).toContain(" is in on Mandatory nights unless they call out.");
+    expect(payloadText(biggest)).toContain(" is in unless they call out.");
     // A busy night without titles keeps every icon and all 25 names, the swords included.
     const untitled = (n: (typeof state.raidNights)[number]) => ({ ...n, raids: n.raids.map((r) => ({ ...r, title: null, movedFrom: null, down: null })) });
     const usual = { ...state, next: untitled(state.next!), raidNights: state.raidNights.map(untitled), offNights: state.offNights.map(untitled) };

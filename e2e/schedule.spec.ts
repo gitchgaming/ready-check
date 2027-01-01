@@ -133,6 +133,8 @@ test("an officer adds a raid night and an Optional one, then opens the night", a
   await edit.getByRole("button", { name: "Save" }).click();
   await expect(page.getByRole("heading", { name: /9:00 PM–12:00 AM/ })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Who signed up" })).toBeVisible();
+  // Out of its raids' sizes, as on the Schedule page.
+  await expect(page.getByText(/^0\/\d+$/)).toBeVisible();
   // An Optional night leads with who signed up; Not signed up comes after the roles, its names readable.
   const top = async (l: import("@playwright/test").Locator) => (await l.boundingBox())!.y;
   expect(await top(page.getByRole("heading", { name: /^Not signed up/ }))).toBeGreaterThan(await top(page.locator("section[data-role]").last()));

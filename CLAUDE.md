@@ -605,7 +605,7 @@ Vite 8 with Tailwind 4, in the bot's own process.
 - **The schedule post** (piece 5, redrawn for the bot MVP, `lib/schedulePosts.ts`,
   `drawSchedulePost`, Components V2). Next Up's night has "👥 35/40"
   (against 40 on a Mandatory night, its raids' sizes added up on an Optional
-  one), a bar, the roles and who called out (first names, `CALLED_OUT_SHOWN`), with
+  one), a bar out of the same 40 (the rest empty), the roles and who called out (first names, `CALLED_OUT_SHOWN`), with
   Call out or I'm in for each raider's own answer; Coming Up lists up to
   `POST_RAID_NIGHTS_MAX` Mandatory nights as text only (owner, 2026-12-30: each
   person's buttons are in My attendance) and `POST_OFF_NIGHTS_MAX` Optional

@@ -192,7 +192,7 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
         </h3>
         <p className="text-[13px] font-semibold">
           {off ? (
-            <span className={level ? LEVEL_TEXT[level] : "text-indigo-200"}>{N.countUp(counts.yes, counts.everyone)}</span>
+            <span className={level ? LEVEL_TEXT[level] : "text-indigo-200"}>{target === null ? N.countUp(counts.yes) : N.countOf(counts.yes, target)}</span>
           ) : (
             <>
               <span className={level ? LEVEL_TEXT[level] : "text-[#4ade80]"}>{N.countIn(counts.yes)}</span>

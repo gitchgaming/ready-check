@@ -1206,7 +1206,6 @@ export const text = {
     who: "Who's coming",
     whoOff: "Who signed up",
     bar: (inCount: number, out: number) => `${inCount} in · ${out} called out`,
-    barOff: (up: number, of: number) => `${up} signed up of ${of}`,
     roles: (tanks: number, healers: number, damage: number) =>
       `${tanks} Tank${tanks === 1 ? "" : "s"} · ${healers} Healer${healers === 1 ? "" : "s"} · ${damage} Damage`,
     ofThoseIn: (roles: string) => `Of those in: ${roles}.`,
@@ -1216,7 +1215,9 @@ export const text = {
     /** A role's heading on a raid night: "7 in · 1 out", or "7 in" with nobody out. */
     countInOut: (n: number, out: number) => (out === 0 ? `${n} in` : `${n} in · ${out} out`),
     countOut: (n: number) => `${n} called out`,
-    countUp: (n: number, of: number) => `${n} signed up of ${of}`,
+    countUp: (n: number) => `${n} signed up`,
+    /** Out of the night's spots, as on the Schedule page. */
+    countOf: (n: number, of: number) => `${n}/${of}`,
     soon: (when: string) => `${String(when).charAt(0).toUpperCase()}${String(when).slice(1)}.`,
     raidPlayers: (size: number) => `${size} players`,
     rule: "Everyone is in unless they call out.",
