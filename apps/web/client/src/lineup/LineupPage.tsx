@@ -9,7 +9,7 @@ import { text, listNames } from "../text.js";
 import { clockOf, dayOf, rangeOf, shortDate, zoneName } from "../schedule/api.js";
 import { sizeTile } from "../schedule/parts.js";
 import { useMedia } from "../schedule/NightWho.js";
-import { getSheet, saveSheet, type LineupCard, type LineupPerson, type LineupRaid, type Refetch, type RaidPublishState, type SaveMode, type SheetData, type SpecRole, type Spot, type SpotSpec } from "./api.js";
+import { getSheet, postNow, saveSheet, type LineupCard, type LineupPerson, type LineupRaid, type Refetch, type RaidPublishState, type SaveMode, type SheetData, type SpecRole, type Spot, type SpotSpec } from "./api.js";
 import {
   bench,
   buffsOf,
@@ -492,7 +492,14 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
 
   /** A raid's own controls (its ··· menu): publish it now, lock it in, unlock it. */
   const raidAction = (raidId: string, what: "publish" | "lock" | "unlock") =>
-    void save(what === "publish" ? { publishRaids: [raidId] } : what === "lock" ? { finalOn: [raidId] } : { finalOff: [raidId] });
+    void save(what === "publish" ? { publishRaids: [raidId] } : what === "lock" ? { finalOn: [raidId] } : { finalOff: [raidId] }).then(async (ok) => {
+      // Publish and post now: once it's published, it goes to Discord.
+      if (!ok || what !== "publish") return;
+      const sent = await postNow(data.night.id, raidId);
+      if (sent.ok) setAnnounce(T.postingNow(raidName(raidId)));
+      else setBanner({ tone: "problem", words: T.postNowRefusal[sent.error] ?? T.postNowRefusal.other! });
+      setRecheck((n) => n + 1);
+    });
 
   async function seeTheirs() {
     const next = await refetch();

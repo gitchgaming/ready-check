@@ -139,3 +139,20 @@ export async function saveSheet(nightId: string, guildId: string, body: { versio
   }
   return { status: "unreachable" };
 }
+
+/** Post to Discord now: one published raid, or the night's locked-in raids. */
+export async function postNow(nightId: string, raidId?: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(`/api/raid-nights/${nightId}/lineup/post-now`, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify(raidId ? { raidId } : {}),
+    });
+    if (res.ok) return { ok: true };
+    const json = (await res.json().catch(() => ({}))) as { error?: unknown };
+    return { ok: false, error: typeof json.error === "string" ? json.error : "other" };
+  } catch {
+    return { ok: false, error: "other" };
+  }
+}

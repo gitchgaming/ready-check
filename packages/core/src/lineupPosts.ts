@@ -187,7 +187,13 @@ async function nightToShow(teamId: string, now: Date, db: Tx | typeof prisma = p
     orderBy: { startsAt: "asc" },
     select: { id: true, startsAt: true, lengthMinutes: true, lineup: { select: DUE_SELECT } },
   });
-  const open = nights.filter((n) => !nightOver(n, now) && n.lineup!.publishedOrder.some((id) => raidDue(n.lineup!, id, n.startsAt, now)));
+  // Only a raid with someone published in it gets a post, so only such a raid holds the channel.
+  const placed = new Set(
+    (await db.lineupSpot.findMany({ where: { raidNightId: { in: nights.map((n) => n.id) }, published: true }, select: { raidNightId: true, raidId: true }, distinct: ["raidNightId", "raidId"] })).map(
+      (s) => `${s.raidNightId}:${s.raidId}`,
+    ),
+  );
+  const open = nights.filter((n) => !nightOver(n, now) && n.lineup!.publishedOrder.some((id) => placed.has(`${n.id}:${id}`) && raidDue(n.lineup!, id, n.startsAt, now)));
   return open.find((n) => endsAt(n) > now) ?? open.at(-1) ?? null;
 }
 
@@ -409,6 +415,7 @@ export async function dropLineupPost(rowId: string, messageId: string | null): P
 export const POST_NOW_REFUSALS = {
   not_found: "That night isn't there any more.",
   not_published: "Publish it first: only a published lineup goes to Discord.",
+  nobody_placed: "There's nobody in it to post: place someone and publish it first.",
   nothing_final: "None of this night's published raids are locked in yet. Lock one in, or post it by itself.",
   no_schedule_post: "This team has no schedule post in Discord, so its lineups have nowhere to go. Choose a channel in Settings.",
   other_night_up: "An earlier night's lineup is up in Discord until it ends. This one goes up after.",
@@ -505,6 +512,9 @@ export async function postLineupNow(
     if (!lineup?.publishedAt) throw new PostNowRefused("not_published");
     if (raidId && !lineup.publishedOrder.includes(raidId)) throw new PostNowRefused("not_published");
     if (!raidId && !lineup.publishedOrder.some((r) => lineup.finalRaidIds.includes(r))) throw new PostNowRefused("nothing_final");
+    // A raid with nobody published in it never gets a post, so posting it would do nothing.
+    const placed = new Set((await tx.lineupSpot.findMany({ where: { raidNightId: id, published: true }, select: { raidId: true } })).map((s) => s.raidId));
+    if (raidId ? !placed.has(raidId) : !lineup.publishedOrder.some((r) => lineup.finalRaidIds.includes(r) && placed.has(r))) throw new PostNowRefused("nobody_placed");
     const state = await discordState(tx, id, now);
     if (state?.blocker === "no_schedule_post" || state?.blocker === "other_night_up") throw new PostNowRefused(state.blocker);
     await tx.nightLineup.update({

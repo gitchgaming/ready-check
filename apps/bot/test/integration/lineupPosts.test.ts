@@ -539,6 +539,23 @@ describe("final raids and Post to Discord now", () => {
     expect(second!.timestamp).toBe(NOW.toISOString());
   });
 
+  it("never lets a raid with nobody in it hold the channel (security review 3)", async () => {
+    const [h1, , b] = await raids();
+    // Only Barrow is locked in, and nobody is published in it.
+    await save([spot(h1!.id, 0, 1, 1)], true, undefined, false);
+    await setFinal([b!.id]);
+    await expect(postNow()).rejects.toMatchObject({ code: "nobody_placed" });
+    await expect(postNow(b!.id)).rejects.toMatchObject({ code: "nobody_placed" });
+    // Inside the 24 hours it doesn't hold the channel either: the next night goes up.
+    at("2027-01-06T12:00:00Z");
+    const next = await prisma.raidNight.findFirstOrThrow({ where: { teamId: team.id, startsAt: { gt: WED } }, orderBy: { startsAt: "asc" } });
+    const s = await lineupSheet(directory(), as(officer), { raidNightId: next.id });
+    await saveLineup(directory(), as(officer), { raidNightId: next.id, version: s.version, order: s.cards.flatMap((c) => c.raidIds), spots: [{ raidId: s.raids[0]!.id, group: 1, slot: 1, key: raiders[0]!.memberId, spec: "MAIN" }], publishRaids: [s.raids[0]!.id] });
+    await postLineupNow(directory(), as(officer), { raidNightId: next.id, raidId: s.raids[0]!.id });
+    await sweep();
+    expect(posts()).toHaveLength(1);
+  });
+
   it("refuses someone who isn't an officer", async () => {
     await save(await someSpots());
     await expect(postLineupNow(directory(), as(raiders[3]!.person), { raidNightId: wed.id })).rejects.toThrow(/denied|allowed/i);
