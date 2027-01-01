@@ -7,14 +7,19 @@ test.beforeEach(async ({ request, baseURL }) => {
   await reset(request, baseURL!);
 });
 
-test("signed out, the front page is the landing page, with How it works greyed out", async ({ page }) => {
+test("signed out, the front page is the landing page, with How it works opening the user guide", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1, name: "Know who's coming before the pull." })).toBeVisible();
   await expect(page.getByRole("heading", { name: "What it does" })).toBeAttached();
-  await expect(page.getByRole("listitem", { name: "Lineup builder, under construction." })).toBeAttached();
+  await expect(page.getByRole("heading", { level: 3, name: "Lineup builder" })).toBeAttached();
+  await expect(page.getByText(/under construction/i)).toHaveCount(0);
   const signIn = page.getByRole("link", { name: "Sign in with Discord" });
   expect(new URL((await signIn.getAttribute("href"))!, "http://x").searchParams.get("next")).toBe("/");
-  for (const howItWorks of await page.getByRole("button", { name: "How it works (coming soon)" }).all()) await expect(howItWorks).toBeDisabled();
+  const howItWorks = page.getByRole("link", { name: "How it works" });
+  expect(await howItWorks.count()).toBeGreaterThan(0);
+  for (const link of await howItWorks.all()) await expect(link).toHaveAttribute("href", "/guide");
+  await howItWorks.filter({ visible: true }).first().click();
+  await expect(page.getByRole("heading", { level: 1, name: "How can we help?" })).toBeVisible();
 });
 
 test("a deep link signed out keeps the small sign-in card", async ({ page }) => {

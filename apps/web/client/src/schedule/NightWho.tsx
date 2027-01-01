@@ -98,6 +98,13 @@ export function StateSwitch({ person, data, onSettle, mine = false, fill = false
   );
 }
 
+/**
+ * A person's row: their words, then what you can press. The words never get narrower than the name's longest word,
+ * so a name only ever wraps between its words: where one doesn't fit beside the control, the control goes under it.
+ */
+const NAME_ROW = "flex flex-wrap items-center content-center [&>button]:ml-auto [&>fieldset]:ml-auto";
+const NAME_WORDS = "flex flex-[1_1_0] flex-col";
+
 /** One person: role badge, name in class colour with the rank mark, a 12 px line, and the switch for officers. */
 export function PersonLine({ person, data, expects, onSettle, q, out }: { person: NightPerson; data: NightData; expects: boolean; onSettle: Settle; q: string; out: boolean }) {
   const off = data.night.kind === "OFF_NIGHT";
@@ -107,12 +114,12 @@ export function PersonLine({ person, data, expects, onSettle, q, out }: { person
   const state = out && !off ? (person.outByMe ? N.outByYou : N.outShort) : null;
   const title = out && !off && !person.outByMe && person.outAt ? N.calledOut(when(person.outAt)) : undefined;
   return (
-    <div className="flex h-full min-h-11 min-w-0 items-center gap-2.5">
+    <div className={`h-full min-h-11 gap-2 ${NAME_ROW}`}>
       {/* Out: only the badge dims and the row takes Called out's tint, so names and switches keep AA contrast (QA). */}
       <span className={`origin-left scale-[0.82] ${out ? "opacity-50" : ""}`}>
         <RoleBadge role={person.role} off={person.offRole} />
       </span>
-      <div className="@container -ml-1.5 flex min-w-0 flex-1 flex-col">
+      <div className={`-ml-2 ${NAME_WORDS}`}>
         {/* A long name takes a second line rather than being cut. */}
         <span className="min-w-0 text-sm leading-[18px]">
           <RankedName rank={rankOf(person.type, person.lead)} className={`font-semibold ${classText(person.wowClass)}`}>
@@ -120,11 +127,13 @@ export function PersonLine({ person, data, expects, onSettle, q, out }: { person
           </RankedName>
           {person.me && <span className="ml-1.5 inline-block rounded-full border border-indigo-400/60 px-1.5 text-[11px] leading-4 font-semibold text-indigo-200">{N.you}</span>}
         </span>
-        <span className="text-xs break-words text-muted" title={title ?? specClass(person)}>
-          {state && <span className="text-amber-300">{state}</span>}
-          {/* Short of room, who's out matters more than their spec (UX). */}
-          {specClass(person) && <span className={state ? "hidden @min-[180px]:inline" : ""}>{`${state ? " · " : ""}${specClass(person)}`}</span>}
-        </span>
+        <div className="@container">
+          <span className="block text-xs break-words text-muted" title={title ?? specClass(person)}>
+            {state && <span className="text-amber-300">{state}</span>}
+            {/* Short of room, who's out matters more than their spec (UX). */}
+            {specClass(person) && <span className={state ? "hidden @min-[180px]:inline" : ""}>{`${state ? " · " : ""}${specClass(person)}`}</span>}
+          </span>
+        </div>
       </div>
       {person.left && <span className="text-xs text-muted">{N.left}</span>}
       {!person.placeEnded && data.can.attendance && expects && <PersonControl person={person} data={data} onSettle={onSettle} />}
@@ -214,7 +223,7 @@ function OutRow({ person: p, data, expects, onSettle, q, list }: { person: Night
         onClick={() => window.dispatchEvent(new CustomEvent(SHOW_ROW, { detail: rowKey(p) }))}
         className="flex min-h-11 w-full items-center gap-2 rounded-lg bg-[#1c1407] px-2.5 text-left hover:bg-[#2a1d0a]"
       >
-        <span className={`min-w-0 flex-1 truncate text-sm font-semibold ${classText(p.wowClass)}`}>
+        <span className={`min-w-0 flex-1 py-1 text-sm leading-[18px] break-words font-semibold ${classText(p.wowClass)}`}>
           <Highlight words={nameOf(p)} q={q} />
         </span>
         {p.me && <span className="shrink-0 rounded-full border border-indigo-400/60 px-1.5 text-[11px] leading-4 font-semibold text-indigo-200">{N.you}</span>}
@@ -360,11 +369,11 @@ export function MySignUp({ data, signedUp, onSettle, fill }: { data: NightData; 
 /** A Freelancer waiting on the bench: who they are, and Bring in for officers (they become an ordinary row in their role). */
 function BenchRow({ person: p, data, onSettle, q }: { person: NightPerson; data: NightData; onSettle: Settle; q: string }) {
   return (
-    <li className={`flex min-h-[52px] items-center gap-2 rounded-[10px] ${BENCH_EDGE} bg-[#0c4a6e]/20 px-2.5 py-1.5`}>
+    <li className={`min-h-[52px] gap-2 ${NAME_ROW} rounded-[10px] ${BENCH_EDGE} bg-[#0c4a6e]/20 px-2.5 py-1.5`}>
       <span className="origin-left scale-[0.82]">
         <RoleBadge role={p.role} off={p.offRole} />
       </span>
-      <span className="-ml-1.5 flex min-w-0 flex-1 flex-col">
+      <span className={`-ml-2 ${NAME_WORDS}`}>
         <span className="min-w-0 text-sm leading-[18px]">
           <RankedName rank={rankOf(p.type, p.lead)} className={`font-semibold ${classText(p.wowClass)}`}>
             <Highlight words={nameOf(p)} q={q} />
