@@ -544,3 +544,79 @@ describe("Sat out, case by case (QA test 8)", () => {
     expect(att(2)?.satOut ?? 0).toBe(0);
   });
 });
+
+describe("no save time decides what a sheet shows (QA P1, P2)", () => {
+  const keysOf = async (night: RaidNight, raidId: string) => (await sheet(night)).spots.filter((x) => x.raidId === raidId).map((x) => x.key).sort();
+  const who = (...i: number[]) => i.map((n) => raiders[n]!.member.id).sort();
+  const resave = async (night: RaidNight, change: (spots: SheetSpot[]) => SheetSpot[] = (x) => x, publish = false) => {
+    const s = await sheet(night);
+    await save(change(s.spots), { night, version: s.version, publish });
+  };
+
+  it("P1: correcting a past night never replaces the next night's lineup", async () => {
+    const [h1] = await hyjal();
+    const b = await barrow();
+    await save([spot(h1!.id, 0), spot(h1!.id, 1)], { publish: true });
+    const { night: fri } = await addRaid(directory, as(officer), { teamId: team.id, kind: "MANDATORY", date: "2027-01-08", hour: 19, minute: 0, instance: "BARROW" });
+    vi.setSystemTime(new Date(wed.startsAt.getTime() + 3600_000));
+    await moveRaid(directory, as(officer), { raidId: h1!.id, toNightId: fri.id });
+    vi.setSystemTime(new Date(wed.startsAt.getTime() + 2 * 3600_000));
+    await resave(fri, (x) => [...x.filter((s) => s.raidId !== h1!.id), spot(h1!.id, 2), spot(h1!.id, 3)], true);
+    vi.setSystemTime(new Date(wed.startsAt.getTime() + 3 * 3600_000));
+    await resave(wed, (x) => [...x, spot(b.id, 5, 1, 1)]);
+    expect(await keysOf(fri, h1!.id)).toEqual(who(2, 3));
+    await resave(fri);
+    expect(await prisma.lineupSpot.count({ where: { raidNightId: fri.id, raidId: h1!.id, published: false } })).toBe(2);
+    expect(await keysOf(wed, h1!.id)).toEqual(who(0, 1));
+  });
+
+  it("P2: a published raid moved before it runs keeps its new night's lineup when the old night is saved", async () => {
+    const [h1] = await hyjal();
+    await save([spot(h1!.id, 0)], { publish: true });
+    const { night: fri } = await addRaid(directory, as(officer), { teamId: team.id, kind: "MANDATORY", date: "2027-01-08", hour: 19, minute: 0, instance: "BARROW" });
+    vi.setSystemTime(new Date(NOW.getTime() + 60_000));
+    await moveRaid(directory, as(officer), { raidId: h1!.id, toNightId: fri.id });
+    vi.setSystemTime(new Date(NOW.getTime() + 120_000));
+    await resave(fri, (x) => [...x.filter((s) => s.raidId !== h1!.id), spot(h1!.id, 4)]);
+    vi.setSystemTime(new Date(NOW.getTime() + 180_000));
+    await resave(wed);
+    expect(await keysOf(fri, h1!.id)).toEqual(who(4));
+    await resave(fri);
+    expect(await keysOf(fri, h1!.id)).toEqual(who(4));
+  });
+
+  it("over three nights, each sheet shows what was last saved for the raid there, step after step", async () => {
+    const [h1] = await hyjal();
+    await save([spot(h1!.id, 0), spot(h1!.id, 1)], { publish: true });
+    const { night: fri } = await addRaid(directory, as(officer), { teamId: team.id, kind: "MANDATORY", date: "2027-01-08", hour: 19, minute: 0, instance: "BARROW" });
+    const { night: sun } = await addRaid(directory, as(officer), { teamId: team.id, kind: "MANDATORY", date: "2027-01-10", hour: 19, minute: 0, instance: "BARROW" });
+    let minute = 60;
+    const step = () => vi.setSystemTime(new Date(wed.startsAt.getTime() + (minute += 5) * 60_000));
+    step();
+    await moveRaid(directory, as(officer), { raidId: h1!.id, toNightId: fri.id });
+    expect(await keysOf(fri, h1!.id)).toEqual(who(0, 1)); // copied from the night it ran
+    step();
+    await resave(fri, (x) => [...x.filter((s) => s.raidId !== h1!.id), spot(h1!.id, 2), spot(h1!.id, 3)]);
+    expect(await keysOf(fri, h1!.id)).toEqual(who(2, 3));
+    step();
+    await resave(sun); // another raid's night
+    expect(await keysOf(fri, h1!.id)).toEqual(who(2, 3));
+    step();
+    await resave(wed); // correcting the night it ran
+    expect(await keysOf(fri, h1!.id)).toEqual(who(2, 3));
+    expect(await keysOf(wed, h1!.id)).toEqual(who(0, 1));
+    step();
+    await moveRaid(directory, as(officer), { raidId: h1!.id, toNightId: sun.id });
+    expect(await keysOf(sun, h1!.id)).toEqual(who(2, 3)); // the one draft follows it
+    step();
+    await moveRaid(directory, as(officer), { raidId: h1!.id, toNightId: fri.id });
+    expect(await keysOf(fri, h1!.id)).toEqual(who(2, 3));
+    step();
+    await resave(fri, (x) => x.filter((s) => s.raidId !== h1!.id)); // cleared
+    expect(await keysOf(fri, h1!.id)).toEqual([]);
+    step();
+    await resave(wed);
+    expect(await keysOf(fri, h1!.id)).toEqual([]);
+    expect(await keysOf(wed, h1!.id)).toEqual(who(0, 1));
+  });
+});

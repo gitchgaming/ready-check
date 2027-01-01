@@ -422,26 +422,46 @@ async function sheetSpots(db: Tx | typeof prisma, night: StoredNight, raidIds: r
   const carried: { raidId: string; personId: string; group: number; slot: number; spec: SpecSlot }[] = [];
   const keep = new Set<string>();
   const started = night.startsAt <= now;
+  const copy = (rows: typeof others) => {
+    for (const x of rows) carried.push({ raidId: x.raidId, personId: x.personId, group: x.group, slot: x.slot, spec: x.spec });
+  };
+  // No save times decide anything: a save deletes the raid's draft on every
+  // other night that hasn't started, so at most one such draft exists.
   for (const raidId of raidIds) {
-    const mine = savedHere.has(raidId) ? night.lineup!.savedAt!.getTime() : -Infinity;
-    // A night that has started keeps who it had: its own spots once it has
-    // any, and a later night's work never reaches back into it.
-    if (started && (mine > -Infinity || stored.some((x) => x.raidId === raidId))) {
+    const own = savedHere.has(raidId) || stored.some((x) => x.raidId === raidId);
+    const theirs = others.filter((s) => s.raidId === raidId);
+    // 1. A night that has started keeps its own work.
+    if (started && own) {
       keep.add(raidId);
       continue;
     }
-    const theirs = others.filter((s) => s.raidId === raidId && (!started || s.night.startsAt < night.startsAt));
-    const savedOf = (s: (typeof theirs)[number]) => s.night.lineup?.savedAt?.getTime() ?? -Infinity;
-    const best = theirs.reduce<(typeof theirs)[number] | null>((a, b) => (!a || savedOf(b) > savedOf(a) ? b : a), null);
-    // Nothing saved here for it, and nothing elsewhere: whatever rows are here stay (none, usually).
-    if (!best || (savedOf(best) <= mine && mine > -Infinity) || (mine === -Infinity && savedOf(best) === -Infinity && stored.some((x) => x.raidId === raidId))) {
+    if (!started) {
+      // 2. A draft on a night that hasn't started, this one included.
+      if (stored.some((x) => x.raidId === raidId)) {
+        keep.add(raidId);
+        continue;
+      }
+      const draft = theirs.filter((x) => !x.published && x.night.startsAt > now);
+      if (draft.length) {
+        const from = draft[0]!.raidNightId;
+        copy(draft.filter((x) => x.raidNightId === from));
+        continue;
+      }
+      // 3. Saved here with the raid and nothing in it: it stays empty.
+      if (savedHere.has(raidId)) {
+        keep.add(raidId);
+        continue;
+      }
+    }
+    // 4. Copy from the latest earlier night it ran on: published if it has any.
+    const ran = theirs.filter((x) => x.night.startsAt <= now && x.night.startsAt < night.startsAt);
+    const latest = ran.reduce<Date | null>((d, x) => (!d || x.night.startsAt > d ? x.night.startsAt : d), null);
+    if (!latest) {
       keep.add(raidId);
       continue;
     }
-    const fromNight = theirs.filter((x) => x.raidNightId === best.raidNightId);
-    const ran = best.night.startsAt <= now;
-    const pick = ran && fromNight.some((x) => x.published) ? fromNight.filter((x) => x.published) : fromNight.filter((x) => !x.published);
-    for (const x of pick) carried.push({ raidId, personId: x.personId, group: x.group, slot: x.slot, spec: x.spec });
+    const fromNight = ran.filter((x) => x.night.startsAt.getTime() === latest.getTime());
+    copy(fromNight.some((x) => x.published) ? fromNight.filter((x) => x.published) : fromNight.filter((x) => !x.published));
   }
   return { stored: stored.filter((x) => keep.has(x.raidId)), carried };
 }
