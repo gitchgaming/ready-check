@@ -96,6 +96,10 @@ describe("the card's numbers", () => {
   it("finds someone twice on one card", () => {
     expect(clashes({ ...empty, spots: [spot("Aldo", "h1"), spot("Aldo", "h2")] }, cards)).toEqual(new Set(["Aldo"]));
     expect(clashes({ ...empty, spots: [spot("Aldo", "h1"), spot("Aldo", "o")] }, cards).size).toBe(0);
+    // Twice on Hyjal marks them on Hyjal only, never on Onyxia where they play once.
+    const both: Sheet = { ...empty, spots: [spot("Aldo", "h1"), spot("Aldo", "h2"), spot("Aldo", "o")] };
+    expect(clashes(both, cards, cards[1]!)).toEqual(new Set(["Aldo"]));
+    expect(clashes(both, cards, cards[0]!).size).toBe(0);
   });
 
   it("counts a raid's buffs from who plays there", () => {

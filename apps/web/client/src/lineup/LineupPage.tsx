@@ -123,6 +123,9 @@ function LeaveDialog({ T: W, btn: b, primary: p, onSave, onLeave, onStay }: { T:
   );
 }
 
+/** About 300 px a group at most, so a 10's two groups never stretch its plates. */
+export const groupsWidth = (groups: number) => (groups <= 2 ? "max-w-[606px]" : groups <= 4 ? "max-w-[1218px]" : "max-w-[2442px]");
+
 function Notice({ back, children }: { back: string; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-3">
@@ -813,7 +816,7 @@ function RaidCard(props: Shared & { raid: LineupRaid }) {
   const { raid, sheet, data, showBuffs } = props;
   const count = sheet.spots.filter((s) => s.raidId === raid.id && data.people.find((p) => p.key === s.key)?.state === "IN").length;
   const buffs = buffsOf(sheet, data.people, raid);
-  const twice = clashes(sheet, data.cards);
+  const twice = clashes(sheet, data.cards, props.card);
   return (
     <section aria-label={raid.label} className="flex min-w-0 flex-col gap-2 rounded-[14px] border border-line bg-surface p-2.5">
       <div className="flex flex-wrap items-center justify-between gap-1.5">
@@ -821,7 +824,7 @@ function RaidCard(props: Shared & { raid: LineupRaid }) {
         <span className={`${chip} ${count >= raid.size ? "bg-[#1f3a2c] text-[#b7f0cf]" : "bg-[#3d331a] text-[#ffe08a]"}`}>{T.of(count, raid.size)}</span>
       </div>
       <RoleCounts raid={raid} sheet={sheet} people={data.people} setBlink={props.setBlink} />
-      <div className="grid justify-start gap-1.5 [grid-template-columns:repeat(auto-fill,minmax(220px,300px))]">
+      <div className={`grid gap-1.5 [grid-template-columns:repeat(auto-fit,minmax(220px,1fr))] ${groupsWidth(raid.groups)}`}>
         {Array.from({ length: raid.groups }, (_, g) => (
           <div key={g} className="flex min-w-0 flex-col gap-[3px] rounded-lg border border-line bg-bar p-[5px]">
             <h4 className="mb-px text-[10px] font-semibold tracking-[0.06em] text-zinc-400 uppercase">{T.group(g + 1)}</h4>
@@ -901,7 +904,7 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
   const nextOpen = Array.from({ length: raid.groups }, (_, i) => i + 1).find((n) => n !== g && openSlot(sheet, raid.id, n) !== undefined);
   const selected = pick?.at ? spotAt(sheet, pick.at) : undefined;
   const selectedPerson = selected ? personOf(selected.key) : undefined;
-  const twice = clashes(sheet, data.cards);
+  const twice = clashes(sheet, data.cards, card);
   function add(key: string, spec: SpotSpec = "MAIN") {
     // With someone selected, a Bench tap puts this person in for them.
     const slot = selected ? undefined : openSlot(sheet, raid.id, g);

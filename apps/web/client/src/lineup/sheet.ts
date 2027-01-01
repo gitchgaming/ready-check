@@ -198,10 +198,13 @@ export function buffsOf(sheet: Sheet, people: readonly LineupPerson[], raid: Lin
 }
 
 /** Spots a card clashes on: someone twice on one card (an old save, or a renumbered night). */
-export function clashes(sheet: Sheet, cards: readonly LineupCard[]): Set<string> {
+/** Who's twice on one card: with `card`, only on that card (a clash on another card is that card's to mark). */
+export function clashes(sheet: Sheet, cards: readonly LineupCard[], card?: LineupCard): Set<string> {
   const seen = new Map<string, number>();
   for (const s of sheet.spots) {
-    const k = `${cardOfRaid(cards, s.raidId)?.key}:${s.key}`;
+    const on = cardOfRaid(cards, s.raidId)?.key;
+    if (card && on !== card.key) continue;
+    const k = `${on}:${s.key}`;
     seen.set(k, (seen.get(k) ?? 0) + 1);
   }
   return new Set([...seen].filter(([, n]) => n > 1).map(([k]) => k.split(":")[1]!));

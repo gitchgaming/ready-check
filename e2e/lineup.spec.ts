@@ -142,7 +142,9 @@ test("leaving by a link with unsaved changes asks: Stay keeps them, Save draft a
   const { guildIds } = await reset(request, baseURL!);
   await signInAs(page, "officer");
   const { night } = await lineupNight(page, guildIds.main);
-  await page.goto(`/lineup?night=${night}`);
+  // In from the Night page, so the browser's Back stays on the site.
+  await page.goto(`/night?id=${night}`);
+  await page.getByRole("link", { name: "Open lineup" }).click();
   if (isPhone(page)) await page.getByRole("button", { name: /^Add to group 1: / }).first().click();
   else {
     await page.getByRole("region", { name: /^Bench for/ }).getByRole("button", { pressed: false }).nth(4).click();
@@ -161,6 +163,13 @@ test("leaving by a link with unsaved changes asks: Stay keeps them, Save draft a
   for (let i = 0; i < 5; i++) await page.keyboard.press("Tab");
   expect(await dialog.evaluate((d) => d.contains((d as unknown as { ownerDocument: { activeElement: unknown } }).ownerDocument.activeElement as never))).toBe(true);
   await page.keyboard.press("Control+z");
+  await dialog.getByRole("button", { name: "Stay" }).click();
+  // Browser Back asks too, straight after an Esc.
+  await page.goBack();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.goBack();
+  await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "Stay" }).click();
   await expect(page).toHaveURL(/\/lineup\?/);
   await expect(page.getByText("Unsaved changes")).toBeVisible();
@@ -201,6 +210,18 @@ test("a plate never stretches past 340 px, whatever the raid's size or the windo
       expect(Math.max(...widths), `${card} at ${width}`).toBeLessThanOrEqual(340);
     }
   }
+});
+
+test("at 1440 each Hyjal shows two groups side by side, and a 10's groups stay plate-sized", async ({ page, request, baseURL }) => {
+  test.skip(isPhone(page), "A phone shows one group at a time.");
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  const { night } = await lineupNight(page, guildIds.main);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/lineup?night=${night}`);
+  await page.getByRole("button", { name: /^Hyjal Summit/ }).click();
+  const top = (name: RegExp) => page.getByRole("button", { name }).first().evaluate((e) => (e as unknown as { getBoundingClientRect(): { top: number } }).getBoundingClientRect().top);
+  expect(await top(/^Open spot 1, Hyjal Summit 1, group 2$/)).toBe(await top(/^Open spot 1, Hyjal Summit 1, group 1$/));
 });
 
 test("on a desktop the page itself never scrolls: the Bench and the raids scroll in their own panes", async ({ page, request, baseURL }) => {
