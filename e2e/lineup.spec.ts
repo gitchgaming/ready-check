@@ -701,7 +701,7 @@ test("published, a raider sees their line and the raid's lineup, never a newer d
   expect(Date.parse(sheet.postAt)).toBeGreaterThan(Date.now());
   const ony = sheet.raids.find((r) => r.instance === "ONY")!;
   const spots = sheet.people.slice(0, 40).map((p, i) => ({ raidId: ony.id, group: Math.floor(i / 5) + 1, slot: (i % 5) + 1, key: p.key, spec: "MAIN" }));
-  expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: 0, order: sheet.raids.map((r) => r.id), spots, publish: true })).toBe(200);
+  expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: 0, order: sheet.raids.map((r) => r.id), spots, publishRaids: sheet.raids.map((r) => r.id) })).toBe(200);
   // A newer draft moves nobody raiders can see.
   expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: 1, order: sheet.raids.map((r) => r.id), spots: spots.slice(1), publish: false })).toBe(200);
   await signInAsMember(page, `/night?id=${night}`);
@@ -787,7 +787,7 @@ test("screenshots for review", async ({ page, request, baseURL }) => {
     }
   }
   // The read-only lineup everyone sees once it's published.
-  expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: 1, order: sheet.raids.map((r) => r.id), spots, publish: true })).toBe(200);
+  expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: 1, order: sheet.raids.map((r) => r.id), spots, publishRaids: sheet.raids.map((r) => r.id) })).toBe(200);
   await page.setViewportSize(isPhone(page) ? { width: 390, height: 844 } : { width: 1440, height: 900 });
   await page.goto(`/lineup?night=${night}&raid=${h1!.id}`);
   await page.waitForTimeout(300);

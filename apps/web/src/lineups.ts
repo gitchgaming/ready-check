@@ -56,7 +56,7 @@ export function lineupRoutes(app: Hono): void {
     if (!body || typeof body !== "object" || Array.isArray(body)) return c.json({ error: "bad_request" }, 400);
     const b = body as Record<string, unknown>;
     const { directory, actor } = ctx(c);
-    const answer: SaveLineupResponse = await saveLineup(directory, actor, { raidNightId: idParam(c, "raidNightId"), version: b.version, order: b.order, spots: b.spots, publish: b.publish });
+    const answer: SaveLineupResponse = await saveLineup(directory, actor, { raidNightId: idParam(c, "raidNightId"), version: b.version, order: b.order, spots: b.spots, publish: b.publish, publishRaids: b.publishRaids, finalOn: b.finalOn, finalOff: b.finalOff });
     return c.json(answer);
   }), { target: nightTarget });
 
