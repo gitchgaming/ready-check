@@ -829,7 +829,7 @@ const STATUS_TONE: Record<RaidPublishState, string> = {
 function LockedLines(props: Shared & { raid: LineupRaid }) {
   const { raid, data, sheet } = props;
   if (!data.final.includes(raid.id)) return null;
-  const gone = sheet.spots.filter((s) => s.raidId === raid.id).map((s) => props.personOf(s.key)).filter((p): p is LineupPerson => !!p && p.state !== "IN");
+  const gone = sheet.spots.filter((s) => s.raidId === raid.id && !isSub(s)).map((s) => props.personOf(s.key)).filter((p): p is LineupPerson => !!p && p.state !== "IN");
   if (!gone.length) return null;
   return (
     <p role="note" className="rounded-lg border border-[#6b5518] bg-[#2a2210] px-2 py-1 text-[13px] text-[#ffe08a]">
