@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { RankMark, rankOf } from "../components/RankBadge.js";
+import { RankedName, rankOf } from "../components/RankBadge.js";
 import { Link, useSearch } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { buttonClass, Gate, secondaryClass, type GateControl } from "../App.js";
@@ -367,9 +367,10 @@ function MyFreelancerRow({ data, onSettle, rail }: { data: NightData; onSettle: 
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-lg border border-accent-line p-3">
       <div className="flex min-w-0 flex-1 flex-col">
-        <span className="flex min-w-0 items-center font-medium">
-          <span className={`min-w-0 break-words ${classText(data.notUp?.wowClass ?? null)}`}>{data.notUp?.name ? `${data.notUp.name} · ${N.you}` : N.you}</span>
-          <RankMark rank="FREELANCER" />
+        <span className="min-w-0 font-medium">
+          <RankedName rank="FREELANCER" className={classText(data.notUp?.wowClass ?? null)}>
+            {data.notUp?.name ? `${data.notUp.name} · ${N.you}` : N.you}
+          </RankedName>
         </span>
         <span className="text-sm text-muted">{N.mine.notUp}</span>
       </div>
@@ -393,9 +394,8 @@ function MyRow({ person, data, onSettle, rail }: { person: NightPerson; data: Ni
     <div className="flex flex-wrap items-center gap-3 rounded-lg border border-accent-line p-3">
       <RoleBadge role={person.role} off={person.offRole} />
       <div className="flex min-w-0 flex-1 flex-col">
-        <span className="flex min-w-0 items-center">
-          <span className={`min-w-0 break-words font-medium ${classText(person.wowClass)}`}>{`${nameOf(person)} · ${N.you}`}</span>
-          <RankMark rank={rankOf(person.type, person.lead)} />
+        <span className="min-w-0">
+          <RankedName rank={rankOf(person.type, person.lead)} className={`font-medium ${classText(person.wowClass)}`}>{`${nameOf(person)} · ${N.you}`}</RankedName>
         </span>
         <span className={`text-sm ${waiting ? "text-sky-300" : yes ? "text-green-300" : "text-amber-300"}`}>{state}</span>
         <RoleLine person={person} />

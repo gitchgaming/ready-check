@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { RankGlyph, RankMark, rankOf } from "../components/RankBadge.js";
+import { RankedName, RankGlyph, rankOf } from "../components/RankBadge.js";
 import { Menu, type MenuItem } from "../components/Menu.js";
 import { ROLE_STYLE, RoleBadge } from "../components/RoleBadge.js";
 import { classText } from "../components/classColors.js";
@@ -130,18 +130,17 @@ export function PersonLine({ person, data, expects, onSettle, q, out }: { person
         <RoleBadge role={person.role} off={person.offRole} />
       </span>
       <div className="@container -ml-1.5 flex min-w-0 flex-1 flex-col">
-        <span className="flex min-w-0 items-center">
-          {/* A long name takes a second line rather than being cut. */}
-          <span className={`min-w-0 text-sm leading-[18px] break-words font-semibold ${classText(person.wowClass)}`}>
+        {/* A long name takes a second line rather than being cut. */}
+        <span className="min-w-0 text-sm leading-[18px]">
+          <RankedName rank={rankOf(person.type, person.lead)} className={`font-semibold ${classText(person.wowClass)}`}>
             <Highlight words={nameOf(person)} q={q} />
-          </span>
-          <RankMark rank={rankOf(person.type, person.lead)} />
-          {person.me && <span className="ml-1.5 shrink-0 rounded-full border border-indigo-400/60 px-1.5 text-[11px] leading-4 font-semibold text-indigo-200">{N.you}</span>}
+          </RankedName>
+          {person.me && <span className="ml-1.5 inline-block rounded-full border border-indigo-400/60 px-1.5 text-[11px] leading-4 font-semibold text-indigo-200">{N.you}</span>}
         </span>
         <span className="text-xs break-words text-muted" title={title ?? specClass(person)}>
           {state && <span className="text-amber-300">{state}</span>}
           {/* Short of room, who's out matters more than their spec (UX). */}
-          {specClass(person) && <span className={state ? "hidden @min-[210px]:inline" : ""}>{`${state ? " · " : ""}${specClass(person)}`}</span>}
+          {specClass(person) && <span className={state ? "hidden @min-[180px]:inline" : ""}>{`${state ? " · " : ""}${specClass(person)}`}</span>}
         </span>
       </div>
       {person.left && <span className="text-xs text-muted">{N.left}</span>}
@@ -280,12 +279,11 @@ function BenchRow({ person: p, data, onSettle, q }: { person: NightPerson; data:
         <RoleBadge role={p.role} off={p.offRole} />
       </span>
       <span className="-ml-1.5 flex min-w-0 flex-1 flex-col">
-        <span className="flex min-w-0 items-center">
-          <span className={`min-w-0 text-sm leading-[18px] break-words font-semibold ${classText(p.wowClass)}`}>
+        <span className="min-w-0 text-sm leading-[18px]">
+          <RankedName rank={rankOf(p.type, p.lead)} className={`font-semibold ${classText(p.wowClass)}`}>
             <Highlight words={nameOf(p)} q={q} />
-          </span>
-          <RankMark rank={rankOf(p.type, p.lead)} />
-          {p.me && <span className="ml-1.5 shrink-0 rounded-full border border-indigo-400/60 px-1.5 text-[11px] leading-4 font-semibold text-indigo-200">{N.you}</span>}
+          </RankedName>
+          {p.me && <span className="ml-1.5 inline-block rounded-full border border-indigo-400/60 px-1.5 text-[11px] leading-4 font-semibold text-indigo-200">{N.you}</span>}
         </span>
         <span className="text-xs break-words text-muted">
           {specClass(p)}
@@ -541,9 +539,10 @@ export function RoleSections({
 }
 
 /** "+ Add a raid": a menu of the raids, added to this night (core joins the night at its time). */
+const canAddRaid = (data: NightData) => data.can.manage && !data.night.started && !data.night.cancelled;
 function AddRaid({ data, settle, chip }: { data: NightData; settle: Settle; chip: boolean }) {
   const n = data.night;
-  if (!data.can.manage || n.started || n.cancelled) return null;
+  if (!canAddRaid(data)) return null;
   const date = localDate(n.startsAt, data.timezone);
   const { hour, minute } = localTime(n.startsAt, data.timezone);
   const items: MenuItem[] = data.instances.map((i) => ({
@@ -601,7 +600,7 @@ export function RaidList({ data, settle, controls }: { data: NightData; settle: 
   const folds = raids.length >= 5;
   const shown = folds && !all ? raids.slice(0, 3) : raids;
   return (
-    <section aria-label={N.raidsLabel} className="flex flex-col rounded-[14px] border border-line bg-surface">
+    <section aria-label={N.raidsLabel} className={`flex flex-col rounded-[14px] border border-line bg-surface ${!folds && !canAddRaid(data) ? "pb-2" : ""}`}>
       <h3 className="px-4 pt-3 pb-1 text-xs font-bold tracking-[0.05em] text-muted uppercase">{N.raidCount(raids.length)}</h3>
       {raids.length === 0 && <p className="px-4 pb-3 text-muted">{N.noRaids}</p>}
       <ul className="flex flex-col">
@@ -623,7 +622,7 @@ export function RaidList({ data, settle, controls }: { data: NightData; settle: 
           {all ? N.showFewerRaids : N.showAllRaids(raids.length)}
         </button>
       )}
-      {(!folds || all) && (
+      {(!folds || all) && canAddRaid(data) && (
         <div className="border-t border-line px-1">
           <AddRaid data={data} settle={settle} chip={false} />
         </div>

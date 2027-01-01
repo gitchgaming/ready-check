@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { text } from "../text.js";
 
 /**
@@ -68,5 +69,17 @@ export function RankMark({ rank, large = false }: { rank: Rank; large?: boolean 
     <span role="img" aria-label={text.rank[rank]} title={text.rank[rank]} className={`ml-1.5 inline-flex shrink-0 ${large ? "align-[0.08em]" : "align-[-2px]"} ${RANK_STYLE[rank].words} ${rank === "RAIDER" ? "opacity-75" : ""}`}>
       <RankGlyph rank={rank} size={large ? "0.6em" : 13} />
     </span>
+  );
+}
+
+/** A name that may wrap, with its rank mark right after the last word: the name keeps the mark's 19 px at its end, so the mark never wraps alone. */
+export function RankedName({ rank, className, children }: { rank: Rank; className: string; children: ReactNode }) {
+  return (
+    <>
+      <span className={`pr-[19px] break-words ${className}`}>{children}</span>
+      <span className="-ml-[19px] inline-block w-[19px]">
+        <RankMark rank={rank} />
+      </span>
+    </>
   );
 }

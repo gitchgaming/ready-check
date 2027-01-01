@@ -145,7 +145,7 @@ function CharacterCard({
   const [mode, setMode] = useState<"view" | "specs" | "rename">("view");
   const name = `${c.firstName} ${c.lastName}`;
   const cls = N.classes[c.class] ?? c.class;
-  // The chips are the confirmation: no Undo, "Saved ✓" by the name (UX, 2026-12-30).
+  // The chips are the confirmation: no Undo, "Saved ✓" beside the specs (UX, 2026-12-30).
   const save = async (edit: { main?: string; off?: string | null }, words: string) => {
     const sent = await editCall(c.id, edit);
     await onSaved();
@@ -164,13 +164,16 @@ function CharacterCard({
               {name}
             </h3>
             {rank && <RankPill rank={rank} />}
-            <SavedFlash when={saved?.tone === "done" ? saved : undefined} />
           </span>
           <p className="text-[13px] text-muted">{[cls, c.main?.spec, place].filter(Boolean).join(" · ")}</p>
         </div>
       </div>
       {/* MS and OS stay in view while editing; the chips open in an inset box below, as the spec draws it. */}
-      <div className="flex flex-col gap-2">
+      <div className="relative flex flex-col gap-2">
+        {/* In the corner, out of the flow: by the name its empty space took a line of its own on a phone. */}
+        <span className="absolute top-0 right-0">
+          <SavedFlash when={saved?.tone === "done" ? saved : undefined} />
+        </span>
         <SpecRow label={M.mainSpec} spec={c.main} />
         <SpecRow label={M.offSpec} spec={c.off} />
       </div>
