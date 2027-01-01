@@ -941,8 +941,8 @@ Vite 8 with Tailwind 4, in the bot's own process.
   page options", 2026-12-30): signed out, "/" is the landing page
   (`client/src/landing/Landing.tsx`, words in `text.landing`, through `Gate`'s
   `signedOutPage`); every other page keeps the small sign-in card, and signed
-  in, "/" stays Home. Only features in the first release are listed; Lineup
-  builder is faded, with "Under construction" tape. How it works is a disabled
+  in, "/" stays Home. Only features in the first release are listed, Lineup
+  builder among them (its construction tape came off 2027-01-01). How it works is a disabled
   button until the user guide exists.
 - **Forget me** happens only on request (`Person.forgottenAt`), never on a
   timer.
