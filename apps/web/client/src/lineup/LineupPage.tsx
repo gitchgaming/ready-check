@@ -2074,11 +2074,16 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
       {props.reorder && <Reorder cards={cards} ctx={ctx} onMove={props.onMove} done={() => props.setReorder(false)} />}
       <LockedLines {...props} raid={raid} />
       <BottomSheet open={details} title={raid.label} onClose={() => setDetails(false)} back={detailsButton} top={topRow} closeOnLight>
+        {keptOutSpots(sheet, data.people, raid).length > 0 && (
+          <div className="flex items-center justify-between gap-2 border-b border-line pb-2" data-details-kept-out>
+            <span className="text-sm font-semibold">{T.savedElsewhereLabel}</span>
+            <TakeOutSavedChip raid={raid} sheet={sheet} data={data} apply={apply} large />
+          </div>
+        )}
         {data.raidSaved[raid.id] && (
           <div className="flex items-center justify-between gap-2 border-b border-line pb-2" data-details-saved>
             <span className="text-sm font-semibold">{T.savedDetailLabel}</span>
             <span className="flex items-center gap-1.5">
-              <TakeOutSavedChip raid={raid} sheet={sheet} data={data} apply={apply} large />
               <span className={`${chip} bg-[#3d331a] text-[#ffe08a]`} title={T.savedChipTitle}>
                 {T.savedDetail(data.raidSaved[raid.id]!.saved, data.raidSaved[raid.id]!.out)}
               </span>

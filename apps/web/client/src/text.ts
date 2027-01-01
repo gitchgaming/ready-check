@@ -1796,6 +1796,7 @@ export const text = {
     takeOutSavedTitle: "Saved to another copy of this raid, so the game won't let them in and they don't count. Take them out.",
     savedDetail: (saved: number, out: number) => (out > 0 ? `${saved} · ${out} out tonight` : `${saved}`),
     savedDetailLabel: "Saved to it",
+    savedElsewhereLabel: "Saved elsewhere",
     savedChip: (saved: number, out: number) => (out > 0 ? `${saved} saved · ${out} out` : `${saved} saved`),
     savedChipTitle: "Characters saved to this raid this lockout, and how many of them aren't in tonight.",
     publishBoth: "Publish both",
