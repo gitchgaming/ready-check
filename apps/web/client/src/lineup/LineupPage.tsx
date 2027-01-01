@@ -45,6 +45,7 @@ import { classBg, classText } from "../components/classColors.js";
 import { GroupBuffs, RaidBuffs } from "./Buffs.js";
 import { HighlightContext, lights, pressBench, sameLight, useHighlight, type BenchPick, type Light, type LightOf } from "./highlight.js";
 import { tokenCounts, tokenSlots } from "./tierTokens.js";
+import { RaidHeadRow, TokenHeaders } from "./TokenLine.js";
 import { BUFFS, canGive } from "./buffList.js";
 import { specIn } from "./sheet.js";
 import { ReadOnlyLineup } from "./ReadOnly.js";
@@ -1214,18 +1215,26 @@ export function ColorsButton({ classColors, setClassColors }: { classColors: boo
   );
 }
 
-/** A raid's role counts: each lights that role's people everywhere, as they play tonight, the same pill lit on every card (UX). */
+/** The small role symbol before a raid card's role count: UX recommends it, the owner's pick is pending. Flip to true to show it. */
+const ROLE_SYMBOL_ON_COUNTS = false;
+
+/** A raid's role counts, colour and number only (the owner, 2027-01-01): each lights that role's people everywhere, as they play tonight, the same pill lit on every card (UX). */
 export function RoleCounts({ raid, sheet, people, large = false }: { raid: LineupRaid; sheet: Sheet; people: readonly LineupPerson[]; large?: boolean }) {
   const counts = roleCounts(sheet.spots.filter((s) => s.raidId === raid.id), people);
   const h = useHighlight();
   return (
-    <div className="flex flex-wrap gap-1.5">
-      {ROLES.map((role) => (
-        <button key={role} type="button" title={T.showWhere[role]} aria-pressed={sameLight(h?.light ?? null, { kind: "role", role })} onClick={() => h?.toggle({ kind: "role", role })} className={`${chip} ${large ? "min-h-11 px-3 text-sm" : ""} cursor-pointer border border-transparent hover:border-current ${ROLE_CHIP[role]} ${sameLight(h?.light ?? null, { kind: "role", role }) ? "buff-on" : ""}`}>
-          {T.roleCount[role](counts[role])}
-        </button>
-      ))}
-    </div>
+    <>
+      {ROLES.map((role) => {
+        const on = sameLight(h?.light ?? null, { kind: "role", role });
+        const label = T.roleCountLabel[role](counts[role]);
+        return (
+          <button key={role} type="button" title={label} aria-label={label} aria-pressed={on} onClick={() => h?.toggle({ kind: "role", role })} className={`inline-flex shrink-0 cursor-pointer items-center justify-center gap-1 rounded-full border border-transparent font-semibold whitespace-nowrap hover:border-current ${large ? "h-11 min-w-11 px-3 text-sm" : "h-6 min-w-6 px-1.5 text-xs"} ${ROLE_CHIP[role]} ${on ? "buff-on" : ""}`}>
+            {ROLE_SYMBOL_ON_COUNTS && <RoleGlyph role={role} size={large ? 14 : 11} />}
+            {counts[role]}
+          </button>
+        );
+      })}
+    </>
   );
 }
 
@@ -1249,7 +1258,7 @@ function RaidCard(props: Shared & { raid: LineupRaid }) {
         </span>
       </div>
       <LockedLines {...props} />
-      <RoleCounts raid={raid} sheet={sheet} people={data.people} />
+      <RaidHeadRow roles={<RoleCounts raid={raid} sheet={sheet} people={data.people} />} {...tokensOf(sheet, data.people, raid)} />
       <div className={`grid gap-1.5 [grid-template-columns:repeat(auto-fit,minmax(220px,1fr))] ${groupsWidth(raid.groups)}`}>
         {Array.from({ length: raid.groups }, (_, g) => (
           <div key={g} className="flex min-w-0 flex-col gap-[3px] rounded-lg border border-line bg-bar p-[5px]">
@@ -1261,7 +1270,7 @@ function RaidCard(props: Shared & { raid: LineupRaid }) {
           </div>
         ))}
       </div>
-      <RaidBuffs missing={buffs.missing} present={buffs.present} placed={buffs.placed} blessings={buffs.blessings} tokens={tokensOf(sheet, data.people, raid)} open={showBuffs} />
+      <RaidBuffs missing={buffs.missing} present={buffs.present} placed={buffs.placed} blessings={buffs.blessings} open={showBuffs} />
     </section>
   );
 }
@@ -1763,9 +1772,14 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
       <BottomSheet open={details} title={raid.label} onClose={() => setDetails(false)} back={detailsButton} top={topRow} closeOnLight>
         <div className="flex items-center justify-between gap-2 border-b border-line pb-2">
           <span className="text-sm font-semibold">{T.roles}</span>
-          <RoleCounts raid={raid} sheet={sheet} people={data.people} large />
+          <span className="flex items-center gap-1.5">
+            <RoleCounts raid={raid} sheet={sheet} people={data.people} large />
+          </span>
         </div>
-        <RaidBuffs key={String(showBuffs)} missing={buffs.missing} present={buffs.present} placed={buffs.placed} blessings={buffs.blessings} tokens={tokensOf(sheet, data.people, raid)} open={showBuffs} />
+        <div className="border-b border-line pb-2">
+          <TokenHeaders {...tokensOf(sheet, data.people, raid)} />
+        </div>
+        <RaidBuffs key={String(showBuffs)} missing={buffs.missing} present={buffs.present} placed={buffs.placed} blessings={buffs.blessings} open={showBuffs} />
       </BottomSheet>
       <p role="status" className={full ? "text-sm text-amber-200" : "sr-only"}>
         {full ?? ""}

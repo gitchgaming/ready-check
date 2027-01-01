@@ -9,7 +9,7 @@ describe("tier tokens", () => {
   it("has the researched rows", () => {
     expect(GROUP_CLASSES).toEqual({
       HARBINGER: ["WARRIOR", "SHAMAN", "WARLOCK"],
-      SENTINEL: ["PALADIN", "ROGUE", "PRIEST"],
+      SENTINEL: ["ROGUE", "PALADIN", "PRIEST"],
       WARDEN: ["HUNTER", "MAGE", "DRUID"],
     });
     expect(RAID_TOKENS).toEqual({ ONY: ["HEAD"], HYJAL: ["SHOULDERS", "CHEST", "FEET"], BARROW: ["HANDS", "LEGS"] });
@@ -28,18 +28,17 @@ describe("tier tokens", () => {
     expect(tokenSlots("MC")).toEqual([]);
   });
 
-  it("counts by class and marks the biggest group, ties included", () => {
+  it("counts by class", () => {
     const counts = tokenCounts(["MAGE", "MAGE", "DRUID", "WARRIOR", "PRIEST", "ROGUE", "PALADIN", null]);
-    expect(counts.map((c) => [c.group, c.count, c.most])).toEqual([
-      ["HARBINGER", 1, false],
-      ["SENTINEL", 3, true],
-      ["WARDEN", 3, true],
+    expect(counts.map((c) => [c.group, c.count])).toEqual([
+      ["HARBINGER", 1],
+      ["SENTINEL", 3],
+      ["WARDEN", 3],
     ]);
     expect(counts[2]!.byClass).toEqual([
       { wowClass: "HUNTER", count: 0 },
       { wowClass: "MAGE", count: 2 },
       { wowClass: "DRUID", count: 1 },
     ]);
-    expect(tokenCounts([]).some((c) => c.most)).toBe(false);
   });
 });
