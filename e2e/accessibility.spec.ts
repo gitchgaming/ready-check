@@ -255,7 +255,7 @@ const states = (guild: string): State[] => [
       const { night, sheet, send } = await lineupNight(page, guild);
       const ony = sheet.raids.find((r) => r.instance === "ONY")!;
       const spots = sheet.people.slice(0, 38).map((p, i) => ({ raidId: ony.id, group: Math.floor(i / 5) + 1, slot: (i % 5) + 1, key: p.key, spec: "MAIN" }));
-      await send(`/api/raid-nights/${night}/lineup`, "PUT", { version: 0, order: sheet.raids.map((r) => r.id), spots, publish: true });
+      await send(`/api/raid-nights/${night}/lineup`, "PUT", { version: 0, order: sheet.raids.map((r) => r.id), spots, publishRaids: sheet.raids.map((r) => r.id) });
       await page.goto(`/lineup?night=${night}&raid=${ony.id}`);
       await expect(page.getByText(/^Published /)).toBeVisible();
     },

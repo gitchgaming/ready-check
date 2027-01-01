@@ -915,8 +915,20 @@ model NightLineup {
   publishedById  String?   @db.Uuid
   /// The version the last Publish wrote; a later save makes a newer draft.
   publishedVersion Int?
+  /// Each published raid's last publish: raidId → { at, byId }. publishedAt is the night's latest of them.
+  raidPublished  Json      @default("{}")
+  /// Raids marked Final (the owner's "locked in"): their spots can't change until an officer allows changes. Publish night publishes only these.
+  finalRaidIds   String[]  @default([]) @db.Uuid
+  /// Who marked each final raid and when: raidId → { at, byId }.
+  raidFinal      Json      @default("{}")
   createdAt      DateTime  @default(now())
   version        Int       @default(1)
+  /// Post to Discord now for the whole night: its final raids go up before POST_BEFORE_MS (lineupPosts.ts).
+  postNightAt    DateTime?
+  /// Post to Discord now for single raids, final or not.
+  postRaidIds    String[]  @default([]) @db.Uuid
+  /// Raids whose post has been up in Discord, which stay due (un-finalling never takes one down).
+  postedRaidIds  String[]  @default([]) @db.Uuid
 
   guild Guild     @relation(fields: [guildId], references: [id], onDelete: Cascade)
   team  Team      @relation(fields: [teamId, guildId], references: [id, guildId], onDelete: Cascade)

@@ -240,11 +240,11 @@ describe("View as and lineups (Security review 1)", () => {
     const order = sheet.raids.map((r) => r.id);
     const raidId = order[0]!;
     const spot = (i: number) => ({ raidId, group: 1, slot: i + 1, key: sheet.people[i]!.key, spec: "MAIN" });
-    expect((await send("PUT", `/api/raid-nights/${night}/lineup`, { version: 0, order, spots: [spot(0)], publish: true })).status).toBe(200);
+    expect((await send("PUT", `/api/raid-nights/${night}/lineup`, { version: 0, order, spots: [spot(0)], publishRaids: order })).status).toBe(200);
     expect((await send("PUT", `/api/raid-nights/${night}/lineup`, { version: 1, order, spots: [spot(0), spot(1)], publish: false })).status).toBe(200);
     expect((await viewAs(ghost.id)).status).toBe(200);
     expect((await get(`/api/raid-nights/${night}/lineup`)).status).toBe(403);
-    expect((await send("PUT", `/api/raid-nights/${night}/lineup`, { version: 2, order, spots: [], publish: true })).status).toBe(403);
+    expect((await send("PUT", `/api/raid-nights/${night}/lineup`, { version: 2, order, spots: [], publishRaids: order })).status).toBe(403);
     const answer = await get(`/api/raid-nights/${night}/raids/${raidId}/lineup`);
     expect(answer.status).toBe(200);
     const filled = JSON.stringify(await answer.json()).match(/"person":\{/g)?.length ?? 0;

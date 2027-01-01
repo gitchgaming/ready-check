@@ -41,6 +41,8 @@ test("an officer opens the lineup from the Night page, places people, saves a dr
   await page.getByRole("link", { name: "Open lineup" }).click();
   await expect(page).toHaveURL(new RegExp(`/lineup\\?night=${night}`));
   await expect(page.getByText("Nothing saved yet")).toBeVisible();
+  // By Publish night, always: when it posts in Discord (the owner).
+  await expect(page.locator("[data-discord-hint]").first()).toContainText(/Discord it posts below the schedule post (24 hours before the night|as soon as you publish)/);
   if (isPhone(page)) {
     await page.getByRole("tab", { name: /^Hyjal/ }).click();
     const add = page.getByRole("button", { name: /^Add to group 1: / });
@@ -278,6 +280,41 @@ test("the Bench and the raids never move when someone is picked, switched or let
     await expect(page.locator("[data-selection]")).toHaveCount(0);
     expect(await where(), `${w}: done`).toEqual(still);
   }
+});
+
+test("the Bench is only as tall as what's on it, and still takes a drop anywhere below it (the owner)", async ({ page, request, baseURL }) => {
+  test.skip(isPhone(page), "The desktop's Bench.");
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  const { night } = await lineupNight(page, guildIds.main);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/lineup?night=${night}`);
+  const bench = page.getByRole("region", { name: /^Bench for/ });
+  const column = page.locator("[data-bench-drop]");
+  await expect(bench.locator("[data-bench-row]").first()).toBeVisible();
+  // Everyone on it: it fills the column and scrolls.
+  const full = (await bench.boundingBox())!;
+  expect(Math.abs(full.height - (await column.boundingBox())!.height)).toBeLessThanOrEqual(1);
+  // One class: it shrinks, from the same top, and never below the raids' top.
+  await page.getByRole("group", { name: "Show one class on the bench" }).getByRole("button").filter({ hasText: /^Priest/ }).click();
+  const few = (await bench.boundingBox())!;
+  expect(few.y).toBe(full.y);
+  expect(few.height).toBeLessThan(full.height - 100);
+  // Place one, then drag them back into the empty space under the Bench.
+  const rows = bench.locator("[data-bench-row]");
+  const n = await rows.count();
+  await rows.first().click();
+  await page.getByRole("button", { name: /^Place / }).first().click();
+  await expect(rows).toHaveCount(n - 1);
+  await page.locator("[data-spot]").first().hover();
+  await page.mouse.down();
+  const col = (await column.boundingBox())!;
+  const below = (await bench.boundingBox())!;
+  await page.mouse.move(col.x + col.width / 2, below.y + below.height + 60, { steps: 8 });
+  await page.mouse.move(col.x + col.width / 2, below.y + below.height + 80, { steps: 4 });
+  await page.mouse.up();
+  await page.waitForTimeout(100);
+  await expect(rows).toHaveCount(n);
 });
 
 test("class pills narrow the Bench together with the role filters", async ({ page, request, baseURL }) => {
@@ -694,10 +731,12 @@ test("published, a raider sees their line and the raid's lineup, never a newer d
   await signInAs(page, "officer");
   expect(await send(page, `/api/guilds/${guildIds.main}/raider-sign-in`, "PUT", { on: true })).toBe(200);
   const { night } = await lineupNight(page, guildIds.main);
-  const sheet = (await apiGet(page, `/api/raid-nights/${night}/lineup`)).body as { raids: { id: string; instance: string }[]; people: { key: string; name: string }[]; version: number };
+  const sheet = (await apiGet(page, `/api/raid-nights/${night}/lineup`)).body as { raids: { id: string; instance: string }[]; people: { key: string; name: string }[]; version: number; postAt: string };
+  // The night is more than a day off, so its Discord post waits, but raiders see it on the site at once (the owner).
+  expect(Date.parse(sheet.postAt)).toBeGreaterThan(Date.now());
   const ony = sheet.raids.find((r) => r.instance === "ONY")!;
   const spots = sheet.people.slice(0, 40).map((p, i) => ({ raidId: ony.id, group: Math.floor(i / 5) + 1, slot: (i % 5) + 1, key: p.key, spec: "MAIN" }));
-  expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: 0, order: sheet.raids.map((r) => r.id), spots, publish: true })).toBe(200);
+  expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: 0, order: sheet.raids.map((r) => r.id), spots, publishRaids: sheet.raids.map((r) => r.id) })).toBe(200);
   // A newer draft moves nobody raiders can see.
   expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: 1, order: sheet.raids.map((r) => r.id), spots: spots.slice(1), publish: false })).toBe(200);
   await signInAsMember(page, `/night?id=${night}`);
@@ -734,6 +773,51 @@ test("someone else's save since is refused, keeps this sheet, and Use theirs sho
   await expect(page.getByText("Unsaved changes")).toBeVisible();
   await page.getByRole("button", { name: "Use theirs" }).click();
   await expect(page.getByText("Draft saved", { exact: true })).toBeVisible();
+});
+
+test("each raid publishes by itself, locks in and unlocks, and Publish night publishes only locked-in raids (the owner)", async ({ page, request, baseURL }) => {
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  const { night } = await lineupNight(page, guildIds.main);
+  await page.goto(`/lineup?night=${night}`);
+  const phone = isPhone(page);
+  const menu = async (raid: RegExp, item: string) => {
+    await page.getByRole("button", { name: new RegExp(`^${raid.source} options$`) }).first().click();
+    await page.getByRole("menuitem", { name: new RegExp(`^${item}`) }).click();
+  };
+  const ony = page.locator("[data-raid-controls]").first();
+  await expect(ony.locator("[data-raid-status]")).toHaveText("Not published");
+  // Publish night with nothing locked in says why nothing happened (UX).
+  await page.getByRole("button", { name: phone ? "Publish" : "Publish night" }).click();
+  await expect(page.getByRole("alert")).toContainText("No raids are locked in yet");
+  // One raid, published by itself.
+  await menu(/Onyxia's Lair/, "Publish and post now");
+  await expect(ony.locator("[data-raid-status]")).toHaveText("Published");
+  if (!phone) {
+    await expect(page.locator("[data-card-status]").first()).toHaveText("Published");
+    await expect(page.locator("[data-card-status]").nth(1)).toHaveText("0/2 published");
+  }
+  // Locked in: its open spots stay Open, a press says so with Unlock, and it unlocks.
+  await menu(/Onyxia's Lair/, "Lock in");
+  await expect(ony.locator("[data-locked-in]")).toBeVisible();
+  if (!phone) {
+    await page.getByRole("region", { name: /^Bench for/ }).locator("[data-bench-row]").first().click();
+    const open = page.getByRole("button", { name: /^Open spot 1, Onyxia's Lair, group 1$/ });
+    await expect(open).toHaveText("Open");
+    await open.click();
+    await expect(page.getByRole("status").filter({ hasText: "Onyxia's Lair is locked in." }).first()).toBeVisible();
+    await expect(page.getByText("0/40", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Unlock", exact: true }).click();
+    await expect(ony.locator("[data-locked-in]")).toHaveCount(0);
+    await menu(/Onyxia's Lair/, "Lock in");
+    await expect(ony.locator("[data-locked-in]")).toBeVisible();
+  }
+  // Publish night: Onyxia is locked in and already up to date, so nothing new; the rest are left out.
+  await page.getByRole("button", { name: phone ? "Publish" : /^Publish (night|changes)$/ }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Nothing new to publish" }).first()).toBeVisible();
+  await page.reload();
+  await expect(page.locator("[data-raid-controls]").first().locator("[data-locked-in]")).toBeVisible();
+  await expect(page.locator("[data-raid-controls]").first().locator("[data-raid-status]")).toHaveText("Published");
 });
 
 test("a raider can't open the sheet", async ({ page, request, baseURL }) => {
@@ -783,7 +867,7 @@ test("screenshots for review", async ({ page, request, baseURL }) => {
     }
   }
   // The read-only lineup everyone sees once it's published.
-  expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: 1, order: sheet.raids.map((r) => r.id), spots, publish: true })).toBe(200);
+  expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: 1, order: sheet.raids.map((r) => r.id), spots, publishRaids: sheet.raids.map((r) => r.id) })).toBe(200);
   await page.setViewportSize(isPhone(page) ? { width: 390, height: 844 } : { width: 1440, height: 900 });
   await page.goto(`/lineup?night=${night}&raid=${h1!.id}`);
   await page.waitForTimeout(300);

@@ -92,7 +92,13 @@ function BuffSection({ title, missing, present, placed, open: forced, onShow, bl
         <Caret open={open} />
         <span className="font-semibold">{title}</span>
         <span className={`rounded-full px-2 py-0.5 text-xs ${chip}`}>{words}</span>
-        {picked && focus && <span className="font-semibold text-white" role="status">{T.canBring(focus.count(picked.id), picked.name)}</span>}
+        {picked && focus && (
+          <span className="font-semibold text-white" role="status">
+            {/* On a phone the short form, so the heading never wraps onto the pills (UX). */}
+            <span className="hidden sm:inline">{T.canBring(focus.count(picked.id), picked.name)}</span>
+            <span className="sm:hidden">{T.canBringIt(focus.count(picked.id))}</span>
+          </span>
+        )}
         {!open && placed > 0 && missing.length > 0 && (
           <span className="truncate text-zinc-400">
             {firstTwo}

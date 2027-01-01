@@ -162,9 +162,10 @@ function drawFitted(plan: Pick<LineupPostPlan, "teamName" | "night" | "published
     .setAuthor({ name: LINEUP_TEXT.author(plan.teamName) })
     .setTitle(escapeName(raid.label))
     .setDescription(description.join("\n"))
-    .setFooter({ text: LINEUP_TEXT.published(plan.publishedBy) });
+    .setFooter({ text: LINEUP_TEXT.published(raid.published ? raid.published.by : plan.publishedBy) });
   // The footer's timestamp shows in each viewer's own zone: when it was last published.
-  if (plan.publishedAt) embed.setTimestamp(plan.publishedAt);
+  const publishedAt = raid.published?.at ?? plan.publishedAt;
+  if (publishedAt) embed.setTimestamp(publishedAt);
   for (let group = 1; group <= raid.groups; group++) {
     const spots = raid.spots
       .filter((s) => s.group === group)
