@@ -196,8 +196,8 @@ function LiveNight({ id, raid, who, guildId, control }: { id: string; raid: stri
   const title = `${dayOf(n.startsAt, zone)}`;
   const ran = n.started && !n.cancelled && n.raids.length !== 0;
   const results = ran ? <Results data={data} settle={settle} controls={controls} at={raid} openWho={who} onAt={cameAt} /> : null;
-  const freelancing = n.mine?.freelancer && <MyFreelancerRow data={data} onSettle={settle} phone={phone} />;
-  const myRow = me ? <MyRow person={me} data={data} onSettle={settle} phone={phone} /> : freelancing;
+  const freelancing = n.mine?.freelancer && <MyFreelancerRow data={data} onSettle={settle} />;
+  const myRow = me ? <MyRow person={me} data={data} onSettle={settle} /> : freelancing;
   // The kind and when, then what happened to the night, in muted words on the top line (layout B).
   const kindWhen = N.kindWhen(off ? S.offNightTag : S.mandatoryTag, n.started ? null : fromNow(n.startsAt));
   const states = [n.cancelled ? S.cancelledTag : null, n.started ? (n.ended ? S.ended : S.started) : null].filter((w) => w !== null);
@@ -239,7 +239,7 @@ function LiveNight({ id, raid, who, guildId, control }: { id: string; raid: stri
   );
   const short = target !== null && level !== "full" && level !== null && <span className={`text-[13px] font-semibold whitespace-nowrap ${LEVEL_TEXT[level]}`}>{N.short(target - counts.yes, target)}</span>;
   const bar = <Bar part={counts.yes} whole={target ?? counts.everyone} bench={n.started ? 0 : benched.length} level={level} off={off} />;
-  const groupBy = <GroupBySwitch choices={NIGHT_GROUPINGS.map((g) => ({ value: g, label: text.rosterPanels.grouping[g] }))} grouping={grouping} onChange={setGrouping} />;
+  const groupBy = <GroupBySwitch quiet={!phone} choices={NIGHT_GROUPINGS.map((g) => ({ value: g, label: text.rosterPanels.grouping[g] }))} grouping={grouping} onChange={setGrouping} />;
   // Called out is one line on a raid night; an Optional night's Not signed up is a panel under the roster.
   const outLine = !off && <CalledOutLine people={notIn} />;
   const roster = <NightRoster people={others} data={data} expects={expects} onSettle={settle} q={q} grouping={grouping} outLast={outLast} phone={phone} bench={withBench ? benched : undefined} />;
@@ -318,7 +318,7 @@ function LiveNight({ id, raid, who, guildId, control }: { id: string; raid: stri
               {off ? N.whoOff : N.who}
             </h3>
             {countWords}
-            <div className="w-[200px] shrink-0">{bar}</div>
+            <div className="w-[100px] shrink-0 min-[1600px]:w-[200px]">{bar}</div>
             {short}
           </div>
           {outLine || <span className="flex-1" />}
@@ -352,22 +352,15 @@ function LiveNight({ id, raid, who, guildId, control }: { id: string; raid: stri
   );
 }
 
-function RoleLine({ person }: { person: NightPerson }) {
-  return (
-    <span className="text-sm text-muted">
-      <span>{N.role[person.role]}</span>
-      {person.offRole && <span>{` · OS ${N.role[person.offRole]}${person.offSpec ? ` (${person.offSpec})` : ""}`}</span>}
-    </span>
-  );
-}
-
 /** Your own card's words: a set width beside the switch, so it's near your name and a press never moves it (owner, 2027-01-01). */
-const mineWords = "flex min-w-0 flex-col max-sm:flex-1 sm:w-[240px]";
-/** Your own card: one line on a wide screen (layout B), the switch full width under the words on a narrow phone. */
-const MINE = "flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-accent-line px-3 py-2";
+const mineWords = "flex min-w-0 flex-1 flex-col lg:flex-none lg:flex-row lg:items-center lg:gap-3";
+/** Your own card: one row with the switch at the right (UX), one line on a wide screen as tall as the raid chips. */
+const MINE = "flex items-center gap-x-3 rounded-lg border border-accent-line px-3 py-2 lg:py-[3px]";
+/** The state's own width beside the name on a wide screen, so a press never moves the switch. */
+const mineState = "text-sm lg:w-[190px]";
 
 /** A Freelancer who hasn't signed up isn't in the lists, so their own card carries only the switch. */
-function MyFreelancerRow({ data, onSettle, phone }: { data: NightData; onSettle: Settle; phone: boolean }) {
+function MyFreelancerRow({ data, onSettle }: { data: NightData; onSettle: Settle }) {
   const n = data.night;
   if (n.started || n.cancelled || !n.raids.some((r) => !r.cancelled)) return null;
   return (
@@ -378,9 +371,9 @@ function MyFreelancerRow({ data, onSettle, phone }: { data: NightData; onSettle:
             {data.notUp?.name ? `${data.notUp.name} · ${N.you}` : N.you}
           </RankedName>
         </span>
-        <span className="text-sm text-muted">{N.mine.notUp}</span>
+        <span className={`${mineState} text-muted`}>{N.mine.notUp}</span>
       </div>
-      <div className="max-sm:basis-full">
+      <div className="shrink-0">
         <MySignUp data={data} signedUp={false} onSettle={onSettle} fill={false} />
       </div>
     </div>
@@ -388,7 +381,7 @@ function MyFreelancerRow({ data, onSettle, phone }: { data: NightData; onSettle:
 }
 
 /** The raider's own row, on top, with the In / Out switch one size up, or Sign up where they sign up (full width under the words on phones and in the rail). */
-function MyRow({ person, data, onSettle, phone }: { person: NightPerson; data: NightData; onSettle: Settle; phone: boolean }) {
+function MyRow({ person, data, onSettle }: { person: NightPerson; data: NightData; onSettle: Settle }) {
   const n = data.night;
   const off = n.kind === "OFF_NIGHT";
   const signsUp = off || person.memberId !== null;
@@ -403,12 +396,11 @@ function MyRow({ person, data, onSettle, phone }: { person: NightPerson; data: N
         <span className="min-w-0">
           <RankedName rank={rankOf(person.type, person.lead)} className={`font-medium ${classText(person.wowClass)}`}>{`${nameOf(person)} · ${N.you}`}</RankedName>
         </span>
-        <span role="status" className={`text-sm ${waiting ? "text-sky-300" : yes ? "text-green-300" : "text-amber-300"}`}>{state}</span>
-        {phone && <RoleLine person={person} />}
+        <span role="status" className={`${mineState} ${waiting ? "text-sky-300" : yes ? "text-green-300" : "text-amber-300"}`}>{state}</span>
       </div>
       {canChange && (
         // Inside the card, full width under the words on phones, never pinned over the page (UX).
-        <div className="max-sm:basis-full">
+        <div className="shrink-0">
           {signsUp ? <MySignUp data={data} signedUp={yes} onSettle={onSettle} fill={false} /> : <StateSwitch person={person} data={data} onSettle={onSettle} mine />}
         </div>
       )}

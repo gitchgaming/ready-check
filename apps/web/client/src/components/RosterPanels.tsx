@@ -52,11 +52,11 @@ export function useGrouping<G extends string>(key: string, choices: readonly G[]
 }
 
 /** "Group by  Role | Class" (and whatever else a page offers): one button each, the chosen one pressed. */
-export function GroupBySwitch<G extends string>({ choices, grouping, onChange }: { choices: readonly { value: G; label: string }[]; grouping: G; onChange: (g: G) => void }) {
+export function GroupBySwitch<G extends string>({ choices, grouping, onChange, quiet = false }: { choices: readonly { value: G; label: string }[]; grouping: G; onChange: (g: G) => void; /** No "Group by" in words below 1600 px, where the line is short of room (the buttons keep their group's name). */ quiet?: boolean }) {
   const T = text.rosterPanels;
   return (
     <div role="group" aria-label={T.groupBy} className="flex items-center gap-2">
-      <span aria-hidden="true" className="text-[13px] text-muted">
+      <span aria-hidden="true" className={`text-[13px] text-muted ${quiet ? "max-[1599px]:hidden" : ""}`}>
         {T.groupBy}
       </span>
       <div className="flex overflow-hidden rounded-[10px] border border-line-strong">

@@ -1341,8 +1341,8 @@ export const text = {
     noMatch: "No match",
     calledOutTitle: "Called out",
     notSignedUpTitle: "Not signed up",
-    outByYou: "Out · by you",
     outShort: "Out",
+    byYou: "by you",
     nobodyOut: "Nobody has called out.",
     bench: {
       title: "Bench",

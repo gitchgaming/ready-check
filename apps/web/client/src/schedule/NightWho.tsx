@@ -84,12 +84,12 @@ export function StateSwitch({ person, data, onSettle, mine = false, fill = false
     { out: true, label: N.states.out, on: "has-checked:bg-[#9a3412] has-checked:text-white" },
   ];
   return (
-    <fieldset className={`flex shrink-0 overflow-hidden rounded-[10px] border border-line-strong ${fill ? "grid w-full grid-cols-2" : mine ? "max-sm:grid max-sm:w-full max-sm:grid-cols-2" : ""}`}>
+    <fieldset className={`flex shrink-0 overflow-hidden rounded-[10px] border border-line-strong ${fill ? "grid w-full grid-cols-2" : ""}`}>
       <legend className="sr-only">{mine ? N.mine.stateLabel : N.stateLabel(nameOf(person))}</legend>
       {options.map((o) => (
         <label
           key={o.label}
-          className={`relative flex cursor-pointer items-center justify-center font-semibold ${mine ? "h-11 min-w-14 px-3 text-sm lg:h-10" : "h-9 min-w-11 px-2.5 text-[13px] pointer-coarse:h-11 pointer-coarse:min-w-11 xl:max-[1439px]:min-w-[42px] xl:max-[1439px]:px-1.5"} text-muted not-first:border-l not-first:border-line-strong has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-indigo-300 ${o.on}`}
+          className={`relative flex cursor-pointer items-center justify-center font-semibold ${mine ? "h-11 min-w-14 px-3 text-sm lg:h-9" : "h-9 min-w-11 px-2.5 text-[13px] pointer-coarse:h-11 pointer-coarse:min-w-11 xl:max-[1439px]:min-w-[42px] xl:max-[1439px]:px-1.5"} text-muted not-first:border-l not-first:border-line-strong has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-indigo-300 ${o.on}`}
         >
           <input
             type="radio"
@@ -118,7 +118,7 @@ export function PersonLine({ person, data, expects, onSettle, q, out }: { person
   const zone = data.timezone;
   const when = (iso: string) => `${shortDate(iso, zone)}, ${clockOf(iso, zone)} ${zoneName(zone)}`;
   // The Not signed up card's title and the switch already say it on an Optional night.
-  const state = out && !off ? (person.outByMe ? N.outByYou : N.outShort) : null;
+  const state = out && !off;
   const title = out && !off && !person.outByMe && person.outAt ? N.calledOut(when(person.outAt)) : undefined;
   return (
     <div className={`h-full min-h-11 gap-2 ${NAME_ROW}`}>
@@ -135,10 +135,11 @@ export function PersonLine({ person, data, expects, onSettle, q, out }: { person
           {person.me && <span className="ml-1.5 inline-block rounded-full border border-indigo-400/60 px-1.5 text-[11px] leading-4 font-semibold text-indigo-200">{N.you}</span>}
         </span>
         <div className="@container">
-          <span className="block text-xs break-words text-muted" title={title ?? specClass(person)}>
-            {state && <span className="text-amber-300">{state}</span>}
-            {/* Short of room, who's out matters more than their spec (UX). */}
-            {specClass(person) && <span className={state ? "hidden @min-[180px]:inline" : ""}>{`${state ? " · " : ""}${specClass(person)}`}</span>}
+          {/* Always one line, so a press never makes a card taller (UX): short of room, "by you" goes first, then the spec is cut. */}
+          <span className="block truncate text-xs text-muted" title={title ?? specClass(person)}>
+            {state && <span className="text-amber-300">{N.outShort}</span>}
+            {state && person.outByMe && <span className="hidden text-amber-300 @min-[200px]:inline">{` · ${N.byYou}`}</span>}
+            {specClass(person) && <span>{`${state ? " · " : ""}${specClass(person)}`}</span>}
           </span>
         </div>
       </div>
@@ -175,7 +176,7 @@ export function SearchBox({ q, setQ, shown, of, wide }: { q: string; setQ: (q: s
   const typing = q.trim().length > 0;
   return (
     <div className="flex flex-wrap items-center gap-3">
-      <div className={`relative flex h-10 items-center rounded-[10px] border bg-ground ${typing ? "border-indigo-400" : "border-line-strong"} ${wide ? "w-[280px] min-[2200px]:w-[320px]" : "w-full"} pointer-coarse:h-[46px]`}>
+      <div className={`relative flex h-10 items-center rounded-[10px] border bg-ground ${typing ? "border-indigo-400" : "border-line-strong"} ${wide ? "w-[170px] min-[1600px]:w-[280px] min-[2200px]:w-[320px]" : "w-full"} pointer-coarse:h-[46px]`}>
         <label htmlFor={id} className="sr-only">
           {N.search}
         </label>
@@ -697,7 +698,7 @@ export function CalledOutLine({ people }: { people: NightPerson[] }) {
   );
   const hidden = shown.length - fit;
   return (
-    <section aria-labelledby="out-title" className="relative flex min-w-0 flex-1 items-center gap-2.5">
+    <section aria-labelledby="out-title" className="relative flex min-h-8 min-w-0 flex-1 items-center gap-2.5 pointer-coarse:min-h-11">
       <h3 id="out-title" className="shrink-0 text-sm font-bold whitespace-nowrap">
         {N.calledOutTitle} <span className="text-amber-300">{people.length}</span>
       </h3>
