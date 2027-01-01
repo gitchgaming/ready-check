@@ -16,7 +16,7 @@ const ICONS = {
   check: "M5 12l5 5 9-10",
   lineup: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
 } as const;
-const CARD_ICONS = [ICONS.discord, ICONS.calendar, ICONS.roles, ICONS.roster, ICONS.check];
+const CARD_ICONS = [ICONS.discord, ICONS.calendar, ICONS.roles, ICONS.roster, ICONS.check, ICONS.lineup];
 
 function LineIcon({ d, size = 22 }: { d: string; size?: number }) {
   return (
@@ -26,13 +26,12 @@ function LineIcon({ d, size = 22 }: { d: string; size?: number }) {
   );
 }
 
-/** "How it works" until the user guide exists: a greyed-out, disabled button, not a link. */
-function HowItWorksSoon({ className }: { className: string }) {
+/** "How it works": the user guide (/guide), public like this page. */
+function HowItWorks({ className }: { className: string }) {
   return (
-    <button type="button" disabled className={`cursor-not-allowed ${className}`}>
+    <a href={PAGES.guide} className={className}>
       {text.landing.howItWorks}
-      <span className="sr-only"> {text.landing.comingSoon}</span>
-    </button>
+    </a>
   );
 }
 
@@ -44,25 +43,6 @@ function Card({ icon, title, body }: { icon: string; title: string; body: string
       </span>
       <h3 className="text-[17px] font-semibold text-zinc-100">{title}</h3>
       <p className="text-muted">{body}</p>
-    </li>
-  );
-}
-
-/** The feature still being built: faded, with "Under construction" tape across its top. */
-function BuildingCard() {
-  const { title, body, tape, label } = text.landing.building;
-  return (
-    <li className="relative flex flex-col gap-2.5 rounded-[14px] border border-dashed border-line bg-surface p-[22px] pt-16" aria-label={label}>
-      <div className="absolute inset-x-[-10px] top-3 -rotate-[1.5deg]" aria-hidden="true">
-        <div className="construction-tape flex h-8 items-center overflow-hidden bg-indigo-900 whitespace-nowrap shadow-[0_3px_8px_rgba(0,0,0,0.35)]">
-          <span className="pl-1.5 text-[11px] font-extrabold tracking-[0.14em] text-indigo-200 uppercase">{Array(8).fill(tape).join(" · ")}</span>
-        </div>
-      </div>
-      <span className="grid h-10 w-10 place-items-center rounded-[10px] bg-indigo-950 text-indigo-300 opacity-55">
-        <LineIcon d={ICONS.lineup} />
-      </span>
-      <h3 className="text-[17px] font-semibold text-zinc-400">{title}</h3>
-      <p className="text-faded">{body}</p>
     </li>
   );
 }
@@ -82,7 +62,7 @@ export function Landing({ ended }: { ended: boolean }) {
           <a href="#features" className="hidden min-h-11 items-center text-zinc-300 hover:text-white sm:inline-flex">
             {text.landing.features}
           </a>
-          <HowItWorksSoon className="hidden min-h-11 items-center text-zinc-500 sm:inline-flex" />
+          <HowItWorks className="hidden min-h-11 items-center text-zinc-300 hover:text-zinc-100 sm:inline-flex" />
           <a href={signIn} className="inline-flex min-h-11 items-center rounded-[10px] border border-line-strong px-4 text-sm font-semibold hover:bg-zinc-800">
             {text.landing.signIn}
           </a>
@@ -109,7 +89,7 @@ export function Landing({ ended }: { ended: boolean }) {
               <LineIcon d={ICONS.discord} size={20} />
               {text.signIn}
             </a>
-            <HowItWorksSoon className="inline-flex min-h-12 items-center justify-center rounded-[10px] border border-line px-5 text-base font-semibold text-zinc-500" />
+            <HowItWorks className="inline-flex min-h-12 items-center justify-center rounded-[10px] border border-line-strong px-5 text-base font-semibold text-zinc-100 hover:bg-zinc-800" />
           </div>
           <p className="text-[13px] text-muted">{text.onlyName}</p>
         </section>
@@ -122,7 +102,6 @@ export function Landing({ ended }: { ended: boolean }) {
             {text.landing.cards.map((card, i) => (
               <Card key={card.title} icon={CARD_ICONS[i]!} title={card.title} body={card.body} />
             ))}
-            <BuildingCard />
           </ul>
         </section>
       </main>
@@ -130,11 +109,19 @@ export function Landing({ ended }: { ended: boolean }) {
       <footer className="border-t border-line">
         <div className="mx-auto flex max-w-[1120px] flex-col items-start gap-2.5 px-5 pt-6 pb-8 text-sm text-muted sm:flex-row sm:items-center sm:gap-6 sm:py-7">
           <span className="font-semibold text-zinc-200">{text.appName}</span>
-          <a href={PAGES.privacy} className="inline-flex min-h-11 items-center underline hover:text-zinc-200">
-            {text.privacyLink}
-          </a>
-          <HowItWorksSoon className="inline-flex min-h-11 items-center text-zinc-500" />
-          <span className="sm:ml-auto">{text.landing.notAffiliated}</span>
+          <nav aria-label={text.landing.footerLinks} className="flex flex-wrap items-center gap-x-6">
+            <a href={PAGES.privacy} className="inline-flex min-h-11 items-center underline hover:text-zinc-200">
+              {text.privacyLink}
+            </a>
+            <a href={PAGES.terms} className="inline-flex min-h-11 min-w-11 items-center justify-center underline hover:text-zinc-200">
+              {text.termsLink}
+            </a>
+            <HowItWorks className="inline-flex min-h-11 items-center hover:text-zinc-100" />
+          </nav>
+          <span className="flex flex-col gap-1 sm:ml-auto sm:text-right">
+            <span>{text.landing.notAffiliated}</span>
+            <span>{text.copyright}</span>
+          </span>
         </div>
       </footer>
     </div>

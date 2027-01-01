@@ -204,7 +204,7 @@ const reviewDate = (iso: string) => new Intl.DateTimeFormat("en-US", { month: "s
 function ReviewChip({ place }: { place: RosterPlace }) {
   if (place.type !== "TRIAL" || !place.reviewBy) return null;
   return (
-    <span className={`shrink-0 rounded-full border px-2 py-0.5 text-xs font-medium whitespace-nowrap ${place.reviewDue ? "border-amber-500 bg-warning-ground text-amber-200" : "border-amber-700 text-amber-200"}`}>
+    <span className={`ml-auto shrink-0 rounded-full border px-2 py-0.5 text-xs font-medium whitespace-nowrap ${place.reviewDue ? "border-amber-500 bg-warning-ground text-amber-200" : "border-amber-700 text-amber-200"}`}>
       {place.reviewDue ? T.reviewDue : T.reviewOn(reviewDate(place.reviewBy))}
     </span>
   );
@@ -413,11 +413,11 @@ function TrialReviews({ reviews }: { reviews: RosterPlace[] }) {
           const main = mainOf(place);
           return (
             <li key={place.teamMemberId ?? place.personId} className="border-b border-line last:border-b-0">
-              <Link to={PAGES.player} search={{ id: place.teamMemberId! }} className="flex min-h-12 items-center gap-2.5 px-3 py-1.5 hover:bg-zinc-900">
+              <Link to={PAGES.player} search={{ id: place.teamMemberId! }} className="flex min-h-12 flex-wrap content-center items-center gap-x-2.5 gap-y-1 px-3 py-1.5 hover:bg-zinc-900">
                 <RoleBadge role={roleOf(place)} off={null} />
-                <span className="flex min-w-0 grow flex-col">
-                  <span className={`truncate text-sm font-semibold ${classText(main?.class)}`}>{nameOf(place)}</span>
-                  <span className="truncate text-xs text-muted max-xl:hidden">{specLine(place)}</span>
+                <span className="flex flex-[1_1_0] flex-col">
+                  <span className={`text-sm leading-snug font-semibold break-words ${classText(main?.class)}`}>{nameOf(place)}</span>
+                  <span className="text-xs text-muted max-xl:hidden">{specLine(place)}</span>
                 </span>
                 <ReviewChip place={place} />
               </Link>
@@ -453,7 +453,8 @@ function RosterRow({ place, canManage, sharedFirstNames }: { place: RosterPlace;
   const inner = (
     <>
       <RoleBadge role={roleOf(place)} off={off && off !== roleOf(place) ? off : null} />
-      <span className="flex min-w-0 grow flex-col">
+      {/* Never narrower than the name's longest word, so the review chip goes under a name it would split. */}
+      <span className="flex flex-[1_1_0] flex-col">
         {/* A long name or spec takes a second line rather than being cut. */}
         <span className="min-w-0 leading-snug">
           <RankedName rank={rankOf(place.type, place.lead)} className={`font-semibold ${classText(main?.class)}`}>
@@ -463,7 +464,7 @@ function RosterRow({ place, canManage, sharedFirstNames }: { place: RosterPlace;
         <span className="text-[13px] leading-snug text-muted">{specLine(place)}</span>
         {alts.length > 0 && (
           // The first alt, then "+N more" when there are others: never several alts cut to two letters (UX).
-          <span className="flex min-w-0 text-[13px] text-muted" title={alts.map((alt) => altLine(alt, main!, { className: T.className[alt.class], fullMain: sharedFirstNames.has(main!.firstName) })).join("\n")}>
+          <span className="flex min-w-0 text-[13px] text-muted [contain:inline-size]" title={alts.map((alt) => altLine(alt, main!, { className: T.className[alt.class], fullMain: sharedFirstNames.has(main!.firstName) })).join("\n")}>
             <span className="truncate">{`${T.altsLabel} ${T.characterName(alts[0]!.firstName, alts[0]!.lastName)}, ${T.className[alts[0]!.class]}`}</span>
             {alts.length > 1 && <span className="shrink-0 whitespace-pre">{T.altsMore("", alts.length - 1)}</span>}
           </span>
@@ -473,7 +474,7 @@ function RosterRow({ place, canManage, sharedFirstNames }: { place: RosterPlace;
     </>
   );
   const due = place.type === "TRIAL" && place.reviewDue;
-  const card = `flex min-h-14 items-center gap-3 rounded-[10px] border px-3 py-2 ${due ? "border-amber-600" : "border-line"}`;
+  const card = `flex min-h-14 flex-wrap content-center items-center gap-x-3 gap-y-1 rounded-[10px] border px-3 py-2 ${due ? "border-amber-600" : "border-line"}`;
   return (
     <li>
       {canManage && (place.teamMemberId || place.memberId) ? (

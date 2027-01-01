@@ -76,12 +76,6 @@ button {
   }
 }
 
-/* The front page's "Under construction" tape (Landing.tsx): striped edges in the site's indigo. */
-.construction-tape {
-  border-block: 4px solid transparent;
-  border-image: repeating-linear-gradient(135deg, var(--color-indigo-600) 0 8px, var(--color-indigo-950) 8px 16px) 4;
-}
-
 /* The lineup builder's name plates (the design canvas's night sheet). A plate is
    tinted by the role it plays; with Class colors on, by its class instead
    (22% of the class colour, its edge 42%). Each class sets --cc, as pages
@@ -157,4 +151,4 @@ button {
 /* The phone's bottom panels keep the card's top row in sight: --edge is that row's bottom, set by the page (CSSOM, not a style attribute). */
 .sheet-top { height: var(--edge, 0px); }
 .sheet-dim { top: var(--edge, 0px); }
-.sheet-panel { max-height: min(85dvh, calc(100dvh - var(--edge, 0px))); overflow-y: auto; }
+.sheet-panel { max-height: min(85dvh, calc(100dvh - var(--edge, 0px))); }

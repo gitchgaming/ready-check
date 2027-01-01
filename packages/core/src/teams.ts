@@ -5,7 +5,7 @@ import { prisma } from "./db.js";
 import { authorize, checkAccess, guildStanding, mappedLevels, STANDINGS, type Actor, type MemberDirectory } from "./accessControl.js";
 import { withAudit, type AuditEntry, type Tx } from "./audit.js";
 import { cleanGuildName, cleanParagraph, guildNameKey } from "./guilds.js";
-import { lockPersonCharacters, releaseNamesInGuild } from "./characters.js";
+import { lockPersonCharacters, releaseNamesInGuild, releaseNamesSinceArchive } from "./characters.js";
 import { clearBroughtInInTx, endComingSignUpsInTx } from "./callOuts.js";
 import { freelancerWhere } from "./nightRoster.js";
 import { GHOST_LOCK_PATH, GhostsNotAllowed, ghostsAllowed, type Env } from "./ghosts.js";
@@ -1030,6 +1030,7 @@ export async function removeFromGuild(
         data: { status: archive ? "ARCHIVED" : "LEFT", leftAt: now, removedById: by, ...(archive ? { archivedAt: now, archivedById: by } : {}), version: { increment: 1 } },
       });
       if (!archive && member.archivedAt === null) await releaseNamesInGuild(tx, personId, guildId);
+      else if (!archive && member.archivedAt) await releaseNamesSinceArchive(tx, personId, guildId, member.archivedAt);
       await endComingSignUpsInTx(tx, { guildId, personId }, now);
       return places.length;
     },
