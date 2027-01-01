@@ -15,9 +15,11 @@ import {
   type PostChange,
   type StalePost,
 } from "@ready-check/core/lineupPosts.js";
+import { wantSummary, type WantPart } from "@ready-check/core/lineupWants.js";
 import { raidTime } from "@ready-check/core/time.js";
 import { frontPage } from "../commands/site.js";
 import { escapeName } from "./escape.js";
+import { CLASS_NAME } from "./words.js";
 import { REDRAW_MS, TICK_MS } from "./schedulePosts.js";
 
 // The Discord lineup posts (the Discord bot page's lineup-posts and
@@ -53,11 +55,26 @@ export const LINEUP_TEXT = {
   andMore: (n: number) => `and ${n} more`,
   group: (n: number) => `Group ${n}`,
   open: "*Open*",
+  /** Plain gaps in a group, folded into one line. */
+  opens: (n: number) => (n > 1 ? `*Open ×${n}*` : "*Open*"),
+  /** An open spot that wants something: "*Open · healer*", "*Open · any damage*", "*Open · anyone*". */
+  openWants: (what: string) => `*Open · ${what}*`,
+  /** The top line: what the open spots want, added up. */
+  lookingFor: (parts: string[]) => `**Looking for:** ${parts.join(" · ")}`,
+  anyone: "anyone",
+  anyRole: (role: SpecRole) => `any ${ROLE_WORD[role]}`,
+  roles: (roles: SpecRole[]) => roles.map((r) => ROLE_WORD[r]).join(" or "),
+  /** "1 healer", "2 healers", "2 damage", "1 anyone", with the specs after when some are named: "(Holy Priest or Holy Paladin)". */
+  wanted: (n: number, what: string, specs: string[]) => `${n} ${n > 1 ? plural(what) : what}${specs.length ? ` (${orList(specs)})` : ""}`,
   os: "OS",
   bench: (label: string) => `Bench for ${label}`,
   published: (name: string | null) => (name ? `Published by ${name}` : "Published"),
   fullLineup: "Full lineup",
 } as const;
+
+const ROLE_WORD: Record<SpecRole, string> = { TANK: "tank", HEALER: "healer", DAMAGE: "damage" };
+const plural = (what: string) => what.replace(/\b(tank|healer)\b/g, "$1s");
+const orList = (xs: readonly string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} or ${xs[xs.length - 1]}`);
 
 /** The Changed line names up to this many, then "and N more". */
 export const CHANGES_SHOWN = 3;
@@ -71,11 +88,12 @@ export const sizeColour = (size: number): number => (size >= 40 ? 0xa16207 : siz
 const ROLE_ORDER: Record<SpecRole, number> = { TANK: 0, HEALER: 1, DAMAGE: 2 };
 const ROLE_MARK: Partial<Record<SpecRole, [string, string]>> = { TANK: ["mark_tank", "🛡️"], HEALER: ["mark_healer", "➕"] };
 
-type Fit = { classes: boolean; benchShown: number };
+type Fit = { classes: boolean; benchShown: number; wantedSpecs: boolean };
 const FITS: Fit[] = [
-  { classes: true, benchShown: 40 },
-  { classes: false, benchShown: 40 },
-  { classes: false, benchShown: 10 },
+  { classes: true, benchShown: 40, wantedSpecs: true },
+  { classes: false, benchShown: 40, wantedSpecs: true },
+  { classes: false, benchShown: 40, wantedSpecs: false },
+  { classes: false, benchShown: 10, wantedSpecs: false },
 ];
 
 export interface LineupPayload {
@@ -118,6 +136,32 @@ function changeLine(c: PostChange, short: (n: string) => string): string {
   }
 }
 
+/** What a want asks for, in a group's Open line: "healer", "any damage", "anyone", "tank or damage". */
+function wantWhat(parts: WantPart[]): string {
+  if (parts.some((p) => p.kind === "any")) return LINEUP_TEXT.anyone;
+  const roles = [...new Set(parts.map((p) => (p.kind === "any" ? "DAMAGE" : p.role)))];
+  if (roles.length === 1 && parts.length === 1 && parts[0]!.kind === "role") return LINEUP_TEXT.anyRole(roles[0]!);
+  return LINEUP_TEXT.roles(roles);
+}
+
+const specWords = (p: WantPart) => (p.kind === "spec" ? `${p.spec} ${CLASS_NAME[p.wowClass]}` : p.kind === "role" ? LINEUP_TEXT.anyRole(p.role) : LINEUP_TEXT.anyone);
+
+/** The Looking for line's parts: open spots wanting the same thing added up, in the order they first come. */
+export function lookingFor(wants: readonly string[][], specs: boolean): string[] {
+  const seen = new Map<string, { n: number; what: string; specs: string[] }>();
+  for (const w of wants) {
+    const parts = wantSummary(w);
+    const what = wantWhat(parts).replace(/^any /, "");
+    // Specs are named only where the want isn't a whole role or anyone.
+    const named = parts.some((p) => p.kind === "spec") ? parts.map(specWords) : [];
+    const key = JSON.stringify([what, named]);
+    const had = seen.get(key);
+    if (had) had.n++;
+    else seen.set(key, { n: 1, what, specs: named });
+  }
+  return [...seen.values()].map((x) => LINEUP_TEXT.wanted(x.n, x.what, specs ? x.specs : []));
+}
+
 /** Lines that fit one field, with "and N more" when they don't all. */
 function fieldValue(lines: string[], most = Infinity): string {
   let shown = lines.slice(0, most);
@@ -152,6 +196,10 @@ function drawFitted(plan: Pick<LineupPostPlan, "teamName" | "night" | "published
   const short = shortNames(names);
   const count = (r: SpecRole) => filled.filter((s) => s.person!.role === r).length;
   const description = [raidTime(night.startsAt), LINEUP_TEXT.counts(filled.length, raid.size, count("TANK"), count("HEALER"), count("DAMAGE"))];
+  // What each open spot wants: a want under someone who's in is never drawn.
+  const filledAt = new Set(filled.map((s) => `${s.group}:${s.slot}`));
+  const openWants = raid.wants.filter((w) => !filledAt.has(`${w.group}:${w.slot}`));
+  if (openWants.length) description.push(LINEUP_TEXT.lookingFor(lookingFor(openWants.map((w) => w.specs), fit.wantedSpecs)));
   if (raid.changes.length) {
     const lines = raid.changes.slice(0, CHANGES_SHOWN).map((c) => changeLine(c, short));
     if (raid.changes.length > CHANGES_SHOWN) lines.push(LINEUP_TEXT.andMore(raid.changes.length - CHANGES_SHOWN));
@@ -166,11 +214,19 @@ function drawFitted(plan: Pick<LineupPostPlan, "teamName" | "night" | "published
   // The footer's timestamp shows in each viewer's own zone: when it was last published.
   if (plan.publishedAt) embed.setTimestamp(plan.publishedAt);
   for (let group = 1; group <= raid.groups; group++) {
-    const spots = raid.spots
-      .filter((s) => s.group === group)
-      .sort((a, b) => (a.person ? ROLE_ORDER[a.person.role] : 3) - (b.person ? ROLE_ORDER[b.person.role] : 3) || a.slot - b.slot);
-    if (!spots.length) continue;
-    embed.addFields({ name: LINEUP_TEXT.group(group), value: fieldValue(spots.map((s) => (s.person ? personLine(s.person, short, fit) : LINEUP_TEXT.open))), inline: true });
+    const people = raid.spots
+      .filter((s) => s.group === group && s.person)
+      .sort((a, b) => ROLE_ORDER[a.person!.role] - ROLE_ORDER[b.person!.role] || a.slot - b.slot);
+    const wanting = openWants.filter((w) => w.group === group).sort((a, b) => a.slot - b.slot);
+    // A group nobody was placed in and nothing is wanted in isn't drawn; otherwise every gap shows, plain ones folded.
+    if (!raid.spots.some((s) => s.group === group) && !wanting.length) continue;
+    const plain = 5 - people.length - wanting.length;
+    const lines = [
+      ...people.map((s) => personLine(s.person!, short, fit)),
+      ...wanting.map((w) => LINEUP_TEXT.openWants(wantWhat(wantSummary(w.specs)))),
+      ...(plain > 0 ? [LINEUP_TEXT.opens(plain)] : []),
+    ];
+    embed.addFields({ name: LINEUP_TEXT.group(group), value: fieldValue(lines), inline: true });
   }
   if (raid.bench) {
     const people = [...raid.bench.people].sort((a, b) => ROLE_ORDER[a.role] - ROLE_ORDER[b.role] || a.name.localeCompare(b.name));

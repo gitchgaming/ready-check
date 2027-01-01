@@ -138,6 +138,7 @@ model Guild {
   raidRuns       RaidRun[]
   nightLineups   NightLineup[]
   lineupSpots    LineupSpot[]
+  lineupWants    LineupWant[]
   lineupPosts    LineupPost[]
 
   @@unique([serverId, name])
@@ -271,6 +272,7 @@ model Team {
   raidRuns         RaidRun[]
   nightLineups     NightLineup[]
   lineupSpots      LineupSpot[]
+  lineupWants      LineupWant[]
 
   // Live teams' names are unique per guild ignoring capitals, even in a race.
   @@unique([guildId, nameKey], map: "team_name_key", where: raw("\"removedAt\" IS NULL"))
@@ -692,6 +694,7 @@ model RaidNight {
   nightMarks NightMark[]
   lineup      NightLineup?
   lineupSpots LineupSpot[]
+  lineupWants LineupWant[]
 
   @@unique([teamNightId, date])
   @@unique([teamId, startsAt], map: "raid_night_live_key", where: raw("(\"removedAt\" IS NULL AND \"cancelledAt\" IS NULL)"))
@@ -748,6 +751,7 @@ model Raid {
   runs       RaidRun[]  @relation("runRaid")
   runsInWeek RaidRun[]  @relation("runRaidWeek")
   lineupSpots LineupSpot[]
+  lineupWants LineupWant[]
 
   @@unique([teamRaidId, weekStart])
   @@unique([id, teamId])
@@ -957,6 +961,35 @@ model LineupSpot {
   @@unique([raidNightId, raidId, published, personId])
   @@index([raidId])
   @@index([personId])
+}
+
+// What an open spot in a raid's lineup wants (the Lineup Builder's wanted
+// specs): the specs that would fit there, as "CLASS:Spec" (SPECS in
+// specs.ts), or just ["ANY"] when anyone will do. A spot with no row wants
+// nothing in particular and reads "Open". Draft and published rows are kept
+// apart by published, as LineupSpot's are. A want stays while someone fills
+// its spot, hidden, and shows again once the spot is open (taken out, or
+// they're no longer in). Rules lineup_want_group, lineup_want_slot
+// and lineup_want_specs: group 1 to 8, slot 1 to 5, 1 to 40 entries.
+model LineupWant {
+  id          String   @id @default(uuid()) @db.Uuid
+  guildId     String   @db.Uuid
+  teamId      String   @db.Uuid
+  raidNightId String   @db.Uuid
+  raidId      String   @db.Uuid
+  group       Int
+  slot        Int
+  specs       String[]
+  published   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  guild Guild     @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  team  Team      @relation(fields: [teamId, guildId], references: [id, guildId], onDelete: Cascade)
+  night RaidNight @relation(fields: [raidNightId, teamId], references: [id, teamId], onDelete: Cascade)
+  raid  Raid      @relation(fields: [raidId, teamId], references: [id, teamId], onDelete: Cascade)
+
+  @@unique([raidNightId, raidId, published, group, slot])
+  @@index([raidId])
 }
 
 // A Discord lineup post (the bot's lib/lineupPosts.ts): one per raid of the

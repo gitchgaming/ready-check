@@ -1,6 +1,6 @@
 import { prisma } from "./db.js";
 import { featureOn } from "./features.js";
-import { lineupCards, loadNight, nameOf, nightPeople, POST_BEFORE_MS, sheetRaids } from "./lineups.js";
+import { lineupCards, loadNight, nameOf, nightPeople, POST_BEFORE_MS, sheetRaids, wantsOf } from "./lineups.js";
 import { endsAt, nightOver } from "./raidNights.js";
 import type { NightKind, SpecRole, SpecSlot, WowClass } from "./generated/prisma/client.js";
 
@@ -74,6 +74,8 @@ export interface LineupPostRaid {
   size: number;
   groups: number;
   spots: LineupPostSpot[];
+  /** What open spots want (published, lineupWants.ts); a want under a spot whose person is in is never drawn. */
+  wants: { group: number; slot: number; specs: string[] }[];
   /** On the last post of each card (an instance's raids, up to 40): who's in tonight and in none of the card's raids. */
   bench: { label: string; people: Omit<PostPerson, "os">[] } | null;
   /** What the last publish that changed this raid changed. */
@@ -239,6 +241,8 @@ export async function prepareLineupPosts(teamId: string, now = new Date()): Prom
   );
   const nameIfHere = (personId: string) => (stillHere.has(personId) ? nameFor(personId) : null);
   const raidById = new Map(inOrder.map((r) => [r.id, r]));
+  const wantsByRaid = new Map<string, { group: number; slot: number; specs: string[] }[]>();
+  for (const w of await wantsOf(prisma, night.id, ordered, true)) wantsByRaid.set(w.raidId, [...(wantsByRaid.get(w.raidId) ?? []), w]);
   const raids: LineupPostRaid[] = [];
   for (const raidId of ordered) {
     const row = kept.get(raidId);
@@ -295,6 +299,7 @@ export async function prepareLineupPosts(teamId: string, now = new Date()): Prom
           const os = s.spec === "OFF" && !!p.offSpec;
           return { group: s.group, slot: s.slot, person: { name: p.name!, wowClass: p.wowClass, role: os && p.offRole ? p.offRole : p.role, os } };
         }),
+      wants: (wantsByRaid.get(raidId) ?? []).map((w) => ({ group: w.group, slot: w.slot, specs: w.specs })),
       bench,
       changes,
     });

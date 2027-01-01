@@ -8,6 +8,7 @@ import { FULL_RAID, instanceName, instanceShort, RAID_ORDER, raidNames } from ".
 import { raidOff } from "./raidState.js";
 import { countedAt, countedPlaces, freelancerCheck, freelancerPeople, whosIn, type RosterPerson } from "./nightRoster.js";
 import type { NightKind, SpecRole, SpecSlot, WowClass } from "./generated/prisma/client.js";
+import { cleanWant, storedWant } from "./lineupWants.js";
 
 // The lineup builder: one sheet for a whole raid night. Officers
 // (lineup.manage) place the night's people into each raid's groups of five,
@@ -40,6 +41,7 @@ export const LINEUP_REFUSALS = {
   not_in: "Someone on the sheet isn't in tonight any more.",
   no_os: "Someone is set to play an OS they don't have.",
   too_many: "That's more spots than this night's raids hold.",
+  bad_want: "One of the wanted specs couldn't be read. Reload and tick them again.",
   bad_request: "That lineup couldn't be read.",
 } as const;
 export type LineupRefusalCode = keyof typeof LINEUP_REFUSALS;
@@ -129,6 +131,14 @@ export interface SheetSpot {
   spec: SpotSpec;
 }
 
+/** What an open spot wants (lineupWants.ts): "CLASS:Spec" entries, or ["ANY"]. Kept while someone fills the spot, and shown once it's open. */
+export interface SheetWant {
+  raidId: string;
+  group: number;
+  slot: number;
+  specs: string[];
+}
+
 export type LineupState = "NEW" | "DRAFT" | "PUBLISHED" | "PUBLISHED_DRAFT";
 
 export interface LineupSheet {
@@ -142,6 +152,8 @@ export interface LineupSheet {
   cards: LineupCard[];
   people: LineupPerson[];
   spots: SheetSpot[];
+  /** What open spots want: this night's draft only (a carried raid starts with none). */
+  wants: SheetWant[];
   /** Raids whose spots were copied from the night they ran on before: not saved here yet. */
   carried: string[];
   version: number;
@@ -348,6 +360,7 @@ export async function lineupSheet(directory: MemberDirectory, actor: Actor, inpu
   const all = [...stored, ...carriedSpots];
   const { byPerson, forgotten, keyOf, waiting } = await nightPeople(night, [...new Set(all.map((s) => s.personId))], now);
   const started = night.startsAt <= now;
+  const wants = await wantsOf(prisma, id, raidIds.filter((r) => !carried.includes(r)), false);
   const [levels, attendance, marks, raidersSee, savedBy, publishedBy] = await Promise.all([
     mappedLevels(directory, night.guildId),
     attendanceOf(night, [...byPerson.keys()], now),
@@ -390,6 +403,7 @@ export async function lineupSheet(directory: MemberDirectory, actor: Actor, inpu
     cards,
     people,
     spots: all.flatMap((s) => (keyOf.has(s.personId) ? [{ raidId: s.raidId, group: s.group, slot: s.slot, key: keyOf.get(s.personId)!, spec: s.spec }] : [])),
+    wants,
     carried,
     version: night.lineup?.version ?? 0,
     state: stateOf(night.lineup),
@@ -467,6 +481,16 @@ async function sheetSpots(db: Tx | typeof prisma, night: StoredNight, raidIds: r
   return { stored: stored.filter((x) => keep.has(x.raidId)), carried };
 }
 
+/** A night's wants for some raids, draft or published, read defensively. */
+export async function wantsOf(db: Tx | typeof prisma, raidNightId: string, raidIds: readonly string[], published: boolean): Promise<SheetWant[]> {
+  if (!raidIds.length) return [];
+  const rows = await db.lineupWant.findMany({ where: { raidNightId, raidId: { in: [...raidIds] }, published }, orderBy: [{ raidId: "asc" }, { group: "asc" }, { slot: "asc" }] });
+  return rows.flatMap((w) => {
+    const specs = storedWant(w.specs);
+    return specs ? [{ raidId: w.raidId, group: w.group, slot: w.slot, specs }] : [];
+  });
+}
+
 export interface SaveResult {
   version: number;
   state: LineupState;
@@ -495,6 +519,21 @@ function readSpots(raw: unknown): SpotInput[] {
   });
 }
 
+function readWants(raw: unknown): SheetWant[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) throw new LineupRefused("bad_request");
+  if (raw.length > SPOTS_MAX) throw new LineupRefused("too_many");
+  return raw.flatMap((w: unknown) => {
+    if (!w || typeof w !== "object") throw new LineupRefused("bad_request");
+    const o = w as Record<string, unknown>;
+    if (typeof o.raidId !== "string" || !Number.isInteger(o.group) || !Number.isInteger(o.slot)) throw new LineupRefused("bad_request");
+    if (!UUID.test(o.raidId)) throw new LineupRefused("bad_spot");
+    const specs = cleanWant(o.specs);
+    if (specs === "bad") throw new LineupRefused("bad_want");
+    return specs ? [{ raidId: o.raidId.toLowerCase(), group: o.group as number, slot: o.slot as number, specs }] : [];
+  });
+}
+
 /**
  * Saves a night's draft (lineup.manage on its team), and with `publish`,
  * publishes it too: raiders then see exactly this. `version` is the one the
@@ -504,7 +543,7 @@ function readSpots(raw: unknown): SpotInput[] {
 export async function saveLineup(
   directory: MemberDirectory,
   actor: Actor,
-  input: { raidNightId: unknown; version: unknown; order: unknown; spots: unknown; publish?: unknown },
+  input: { raidNightId: unknown; version: unknown; order: unknown; spots: unknown; wants?: unknown; publish?: unknown },
   now = new Date(),
 ): Promise<SaveResult> {
   const id = asUuid(input.raidNightId);
@@ -516,6 +555,7 @@ export async function saveLineup(
   const version = input.version as number;
   const order = (input.order as string[]).map((x) => x.toLowerCase());
   const spots = readSpots(input.spots);
+  const wants = readWants(input.wants);
   const publish = input.publish === true;
   const person = actingPerson(actor);
   return audited(actor, async (tx) => {
@@ -545,6 +585,14 @@ export async function saveLineup(
       const at = `${s.raidId}:${s.group}:${s.slot}`;
       if (seen.has(at)) throw new LineupRefused("slot_taken");
       seen.add(at);
+    }
+    const wanted = new Set<string>();
+    for (const w of wants) {
+      const raid = raidById.get(w.raidId);
+      if (!raid || w.group < 1 || w.group > raid.groups || w.slot < 1 || w.slot > 5) throw new LineupRefused("bad_spot");
+      const at = `${w.raidId}:${w.group}:${w.slot}`;
+      if (wanted.has(at)) throw new LineupRefused("bad_request");
+      wanted.add(at);
     }
     // What the sheet opened with, copied spots included, so saving it as it opened always works.
     const opened = await sheetSpots(tx, night, raids.map((r) => r.id), now);
@@ -597,9 +645,14 @@ export async function saveLineup(
     // can never come back over it.
     const onHere = night.raids.filter((r) => !raidOff(r, night)).map((r) => r.id);
     if (onHere.length) await tx.lineupSpot.deleteMany({ where: { raidId: { in: onHere }, raidNightId: { not: id }, published: false, night: { startsAt: { gt: now } } } });
+    await tx.lineupWant.deleteMany({ where: { raidNightId: id, raidId: { in: raidIds }, published: false } });
+    const wantRows = wants.map((w) => ({ guildId: team.guildId, teamId: team.id, raidNightId: id, raidId: w.raidId, group: w.group, slot: w.slot, specs: w.specs }));
+    if (wantRows.length) await tx.lineupWant.createMany({ data: wantRows.map((r) => ({ ...r, published: false })) });
     if (publish) {
       await tx.lineupSpot.deleteMany({ where: { raidNightId: id, raidId: { in: raidIds }, published: true } });
       if (rows.length) await tx.lineupSpot.createMany({ data: rows.map((r) => ({ ...r, published: true })) });
+      await tx.lineupWant.deleteMany({ where: { raidNightId: id, raidId: { in: raidIds }, published: true } });
+      if (wantRows.length) await tx.lineupWant.createMany({ data: wantRows.map((r) => ({ ...r, published: true })) });
     }
     const updated = await tx.nightLineup.update({
       where: { id: lineup.id },
@@ -619,7 +672,7 @@ export async function saveLineup(
         teamId: team.id,
         subjectIds: [...new Set(rows.map((r) => r.personId))],
         targetIds: [id, lineup.id],
-        change: { spots: rows.length, raids: raidIds.length, version: updated.version },
+        change: { spots: rows.length, wants: wantRows.length, raids: raidIds.length, version: updated.version },
       },
     };
   });
@@ -646,6 +699,8 @@ export interface PublishedRaid {
   /** The card's people in tonight on MS, and who can tank or heal (MS or OS): the supply line. */
   supply: { tanks: number; healers: number; damage: number; canTank: number; canHeal: number };
   spots: PublishedSpot[];
+  /** What the published open spots want; shown only where a spot reads Open. */
+  wants: SheetWant[];
   publishedAt: Date;
   publishedBy: string | null;
 }
@@ -692,6 +747,7 @@ export async function publishedRaid(directory: MemberDirectory, actor: Actor, in
         person: { name: q.name, wowClass: q.wowClass, type: q.type, lead: levels(q.discordId), role: q.role, spec: q.spec, offRole: q.offRole, offSpec: q.offSpec, spec_: off ? "OFF" : "MAIN", me: s.personId === viewer },
       };
     }),
+    wants: await wantsOf(prisma, id, [raidId], true),
     publishedAt: night.lineup.publishedAt,
     publishedBy: await nameOf(night.guildId, night.lineup.publishedById),
   };

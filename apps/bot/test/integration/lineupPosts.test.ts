@@ -1,3 +1,4 @@
+import { WANTABLE } from "@ready-check/core/lineupWants.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@ready-check/core/db.js";
 import type { Actor } from "@ready-check/core/accessControl.js";
@@ -8,7 +9,7 @@ import { lineupChanges, prepareLineupPosts } from "@ready-check/core/lineupPosts
 import { markMembersCached, memberDirectory, resetMembersCached } from "../../src/lib/memberDirectory.js";
 import { resetSchedulePosts } from "../../src/lib/schedulePosts.js";
 import { resetDiscordPosts } from "../../src/lib/discordPosts.js";
-import { drawLineupPost, lineupPostsIdle, resetLineupPosts, startLineupPosts, sweepLineupPosts } from "../../src/lib/lineupPosts.js";
+import { drawLineupPost, lookingFor, lineupPostsIdle, resetLineupPosts, startLineupPosts, sweepLineupPosts } from "../../src/lib/lineupPosts.js";
 import { cancelNightAs, postSchedule, weeklyNight } from "../raidSetup.js";
 import { fakeChannel, fakeClient, fakeGuild, fakeMember, fakeRole, type FakeChannel, type FakeMessage } from "../../../../test/discord.js";
 import { makeCharacter, makeForeverTeam, makeGuild, makeGuildMember, makeGuildRole, makePerson, makeRosterCharacter, makeSpec, makeTeamMember, resetForever } from "../../../../test/forever.js";
@@ -188,12 +189,13 @@ describe("publishing again", () => {
       size: 40,
       groups: 8,
       spots: [{ group: 1, slot: 1, person: null }],
+      wants: [],
       bench: null,
       changes: ["A", "B", "C", "D", "E"].map((n) => ({ kind: "out" as const, name: `${n}ra Vale` })),
     };
     const e = drawLineupPost(base, raid, "https://rc.example/").embeds[0]!.toJSON();
     expect(e.description).toContain("**Changed:** Ara out · Bra out · Cra out · and 2 more");
-    expect(e).toMatchObject({ color: 0xa16207, footer: { text: "Published by Kael" }, fields: [{ name: "Group 1", value: "*Open*" }] });
+    expect(e).toMatchObject({ color: 0xa16207, footer: { text: "Published by Kael" }, fields: [{ name: "Group 1", value: "*Open ×5*" }] });
     const link = drawLineupPost(base, raid, "https://rc.example/").components[0]!.toJSON().components[0] as { url: string; label: string };
     expect(link).toMatchObject({ label: "Full lineup", url: "https://rc.example/lineup?night=n&raid=x" });
     // No link while raiders can't sign in, or with no site.
@@ -201,9 +203,50 @@ describe("publishing again", () => {
     expect(drawLineupPost(base, raid, undefined).components).toEqual([]);
   });
 
+  it("shows what open spots want, in each group and on a Looking for line", () => {
+    const base = { teamName: "Barrow", night: { id: "n", startsAt: WED, endsAt: WED, kind: "MANDATORY" as const }, publishedAt: WED, publishedBy: null, raidersSignIn: false };
+    const person = (name: string, wowClass: "WARRIOR" | "DRUID" | "ROGUE", role: "TANK" | "HEALER" | "DAMAGE") => ({ name: `${name} Vale`, wowClass, role, os: false });
+    const healers = ["PRIEST:Holy", "SHAMAN:Restoration", "PALADIN:Holy"];
+    const damage = WANTABLE.filter((w) => w.role === "DAMAGE").map((w) => w.key);
+    const raid = {
+      rowId: "r",
+      raidId: "x",
+      channelId: "c",
+      messageId: null,
+      drawn: null,
+      name: "Barrow Deeps 4",
+      label: "Barrow Deeps 4 (10)",
+      size: 10,
+      groups: 2,
+      spots: [
+        { group: 1, slot: 1, person: person("Hroth", "WARRIOR", "TANK") },
+        { group: 1, slot: 2, person: person("Briar", "DRUID", "HEALER") },
+        { group: 1, slot: 3, person: person("Sly", "ROGUE", "DAMAGE") },
+        // Called out: their spot is open, and what it wants shows.
+        { group: 2, slot: 1, person: null },
+      ],
+      wants: [
+        { group: 1, slot: 4, specs: healers },
+        { group: 1, slot: 5, specs: damage },
+        { group: 2, slot: 1, specs: damage },
+        { group: 2, slot: 2, specs: ["ANY"] },
+        // Under someone who's in: never drawn.
+        { group: 1, slot: 1, specs: ["ANY"] },
+      ],
+      bench: null,
+      changes: [],
+    };
+    const e = drawLineupPost(base, raid).embeds[0]!.toJSON();
+    expect(e.description).toContain("**Looking for:** 1 healer (Holy Priest, Restoration Shaman or Holy Paladin) · 2 damage · 1 anyone");
+    expect(e.fields![0]!.value.split("\n").slice(3)).toEqual(["*Open · healer*", "*Open · any damage*"]);
+    expect(e.fields![1]!.value.split("\n")).toEqual(["*Open · any damage*", "*Open · anyone*", "*Open ×3*"]);
+    expect(lookingFor([["WARRIOR:Protection", "WARRIOR:Fury"], ["WARRIOR:Fury", "WARRIOR:Protection"]], true)).toEqual(["2 tank or damage (Protection Warrior or Fury Warrior)"]);
+    expect(lookingFor([healers, healers], false)).toEqual(["2 healers"]);
+  });
+
   it("escapes a raid's title", () => {
     const base = { teamName: "Main Raid", night: { id: "n", startsAt: WED, endsAt: WED, kind: "MANDATORY" as const }, publishedAt: WED, publishedBy: null, raidersSignIn: false };
-    const raid = { rowId: "r", raidId: "x", channelId: "c", messageId: null, drawn: null, name: "[Free](https://x.example)", label: "[Free](https://x.example) (10)", size: 10, groups: 2, spots: [], bench: null, changes: [] };
+    const raid = { rowId: "r", raidId: "x", channelId: "c", messageId: null, drawn: null, name: "[Free](https://x.example)", label: "[Free](https://x.example) (10)", size: 10, groups: 2, spots: [], wants: [], bench: null, changes: [] };
     expect(drawLineupPost(base, raid).embeds[0]!.toJSON().title).toBe("\\[Free\\](https://x.example) (10)");
   });
 
