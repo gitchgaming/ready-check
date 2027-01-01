@@ -63,7 +63,7 @@ describe("the sheet", () => {
     expect((await get(`/api/raid-nights/${night}/lineup`, officer)).status).toBe(200);
     expect((await get(`/api/raid-nights/${night}/lineup`, raider.personId)).status).toBe(403);
     const spots = [{ raidId: ony, group: 1, slot: 1, key: raider.memberId, spec: "MAIN" }];
-    expect((await put(`/api/raid-nights/${night}/lineup`, { version: 0, order: [ony], spots, publish: true }, raider.personId)).status).toBe(403);
+    expect((await put(`/api/raid-nights/${night}/lineup`, { version: 0, order: [ony], spots, publishRaids: [ony] }, raider.personId)).status).toBe(403);
     expect(await prisma.nightLineup.count()).toBe(0);
   });
 
@@ -102,7 +102,7 @@ describe("a published raid", () => {
     let page = (await (await get(`/api/raid-nights/${night}`, raider.personId)).json()) as { lineup: { publishedRaidIds: string[]; mine: unknown[]; state: unknown; toFill: unknown } };
     expect(page.lineup).toMatchObject({ publishedRaidIds: [], mine: null, state: null, toFill: null });
     // Published, then a newer draft with someone else in their spot.
-    expect((await put(`/api/raid-nights/${night}/lineup`, { version: 1, order: [ony], spots: published, publish: true }, officer)).status).toBe(200);
+    expect((await put(`/api/raid-nights/${night}/lineup`, { version: 1, order: [ony], spots: published, publishRaids: [ony] }, officer)).status).toBe(200);
     expect((await put(`/api/raid-nights/${night}/lineup`, { version: 2, order: [ony], spots: [{ raidId: ony, group: 1, slot: 1, key: other.key, spec: "MAIN" }], publish: false }, officer)).status).toBe(200);
     const res = await get(`/api/raid-nights/${night}/raids/${ony}/lineup`, raider.personId);
     expect(res.status).toBe(200);
@@ -119,10 +119,50 @@ describe("a published raid", () => {
 
   it("someone who called out after publishing shows as an open spot, not by name", async () => {
     const published = [{ raidId: ony, group: 1, slot: 1, key: raider.memberId, spec: "MAIN" }];
-    expect((await put(`/api/raid-nights/${night}/lineup`, { version: 0, order: [ony], spots: published, publish: true }, officer)).status).toBe(200);
+    expect((await put(`/api/raid-nights/${night}/lineup`, { version: 0, order: [ony], spots: published, publishRaids: [ony] }, officer)).status).toBe(200);
     expect((await put(`/api/raid-nights/${night}/me`, { out: true }, raider.personId)).status).toBe(200);
     const other = await prisma.teamMember.findFirstOrThrow({ where: { teamId: mainRaid, type: "RAIDER", endedAt: null, personId: { not: raider.personId } } });
     const body = (await (await get(`/api/raid-nights/${night}/raids/${ony}/lineup`, other.personId)).json()) as { spots: { person: unknown }[] };
     expect(body.spots[0]!.person).toBeNull();
+  });
+});
+
+describe("one raid published, one a draft, one final (Security)", () => {
+  it("a raider's raw answers hold only the published raid: no draft raid, no one only in a draft, nothing about Final", async () => {
+    const lead = await prisma.person.findFirstOrThrow({ where: { id: officer } });
+    const weekly = await prisma.raidNight.findFirstOrThrow({ where: { id: night }, select: { teamNightId: true } });
+    await addWeeklyRaid(world.directory(), { kind: "person", person: lead }, { teamNightId: weekly.teamNightId!, instance: "HYJAL" });
+    await addWeeklyRaid(world.directory(), { kind: "person", person: lead }, { teamNightId: weekly.teamNightId!, instance: "BARROW" });
+    const s = (await (await get(`/api/raid-nights/${night}/lineup`, officer)).json()) as Sheet & { raids: { id: string; instance: string }[]; people: { key: string; name: string | null }[] };
+    const hyjal = s.raids.find((r) => r.instance === "HYJAL")!.id;
+    const barrow = s.raids.find((r) => r.instance === "BARROW")!.id;
+    const [a, b, c] = (s.people as { key: string; name: string | null }[]).filter((p) => p.key !== raider.memberId);
+    const spots = [
+      { raidId: ony, group: 1, slot: 1, key: raider.memberId, spec: "MAIN" },
+      { raidId: hyjal, group: 1, slot: 1, key: a!.key, spec: "MAIN" },
+      { raidId: barrow, group: 1, slot: 1, key: b!.key, spec: "MAIN" },
+    ];
+    const order = s.raids.map((r) => r.id);
+    const first = await put(`/api/raid-nights/${night}/lineup`, { version: 0, order, spots, publishRaids: [ony], finalOn: [barrow] }, officer);
+    expect(first.status).toBe(200);
+    expect(await first.json()).toMatchObject({ published: [ony], final: [barrow] });
+    // A draft raid can't be read by direct link.
+    for (const r of [hyjal, barrow]) expect((await get(`/api/raid-nights/${night}/raids/${r}/lineup`, raider.personId)).status).toBe(404);
+    // The Night page names who's in tonight anyway, so its lineup part is what's checked there.
+    const page = (await (await get(`/api/raid-nights/${night}`, raider.personId)).json()) as { lineup: unknown };
+    const raw = [await (await get(`/api/raid-nights/${night}`, raider.personId)).text(), await (await get(`/api/raid-nights/${night}/raids/${ony}/lineup`, raider.personId)).text()].join("\n");
+    for (const secret of [a!.key, b!.key, c!.key, hyjal, barrow, "final", "raidStatus", "raidPublished", "CHANGED"]) expect(raw.replaceAll(`"id":"${hyjal}"`, "").replaceAll(`"id":"${barrow}"`, ""), secret).not.toContain(secret);
+    const lineupParts = JSON.stringify(page.lineup) + (await (await get(`/api/raid-nights/${night}/raids/${ony}/lineup`, raider.personId)).text());
+    for (const secret of [a!.name!, b!.name!]) expect(lineupParts, secret).not.toContain(secret);
+    // Officers are told which raids raiders can't see yet.
+    const officerPage = (await (await get(`/api/raid-nights/${night}`, officer)).json()) as { lineup: { unpublished: string[]; state: string } };
+    expect(officerPage.lineup.state).toBe("PUBLISHED_DRAFT");
+    expect(officerPage.lineup.unpublished).toHaveLength(2);
+    // Changing the final raid is refused, naming it; Publish night publishes only it.
+    const changed = await put(`/api/raid-nights/${night}/lineup`, { version: 1, order, spots: spots.slice(0, 2), publish: false }, officer);
+    expect(changed.status).toBe(409);
+    expect(await changed.json()).toMatchObject({ error: "final", raidIds: [barrow] });
+    const night2 = await put(`/api/raid-nights/${night}/lineup`, { version: 1, order, spots, publish: true }, officer);
+    expect(await night2.json()).toMatchObject({ published: [barrow] });
   });
 });

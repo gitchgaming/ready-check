@@ -41,14 +41,20 @@ export const LINEUP_REFUSALS = {
   no_os: "Someone is set to play an OS they don't have.",
   too_many: "That's more spots than this night's raids hold.",
   bad_request: "That lineup couldn't be read.",
+  final: "That raid is final, so its spots can't change. Allow changes first.",
+  none_final: "No raid is final yet, so Publish night has nothing to publish. Mark a raid as final, or publish it by itself.",
+  published_clash: "Someone would be in two raids of one card for raiders.",
 } as const;
 export type LineupRefusalCode = keyof typeof LINEUP_REFUSALS;
 
 export class LineupRefused extends Error {
   constructor(
     readonly code: LineupRefusalCode,
-    /** For not_in, twice and no_os: who is in the way (their names, as the sheet shows them). For stale: who saved, and when. */
-    readonly detail: { names?: string[]; savedBy?: string | null; savedAt?: Date | null; version?: number } = {},
+    /**
+     * For not_in, twice, no_os and published_clash: who is in the way (their names, as the sheet shows them). For stale: who saved, and when.
+     * For final: the final raids the save would change. For published_clash: the raids that would have to be published too.
+     */
+    readonly detail: { names?: string[]; savedBy?: string | null; savedAt?: Date | null; version?: number; raidIds?: string[] } = {},
   ) {
     super(LINEUP_REFUSALS[code]);
     this.name = "LineupRefused";
@@ -130,6 +136,13 @@ export interface SheetSpot {
 }
 
 export type LineupState = "NEW" | "DRAFT" | "PUBLISHED" | "PUBLISHED_DRAFT";
+/** One raid's publish: never published, published as the draft stands, or changed since. */
+export type RaidPublishState = "NONE" | "PUBLISHED" | "CHANGED";
+/** Who did something to a raid, and when (a publish, or marking it final). */
+export interface RaidStamp {
+  at: Date;
+  by: string | null;
+}
 
 export interface LineupSheet {
   night: { id: string; startsAt: Date; lengthMinutes: number; kind: NightKind; cancelled: boolean; started: boolean };
@@ -150,6 +163,13 @@ export interface LineupSheet {
   savedBy: string | null;
   publishedAt: Date | null;
   publishedBy: string | null;
+  /** Each raid's publish state (every raid on the sheet). */
+  raidStatus: Record<string, RaidPublishState>;
+  /** Each published raid's last publish. */
+  raidPublished: Record<string, RaidStamp>;
+  /** The raids marked final, in the night's order, and who marked each. */
+  final: string[];
+  finalBy: Record<string, RaidStamp>;
   /** When a Discord post would go up: 24 hours before the night. */
   postAt: Date;
   /** Whether the guild's raiders can sign in to see a published lineup. */
@@ -266,7 +286,7 @@ async function attendanceOf(night: StoredNight, personIds: readonly string[], no
     select: {
       id: true,
       startsAt: true,
-      lineup: { select: { publishedAt: true } },
+      lineup: { select: { publishedAt: true, publishedOrder: true } },
       signUps: { where: { endedAt: null, broughtInAt: { not: null } }, select: { personId: true } },
       // Which raids ran there: on it and not off, or moved on after running (a RaidRun).
       raids: { where: { removedAt: null }, select: { id: true, cancelledAt: true, closedAt: true, satOutNightId: true } },
@@ -304,7 +324,9 @@ async function attendanceOf(night: StoredNight, personIds: readonly string[], no
     // Only raids that ran that night count: one moved away or cancelled before it started sits nobody out.
     const ran = new Set([...n.raids.filter((r) => !raidOff(r, n)).map((r) => r.id), ...n.runs.map((r) => r.raidId)]);
     const here = spots.filter((s) => s.raidNightId === n.id && ran.has(s.raidId));
-    const instances = new Set(here.map((s) => instanceOf.get(s.raidId)).filter((i): i is string => !!i));
+    // Only an instance whose every raid that ran was published: a raid still a draft could have held them.
+    const whole = (instance: string) => [...ran].filter((r) => instanceOf.get(r) === instance).every((r) => n.lineup!.publishedOrder.includes(r));
+    const instances = new Set(here.map((s) => instanceOf.get(s.raidId)).filter((i): i is string => !!i && whole(i)));
     for (const instance of instances) {
       const placed = new Set(here.filter((s) => instanceOf.get(s.raidId) === instance).map((s) => s.personId));
       for (const personId of present) {
@@ -329,8 +351,54 @@ async function nameOf(guildId: string, personId: string | null, db: Tx | typeof 
   return c?.firstName ?? null;
 }
 
-const stateOf = (lineup: StoredNight["lineup"]): LineupState =>
-  !lineup || !lineup.savedAt ? "NEW" : !lineup.publishedAt ? "DRAFT" : lineup.publishedVersion === lineup.version ? "PUBLISHED" : "PUBLISHED_DRAFT";
+interface SpotRow {
+  raidId: string;
+  personId: string;
+  group: number;
+  slot: number;
+  spec: SpecSlot;
+}
+const spotKey = (r: SpotRow) => `${r.group}:${r.slot}:${r.personId}:${r.spec}`;
+/** Whether two lists hold the same spots, in any order. */
+function sameSpots(a: readonly SpotRow[], b: readonly SpotRow[]): boolean {
+  if (a.length !== b.length) return false;
+  const keys = new Set(a.map(spotKey));
+  return b.every((x) => keys.has(spotKey(x)));
+}
+
+/** Each raid's publish state: its draft against its published spots. */
+function raidStates(raidIds: readonly string[], publishedOrder: readonly string[], draft: readonly SpotRow[], published: readonly SpotRow[]): Record<string, RaidPublishState> {
+  const out: Record<string, RaidPublishState> = {};
+  for (const id of raidIds) {
+    if (!publishedOrder.includes(id)) out[id] = "NONE";
+    else out[id] = sameSpots(draft.filter((s) => s.raidId === id), published.filter((s) => s.raidId === id)) ? "PUBLISHED" : "CHANGED";
+  }
+  return out;
+}
+
+/** The night's state from its raids': published only when every raid is, and as it stands. */
+function nightState(lineup: StoredNight["lineup"], states: Record<string, RaidPublishState>): LineupState {
+  if (!lineup || (!lineup.savedAt && !lineup.publishedAt)) return "NEW";
+  const all = Object.values(states);
+  if (!lineup.publishedAt || all.every((x) => x === "NONE")) return all.length === 0 && lineup.publishedAt ? "PUBLISHED" : "DRAFT";
+  return all.every((x) => x === "PUBLISHED") ? "PUBLISHED" : "PUBLISHED_DRAFT";
+}
+
+type StampJson = Record<string, { at: string; byId: string | null }>;
+const stamps = (raw: unknown): StampJson => (raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as StampJson) : {});
+/** A stamp map with names, for the raids given. */
+async function namedStamps(guildId: string, raw: unknown, raidIds: readonly string[]): Promise<Record<string, RaidStamp>> {
+  const map = stamps(raw);
+  const ids = raidIds.filter((id) => map[id]);
+  const people = [...new Set(ids.map((id) => map[id]!.byId).filter((x): x is string => !!x))];
+  const names = new Map(await Promise.all(people.map(async (p) => [p, await nameOf(guildId, p)] as const)));
+  return Object.fromEntries(ids.map((id) => [id, { at: new Date(map[id]!.at), by: map[id]!.byId ? (names.get(map[id]!.byId!) ?? null) : null }]));
+}
+
+/** Every raid of a card that's on the night is published: only then does the card say who's benched or not placed. */
+function wholeCards(raids: readonly LineupRaid[], order: readonly string[], published: readonly string[]): Set<string> {
+  return new Set(lineupCards(raids, order).filter((c) => c.raidIds.every((id) => published.includes(id))).flatMap((c) => c.raidIds));
+}
 
 /** A night's whole sheet, for officers (lineup.manage on its team). */
 export async function lineupSheet(directory: MemberDirectory, actor: Actor, input: { raidNightId: unknown }, now = new Date()): Promise<LineupSheet> {
@@ -379,6 +447,14 @@ export async function lineupSheet(directory: MemberDirectory, actor: Actor, inpu
     ];
   });
   const cards = lineupCards(raids, night.lineup?.raidOrder ?? []);
+  const publishedRows = night.lineup?.publishedAt ? await prisma.lineupSpot.findMany({ where: { raidNightId: id, raidId: { in: raidIds }, published: true } }) : [];
+  const raidStatus = raidStates(raidIds, night.lineup?.publishedOrder ?? [], all, publishedRows);
+  const order = cards.flatMap((c) => c.raidIds);
+  const final = order.filter((r) => night.lineup?.finalRaidIds.includes(r));
+  const [raidPublished, finalBy] = await Promise.all([
+    namedStamps(night.guildId, night.lineup?.raidPublished, raidIds.filter((r) => raidStatus[r] !== "NONE")),
+    namedStamps(night.guildId, night.lineup?.raidFinal, final),
+  ]);
   return {
     night: { id, startsAt: night.startsAt, lengthMinutes: night.lengthMinutes, kind: night.kind, cancelled: night.cancelledAt !== null, started },
     guildId: night.guildId,
@@ -391,11 +467,15 @@ export async function lineupSheet(directory: MemberDirectory, actor: Actor, inpu
     spots: all.flatMap((s) => (keyOf.has(s.personId) ? [{ raidId: s.raidId, group: s.group, slot: s.slot, key: keyOf.get(s.personId)!, spec: s.spec }] : [])),
     carried,
     version: night.lineup?.version ?? 0,
-    state: stateOf(night.lineup),
+    state: nightState(night.lineup, raidStatus),
     savedAt: night.lineup?.savedAt ?? null,
     savedBy,
     publishedAt: night.lineup?.publishedAt ?? null,
     publishedBy,
+    raidStatus,
+    raidPublished,
+    final,
+    finalBy,
     postAt: new Date(night.startsAt.getTime() - POST_BEFORE_MS),
     raidersSee,
     waiting,
@@ -471,6 +551,17 @@ export interface SaveResult {
   state: LineupState;
   savedAt: Date;
   publishedAt: Date | null;
+  /** The raids this save published (none for a plain save). */
+  published: string[];
+  raidStatus: Record<string, RaidPublishState>;
+  final: string[];
+}
+
+/** A list of raid ids in a save (raids to publish, to mark final, to allow changes to). */
+function readIds(raw: unknown): string[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw) || raw.length > 24 || raw.some((x) => typeof x !== "string" || !UUID.test(x))) throw new LineupRefused("bad_request");
+  return [...new Set((raw as string[]).map((x) => x.toLowerCase()))];
 }
 
 interface SpotInput {
@@ -495,15 +586,23 @@ function readSpots(raw: unknown): SpotInput[] {
 }
 
 /**
- * Saves a night's draft (lineup.manage on its team), and with `publish`,
- * publishes it too: raiders then see exactly this. `version` is the one the
+ * Saves a night's draft (lineup.manage on its team). `version` is the one the
  * sheet was opened at (0 for none saved yet): a save in between is refused as
  * stale, naming who saved and when, so the officer's sheet stays on screen.
+ *
+ * In the same save: `finalOn` marks raids final and `finalOff` allows changes
+ * to them again (a final raid's spots must come back exactly as stored, or the
+ * save is refused as `final`); `publish` (Publish night) publishes the final
+ * raids whose draft differs from what raiders see, and `publishRaids`
+ * publishes those raids whether final or not (the owner's "forced
+ * individually"). Publishing copies a raid's draft to what raiders see and
+ * touches no other raid's published spots; it's refused as published_clash
+ * where raiders would then see someone twice on one card.
  */
 export async function saveLineup(
   directory: MemberDirectory,
   actor: Actor,
-  input: { raidNightId: unknown; version: unknown; order: unknown; spots: unknown; publish?: unknown },
+  input: { raidNightId: unknown; version: unknown; order: unknown; spots: unknown; publish?: unknown; publishRaids?: unknown; finalOn?: unknown; finalOff?: unknown },
   now = new Date(),
 ): Promise<SaveResult> {
   const id = asUuid(input.raidNightId);
@@ -516,6 +615,10 @@ export async function saveLineup(
   const order = (input.order as string[]).map((x) => x.toLowerCase());
   const spots = readSpots(input.spots);
   const publish = input.publish === true;
+  const publishRaids = readIds(input.publishRaids);
+  const finalOn = readIds(input.finalOn);
+  const finalOff = readIds(input.finalOff);
+  if (finalOn.some((x) => finalOff.includes(x))) throw new LineupRefused("bad_request");
   const person = actingPerson(actor);
   return audited(actor, async (tx) => {
     const team = await lockTeamForRaids(tx, found.teamId);
@@ -534,6 +637,7 @@ export async function saveLineup(
     // saw would wipe that raid's lineup, so the raids must be tonight's.
     const knew = new Set(order);
     if (knew.size !== raids.length || raids.some((r) => !knew.has(r.id))) throw new LineupRefused("raids_changed");
+    if ([...publishRaids, ...finalOn, ...finalOff].some((x) => !raidById.has(x))) throw new LineupRefused("bad_request");
     // Keys are memberships in this guild.
     const members = await tx.guildMember.findMany({ where: { guildId: team.guildId, id: { in: [...new Set(spots.map((s) => s.key))] } }, select: { id: true, personId: true } });
     const personOf = new Map(members.map((m) => [m.id, m.personId]));
@@ -586,8 +690,39 @@ export async function saveLineup(
 
     const raidIds = raids.map((r) => r.id);
     const known = new Set(raidIds);
+    const asRows = spots.map((s) => ({ raidId: s.raidId, personId: personOf.get(s.key)!, group: s.group, slot: s.slot, spec: s.spec }));
+    // Final: a raid that was final and stays so must come back exactly as stored.
+    const wasFinal = lineup.finalRaidIds.filter((x) => known.has(x));
+    const held = wasFinal.filter((x) => !finalOff.includes(x));
+    const storedRows = await tx.lineupSpot.findMany({ where: { raidNightId: id, raidId: { in: raidIds } }, select: { raidId: true, personId: true, group: true, slot: true, spec: true, published: true } });
+    const changedFinal = held.filter((r) => !sameSpots(asRows.filter((x) => x.raidId === r), storedRows.filter((x) => !x.published && x.raidId === r)));
+    if (changedFinal.length) throw new LineupRefused("final", { raidIds: changedFinal, names: changedFinal.map((r) => raidById.get(r)!.name) });
+    const nowFinal = new Set([...wasFinal.filter((x) => !finalOff.includes(x)), ...finalOn]);
+    // What this save publishes: Publish night's final raids that differ from what raiders see, and any raid named.
+    const oldPublished = storedRows.filter((x) => x.published);
+    const upToDate = (r: string) => lineup.publishedOrder.includes(r) && sameSpots(asRows.filter((x) => x.raidId === r), oldPublished.filter((x) => x.raidId === r));
+    const toPublish = new Set([...publishRaids, ...(publish ? [...nowFinal].filter((r) => !upToDate(r)) : [])]);
+    if (publish && nowFinal.size === 0 && publishRaids.length === 0) throw new LineupRefused("none_final");
     const cleanOrder = [...new Set(order.filter((x) => known.has(x)))];
     const finalOrder = [...cleanOrder, ...cards.flatMap((c) => c.raidIds).filter((x) => !cleanOrder.includes(x))];
+    const publishedNow = new Set([...lineup.publishedOrder.filter((x) => known.has(x)), ...toPublish]);
+    if (toPublish.size) {
+      // What raiders would see: the raids published here, and the others' published spots as they are.
+      const after = [...asRows.filter((x) => toPublish.has(x.raidId)), ...oldPublished.filter((x) => !toPublish.has(x.raidId) && publishedNow.has(x.raidId))];
+      const seen = new Map<string, string[]>();
+      for (const x of after) {
+        const k = `${card.get(x.raidId)}:${x.personId}`;
+        seen.set(k, [...(seen.get(k) ?? []), x.raidId]);
+      }
+      const oldClash = new Set(clashes(oldPublished.filter((x) => lineup.publishedOrder.includes(x.raidId))));
+      const bad = [...seen].filter(([k, list]) => list.length > 1 && !oldClash.has(k));
+      if (bad.length) {
+        throw new LineupRefused("published_clash", {
+          names: [...new Set(bad.map(([k]) => nameFor(k.split(":")[1]!)))],
+          raidIds: [...new Set(bad.flatMap(([, list]) => list.filter((r) => !toPublish.has(r))))],
+        });
+      }
+    }
     await tx.lineupSpot.deleteMany({ where: { raidNightId: id, raidId: { in: raidIds }, published: false } });
     const rows = spots.map((s) => ({ guildId: team.guildId, teamId: team.id, raidNightId: id, raidId: s.raidId, personId: personOf.get(s.key)!, group: s.group, slot: s.slot, spec: s.spec }));
     if (rows.length) await tx.lineupSpot.createMany({ data: rows.map((r) => ({ ...r, published: false })) });
@@ -596,10 +731,16 @@ export async function saveLineup(
     // can never come back over it.
     const onHere = night.raids.filter((r) => !raidOff(r, night)).map((r) => r.id);
     if (onHere.length) await tx.lineupSpot.deleteMany({ where: { raidId: { in: onHere }, raidNightId: { not: id }, published: false, night: { startsAt: { gt: now } } } });
-    if (publish) {
-      await tx.lineupSpot.deleteMany({ where: { raidNightId: id, raidId: { in: raidIds }, published: true } });
-      if (rows.length) await tx.lineupSpot.createMany({ data: rows.map((r) => ({ ...r, published: true })) });
+    const published = finalOrder.filter((r) => toPublish.has(r));
+    if (published.length) {
+      await tx.lineupSpot.deleteMany({ where: { raidNightId: id, raidId: { in: published }, published: true } });
+      const pub = rows.filter((r) => toPublish.has(r.raidId));
+      if (pub.length) await tx.lineupSpot.createMany({ data: pub.map((r) => ({ ...r, published: true })) });
     }
+    const stamp = { at: now.toISOString(), byId: person?.id ?? null };
+    const raidPublished = { ...stamps(lineup.raidPublished), ...Object.fromEntries(published.map((r) => [r, stamp])) };
+    const raidFinal = Object.fromEntries(Object.entries({ ...stamps(lineup.raidFinal), ...Object.fromEntries(finalOn.filter((r) => !wasFinal.includes(r)).map((r) => [r, stamp])) }).filter(([r]) => nowFinal.has(r)));
+    const final = finalOrder.filter((r) => nowFinal.has(r));
     const updated = await tx.nightLineup.update({
       where: { id: lineup.id },
       data: {
@@ -607,18 +748,33 @@ export async function saveLineup(
         savedAt: now,
         savedById: person?.id ?? null,
         version: lineup.version + 1,
-        ...(publish ? { publishedOrder: finalOrder, publishedAt: now, publishedById: person?.id ?? null, publishedVersion: lineup.version + 1 } : {}),
+        finalRaidIds: final,
+        raidFinal,
+        ...(published.length
+          ? { publishedOrder: finalOrder.filter((r) => publishedNow.has(r)), raidPublished, publishedAt: now, publishedById: person?.id ?? null, publishedVersion: lineup.version + 1 }
+          : {}),
       },
     });
+    const pubRows = [...rows.filter((r) => toPublish.has(r.raidId)), ...oldPublished.filter((x) => !toPublish.has(x.raidId))];
+    const raidStatus = raidStates(raidIds, updated.publishedOrder, rows, pubRows);
+    const markedOn = finalOn.filter((r) => !wasFinal.includes(r));
+    const markedOff = finalOff.filter((r) => wasFinal.includes(r));
     return {
-      result: { version: updated.version, state: stateOf(updated), savedAt: now, publishedAt: updated.publishedAt },
+      result: { version: updated.version, state: nightState(updated, raidStatus), savedAt: now, publishedAt: updated.publishedAt, published, raidStatus, final },
       entry: {
-        action: publish ? "lineup.publish" : "lineup.save",
+        action: published.length ? "lineup.publish" : markedOn.length || markedOff.length ? "lineup.final" : "lineup.save",
         guildId: team.guildId,
         teamId: team.id,
         subjectIds: [...new Set(rows.map((r) => r.personId))],
         targetIds: [id, lineup.id],
-        change: { spots: rows.length, raids: raidIds.length, version: updated.version },
+        change: {
+          spots: rows.length,
+          raids: raidIds.length,
+          version: updated.version,
+          ...(published.length ? { published } : {}),
+          ...(markedOn.length ? { final: markedOn } : {}),
+          ...(markedOff.length ? { allowChanges: markedOff } : {}),
+        },
       },
     };
   });
@@ -691,8 +847,12 @@ export async function publishedRaid(directory: MemberDirectory, actor: Actor, in
         person: { name: q.name, wowClass: q.wowClass, type: q.type, lead: levels(q.discordId), role: q.role, spec: q.spec, offRole: q.offRole, offSpec: q.offSpec, spec_: off ? "OFF" : "MAIN", me: s.personId === viewer },
       };
     }),
-    publishedAt: night.lineup.publishedAt,
-    publishedBy: await nameOf(night.guildId, night.lineup.publishedById),
+    ...(await (async () => {
+      const own = stamps(night.lineup!.raidPublished)[raidId];
+      return own
+        ? { publishedAt: new Date(own.at), publishedBy: await nameOf(night.guildId, own.byId) }
+        : { publishedAt: night.lineup!.publishedAt!, publishedBy: await nameOf(night.guildId, night.lineup!.publishedById) };
+    })()),
   };
 }
 
@@ -737,11 +897,15 @@ export async function nightLineupSummary(raidNightId: string, viewerPersonId: st
   const toFill = officer ? spots.filter((s) => byPerson.get(s.personId)?.state !== "IN").length : null;
   let mine: NightLineupSummary["mine"] = null;
   if (viewerPersonId && publishedIds.length && byPerson.get(viewerPersonId)?.state === "IN") {
+    const order = night.lineup.raidOrder.length ? night.lineup.raidOrder : night.lineup.publishedOrder;
+    const whole = wholeCards(raids, order, night.lineup.publishedOrder);
     const cards = lineupCards(raids.filter((r) => publishedIds.includes(r.id)), night.lineup.publishedOrder);
     const me = byPerson.get(viewerPersonId)!.person;
-    mine = cards.map((c) => {
+    // A card with a raid still unpublished says only where they're placed, never "not placed".
+    mine = cards.flatMap((c) => {
       const cardSpots = spots.filter((s) => c.raidIds.includes(s.raidId));
       const spot = cardSpots.find((s) => s.personId === viewerPersonId);
+      if (!spot && !c.raidIds.every((r) => whole.has(r))) return [];
       const raid = spot ? raids.find((r) => r.id === spot.raidId)! : null;
       const os = spot?.spec === "OFF" && me.offSpec ? me.offSpec : null;
       return {
@@ -750,11 +914,18 @@ export async function nightLineupSummary(raidNightId: string, viewerPersonId: st
         raid: raid?.name ?? null,
         group: spot?.group ?? null,
         os,
-        state: spot ? "placed" : cardSpots.length ? "not_placed" : "no_lineup",
+        state: spot ? ("placed" as const) : cardSpots.length ? ("not_placed" as const) : ("no_lineup" as const),
       };
     });
+    if (!mine.length) mine = null;
   }
-  return { publishedRaidIds: publishedIds, state: officer ? stateOf(night.lineup) : null, toFill, unpublished: await unpublishedHere(publishedIds), mine };
+  let state: LineupState | null = null;
+  if (officer) {
+    const ids = raids.map((r) => r.id);
+    const rows = await prisma.lineupSpot.findMany({ where: { raidNightId, raidId: { in: ids } } });
+    state = nightState(night.lineup, raidStates(ids, night.lineup.publishedOrder, rows.filter((r) => !r.published), rows.filter((r) => r.published)));
+  }
+  return { publishedRaidIds: publishedIds, state, toFill, unpublished: await unpublishedHere(publishedIds), mine };
 }
 
 export { checkAccess };
