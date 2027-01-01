@@ -18,7 +18,7 @@ const person = (key: string, over: Partial<LineupPerson> = {}): LineupPerson => 
   state: "IN",
   outAt: null,
   mark: null,
-  attendance: { satOut: null, satOutLast: null, noShows: 0, noShowLast: null, calledOut: 0 },
+  attendance: { satOut: null, satOutLast: null, noShows: 0, noShowLast: null, calledOut: 0, held: 0 },
   ...over,
 });
 const raid = (id: string, instance: string, size: number, name: string): LineupRaid => ({ id, instance, size, name, label: `${name} (${size})`, groups: size / 5 });

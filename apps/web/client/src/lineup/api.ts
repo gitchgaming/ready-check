@@ -25,7 +25,7 @@ export type LineupPerson = {
   state: PersonState;
   outAt: string | null;
   mark: "NO_SHOW" | "EXCUSED" | null;
-  attendance: { satOut: number | null; satOutLast: string | null; noShows: number; noShowLast: string | null; calledOut: number };
+  attendance: { satOut: number | null; satOutLast: string | null; noShows: number; noShowLast: string | null; calledOut: number; held: number };
 };
 
 export type Spot = { raidId: string; group: number; slot: number; key: string; spec: SpotSpec };

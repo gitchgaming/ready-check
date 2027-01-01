@@ -118,7 +118,7 @@ export interface LineupPerson {
   /** A started night's attendance mark, officers only. */
   mark: "NO_SHOW" | "EXCUSED" | null;
   /** The last SIT_WEEKS lockout weeks (officers only). satOut is null until a lineup has been published in that window. */
-  attendance: { satOut: number | null; satOutLast: Date | null; noShows: number; noShowLast: Date | null; calledOut: number };
+  attendance: { satOut: number | null; satOutLast: Date | null; noShows: number; noShowLast: Date | null; calledOut: number; held: number };
 }
 
 export interface SheetSpot {
@@ -284,7 +284,7 @@ async function attendanceOf(night: StoredNight, personIds: readonly string[], no
   const instanceOf = new Map(raids.map((r) => [r.id, r.instance]));
   const startOf = new Map(nights.map((n) => [n.id, n.startsAt]));
   const counted = await countedAt(night.teamId);
-  const result = new Map<string, LineupPerson["attendance"]>(personIds.map((id) => [id, { satOut: null, satOutLast: null, noShows: 0, noShowLast: null, calledOut: 0 }]));
+  const result = new Map<string, LineupPerson["attendance"]>(personIds.map((id) => [id, { satOut: null, satOutLast: null, noShows: 0, noShowLast: null, calledOut: 0, held: nights.length }]));
   for (const o of outs) result.get(o.personId)!.calledOut++;
   for (const m of marks) {
     if (m.mark !== "NO_SHOW") continue;

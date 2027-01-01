@@ -106,7 +106,7 @@ describe("the sheet", () => {
     expect(s.people).toHaveLength(NAMES.length);
     expect(s.people.every((p) => p.state === "IN")).toBe(true);
     expect(s.people.find((p) => p.name === "Aldo Vale")).toMatchObject({ role: "DAMAGE", offRole: "TANK", offSpec: "Protection" });
-    expect(s.people[0]!.attendance).toMatchObject({ satOut: null, noShows: 0, calledOut: 0 });
+    expect(s.people[0]!.attendance).toMatchObject({ satOut: null, noShows: 0, calledOut: 0, held: 0 });
   });
 
   it("is for officers only, and never the agent", async () => {
@@ -402,6 +402,8 @@ describe("Sat out (QA S3)", () => {
     expect(att(1).satOut).toBe(0);
     expect(att(0).satOut).toBe(1);
     expect(att(2).satOut).toBe(1);
+    // The box says how many raid nights it covers, so a clean record reads as clean (the owner).
+    expect(att(0).held).toBe(1);
   });
 });
 
