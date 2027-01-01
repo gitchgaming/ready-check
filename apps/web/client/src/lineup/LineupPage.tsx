@@ -1394,7 +1394,8 @@ function Slot(props: Shared & { at: At; raid: LineupRaid; clash: Set<string> }) 
   const lit = !!h && !!spot && !!person && lights(h.light, h.bench, person, spotPlays(person, spot));
   // A locked-in raid's open spots stay "Open", never "Place Ansel"; pressing one says it's locked in (UX).
   const held = props.data.final.includes(at.raidId);
-  const offer = !!picked && !held;
+  // A sub picked isn't offered their own raid's Subs again (UX).
+  const offer = !!picked && !held && !(isSub(at) && !!pick?.at && isSub(pick.at) && pick.at.raidId === at.raidId);
   if (!spot || !person) {
     return (
       <button
@@ -1473,17 +1474,17 @@ function PhoneBenchPanel(props: PanelProps & { panel: { slot: number; swap?: boo
             {/* A swap has no spot to fill, so no spots (UX). */}
             {g === SUB_GROUP ? (
               // The raid's subs so far, then the one being added; the panel stays open until Done (UX).
-              <div role="group" aria-label={T.subs} className="flex flex-wrap gap-1">
+              <div role="group" aria-label={T.subs} ref={(el) => { if (el) el.scrollLeft = el.scrollWidth; }} className="flex flex-nowrap gap-1 overflow-x-auto">
                 {subsOf(sheet, raid.id).map((x) => {
                   const p = personOf(x.key);
                   return (
-                    <span key={x.slot} className="relative inline-flex min-h-11 min-w-0 items-center overflow-hidden rounded-lg border border-dashed border-line-strong bg-zinc-800 px-2.5 text-xs font-semibold">
+                    <span key={x.slot} className="relative inline-flex min-h-11 max-w-28 shrink-0 items-center overflow-hidden rounded-lg border border-dashed border-line-strong bg-zinc-800 px-2.5 text-xs font-semibold">
                       <span className="truncate">{firstName(p)}</span>
                       <i aria-hidden="true" className={`absolute inset-x-1.5 bottom-0.5 block h-[3px] rounded plate-bar cc-${p?.wowClass ?? ""}`} />
                     </span>
                   );
                 })}
-                <span aria-current="true" className="inline-flex min-h-11 items-center rounded-lg border border-indigo-400 bg-indigo-800 px-2.5 text-xs font-semibold text-white">
+                <span aria-current="true" className="inline-flex min-h-11 shrink-0 items-center rounded-lg border border-indigo-400 bg-indigo-800 px-2.5 text-xs font-semibold text-white">
                   {`+ ${T.subWord}`}
                 </span>
               </div>
@@ -1619,9 +1620,9 @@ function PhonePersonPanel(props: PanelProps & { slot: number | null; swap: (slot
               </div>
             )}
             {raid.subs && (
-              <button type="button" className={row} onClick={() => props.toSubs(spot.slot)}>
+              <button type="button" className={`${row} disabled:opacity-50`} disabled={nextSubSlot(sheet, raid.id) === undefined} onClick={() => props.toSubs(spot.slot)}>
                 <span className="font-semibold">{T.moveToSubs}</span>
-                <span className="text-sm text-muted">{T.subs}</span>
+                <span className="text-sm text-muted">{nextSubSlot(sheet, raid.id) === undefined ? T.subsFullShort : ""}</span>
               </button>
             )}
             {props.full && <p role="status" className="pb-2 text-sm text-amber-200">{props.full}</p>}
@@ -1896,8 +1897,7 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
   function toSubs(slot: number) {
     const spot = spotAt(sheet, { raidId: raid.id, group: g, slot });
     const free = nextSubSlot(sheet, raid.id);
-    if (!spot) return;
-    if (free === undefined) return setFull(T.subsFull);
+    if (!spot || free === undefined) return;
     apply(place(sheet, ctx, spot.key, { raidId: raid.id, group: SUB_GROUP, slot: free }));
     setPanel(null);
   }
