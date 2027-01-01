@@ -10,6 +10,8 @@ const shared = { timezoneId: "America/Chicago", locale: "en-US" };
 
 export default defineConfig({
   testDir: "e2e",
+  // The guide's screenshots have their own config (playwright.guide.config.ts).
+  testIgnore: ["guide/**"],
   workers: 1,
   retries: 0,
   forbidOnly: !!process.env.CI,

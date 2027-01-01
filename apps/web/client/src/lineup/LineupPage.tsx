@@ -1449,31 +1449,46 @@ function PhoneBenchPanel(props: PanelProps & { panel: { slot: number; swap?: boo
   const classes = [...list.classCounts.keys()].sort((a, b) => (CLASS_WORD[a] ?? a).localeCompare(CLASS_WORD[b] ?? b, "en"));
   const swapping = panel?.swap ? spotAt(sheet, { raidId: raid.id, group: g, slot: panel.slot }) : undefined;
   const swapPerson = swapping ? personOf(swapping.key) : undefined;
+  // All four on one line, down to 360 px (UX).
+  const filters = (
+    <div className="flex gap-1.5 max-[379px]:gap-1" role="group" aria-label={T.benchFilters}>
+      {(["ALL", ...ROLES] as BenchFilter[]).map((f) => (
+        <button key={f} type="button" aria-pressed={filter === f} onClick={() => props.setFilter(filter === f && f !== "ALL" ? "ALL" : f)} className={`min-h-11 min-w-11 shrink-0 rounded-full border px-3 text-sm font-semibold whitespace-nowrap max-[379px]:px-2 max-[379px]:text-[13px] ${filter === f ? "border-indigo-400 bg-indigo-900 text-white" : `border-line-strong ${f === "ALL" ? "text-zinc-300" : ROLE_FILTER_TEXT[f]}`}`}>
+          {`${T.filter[f]} ${list.counts[f]}`}
+        </button>
+      ))}
+    </div>
+  );
   return (
-    <BottomSheet open={!!panel} title={T.bench} sub={g === SUB_GROUP ? T.subs : T.group(g)} onClose={props.close} back={props.back} top={props.top}>
-      <p role="status" className="sr-only">
-        {props.said}
-      </p>
-      {panel && (
-        <>
-          {swapPerson && <p className="text-sm text-indigo-200">{T.tapToSwap(firstName(swapPerson))}</p>}
-          {g === SUB_GROUP ? (
-            // The raid's subs so far, then the one being added; the panel stays open until Done (UX).
-            <div role="group" aria-label={T.subs} className="flex flex-wrap gap-1">
-              {subsOf(sheet, raid.id).map((x) => {
-                const p = personOf(x.key);
-                return (
-                  <span key={x.slot} className="relative inline-flex min-h-11 min-w-0 items-center overflow-hidden rounded-lg border border-dashed border-line-strong bg-zinc-800 px-2.5 text-xs font-semibold">
-                    <span className="truncate">{firstName(p)}</span>
-                    <i aria-hidden="true" className={`absolute inset-x-1.5 bottom-0.5 block h-[3px] rounded plate-bar cc-${p?.wowClass ?? ""}`} />
-                  </span>
-                );
-              })}
-              <span aria-current="true" className="inline-flex min-h-11 items-center rounded-lg border border-indigo-400 bg-indigo-800 px-2.5 text-xs font-semibold text-white">
-                {`+ ${T.subWord}`}
-              </span>
-            </div>
-          ) : (
+    <BottomSheet
+      open={!!panel}
+      title={swapPerson ? T.swapWho(firstName(swapPerson)) : T.bench}
+      sub={swapPerson ? undefined : g === SUB_GROUP ? T.subs : T.group(g)}
+      onClose={props.close}
+      back={props.back}
+      top={props.top}
+      pinned={
+        panel && (
+          <>
+            {/* A swap has no spot to fill, so no spots (UX). */}
+            {g === SUB_GROUP ? (
+              // The raid's subs so far, then the one being added; the panel stays open until Done (UX).
+              <div role="group" aria-label={T.subs} className="flex flex-wrap gap-1">
+                {subsOf(sheet, raid.id).map((x) => {
+                  const p = personOf(x.key);
+                  return (
+                    <span key={x.slot} className="relative inline-flex min-h-11 min-w-0 items-center overflow-hidden rounded-lg border border-dashed border-line-strong bg-zinc-800 px-2.5 text-xs font-semibold">
+                      <span className="truncate">{firstName(p)}</span>
+                      <i aria-hidden="true" className={`absolute inset-x-1.5 bottom-0.5 block h-[3px] rounded plate-bar cc-${p?.wowClass ?? ""}`} />
+                    </span>
+                  );
+                })}
+                <span aria-current="true" className="inline-flex min-h-11 items-center rounded-lg border border-indigo-400 bg-indigo-800 px-2.5 text-xs font-semibold text-white">
+                  {`+ ${T.subWord}`}
+                </span>
+              </div>
+            ) : (
+              !swapPerson && (
           <div role="group" aria-label={T.groupSpots(g)} className="grid grid-cols-5 gap-1">
             {[1, 2, 3, 4, 5].map((slot) => {
               const spot = spotAt(sheet, { raidId: raid.id, group: g, slot });
@@ -1494,15 +1509,20 @@ function PhoneBenchPanel(props: PanelProps & { panel: { slot: number; swap?: boo
               );
             })}
           </div>
-          )}
-          {/* All four on one line, down to 360 px (UX). */}
-          <div className="flex gap-1.5 max-[379px]:gap-1" role="group" aria-label={T.benchFilters}>
-            {(["ALL", ...ROLES] as BenchFilter[]).map((f) => (
-              <button key={f} type="button" aria-pressed={filter === f} onClick={() => props.setFilter(filter === f && f !== "ALL" ? "ALL" : f)} className={`min-h-11 min-w-11 shrink-0 rounded-full border px-3 text-sm font-semibold whitespace-nowrap max-[379px]:px-2 max-[379px]:text-[13px] ${filter === f ? "border-indigo-400 bg-indigo-900 text-white" : `border-line-strong ${f === "ALL" ? "text-zinc-300" : ROLE_FILTER_TEXT[f]}`}`}>
-                {`${T.filter[f]} ${list.counts[f]}`}
-              </button>
-            ))}
-          </div>
+              )
+            )}
+            {/* On a short phone the filters scroll with the people; the title, Done and the spots stay. */}
+            {list.total > 0 && <div className="[@media(max-height:700px)]:hidden">{filters}</div>}
+          </>
+        )
+      }
+    >
+      <p role="status" className="sr-only">
+        {props.said}
+      </p>
+      {panel && (
+        <>
+          {list.total > 0 && <div className="hidden [@media(max-height:700px)]:block">{filters}</div>}
           <div className="flex flex-col gap-1.5">
             {list.groups.map((grp) => (
               <div key={`${grp.role}${grp.os}`} className="flex flex-col gap-1">
@@ -1703,7 +1723,7 @@ function lightName(l: Light): string {
  * back to the button that opened it. With closeOnLight, lighting something in it closes it, so
  * the players it lights show.
  */
-export function BottomSheet({ open, title, sub, aside, onClose, back, top, closeOnLight = false, children }: { open: boolean; title: string; sub?: string; aside?: ReactNode; onClose: () => void; back: ElRef; top?: ElRef; closeOnLight?: boolean; children: ReactNode }) {
+export function BottomSheet({ open, title, sub, aside, pinned, onClose, back, top, closeOnLight = false, children }: { open: boolean; title: string; sub?: string; aside?: ReactNode; pinned?: ReactNode; onClose: () => void; back: ElRef; top?: ElRef; closeOnLight?: boolean; children: ReactNode }) {
   const panel = useRef<HTMLDivElement>(null);
   // The card's top row (name, status, totals) stays in sight above the panel, undimmed and only for
   // reading: it's brought under the site's top bar if it's off screen, the panel never covers it, and
@@ -1769,8 +1789,9 @@ export function BottomSheet({ open, title, sub, aside, onClose, back, top, close
       {/* Above the card's top row: a clear layer, so the row shows as it is and a tap there closes, like a tap outside. */}
       <button type="button" tabIndex={-1} aria-hidden="true" className="sheet-top absolute inset-x-0 top-0" onClick={close} ref={(el) => el?.style.setProperty("--edge", `${edge}px`)} />
       <button type="button" tabIndex={-1} aria-hidden="true" className="sheet-dim absolute inset-x-0 bottom-0 bg-black/60" onClick={close} ref={(el) => el?.style.setProperty("--edge", `${edge}px`)} />
-      <div ref={(el) => { panel.current = el; el?.style.setProperty("--edge", `${edge}px`); }} role="dialog" aria-modal="true" aria-labelledby={id} className="sheet-panel relative flex flex-col gap-2 overflow-y-auto rounded-t-2xl border-t border-line-strong bg-surface px-4 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))]">
-        <div className="flex items-center justify-between gap-2">
+      <div ref={(el) => { panel.current = el; el?.style.setProperty("--edge", `${edge}px`); }} role="dialog" aria-modal="true" aria-labelledby={id} className="sheet-panel relative flex flex-col gap-2 rounded-t-2xl border-t border-line-strong bg-surface pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+        {/* The title, Done and anything pinned stay put; only what's below scrolls (UX). */}
+        <div className="flex shrink-0 items-center justify-between gap-2 px-4">
           <h2 id={id} className="min-w-0 truncate text-base font-bold">
             {title}
             {sub && <span className="ml-2 text-sm font-normal text-muted">{sub}</span>}
@@ -1782,7 +1803,10 @@ export function BottomSheet({ open, title, sub, aside, onClose, back, top, close
             </button>
           </span>
         </div>
-        {children}
+        {pinned && <div className="flex shrink-0 flex-col gap-2 px-4">{pinned}</div>}
+        <div tabIndex={-1} className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain px-4" data-sheet-scroll>
+          {children}
+        </div>
       </div>
     </div>
   );

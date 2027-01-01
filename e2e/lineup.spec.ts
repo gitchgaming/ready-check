@@ -917,7 +917,10 @@ test("each raid publishes by itself, locks in and unlocks, and Publish night pub
   const lock = page.getByRole("button", { name: "Lock in Onyxia's Lair" }).first();
   await expect(lock).toHaveAttribute("aria-pressed", "false");
   const before = await page.getByRole("region", { name: /^Onyxia's Lair/ }).first().boundingBox();
+  // Measured against the raid's own heading, which shares its row (the phone's row is sticky, so the page may shift under it).
+  const title = page.getByRole("heading", { name: /^Onyxia/ }).first();
   const lockAt = (await lock.boundingBox())!;
+  const titleAt = (await title.boundingBox())!;
   await lock.click();
   await expect(lock).toHaveAttribute("aria-pressed", "true");
   await expect(ony.locator("[data-locked-in]")).toBeVisible();
@@ -925,7 +928,8 @@ test("each raid publishes by itself, locks in and unlocks, and Publish night pub
   const after = (await page.getByRole("region", { name: /^Onyxia's Lair/ }).first().boundingBox())!;
   expect(after.width).toBe(before!.width);
   const lockNow = (await lock.boundingBox())!;
-  expect([lockNow.x, lockNow.y - after.y]).toEqual([lockAt.x, lockAt.y - before!.y]);
+  const titleNow = (await title.boundingBox())!;
+  expect([lockNow.x, Math.round(lockNow.y - titleNow.y)]).toEqual([lockAt.x, Math.round(lockAt.y - titleAt.y)]);
   // It sits after the ···.
   const menuBox = (await page.getByRole("button", { name: "Onyxia's Lair options" }).first().boundingBox())!;
   expect((await lock.boundingBox())!.x).toBeGreaterThan(menuBox.x);
@@ -1097,7 +1101,9 @@ test("screenshots of publishing per raid and Locked in, for review", async ({ pa
       await page.getByRole("dialog").getByRole("button", { name: /^Add to group/ }).first().click();
       await shot(`${s.n}-bench-panel-after-pick`);
       // The end of the list: the class filter, Freelancers waiting and Called out.
-      await page.getByRole("dialog").evaluate((d) => { (d as unknown as { scrollTop: number; scrollHeight: number }).scrollTop = (d as unknown as { scrollHeight: number }).scrollHeight; });
+      await page.locator("[data-sheet-scroll]").evaluate((d) => { (d as unknown as { scrollTop: number; scrollHeight: number }).scrollTop = (d as unknown as { scrollHeight: number }).scrollHeight; });
+      // Title, Done and the spot being filled stay pinned (UX).
+      await expect(page.getByRole("dialog").getByRole("button", { name: "Done" })).toBeInViewport();
       await shot(`${s.n}-bench-panel-end`);
       await page.keyboard.press("Escape");
     }
@@ -1111,6 +1117,15 @@ test("screenshots of publishing per raid and Locked in, for review", async ({ pa
     await page.mouse.wheel(0, 600);
     await page.getByRole("button", { name: /^Open spot/ }).last().click();
     await shot("360x640-bench-panel");
+    await page.locator("[data-sheet-scroll]").evaluate((d) => { (d as unknown as { scrollTop: number; scrollHeight: number }).scrollTop = (d as unknown as { scrollHeight: number }).scrollHeight; });
+    await expect(page.getByRole("dialog").getByRole("button", { name: "Done" })).toBeInViewport();
+    await shot("360x640-bench-panel-end");
+    await page.keyboard.press("Escape");
+    // Swap, with people on the Bench: no spots, just who could go in.
+    await page.getByRole("button", { name: "Group 1", exact: true }).click();
+    await page.getByRole("button", { name: /^Select / }).first().click();
+    await page.getByRole("dialog").getByRole("button", { name: /^Swap with someone/ }).click();
+    await shot("360x640-swap-panel-with-bench");
     await page.keyboard.press("Escape");
     // Onyxia's eight groups: "Warden ✕" floats above the bottom bar.
     await page.setViewportSize({ width: 390, height: 844 });

@@ -11,7 +11,7 @@ const TEST_GUILD = "Test Guild";
 const TEST_TEAM = "Test Team";
 import type { Person, TeamMemberType, WowClass } from "./generated/prisma/client.js";
 import { SPECS } from "./specs.js";
-import { characterNameKey, claimNamesInGuild, cleanCharacterName, KEEPS_NAMES, lockPersonCharacters } from "./characters.js";
+import { characterNameKey, claimNamesInGuild, cleanCharacterName, CLAIMS_NEW_NAMES, lockPersonCharacters } from "./characters.js";
 import { endComingSignUpsInTx } from "./callOuts.js";
 import { freelancerWhere } from "./nightRoster.js";
 import { PENDING_PER_GUILD, TooManyRequests, requestToJoin } from "./joins.js";
@@ -248,7 +248,7 @@ function nameMaker(seed: number | string, taken: Set<string>) {
 async function guildNames(tx: Tx, guildId: string): Promise<Set<string>> {
   const claims = await tx.characterNameClaim.findMany({ where: { guildId }, select: { nameKey: true } });
   const characters = await tx.character.findMany({
-    where: { removedAt: null, person: { guildMembers: { some: { guildId, ...KEEPS_NAMES } } } },
+    where: { removedAt: null, person: { guildMembers: { some: { guildId, ...CLAIMS_NEW_NAMES } } } },
     select: { nameKey: true },
   });
   return new Set([...claims, ...characters].map((c) => c.nameKey));

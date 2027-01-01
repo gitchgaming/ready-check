@@ -96,6 +96,22 @@ function archivedPlacesWhere(row: Row) {
   return { personId: row.personId, team: { guildId: row.guildId }, endReason: "REMOVED_FROM_GUILD" as const, endedAt: row.archivedAt ?? new Date(0) };
 }
 
+/**
+ * The name the guild keeps for a character: its own, or, if it was renamed
+ * since the archive, the name its claim here still holds (Security), written
+ * as the game does, a capital then lower case.
+ */
+function keptName(c: { firstName: string; lastName: string; nameKey: string; claims: { nameKey: string }[] }): { firstName: string; lastName: string } {
+  const kept = c.claims[0]?.nameKey;
+  if (!kept || kept === c.nameKey) return { firstName: c.firstName, lastName: c.lastName };
+  const word = (w: string) => {
+    const [first = "", ...rest] = [...w];
+    return first.toUpperCase() + rest.join("");
+  };
+  const [first = "", last = ""] = kept.split(" ");
+  return { firstName: word(first), lastName: word(last) };
+}
+
 async function describe(directory: MemberDirectory, actor: Actor, row: Row): Promise<ArchivedMember> {
   const [person, by, log, places] = await Promise.all([
     prisma.person.findUniqueOrThrow({ where: { id: row.personId }, select: { displayName: true, discordId: true } }),
@@ -116,7 +132,10 @@ async function describe(directory: MemberDirectory, actor: Actor, row: Row): Pro
       where: archivedPlacesWhere(row),
       include: {
         team: { select: { id: true, name: true, removedAt: true } },
-        characters: { where: { endedAt: row.archivedAt ?? new Date(0), character: { removedAt: null } }, include: { character: true }, orderBy: [{ addedAt: "asc" }, { id: "asc" }] },
+        characters: {
+          where: { endedAt: row.archivedAt ?? new Date(0), character: { removedAt: null } },
+          include: { character: { include: { claims: { where: { guildId: row.guildId }, select: { nameKey: true } } } } },
+          orderBy: [{ addedAt: "asc" }, { id: "asc" }] },
       },
     }),
   ]);
@@ -130,12 +149,19 @@ async function describe(directory: MemberDirectory, actor: Actor, row: Row): Pro
       teamRemoved: p.team.removedAt !== null,
       characters: [...p.characters]
         .sort((a, b) => Number(b.isMain) - Number(a.isMain))
-        .map((r) => ({ id: r.character.id, firstName: r.character.firstName, lastName: r.character.lastName, isMain: r.isMain })),
+        .map((r) => ({ id: r.character.id, ...keptName(r.character), isMain: r.isMain })),
     }))
     .sort((a, b) => a.team.name.localeCompare(b.team.name, "en", { sensitivity: "base" }));
   const block = await blockFor(directory, actor, row);
   const main = archivedPlaces.flatMap((p) => p.characters).find((c) => c.isMain)
-    ?? (await prisma.character.findFirst({ where: { personId: row.personId, removedAt: null }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { firstName: true, lastName: true } }));
+    // Only a character with its name kept here: one made since the archive isn't the guild's to see (Security).
+    ?? (await prisma.character
+      .findFirst({
+        where: { personId: row.personId, removedAt: null, claims: { some: { guildId: row.guildId } } },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: { firstName: true, lastName: true, nameKey: true, claims: { where: { guildId: row.guildId }, select: { nameKey: true } } },
+      })
+      .then((c) => (c ? keptName(c) : null)));
   return {
     memberId: row.id,
     personId: row.personId,

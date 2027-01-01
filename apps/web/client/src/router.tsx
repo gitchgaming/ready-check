@@ -11,7 +11,8 @@ import { SetupPage } from "./setup/SetupPage.js";
 import { SettingsPage } from "./setup/Settings.js";
 import { MePage } from "./me/MePage.js";
 import { PlayerPage } from "./roster/PlayerPage.js";
-import { PrivacyPage } from "./Privacy.js";
+import { PrivacyPage, TermsPage } from "./Privacy.js";
+import { GuideArticlePage, GuideHome } from "./guide/GuidePage.js";
 import { text } from "./text.js";
 
 // The pages, on their paths (PAGES, which the server's PAGE_PATHS matches).
@@ -125,6 +126,10 @@ const routeTree = root.addChildren([
   }),
   createRoute({ getParentRoute: () => root, path: PAGES.signInFailed, component: SignInFailed }),
   createRoute({ getParentRoute: () => root, path: PAGES.privacy, component: PrivacyPage }),
+  createRoute({ getParentRoute: () => root, path: PAGES.terms, component: TermsPage }),
+  // The user guide: public, no sign-in (its pages are guide/content.ts).
+  createRoute({ getParentRoute: () => root, path: PAGES.guide, component: GuideHome }),
+  createRoute({ getParentRoute: () => root, path: `${PAGES.guide}/$slug`, component: GuideArticlePage }),
 ]);
 
 export const router = createRouter({
