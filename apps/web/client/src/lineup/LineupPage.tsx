@@ -124,7 +124,8 @@ function LeaveDialog({ T: W, btn: b, primary: p, onSave, onLeave, onStay }: { T:
 }
 
 /** About 300 px a group at most, so a 10's two groups never stretch its plates. */
-export const groupsWidth = (groups: number) => (groups <= 2 ? "max-w-[606px]" : groups <= 4 ? "max-w-[1218px]" : "max-w-[2442px]");
+const GROUPS_WIDTH: Record<number, string> = { 1: "max-w-[300px]", 2: "max-w-[606px]", 3: "max-w-[912px]", 4: "max-w-[1218px]" };
+export const groupsWidth = (groups: number) => GROUPS_WIDTH[groups] ?? "max-w-[2442px]";
 
 function Notice({ back, children }: { back: string; children: ReactNode }) {
   return (
