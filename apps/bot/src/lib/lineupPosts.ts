@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, MessageFlags, type Client } from "discord.js";
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, MessageFlags, PermissionFlagsBits, type Client } from "discord.js";
 import { onChange } from "@ready-check/core/changes.js";
 import { appEmoji } from "@ready-check/core/emojis.js";
 import type { SpecRole } from "@ready-check/core/generated/prisma/client.js";
@@ -224,7 +224,22 @@ export const lineupKey = (p: LineupPayload): string =>
 interface Channel {
   guildId?: string;
   send(payload: unknown): Promise<{ id: string; delete(): Promise<unknown> }>;
-  messages: { fetch(id: string): Promise<{ edit(p: unknown): Promise<unknown>; delete(): Promise<unknown> }> };
+  messages: { fetch(id: string | { message: string; force: boolean }): Promise<{ edit(p: unknown): Promise<unknown>; delete(): Promise<unknown> }> };
+  /** discord.js's text channels have it; a channel without it is taken as postable. */
+  permissionsFor?(member: unknown): { has(bit: bigint): boolean } | null;
+  guild?: { members?: { me?: unknown } };
+}
+
+/**
+ * Whether the bot can post a lineup there now: View, Send and Embed Links.
+ * Checked before posts are deleted to be posted again lower down, so a bot
+ * that lost them never wipes posts it can't put back (engineering review).
+ */
+function canPost(channel: Channel): boolean {
+  const me = channel.guild?.members?.me;
+  if (typeof channel.permissionsFor !== "function" || !me) return true;
+  const perms = channel.permissionsFor(me);
+  return !!perms && [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks].every((bit) => perms.has(bit));
 }
 
 const codeOf = (err: unknown): unknown => (err && typeof err === "object" && "code" in err ? err.code : undefined);
@@ -306,8 +321,14 @@ async function reconcile(client: Client, teamId: string, check: boolean): Promis
     } else broken = true;
   }
   let cleared = true;
+  const postable = canPost(channel);
   for (const raid of plan.raids) {
     if (keep.has(raid.rowId) || !raid.messageId) continue;
+    // Nothing comes down to be posted again while nothing could replace it.
+    if (!postable) {
+      cleared = false;
+      break;
+    }
     if (await deleteMessage(client, { channelId: raid.channelId, serverId: plan.serverId, messageId: raid.messageId })) await forgetLineupPostMessage(raid.rowId, raid.messageId);
     else cleared = false;
   }
@@ -316,15 +337,24 @@ async function reconcile(client: Client, teamId: string, check: boolean): Promis
     const key = lineupKey(payload);
     if (keep.has(raid.rowId)) {
       if (raid.drawn === key && !check) continue;
-      const message = await channel.messages.fetch(raid.messageId!).catch((err: unknown) => (isUnknownMessage(err) ? "gone" : null));
-      if (message === "gone") {
+      // The check asks Discord itself: with no message intent, discord.js's cache never hears of a delete.
+      const message = await channel.messages
+        .fetch(check ? { message: raid.messageId!, force: true } : raid.messageId!)
+        .catch((err: unknown) => (isUnknownMessage(err) ? "gone" : null));
+      const goneByHand = async () => {
         // Deleted by hand: this one and those after it go up again on the next round.
         await forgetLineupPostMessage(raid.rowId, raid.messageId!);
         queueLineupPosts(client, teamId, 0);
-        return;
-      }
+      };
+      if (message === "gone") return goneByHand();
       if (!message || raid.drawn === key) continue;
-      await message.edit(payload);
+      try {
+        await message.edit(payload);
+      } catch (err) {
+        // A cached message Discord no longer has: gone, not a round that fails for good.
+        if (isUnknownMessage(err)) return goneByHand();
+        throw err;
+      }
       await setLineupPostDrawn(raid.rowId, raid.messageId!, key);
       continue;
     }
@@ -332,7 +362,15 @@ async function reconcile(client: Client, teamId: string, check: boolean): Promis
     if (!cleared) return;
     // One posted again to keep the order notifies nobody: it isn't news.
     const sent = await channel.send(raid.postedBefore ? { ...payload, flags: MessageFlags.SuppressNotifications } : payload);
-    if (!(await recordLineupPost(raid.rowId, plan.channelId, sent.id, key))) {
+    let recorded: boolean;
+    try {
+      recorded = await recordLineupPost(raid.rowId, plan.channelId, sent.id, key);
+    } catch (err) {
+      // Unrecorded, it would be sent again next round beside this one (engineering review).
+      await sent.delete().catch(() => undefined);
+      throw err;
+    }
+    if (!recorded) {
       // Its row changed meanwhile (another round posted it, or it went stale).
       await sent.delete().catch(() => undefined);
       return;

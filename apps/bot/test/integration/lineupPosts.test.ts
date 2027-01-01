@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MessageFlags } from "discord.js";
+import { MessageFlags, PermissionFlagsBits } from "discord.js";
 import { prisma } from "@ready-check/core/db.js";
 import type { Actor } from "@ready-check/core/accessControl.js";
 import type { Guild, Person, RaidNight, Team, TeamMember } from "@ready-check/core/generated/prisma/client.js";
@@ -467,6 +467,67 @@ describe("when posts come down", () => {
     await lineupPostsIdle();
     expect(last!.deleted).toBe(true);
     expect(titles()).toEqual(["Hyjal Summit 1 (20)", "Hyjal Summit 2 (20)", "Barrow Deeps (10)"]);
+  });
+
+  it("asks Discord itself on the check, as discord.js's cache never hears of a delete (engineering review)", async () => {
+    at("2027-01-06T12:00:00Z");
+    await save(await someSpots());
+    await sweep();
+    const [, middle, last] = posts();
+    middle!.vanished = true;
+    await sweepLineupPosts(client as never, undefined, true);
+    await lineupPostsIdle();
+    expect(last!.deleted).toBe(true);
+    expect(posts().filter((m) => !m.vanished).map((m) => embedOf(m).title)).toEqual(["Hyjal Summit 1 (20)", "Hyjal Summit 2 (20)", "Barrow Deeps (10)"]);
+  });
+
+  it("treats an edit Discord answers with Unknown Message as a post deleted by hand, and carries on", async () => {
+    at("2027-01-06T12:00:00Z");
+    await save(await someSpots());
+    await sweep();
+    const [, middle, last] = posts();
+    middle!.vanished = true;
+    const [, h2] = await raids();
+    // A change to Hyjal 2 edits its post, which Discord no longer has.
+    await save([...(await someSpots()).filter((x) => x.raidId !== h2!.id), spot(h2!.id, 5, 1, 1)]);
+    await sweep();
+    await sweep();
+    expect(last!.deleted).toBe(true);
+    const live = posts().filter((m) => !m.vanished);
+    expect(live.map((m) => embedOf(m).title)).toEqual(["Hyjal Summit 1 (20)", "Hyjal Summit 2 (20)", "Barrow Deeps (10)"]);
+    expect(embedOf(live[1]!).fields[0].value).toContain("Fenn");
+  });
+
+  it("deletes a post it sent but couldn't record, so the next round doesn't post it twice (engineering review)", async () => {
+    at("2027-01-06T12:00:00Z");
+    await save(await someSpots());
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const blip = vi.spyOn(prisma, "$transaction").mockRejectedValueOnce(new Error("database blip"));
+    await sweep();
+    blip.mockRestore();
+    error.mockRestore();
+    await sweep();
+    expect(titles()).toEqual(["Hyjal Summit 1 (20)", "Hyjal Summit 2 (20)", "Barrow Deeps (10)"]);
+    expect(here.sent.slice(1).filter((m) => m.deleted)).toHaveLength(1);
+  });
+
+  it("takes nothing down to post it again lower while it can't post there (engineering review)", async () => {
+    at("2027-01-06T12:00:00Z");
+    const next = await publishNext([0]);
+    await postLineupNow(directory(), as(officer), { raidNightId: next.night.id, raidId: next.raidId });
+    await sweep();
+    const [early] = posts();
+    // The bot loses Send Messages in the channel.
+    Object.assign(here, { guild: { members: { me: { id: "bot" } } }, permissionsFor: () => ({ has: (bit: bigint) => bit !== PermissionFlagsBits.SendMessages }) });
+    await save(await someSpots());
+    await sweep();
+    expect(early!.deleted).toBe(false);
+    expect(posts()).toEqual([early]);
+    // Given it back, Wednesday goes above and next week's below it.
+    Object.assign(here, { permissionsFor: () => ({ has: () => true }) });
+    await sweep();
+    expect(early!.deleted).toBe(true);
+    expect(titles()).toEqual(["Hyjal Summit 1 (20)", "Hyjal Summit 2 (20)", "Barrow Deeps (10)", "Hyjal Summit 1 (20)"]);
   });
 
   it("follows changes by itself once started", async () => {
