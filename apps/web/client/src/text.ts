@@ -13,7 +13,7 @@ const listAnd = (items: string[]): string => (items.length <= 1 ? (items[0] ?? "
 export const text = {
   appName: "Ready Check",
   tagline: "Raid nights, rosters and call-outs for your guild. Sign in with the Discord account you raid with.",
-  onlyName: "Ready Check only learns your Discord name.",
+  onlyName: "Ready Check only learns your Discord ID and name.",
   privacyLink: "Privacy",
   termsLink: "Terms",
   /** The footer's line (the first year is the repository's first). */
@@ -183,7 +183,7 @@ export const text = {
         points: [
           "You never need to sign in: everything a raider does works in Discord.",
           "Signing in sets one cookie that keeps you signed in. It lasts 30 days from when you last used the site, and 90 days at most. Signing out deletes it. A second cookie lasts only the few minutes it takes to sign in.",
-          "Your browser also remembers a few choices on this device, which are never sent to Ready Check: whether lineups show class colours, which parts of a night's page you folded, and which guide you last read (raider, Freelancer, officer or guild leader, for Discord or the website). A lineup you haven't saved is kept until you close the tab.",
+          "Your browser also remembers a few choices on this device, which are never sent to Ready Check: whether lineups show class colors, which parts of a night's page you folded, and which guide you last read (raider, Freelancer, officer or guild leader, for Discord or the website). A lineup you haven't saved is kept until you close the tab.",
           "Your IP address is used for a moment, in memory, to limit how fast requests come in. It isn't saved, and nothing records the pages you visit.",
           "Everything the website uses, fonts included, comes from Ready Check itself, so no other company learns you visited.",
         ],
@@ -206,7 +206,7 @@ export const text = {
       {
         heading: "Your choices",
         points: [
-          "You can change or remove your own characters at any time, except one that's on a roster.",
+          "You can rename your own characters and change their specs at any time.",
           "You can withdraw a request to join before it's decided.",
           "Removing your data on request isn't built yet. Until it is, ask your guild's officers. They can take you off their teams or remove you from the guild, but that doesn't erase what's kept about you.",
         ],
