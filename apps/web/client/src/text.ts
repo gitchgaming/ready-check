@@ -1744,7 +1744,7 @@ export const text = {
       too_many: "That's more spots than this night's raids hold.",
       other: "That didn't save. Try again in a moment.",
       final: (raids: string) => `${raids} is locked in, so your changes to it were set back. Your other changes are still here. Save again.`,
-      none_final: "No raids are locked in yet. Lock one in from its ··· menu, or publish it by itself.",
+      none_final: (phone: boolean) => `No raids are locked in yet. ${phone ? "Tap" : "Click"} a raid's lock, or publish it by itself from its ··· menu.`,
       published_clash: (names: string, raids: string) => `${names} is still in ${raids} for raiders. Publish both?`,
     },
     publishBoth: "Publish both",

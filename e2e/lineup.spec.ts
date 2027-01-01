@@ -1085,6 +1085,10 @@ test("screenshots of publishing per raid and Locked in, for review", async ({ pa
       await page.getByRole("tab", { name: /^Barrow 2,/ }).click();
       await page.getByRole("button", { name: /^Select / }).first().click();
       await shot(`${s.n}-person-panel`);
+      await page.getByRole("dialog").getByRole("button", { name: /^Move to another group/ }).click();
+      await shot(`${s.n}-person-panel-move`);
+      await page.getByRole("dialog").getByRole("button", { name: /^Swap with someone/ }).click();
+      await shot(`${s.n}-swap-panel`);
       await page.getByRole("dialog").getByRole("button", { name: "Done" }).click();
       await page.getByRole("tab", { name: /^Hyjal 1,/ }).click();
       await page.getByRole("button", { name: "Group 4", exact: true }).click();
@@ -1092,6 +1096,9 @@ test("screenshots of publishing per raid and Locked in, for review", async ({ pa
       await shot(`${s.n}-bench-panel`);
       await page.getByRole("dialog").getByRole("button", { name: /^Add to group/ }).first().click();
       await shot(`${s.n}-bench-panel-after-pick`);
+      // The end of the list: the class filter, Freelancers waiting and Called out.
+      await page.getByRole("dialog").evaluate((d) => { (d as unknown as { scrollTop: number; scrollHeight: number }).scrollTop = (d as unknown as { scrollHeight: number }).scrollHeight; });
+      await shot(`${s.n}-bench-panel-end`);
       await page.keyboard.press("Escape");
     }
   }
@@ -1139,6 +1146,11 @@ test("screenshots of publishing per raid and Locked in, for review", async ({ pa
   await page.getByRole("button", { name: isPhone(page) ? "Publish" : /^Publish (night|changes)$/ }).click();
   await expect(page.getByRole("alert")).toBeVisible();
   await shot(`${isPhone(page) ? "390" : "1440"}-publish-night-none-locked`);
+  if (isPhone(page)) {
+    await page.setViewportSize({ width: 360, height: 740 });
+    await shot("360-publish-night-none-locked");
+    await page.setViewportSize({ width: 390, height: 844 });
+  }
   // Publish both: Hyjal 1's published person moved to Hyjal 2.
   sheet = await read();
   const moved = spots.find((s) => s.raidId === h1!.id)!;

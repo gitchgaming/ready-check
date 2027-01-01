@@ -490,7 +490,7 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
             : answer.code === "no_os"
               ? R.no_os(names)
               : answer.code === "none_final"
-                ? R.none_final
+                ? R.none_final(!desktop)
                 : answer.code in R && typeof R[answer.code as keyof typeof R] === "string"
                   ? (R[answer.code as keyof typeof R] as string)
                   : R.other;
@@ -1448,9 +1448,10 @@ function PhoneBenchPanel(props: PanelProps & { panel: { slot: number; swap?: boo
               );
             })}
           </div>
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label={T.benchFilters}>
+          {/* All four on one line, down to 360 px (UX). */}
+          <div className="flex gap-1.5 max-[379px]:gap-1" role="group" aria-label={T.benchFilters}>
             {(["ALL", ...ROLES] as BenchFilter[]).map((f) => (
-              <button key={f} type="button" aria-pressed={filter === f} onClick={() => props.setFilter(filter === f && f !== "ALL" ? "ALL" : f)} className={`min-h-11 rounded-full border px-3 text-sm font-semibold ${filter === f ? "border-indigo-400 bg-indigo-900 text-white" : `border-line-strong ${f === "ALL" ? "text-zinc-300" : ROLE_FILTER_TEXT[f]}`}`}>
+              <button key={f} type="button" aria-pressed={filter === f} onClick={() => props.setFilter(filter === f && f !== "ALL" ? "ALL" : f)} className={`min-h-11 min-w-11 shrink-0 rounded-full border px-3 text-sm font-semibold whitespace-nowrap max-[379px]:px-2 max-[379px]:text-[13px] ${filter === f ? "border-indigo-400 bg-indigo-900 text-white" : `border-line-strong ${f === "ALL" ? "text-zinc-300" : ROLE_FILTER_TEXT[f]}`}`}>
                 {`${T.filter[f]} ${list.counts[f]}`}
               </button>
             ))}
@@ -1549,7 +1550,7 @@ function PhonePersonPanel(props: PanelProps & { slot: number | null; swap: (slot
             )}
             {props.full && <p role="status" className="pb-2 text-sm text-amber-200">{props.full}</p>}
             <button type="button" className={row} onClick={() => { apply(takeOut(sheet, ctx, spot)); props.close(); }}>
-              <span className="font-semibold text-[#fca5a5]">{T.takeOut(card.short)}</span>
+              <span className="font-semibold text-[#fca5a5]">{T.takeOut(card.raidIds.length > 1 ? shortRaid(raid.name, card.short) : card.short)}</span>
               <span className="text-sm text-muted">{T.backToBench}</span>
             </button>
           </div>
@@ -1779,7 +1780,7 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
             <RoleCounts raid={raid} sheet={sheet} people={data.people} large />
           </span>
         </div>
-        <div className="border-b border-line pb-2">
+        <div>
           <TokenHeaders {...tokensOf(sheet, data.people, raid)} large />
         </div>
         <RaidBuffs key={String(showBuffs)} missing={buffs.missing} present={buffs.present} placed={buffs.placed} blessings={buffs.blessings} open={showBuffs} />
@@ -1804,10 +1805,10 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
           </div>
           {/* Groups as number tabs (with someone selected, a tab moves them there), then what's lit and Details (the owner's Version 3). */}
           <div className="flex items-center gap-1">
-            <div role="group" aria-label={T.groupTiles} className="flex min-w-0 flex-1 items-center gap-0.5">
+            <div role="group" aria-label={T.groupTiles} className={`flex min-w-0 flex-1 items-center ${many ? "" : "gap-0.5"}`}>
               {!many && <span className="pr-1 text-sm text-muted" aria-hidden="true">{T.groupWord}</span>}
               {Array.from({ length: raid.groups }, (_, i) => i + 1).map((n) => (
-                <button key={n} type="button" aria-pressed={n === g} aria-label={T.group(n)} onClick={() => tile(n)} className={`min-h-11 shrink-0 border-b-2 text-base font-semibold ${many ? "relative w-11 -mx-[6px] first:ml-0 max-[379px]:-mx-[8px] max-[379px]:first:ml-0 focus-visible:z-10" : "min-w-11 px-2"} ${n === g ? "border-indigo-400 text-zinc-100" : "border-transparent text-muted"}`}>
+                <button key={n} type="button" data-group-tab aria-pressed={n === g} aria-label={T.group(n)} onClick={() => tile(n)} className={`min-h-11 shrink-0 border-b-2 text-base font-semibold ${many ? "w-8 max-[379px]:w-7" : "min-w-11 px-2"} ${n === g ? "border-indigo-400 text-zinc-100" : "border-transparent text-muted"}`}>
                   {n}
                 </button>
               ))}

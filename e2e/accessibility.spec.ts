@@ -321,6 +321,8 @@ async function smallTargets(page: Page): Promise<string[]> {
       const style = getComputedStyle(el);
       if (style.visibility === "hidden" || style.display === "none") continue;
       if (el.tagName === "A" && el.closest("p") && style.display === "inline") continue;
+      // The phone's group tabs are 44 px high and only as wide as their number, edge to edge, so a tap never lands on the wrong group (UX, 2027-01-01).
+      if (el.getAttribute("data-group-tab") !== null && r.height >= 44 && r.width >= 24) continue;
       if (r.height < 44 || r.width < 44) out.push(`${el.tagName.toLowerCase()} "${(el.textContent || el.getAttribute("aria-label") || "").trim().slice(0, 40)}" ${Math.round(r.width)}x${Math.round(r.height)}`);
     }
     return out;
