@@ -878,9 +878,12 @@ function SelectionBox({ data, sheet, card, person, pick, setPick, apply, ctx, wh
   const full = a.held === 0 ? T.attNoNights : [T.attHeading(a.held), `${T.satOut}: ${a.satOut === null ? T.attNotYet : a.satOut ? T.attLast(a.satOut, day(a.satOutLast)) : T.attNone}`, `${T.noShows}: ${a.noShows ? T.attNoShow(a.noShows, day(a.noShowLast)) : T.attNone}`, `${T.calledOutAtt}: ${a.calledOut ? T.attToldUs(a.calledOut) : T.attNone}`].join(". ");
   return (
     <div className="flex w-[320px] shrink-0 flex-col justify-center gap-1 overflow-hidden rounded-xl min-[1440px]:w-[440px] border border-accent bg-surface px-3 py-2 text-[13px]" aria-live="polite" data-selection>
-      <div className="flex min-w-0 items-center gap-2">
-        <span className="min-w-0 truncate">
-          <strong>{person.name ?? T.noName}</strong> · {spot && raid ? T.where(raid.name, spot.group) : T.benchWord}
+      <div className="flex min-w-0 items-center gap-1">
+        {/* The name shortens first, so where they are always shows (UX). */}
+        <strong className="min-w-0 shrink truncate">{person.name ?? T.noName}</strong>
+        <span className="min-w-0 shrink-[0.2] truncate">
+          {T.placeDot}
+          {spot && raid ? T.where(raid.name, spot.group) : T.benchWord}
           {others.length ? `. ${T.elsewhere(listNames(others))}` : ""}
         </span>
         {spot && (
