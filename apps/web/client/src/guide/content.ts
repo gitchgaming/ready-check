@@ -288,7 +288,7 @@ export const GUIDE_SECTIONS: Section[] = [
             ],
             [
               p(`Open the night from **Schedule** and press **Open lineup**, ${SITE_RAIDERS}. The **Full lineup** button on a Discord lineup post opens it too.`),
-              steps("The green box at the top says which raid and group you're in. If you're a sub, the night's page says so under **Your lineup**.", "Each group lists its players with their spec, and **Subs** are listed under the groups. **Raid buffs** and **Boss debuffs** show what the raid has covered."),
+              steps("The green box at the top says which raid and group you're in, or that you're a sub.", "Each group lists its players with their spec, and **Subs** are listed under the groups. **Raid buffs** and **Boss debuffs** show what the raid has covered."),
               shot("site-lineup-view", "A published lineup, as a raider sees it."),
             ],
           ),
