@@ -1220,3 +1220,136 @@ test("on a phone, nothing covers a group tab, lit or not, from 320 to 430 px (QA
     }
   }
 });
+
+test("a click on empty space lets go of the picked person, the lit pill and the Bench's filter, and never changes the lineup (the owner)", async ({ page, request, baseURL }) => {
+  test.skip(isPhone(page), "The desktop's pick; the phone picks through its panels.");
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  const { night } = await lineupNight(page, guildIds.main);
+  await page.goto(`/lineup?night=${night}`);
+  const bench = page.getByRole("region", { name: /^Bench for/ });
+  const empty = async () => {
+    const h = (await page.getByRole("main").getByRole("heading").first().boundingBox())!;
+    await page.mouse.click(h.x + h.width + 40, h.y + h.height / 2);
+  };
+  // A picked person pops with a steady light outline, and nobody else fades.
+  const row = bench.locator("[data-bench-row]").first();
+  await row.click();
+  await expect(row).toHaveAttribute("aria-pressed", "true");
+  await expect(row).toHaveCSS("outline-style", "solid");
+  await expect(bench.locator("[data-bench-row]").nth(1)).toHaveCSS("opacity", "1");
+  await empty();
+  await expect(row).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator("[data-selection]")).toHaveCount(0);
+  // A lit role pill and a Bench filter go too; nothing was placed.
+  await bench.getByRole("button", { name: /^Healers/ }).click();
+  await expect(bench.getByRole("button", { name: /^Healers/ })).toHaveAttribute("aria-pressed", "true");
+  await empty();
+  await expect(bench.getByRole("button", { name: /^All/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".plate.lit")).toHaveCount(0);
+  await expect(page.getByText("Unsaved changes")).toHaveCount(0);
+  // Escape does the same.
+  await row.click();
+  await page.keyboard.press("Escape");
+  await expect(row).toHaveAttribute("aria-pressed", "false");
+});
+
+test("a lit role rings only the OS badge of someone who could play it, and never dims them (the owner, option B)", async ({ page, request, baseURL }) => {
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  const { night } = await lineupNight(page, guildIds.main);
+  await page.goto(`/lineup?night=${night}`);
+  test.skip(isPhone(page), "The phone's Bench panel draws the same plates; its shots cover it.");
+  const bench = page.getByRole("region", { name: /^Bench for/ });
+  for (const lightIt of [
+    () => bench.getByRole("button", { name: /^Healers/ }).click(),
+    () => page.getByRole("region", { name: /^\w.* \(\d+\)$/ }).first().getByRole("button", { name: /^\d+ healers?\. Click/ }).first().click(),
+  ]) {
+    await lightIt();
+    // Someone healing on their OS only: the row isn't dimmed or ringed, and its OS badge alone rings, without the gold ring.
+    const row = bench.locator("[data-bench-row].badge-lit-row").first();
+    await expect(row).toBeVisible();
+    await expect(row).not.toHaveClass(/(^|\s)lit(\s|$)/);
+    await expect(row).toHaveCSS("opacity", "1");
+    const badge = row.locator(".badge-lit");
+    await expect(badge).toHaveCount(1);
+    await expect(badge).not.toHaveClass(/os-ring/);
+    await expect(badge).toHaveCSS("background-color", "rgb(20, 83, 45)");
+    // A badge ring never comes with the plate's ring, and the dimmed stay dimmed.
+    await expect(page.locator(".plate.lit .badge-lit")).toHaveCount(0);
+    // (The Bench's own Healers filter shows only those it lights; a raid's count leaves everyone listed.)
+    const dim = bench.locator("[data-bench-row]:not(.lit, .badge-lit-row)");
+    if (await dim.count()) await expect(dim.first()).toHaveCSS("opacity", "0.3");
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".badge-lit")).toHaveCount(0);
+  }
+});
+
+test("screenshots of the OS badge ring and the picked person, for review", async ({ page, request, baseURL }) => {
+  test.skip(!SHOTS, "Only when LINEUP_SHOTS names a folder.");
+  test.setTimeout(120_000);
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  const { night } = await lineupNight(page, guildIds.main);
+  const sheet = (await apiGet(page, `/api/raid-nights/${night}/lineup`)).body as { raids: { id: string; instance: string }[]; people: { key: string; role: string; offRole: string | null }[] };
+  const byRole = (r: string) => sheet.people.filter((p) => p.role === r);
+  const order = [...byRole("TANK"), ...byRole("HEALER"), ...byRole("DAMAGE")];
+  const [h1] = sheet.raids.filter((r) => r.instance === "HYJAL");
+  // Hyjal 1 with a few on their OS, so both badge rings show.
+  const spots = order.slice(0, 18).map((p, i) => ({ raidId: h1!.id, group: Math.floor(i / 5) + 1, slot: (i % 5) + 1, key: p.key, spec: p.offRole && i % 4 === 1 ? "OFF" : "MAIN" }));
+  expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: 0, order: sheet.raids.map((r) => r.id), spots, publish: false })).toBe(200);
+  const shot = async (name: string) => {
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: `${SHOTS}/os-ring-${name}.png` });
+  };
+  await page.goto(`/lineup?night=${night}`);
+  await expect(page.locator("[data-raid-controls]").first()).toBeVisible();
+  if (!isPhone(page)) {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.getByRole("button", { name: /^Hyjal Summit/ }).first().click();
+    const card = page.getByRole("region", { name: /^Hyjal Summit 1/ }).first();
+    for (const role of ["healers?", "tanks?"]) {
+      await card.getByRole("button", { name: new RegExp(`^\\d+ ${role}\\. Click`) }).first().click();
+      await shot(`1440-${role.slice(0, 4)}`);
+      await page.keyboard.press("Escape");
+    }
+    await page.getByRole("region", { name: /^Bench for/ }).getByRole("button", { name: /^Healers/ }).click();
+    await shot("1440-bench-healers");
+    await page.keyboard.press("Escape");
+    await page.getByRole("region", { name: /^Bench for/ }).locator("[data-bench-row]").nth(2).click();
+    await shot("1440-picked");
+    return;
+  }
+  await page.getByRole("tab", { name: /^Hyjal 1,/ }).first().click();
+  for (const role of ["Healers", "Tanks"]) {
+    await page.getByRole("button", { name: "Details" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: new RegExp(`^\\d+ ${role.toLowerCase().slice(0, -1)}s?\\. Click`) }).first().click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await shot(`390-${role.toLowerCase()}`);
+    await page.keyboard.press("Escape");
+  }
+  await page.getByRole("button", { name: "Group 4", exact: true }).click();
+  await page.getByRole("button", { name: /^Open spot/ }).first().click();
+  await page.getByRole("dialog").getByRole("button", { name: /^Healers/ }).click();
+  await shot("390-bench-healers");
+});
+
+test("on a phone, a Bench row under Can play healer (OS) is placed on its OS, as it shows (UX)", async ({ page, request, baseURL }) => {
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  const { night } = await lineupNight(page, guildIds.main);
+  test.skip(!isPhone(page), "The phone's Bench panel.");
+  await page.goto(`/lineup?night=${night}`);
+  await page.getByRole("tab", { name: /^Hyjal 1,/ }).first().click();
+  await page.getByRole("button", { name: /^Open spot/ }).first().click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: /^Healers/ }).click();
+  const osRow = dialog.locator(".plate.badge-lit-row").first();
+  const name = ((await osRow.locator(".font-semibold").first().textContent()) ?? "").trim();
+  // Its OS badge rings, with no gold ring as well.
+  await expect(osRow.locator(".badge-lit")).toHaveCount(1);
+  await expect(osRow.locator(".os-ring")).toHaveCount(0);
+  await osRow.getByRole("button", { name: new RegExp(`: ${name}`) }).first().click();
+  await dialog.getByRole("button", { name: "Done" }).click();
+  await expect(page.locator(".plate").filter({ hasText: name }).first()).toContainText("playing OS");
+});

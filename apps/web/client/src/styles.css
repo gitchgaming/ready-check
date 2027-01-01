@@ -100,7 +100,8 @@ button {
 }
 /* Class colors tints light classes brightly, so the small spec goes lighter to keep 4.5:1. */
 .class-plates .plate:not(.stale) .plate-spec { color: #e4e4e7; }
-.plate.picked { background: #312e81; border-color: #818cf8; }
+/* Picked: a light, steady outline with a soft glow, so it pops among the class colours without dimming anyone (the owner). Unlike the moving ring (lit) or the gold OS ring. */
+.plate.picked { background: #312e81; border-color: #818cf8; outline: 2px solid #e0e7ff; outline-offset: 1px; box-shadow: 0 0 0 4px rgb(165 180 252 / 0.28), 0 0 14px 2px rgb(165 180 252 / 0.45); position: relative; z-index: 2; }
 .plate.stale { background: #2a1515; border-color: #7f1d1d; border-style: dashed; }
 .plate.lifted { opacity: 0.35; border-style: dashed; }
 /* A Freelancer keeps the bench's dashed outline (owner, 2027-01-01). */
@@ -138,11 +139,34 @@ button {
   filter: drop-shadow(0 0 3px rgb(255 255 255 / 0.45));
   animation: ring-turn 4.4s linear infinite;
 }
-.focusing .plate:not(.lit) { opacity: 0.3; transition: opacity 0.2s; }
+/* Under a lit role, someone whose other spec would play it keeps full strength with no plate ring:
+   that badge alone fills with the role's colour and wears the same moving ring, between white and
+   the role's light colour (the owner's pick, option B; UX, 2027-01-01). On ::before, as a small
+   badge's ::after is its wider tap area. */
+.plate.badge-lit-row { position: relative; z-index: 1; overflow: visible; }
+.badge-lit { color: #fff; border-color: transparent; }
+.badge-lit-TANK { background: #7f1d1d; --ring-lo: #f87171; }
+.badge-lit-HEALER { background: #14532d; --ring-lo: #4ade80; }
+.badge-lit-DAMAGE { background: #1e3a8a; --ring-lo: #60a5fa; }
+.badge-lit::before {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  padding: 3px;
+  border-radius: 8px;
+  pointer-events: none;
+  background: conic-gradient(from var(--ring-turn), #fff, var(--ring-lo), #fff, var(--ring-lo), #fff);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  filter: drop-shadow(0 0 3px rgb(255 255 255 / 0.45));
+  animation: ring-turn 4.4s linear infinite;
+}
+.focusing .plate:not(.lit, .badge-lit-row) { opacity: 0.3; transition: opacity 0.2s; }
 .buff-on { outline: 2px solid #fff; outline-offset: 1px; }
 @media (prefers-reduced-motion: reduce) {
-  .plate.lit::after { animation: none; }
-  .focusing .plate:not(.lit) { transition: none; }
+  .plate.lit::after, .badge-lit::before { animation: none; }
+  .focusing .plate:not(.lit, .badge-lit-row) { transition: none; }
 }
 /* While dragging, a spot under the pointer shows where it lands. */
 .drop-over { outline: 2px solid #818cf8; outline-offset: -1px; }
