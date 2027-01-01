@@ -138,7 +138,7 @@ export const text = {
         heading: "Who sees it",
         points: [
           "Your guild's officers and guild leaders see everything above for their guild.",
-          "Anyone who can read the schedule channel sees who called out of the next raid night, and which Freelancers signed up for it, by character name (and class).",
+          "Anyone who can read the schedule channel sees who called out of or signed up for the next raid night, by character name (and class).",
           "Raiders never see officers' notes, join requests, decline reasons or attendance marks.",
           "Officers see your Discord name on your join request. Everyone else sees your character's name.",
           "Each guild chooses whether its raiders can sign in to the website. Where they can, everyone in the guild sees its rosters, raid nights, and who called out or signed up, by character name, class and spec, without changing anyone's but their own.",
@@ -1233,7 +1233,7 @@ export const text = {
       button: "Take attendance",
       title: "Attendance",
       intro: "Officers only · tap the exceptions",
-      introUp: "Officers only · doesn't count for attendance",
+      introUp: "Officers only · Optional nights aren't counted",
       states: { THERE: "Was there", NO_SHOW: "No-show", EXCUSED: "Excused" },
       markLabel: (name: string) => `Attendance for ${name}`,
       summary: (there: number, noShows: number, excused: number | null) => [
@@ -1375,6 +1375,7 @@ export const text = {
   },
   settings: {
     title: "Settings",
+    officersOnly: "Only officers can change settings.",
     pickGuild: "Pick the guild to see its settings on the setup page.",
     toSetup: "Open setup",
     posts: "Discord posts",

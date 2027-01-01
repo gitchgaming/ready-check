@@ -281,9 +281,19 @@ describe("My attendance and /attendance", () => {
     expect(await prisma.signUp.findMany({ where: { endedAt: null }, select: { raidNightId: true } })).toEqual([{ raidNightId: mandatory.value }]);
 
     // A raider has both dropdowns: later raid nights to call out of, later Optional ones to sign up for.
-    const raider = reply(await cmd("attendance"));
-    expect(said(raider)).toContain(MY_TEXT.furtherBoth);
-    expect(componentCount(raider)).toBeLessThanOrEqual(40);
+    // With Open the site too, that's the fullest this message gets.
+    vi.stubEnv("SITE_URL", "https://example.test");
+    setFeatures({ raidersOnSite: true });
+    try {
+      await prisma.guild.update({ where: { id: guild.id }, data: { raidersSignIn: true } });
+      const raider = reply(await cmd("attendance"));
+      expect(said(raider)).toContain(MY_TEXT.furtherBoth);
+      expect(JSON.stringify(raider)).toContain(MY_TEXT.openSite);
+      expect(componentCount(raider)).toBe(40);
+    } finally {
+      setFeatures();
+      vi.unstubAllEnvs();
+    }
   });
 
   it("tells someone not on the team there's nothing to call out of, with Ask to join and How it works", async () => {
