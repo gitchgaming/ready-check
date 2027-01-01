@@ -123,15 +123,41 @@ button {
 @media (prefers-reduced-motion: reduce) {
   .plate.blink { animation: none; outline-color: #fff; }
 }
-/* A selected buff pill: who could bring it blinks once, then stays lit with a white outline (UX: white outlines nothing else on the sheet), over picked's indigo and outside a Freelancer's dashed edge (the owner). */
-@keyframes plate-lit {
-  0%, 100% { box-shadow: 0 0 0 0 transparent; }
-  50% { box-shadow: 0 0 0 4px rgb(255 255 255 / 0.35); filter: brightness(1.4); }
+/* A selected pill (buff, debuff, utility, token, role or class): everyone who gives it wears a
+   3 px ring just outside their plate, flowing between white and their class colour with a soft
+   glow where it's white, two waves each moving half way round in 2.2 s; everyone else dims to
+   30% (the owner's pick, S3 with F's dimming, 2027-01-01). No blink. Priests are white, so their
+   ring's low point is a grey. Still under Reduce Motion. The ring is a masked conic gradient on
+   the plate's ::after, turned by one animated angle: no canvas, no script. */
+@property --ring-turn {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
 }
-.plate.lit { outline: 2px solid #fff; outline-offset: 1px; position: relative; z-index: 1; animation: plate-lit 0.9s ease-in-out 1; }
+@keyframes ring-turn {
+  to { --ring-turn: 360deg; }
+}
+.plate.lit { --ring-lo: var(--cc); position: relative; z-index: 1; overflow: visible; }
+.plate.lit.cc-PRIEST { --ring-lo: #8b8b96; }
+.plate.lit::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  padding: 3px;
+  border-radius: 8px;
+  pointer-events: none;
+  background: conic-gradient(from var(--ring-turn), #fff, var(--ring-lo), #fff, var(--ring-lo), #fff);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  filter: drop-shadow(0 0 3px rgb(255 255 255 / 0.45));
+  animation: ring-turn 4.4s linear infinite;
+}
+.focusing .plate:not(.lit) { opacity: 0.3; transition: opacity 0.2s; }
 .buff-on { outline: 2px solid #fff; outline-offset: 1px; }
 @media (prefers-reduced-motion: reduce) {
-  .plate.lit { animation: none; }
+  .plate.lit::after { animation: none; }
+  .focusing .plate:not(.lit) { transition: none; }
 }
 /* While dragging, a spot under the pointer shows where it lands. */
 .drop-over { outline: 2px solid #818cf8; outline-offset: -1px; }

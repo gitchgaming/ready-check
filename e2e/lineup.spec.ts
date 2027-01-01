@@ -369,10 +369,20 @@ test("selecting a buff pill lights everyone who can bring it, on the Bench and i
   await expect(bench.locator("[data-bench-row].lit").first()).toBeVisible();
   expect(await bench.locator("[data-bench-row].lit").count()).toBeGreaterThanOrEqual(1);
   expect(await bench.locator("[data-bench-row].lit").count()).toBeLessThanOrEqual(await priests.count());
+  // The owner's pick: a moving ring on those lit, everyone else dimmed to 30%, no blink.
+  const lit = bench.locator("[data-bench-row].lit").first();
+  const ring = await lit.evaluate((el) => {
+    const g = globalThis as unknown as { getComputedStyle(e: unknown, p?: string): { animationName: string; content: string; opacity: string } };
+    return { name: g.getComputedStyle(el, "::after").animationName, content: g.getComputedStyle(el, "::after").content, opacity: g.getComputedStyle(el).opacity };
+  });
+  expect(ring).toEqual({ name: "ring-turn", content: '""', opacity: "1" });
+  const other = bench.locator("[data-bench-row]:not(.lit)").first();
+  await expect(other).toHaveCSS("opacity", "0.3");
   // Pressed again, everything goes back.
   await pill.click();
   await expect(pill).toHaveAttribute("aria-pressed", "false");
   await expect(page.locator(".plate.lit")).toHaveCount(0);
+  await expect(other).toHaveCSS("opacity", "1");
 });
 
 test("being signed out keeps unsaved changes: signing in again in the same tab brings them back", async ({ page, request, baseURL }) => {
@@ -985,6 +995,19 @@ test("screenshots of publishing per raid and Locked in, for review", async ({ pa
       await shot(`${s.n}-menu-open`);
       await page.keyboard.press("Escape");
     }
+  }
+  // The selected-pill highlight: rings on who gives it, everyone else dimmed (the owner's S3).
+  if (!isPhone(page)) {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/lineup?night=${night}`);
+    await page.getByRole("button", { name: "Show buffs" }).click();
+    await page.getByRole("button", { name: /^Power Word: Fortitude: light everyone/ }).first().click();
+    await page.waitForTimeout(700);
+    await shot("1440-highlight-fortitude");
+    await page.getByRole("button", { name: "Class colors" }).click();
+    await page.waitForTimeout(400);
+    await shot("1440-highlight-fortitude-class-colors");
+    await page.getByRole("button", { name: "Role colors" }).click();
   }
   // Publish night: what it published and left out.
   await page.goto(`/lineup?night=${night}`);

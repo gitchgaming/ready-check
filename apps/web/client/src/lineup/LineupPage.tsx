@@ -684,10 +684,14 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
     </div>
   );
   const shared = { data, sheet, cards, card: card!, ctx, pick, setPick, pickPerson, placeAt, placeFirstOpen, apply, personOf, classColors, showBuffs, blink, setBlink, dragging, say: (words: string) => setBanner({ tone: "info", words }), base, busy: saving !== null, raidAction, when, phone: !desktop };
+  // The top row's right: the locked-in line, the picked person's box, or the hint (always there, so nothing moves).
+  const lockedAside = <div className="flex w-[320px] shrink-0 items-center min-[1440px]:w-[440px]">{lockedLine}</div>;
+  const pickedAside = pickedPerson ? <SelectionBox {...shared} person={pickedPerson} when={when} /> : null;
+  const aside = lockedLine ? lockedAside : (pickedAside ?? <p className="flex w-[320px] shrink-0 items-center px-3 text-[13px] text-muted min-[1440px]:w-[440px]">{T.pickHint}</p>);
 
   return (
     <BuffFocusContext.Provider value={focusValue}>
-    <div className={`flex flex-col gap-3 ${desktop ? "-mb-10 h-[calc(100dvh-7.5rem)] min-h-[560px]" : "pb-[calc(5.5rem+env(safe-area-inset-bottom))]"} ${classColors ? "class-plates" : ""}`}>
+    <div className={`flex flex-col gap-3 ${desktop ? "-mb-10 h-[calc(100dvh-7.5rem)] min-h-[560px]" : "pb-[calc(5.5rem+env(safe-area-inset-bottom))]"} ${classColors ? "class-plates" : ""} ${focusValue.focus ? "focusing" : ""}`}>
       <p className="sr-only" role="status" aria-live="polite">
         {announce}
       </p>
@@ -715,7 +719,7 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
         >
           <Cards cards={cards} current={card!.key} onPick={(k) => { setCardKey(k); setPick(null); setFilter("ALL"); setCls(null); }} reorder={reorder} setReorder={setReorder} onMove={(k, by) => apply(moveCard(sheet, data.cards, k, by))} sheet={sheet} ctx={ctx}
             statusFor={(id) => statusOf({ data, sheet, base }, id)}
-            aside={lockedLine ? <div className="flex w-[320px] shrink-0 items-center min-[1440px]:w-[440px]">{lockedLine}</div> : pickedPerson ? <SelectionBox {...shared} person={pickedPerson} when={when} /> : <p className="flex w-[320px] shrink-0 items-center px-3 text-[13px] text-muted min-[1440px]:w-[440px]">{T.pickHint}</p>} />
+            aside={aside} />
           <div className="grid min-h-0 flex-1 grid-cols-[324px_minmax(0,1fr)] items-stretch gap-3 min-[2200px]:grid-cols-[560px_minmax(0,1fr)] min-[3000px]:grid-cols-[820px_minmax(0,1fr)]">
             <BenchPanel {...shared} filter={filter} setFilter={setFilter} cls={cls} setCls={setCls} outPeople={outPeople} when={when} />
             <CardArea {...shared} setClassColors={(on) => { setClassColors(on); localStorage.setItem(COLORS_KEY, on ? "1" : "0"); }} setShowBuffs={setShowBuffs} />
@@ -968,7 +972,6 @@ function BenchRow({ person, shared }: { person: LineupPerson; shared: Shared }) 
   const { attributes: _a, listeners, setNodeRef, isDragging } = useDraggable({ id: `bench:${person.key}`, data: { key: person.key } });
   const picked = shared.pick?.key === person.key && !shared.pick.at;
   const lit = useLit(person);
-  const f = useBuffFocus()?.focus;
   return (
     <button
       ref={setNodeRef}
@@ -983,7 +986,6 @@ function BenchRow({ person, shared }: { person: LineupPerson; shared: Shared }) 
       }}
       data-bench-row={person.key}
       aria-pressed={picked}
-      key={lit ? f?.n : undefined}
       className={plateClass({ person, spec: "MAIN", picked, lifted: isDragging, lit })}
     >
       <PlateBody person={person} spec="MAIN" />
