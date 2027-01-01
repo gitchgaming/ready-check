@@ -137,11 +137,17 @@ export function fill(sheet: Sheet, ctx: { raids: readonly LineupRaid[]; people: 
 export type BenchFilter = "ALL" | SpecRole;
 
 /** Who's on the Bench for a card: in tonight, with no spot on it; by role, MS first, then those who can play it as OS. */
-export function bench(sheet: Sheet, people: readonly LineupPerson[], card: LineupCard, filter: BenchFilter) {
-  const free = people.filter((p) => p.state === "IN" && !spotOn(sheet, card, p.key)).sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""));
+export function bench(sheet: Sheet, people: readonly LineupPerson[], card: LineupCard, filter: BenchFilter, cls: string | null = null) {
+  const everyone = people.filter((p) => p.state === "IN" && !spotOn(sheet, card, p.key)).sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""));
+  // A class pill narrows the roles' list; each class's count follows the role picked (MS or OS), so Healers + Priest counts priest healers.
+  const plays = (p: LineupPerson) => filter === "ALL" || p.role === filter || p.offRole === filter;
+  const classCounts = new Map<string, number>();
+  for (const p of everyone) if (p.wowClass && plays(p)) classCounts.set(p.wowClass, (classCounts.get(p.wowClass) ?? 0) + 1);
+  const free = cls ? everyone.filter((p) => p.wowClass === cls) : everyone;
   const roles: SpecRole[] = filter === "ALL" ? ["TANK", "HEALER", "DAMAGE"] : [filter];
   return {
-    total: free.length,
+    total: everyone.length,
+    classCounts,
     groups: roles.flatMap((role) => {
       const ms = free.filter((p) => p.role === role);
       const os = filter === "ALL" ? [] : free.filter((p) => p.role !== role && p.offRole === role);
@@ -195,7 +201,7 @@ export function supply(people: readonly LineupPerson[]) {
 const played = (people: readonly LineupPerson[], spots: readonly Spot[]): Played[] =>
   spots.flatMap((s) => {
     const p = counted(people, s);
-    return p ? [{ name: firstName(p), wowClass: p.wowClass as WowClass | null, spec: specIn(p, s) ?? "", group: s.group }] : [];
+    return p ? [{ name: firstName(p), wowClass: p.wowClass as WowClass | null, spec: specIn(p, s) ?? "", group: s.group, key: p.key }] : [];
   });
 
 /** A raid's buffs: what it's missing, what it has, and each group's own. */

@@ -116,7 +116,7 @@ function Board({ data, nightId }: { data: PublishedData; nightId: string }) {
                     {T.open}
                   </div>
                 );
-              const person: LineupPerson = { key: String(slot), ...s.person, state: "IN", outAt: null, mark: null, attendance: { satOut: null, satOutLast: null, noShows: 0, noShowLast: null, calledOut: 0 } };
+              const person: LineupPerson = { key: String(slot), ...s.person, state: "IN", outAt: null, mark: null, attendance: { satOut: null, satOutLast: null, noShows: 0, noShowLast: null, calledOut: 0, held: 0 } };
               return (
                 <div key={slot} className={`${plateClass({ person, spec: s.person.spec_ })} ${s.person.me ? "ring-2 ring-green-400" : ""}`}>
                   <PlateBody person={person} spec={s.person.spec_} />
