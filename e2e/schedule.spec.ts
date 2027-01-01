@@ -237,6 +237,9 @@ test("a lockout under way: results move raids on, and a cancelled night's raids 
       expect(box.x + box.width).toBeGreaterThan(width - 60);
       const week = page.locator("[data-calendar] > section").first();
       await expect(week.getByText("Cont'd").filter({ visible: true })).toHaveCount(1);
+      // From 1920 px every day is as wide as the next, so the weeks line up.
+      const days = await page.locator("[data-calendar] ol > li").filter({ visible: true }).evaluateAll((all) => all.map((d) => Math.round(d.getBoundingClientRect().width)));
+      if (width >= 1920) expect(Math.max(...days) - Math.min(...days)).toBeLessThanOrEqual(1);
       await expect(week.getByText(" · 12/13 bosses").filter({ visible: true })).toHaveCount(1);
     }
     expect(await page.evaluate("document.documentElement.scrollWidth <= innerWidth")).toBe(true);

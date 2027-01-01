@@ -285,9 +285,7 @@ function TeamSchedule({ guildId, teamId, control }: { guildId: string; teamId: s
         {tab === "coming" ? (
           view === "calendar" ? (
             <>
-              <div className={column}>
-                <Legend />
-              </div>
+              <Legend />
               <CalendarWeeks data={data} onSettle={settle} onAdd={(date) => setOpen({ kind: "add", start: { date } })} />
             </>
           ) : (

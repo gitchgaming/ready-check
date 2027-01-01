@@ -48,6 +48,8 @@ async function checkMenus(page: Page, where: string): Promise<number> {
     const menu = page.getByRole("menu");
     await expect(menu, name).toBeVisible();
     expect(await faults(menu), name).toEqual([]);
+    // Inside the page, so never over the side menu.
+    expect((await menu.boundingBox())!.x, name).toBeGreaterThanOrEqual((await page.getByRole("main").boundingBox())!.x);
     await page.keyboard.press("Escape");
     await expect(menu).toHaveCount(0);
   }

@@ -2,8 +2,10 @@ import { useId, useState } from "react";
 import { buttonClass, ghostClass } from "../App.js";
 import { Dialog } from "../components/Dialog.js";
 import { classBg } from "../components/classColors.js";
+import { RankMark, rankOf } from "../components/RankBadge.js";
 import { text } from "../text.js";
 import { markCall, refusedCode, rowKey, type Mark, type NightData, type NightPerson, type Refresh } from "./api.js";
+import { specClass } from "./NightWho.js";
 
 // Attendance (officers only, once a night has started): everyone who was in
 // (not called out, and not left on the bench), each with Was there (the
@@ -86,13 +88,15 @@ export function TakeAttendanceDialog({ data, onClose, onChanged }: { data: Night
 function MarkRow({ person, marks, mark, onPick }: { person: NightPerson; marks: Mark[]; mark: Mark; onPick: (mark: Mark) => void }) {
   const name = useId();
   const who = person.name ?? N.noMain;
-  const cls = person.wowClass ? (N.classes[person.wowClass] ?? person.wowClass) : "";
   return (
     <li className={`flex flex-wrap items-center gap-3 rounded-lg border p-2 ${mark === "NO_SHOW" ? "border-red-500 bg-red-950/40" : "border-line bg-zinc-900"}`}>
       <span aria-hidden="true" className={`h-10 w-1.5 shrink-0 rounded-full ${classBg(person.wowClass)}`} />
       <div className="flex min-w-0 flex-1 flex-col">
-        <span className="font-medium">{who}</span>
-        <span className="text-sm text-muted">{[cls, person.spec].filter(Boolean).join(" · ")}</span>
+        <span className="flex min-w-0 items-center gap-1.5 font-medium">
+          <span className="min-w-0 break-words">{who}</span>
+          <RankMark rank={rankOf(person.type, person.lead)} />
+        </span>
+        <span className="text-sm text-muted">{specClass(person)}</span>
       </div>
       <fieldset className="flex max-sm:w-full overflow-hidden rounded-lg border border-line-strong">
         <legend className="sr-only">{A.markLabel(who)}</legend>
