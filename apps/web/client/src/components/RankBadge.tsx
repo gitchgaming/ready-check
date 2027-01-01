@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { text } from "../text.js";
+import { GLYPH_LARGE, ICON_LARGE } from "./RoleBadge.js";
 
 /**
  * A person's rank badge (UX's "Rank badges", locked by the owner 2026-12-30):
@@ -39,11 +40,17 @@ export function RankGlyph({ rank, size }: { rank: Rank; size: number | string })
   );
 }
 
-/** The 22 px tile for the roster's rank tiles, as RoleIcon is for Tanks, Healers and Damage. */
-export function RankIcon({ rank }: { rank: Rank }) {
+/** The 22 px tile for the roster's rank tiles, as RoleIcon is for Tanks, Healers and Damage; `large` as RoleIcon's. */
+export function RankIcon({ rank, large = false }: { rank: Rank; large?: boolean }) {
   return (
-    <span aria-hidden="true" className={`inline-flex size-[22px] items-center justify-center rounded-md ${RANK_STYLE[rank].box}`}>
-      <RankGlyph rank={rank} size={13} />
+    <span aria-hidden="true" className={`inline-flex items-center justify-center ${large ? ICON_LARGE : "size-[22px] rounded-md"} ${RANK_STYLE[rank].box}`}>
+      {large ? (
+        <span className={GLYPH_LARGE}>
+          <RankGlyph rank={rank} size="100%" />
+        </span>
+      ) : (
+        <RankGlyph rank={rank} size={13} />
+      )}
     </span>
   );
 }

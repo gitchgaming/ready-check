@@ -1,4 +1,4 @@
-import { classBg, classText } from "../components/classColors.js";
+import { CLASS_TINT, classBg, classText } from "../components/classColors.js";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -8,7 +8,7 @@ import { PAGES } from "../pages.js";
 import { fetchHome, siteFeatures, type ApiResult, type Person } from "../session.js";
 import { text } from "../text.js";
 import { getRoster, getTeams, type RosterData, type RosterPlace, type TeamsData } from "./api.js";
-import { ROLE_STYLE, RoleBadge, RoleIcon, type SpecRole } from "../components/RoleBadge.js";
+import { ICON_LARGE_SPOT, ROLE_STYLE, RoleBadge, RoleIcon, type SpecRole } from "../components/RoleBadge.js";
 import { RANK_STYLE, RankIcon, RankMark, rankOf, type Rank } from "../components/RankBadge.js";
 import { PageHeader } from "../components/PageHeader.js";
 import { getRequests } from "../requests/api.js";
@@ -171,6 +171,20 @@ type Tile = "everyone" | "leaders" | "officers" | "raiders" | "trials" | "freela
 const TILES: Tile[] = ["everyone", "leaders", "officers", "raiders", "trials", "freelancers", "tanks", "healers", "damage"];
 const TILE_ROLE: Partial<Record<Tile, SpecRole>> = { tanks: "TANK", healers: "HEALER", damage: "DAMAGE" };
 const TILE_RANK: Partial<Record<Tile, Rank>> = { leaders: "GUILD_LEADER", officers: "OFFICER", raiders: "RAIDER", trials: "TRIAL", freelancers: "FREELANCER" };
+// Each tile shaded in its own colour (owner's pick, option A with large icons on
+// the MVP canvas's "Quick filter tints", 2027-01-01): a faint wash and outline,
+// picked a stronger wash with a bright edge. Over the surface, so the hex is
+// exact; every label keeps 4.5:1 on both. Everyone keeps the accent.
+const TILE_TINT: Record<Exclude<Tile, "everyone">, { rest: string; on: string }> = {
+  leaders: { rest: "border-[#624e14] bg-[#27231a] hover:bg-[#312b19]", on: "border-[#fde047] bg-[#423717] ring-1 ring-[#fde047] ring-inset" },
+  officers: { rest: "border-[#333842] bg-[#1d1e23] hover:bg-[#212328]", on: "border-[#cbd5e1] bg-[#272a31] ring-1 ring-[#cbd5e1] ring-inset" },
+  raiders: { rest: "border-[#5c2865] bg-[#261b2a] hover:bg-[#2f1e34]", on: "border-[#f0abfc] bg-[#3f2145] ring-1 ring-[#f0abfc] ring-inset" },
+  trials: { rest: "border-[#17504c] bg-[#182325] hover:bg-[#182b2c]", on: "border-[#5eead4] bg-[#173837] ring-1 ring-[#5eead4] ring-inset" },
+  freelancers: { rest: "border-[#144963] bg-[#172229] hover:bg-[#172934]", on: "border-[#7dd3fc] bg-[#163444] ring-1 ring-[#7dd3fc] ring-inset" },
+  tanks: { rest: "border-[#632729] bg-[#271b1e] hover:bg-[#321d20]", on: "border-[#fca5a5] bg-[#432123] ring-1 ring-[#fca5a5] ring-inset" },
+  healers: { rest: "border-[#1c5532] bg-[#192420] hover:bg-[#192d23]", on: "border-[#86efac] bg-[#1a3b28] ring-1 ring-[#86efac] ring-inset" },
+  damage: { rest: "border-[#243d68] bg-[#1a1f2a] hover:bg-[#1c2535]", on: "border-[#93c5fd] bg-[#1f2d47] ring-1 ring-[#93c5fd] ring-inset" },
+};
 const ROLES: SpecRole[] = ["TANK", "HEALER", "DAMAGE"];
 const roleOf = (p: RosterPlace): SpecRole => mainOf(p)?.mainRole ?? "DAMAGE";
 const TILE_TEST: Record<Tile, (p: RosterPlace) => boolean> = {
@@ -272,13 +286,13 @@ function TeamRoster({ guildId, teamId, control, picker }: { guildId: string; tea
               type="button"
               aria-pressed={on}
               onClick={() => setTile(on ? "everyone" : t)}
-              className={`relative flex min-h-16 min-w-0 flex-col items-start justify-center rounded-xl border px-2.5 py-2 text-left sm:px-3 ${on ? "border-indigo-400 bg-indigo-950" : "border-line bg-surface hover:bg-zinc-900"}`}
+              className={`@container relative flex min-h-16 min-w-0 flex-col items-start justify-center rounded-xl border px-2.5 py-2 text-left sm:px-3 ${t === "everyone" ? (on ? "border-indigo-400 bg-indigo-950" : "border-line bg-surface hover:bg-zinc-900") : TILE_TINT[t][on ? "on" : "rest"]}`}
             >
               <span className="text-xl leading-tight font-semibold sm:text-2xl">{n}</span>{" "}
               <span className={`max-w-full text-xs leading-tight sm:text-[13px] ${role ? ROLE_STYLE[role].words : rank ? RANK_STYLE[rank].words : "text-muted"}`}>{T.tiles[t](n)}</span>
               {(role || rank) && (
-                <span className="absolute top-2 right-2 max-sm:hidden">
-                  {role ? <RoleIcon role={role} /> : <RankIcon rank={rank!} />}
+                <span className={ICON_LARGE_SPOT}>
+                  {role ? <RoleIcon role={role} large /> : <RankIcon rank={rank!} large />}
                 </span>
               )}
             </button>
@@ -300,7 +314,7 @@ function TeamRoster({ guildId, teamId, control, picker }: { guildId: string; tea
                 type="button"
                 aria-pressed={on}
                 onClick={() => setCls(c)}
-                className={`inline-flex h-11 shrink-0 items-center gap-2 rounded-full border px-3.5 text-sm whitespace-nowrap ${on ? "border-[#818cf8] bg-[#1e1b4b]" : "border-line-strong bg-surface hover:bg-zinc-900"}`}
+                className={`inline-flex h-11 shrink-0 items-center gap-2 rounded-full border px-3.5 text-sm whitespace-nowrap ${c === null || !CLASS_TINT[c] ? (on ? "border-[#818cf8] bg-[#1e1b4b]" : "border-line-strong bg-surface hover:bg-zinc-900") : CLASS_TINT[c][on ? "on" : "rest"]}`}
               >
                 {c !== null && <span aria-hidden="true" className={`size-2.5 rounded-full ${classBg(c)}`} />}
                 <span className={c === null ? "text-zinc-100" : classText(c)}>{name}</span>{" "}

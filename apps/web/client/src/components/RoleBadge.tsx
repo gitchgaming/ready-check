@@ -3,6 +3,16 @@
 // off-spec in that role's shades), and each role's shades. The badge is
 // decorative: the role is always written beside it.
 
+/**
+ * The Roster tiles' icon and its glyph, shared with RankIcon: it grows with
+ * its tile (an @container), 22 px in a narrow one, 30 px from 120 px wide
+ * and 38 px from 160 px, so it never reaches the tile's label.
+ */
+export const ICON_LARGE = "size-[22px] rounded-md @[7.5rem]:size-[30px] @[7.5rem]:rounded-lg @[10rem]:size-[38px]";
+export const GLYPH_LARGE = "size-[13px] @[7.5rem]:size-[18px] @[10rem]:size-6";
+/** Where that icon sits in its tile, at the same widths. */
+export const ICON_LARGE_SPOT = "absolute top-2 right-2 @[7.5rem]:top-1.5 @[7.5rem]:right-1.5 @[10rem]:top-3 @[10rem]:right-3";
+
 export type SpecRole = "TANK" | "HEALER" | "DAMAGE";
 
 export const ROLE_STYLE: Record<SpecRole, { row: string; divider: string; words: string; line: string }> = {
@@ -54,11 +64,11 @@ export function RoleBadge({ role, off }: { role: SpecRole; off: SpecRole | null 
 }
 
 
-/** A small role tile for the roster's Tanks, Healers and Damage filters: the role's shades, decorative. */
-export function RoleIcon({ role }: { role: SpecRole }) {
+/** A small role tile for the roster's Tanks, Healers and Damage filters: the role's shades, decorative. `large`: the Roster's tiles, sized by the tile (ICON_LARGE). */
+export function RoleIcon({ role, large = false }: { role: SpecRole; large?: boolean }) {
   return (
-    <span aria-hidden="true" className={`inline-flex size-[22px] items-center justify-center rounded-md border ${OS_STYLE[role].box}`}>
-      <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <span aria-hidden="true" className={`inline-flex items-center justify-center border ${large ? ICON_LARGE : "size-[22px] rounded-md"} ${OS_STYLE[role].box}`}>
+      <svg viewBox="0 0 24 24" width={large ? undefined : 13} height={large ? undefined : 13} className={large ? GLYPH_LARGE : undefined} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
         <path d={ROLE_PATH[role]} />
       </svg>
     </span>
