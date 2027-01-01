@@ -1,6 +1,7 @@
 // Freelancers (anyone approved with no Raider or Trial place) signing up for
 // nights, the bench of a Mandatory night, Bring in, and no-shows on sign-ups.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setFeatures } from "@ready-check/core/features.js";
 import { prisma } from "@ready-check/core/db.js";
 import { AccessDenied, type Actor } from "@ready-check/core/accessControl.js";
 import { addRaid, addWeeklyNight, addWeeklyRaid, cancelNight, moveNight } from "@ready-check/core/raidNights.js";
@@ -80,10 +81,16 @@ describe("signing up", () => {
   });
 
   it("names a Freelancer who hasn't signed up on their own page only", async () => {
-    expect((await page(wed, finn)).notUp).toEqual({ name: "Finn Drift", wowClass: "WARRIOR" });
-    expect((await page(wed)).notUp).toBeNull();
-    await signUp(wed);
-    expect((await page(wed, finn)).notUp).toBeNull();
+    await prisma.guild.update({ where: { id: guild.id }, data: { raidersSignIn: true } });
+    setFeatures({ raidersOnSite: true });
+    try {
+      expect((await page(wed, finn)).notUp).toEqual({ name: "Finn Drift", wowClass: "WARRIOR" });
+      expect((await page(wed)).notUp).toBeNull();
+      await signUp(wed);
+      expect((await page(wed, finn)).notUp).toBeNull();
+    } finally {
+      setFeatures();
+    }
   });
 
   it("never lets a Freelancer call out, or a Raider sign up for a Mandatory night", async () => {
