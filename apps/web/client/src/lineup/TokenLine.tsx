@@ -57,9 +57,12 @@ export function TokenHeaders({ slots, counts, tight = false, oneLine = false, la
       <span aria-hidden="true" className={`mr-1 shrink-0 text-zinc-400 ${tight ? "max-w-[6.5rem] text-[11px] leading-[13px]" : "text-xs whitespace-nowrap"}`}>
         {slotWords}
       </span>
-      {counts.map((c) => (
-        <TokenHeader key={c.group} c={c} slots={slotWords} large={large} />
-      ))}
+      {/* The three tokens stay together: when they don't fit beside the slots, the slots take their own line above them (UX). */}
+      <span className="flex items-center gap-1">
+        {counts.map((c) => (
+          <TokenHeader key={c.group} c={c} slots={slotWords} large={large} />
+        ))}
+      </span>
     </div>
   );
 }
