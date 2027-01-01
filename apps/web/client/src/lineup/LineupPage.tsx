@@ -42,7 +42,9 @@ import {
 } from "./sheet.js";
 import { PlateBody, plateClass, RoleGlyph } from "./Plate.js";
 import { classBg, classText } from "../components/classColors.js";
-import { BuffFocusContext, GroupBuffs, RaidBuffs, useBuffFocus, type BuffFocus } from "./Buffs.js";
+import { GroupBuffs, RaidBuffs } from "./Buffs.js";
+import { HighlightContext, lights, pressBench, sameLight, useHighlight, type BenchPick, type Light, type LightOf } from "./highlight.js";
+import { tokenCounts, tokenSlots } from "./tierTokens.js";
 import { canGive } from "./buffList.js";
 import { specIn } from "./sheet.js";
 import { ReadOnlyLineup } from "./ReadOnly.js";
@@ -56,7 +58,7 @@ import { ReadOnlyLineup } from "./ReadOnly.js";
 
 const T = text.lineup;
 /** Plates that blink for a moment: a role's, from its count, or the people who bring a pressed buff (in one group, for a group buff). */
-type Blink = { raidId: string; n: number } & ({ role: SpecRole } | { keys: string[]; group?: number });
+type Blink = { raidId: string; n: number; keys: string[]; group?: number };
 const CLASS_WORD: Record<string, string> = text.roster.className;
 const ROLES: SpecRole[] = ["TANK", "HEALER", "DAMAGE"];
 const COLORS_KEY = "rc-lineup-class-colors";
@@ -217,8 +219,10 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
   const [lineupState, setLineupState] = useState(first.state);
   const [cardKey, setCardKey] = useState(() => orderedCards(first.cards, (restored.sheet ?? working(first)).order)[0]?.key ?? "");
   const [pick, setPick] = useState<Pick>(null);
-  const [filter, setFilter] = useState<BenchFilter>("ALL");
-  const [cls, setCls] = useState<string | null>(null);
+  // The Bench's filter and the page's one highlight (highlight.ts): a Bench pill sets both, anything else lit replaces only the light.
+  const [benchPick, setBenchPick] = useState<BenchPick>({ filter: "ALL", cls: null });
+  const { filter, cls } = benchPick;
+  const [light, setLight] = useState<Light | null>(null);
   const [classColors, setClassColors] = useState(() => typeof localStorage !== "undefined" && localStorage.getItem(COLORS_KEY) === "1");
   const [showBuffs, setShowBuffs] = useState(false);
   const [reorder, setReorder] = useState(false);
@@ -226,15 +230,20 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
   const [banner, setBanner] = useState<Banner>(() => (restored.sheet ? { tone: "info", words: restored.changed.length ? `${T.restored} ${T.restoredChanged(listNames(restored.changed))}` : T.restored } : restored.dropped ? { tone: "info", words: T.restoreDropped } : null));
   const [announce, setAnnounce] = useState("");
   const [blink, setBlink] = useState<Blink | null>(null);
-  const [buffFocus, setBuffFocus] = useState<BuffFocus>(null);
-  const focusValue = useMemo(
+  const highlight = useMemo(
     () => ({
-      focus: buffFocus,
-      toggle: (id: string) => setBuffFocus((f) => (f?.id === id ? null : { id, n: Date.now() })),
+      light,
+      bench: benchPick,
+      toggle: (l: LightOf) => setLight((was) => (sameLight(was, l) ? null : { ...l, n: Date.now() })),
       count: (id: string) => (data ? data.people.filter((p) => p.state === "IN" && canGive(id, p.wowClass, [p.spec, p.offSpec])).length : 0),
     }),
-    [buffFocus, data],
+    [light, benchPick, data],
   );
+  const pressBenchPill = (press: { filter: BenchFilter } | { cls: string }) => {
+    const next = pressBench(light, benchPick, press, Date.now());
+    setBenchPick(next.bench);
+    setLight(next.light);
+  };
   const [dragging, setDragging] = useState<{ key: string; at?: At } | null>(null);
   const desktop = useMedia("(min-width: 1024px)");
 
@@ -370,7 +379,7 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
     if (!blink) return;
     const t = setTimeout(() => setBlink(null), 2800);
     // A buff's givers may be out of view: bring the first into sight.
-    if ("keys" in blink) requestAnimationFrame(() => findEl(".plate.blink")?.scrollIntoView({ block: "nearest", inline: "nearest" }));
+    requestAnimationFrame(() => findEl(".plate.blink")?.scrollIntoView({ block: "nearest", inline: "nearest" }));
     return () => clearTimeout(t);
   }, [blink]);
 
@@ -571,7 +580,7 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
   const shared = { data, sheet, cards, card: card!, ctx, pick, setPick, pickPerson, placeAt, placeFirstOpen, apply, personOf, classColors, showBuffs, blink, setBlink, dragging, say: (words: string) => setBanner({ tone: "info", words }) };
 
   return (
-    <BuffFocusContext.Provider value={focusValue}>
+    <HighlightContext.Provider value={highlight}>
     <div className={`flex flex-col gap-3 ${desktop ? "-mb-10 h-[calc(100dvh-7.5rem)] min-h-[560px]" : "pb-[calc(5.5rem+env(safe-area-inset-bottom))]"} ${classColors ? "class-plates" : ""}`}>
       <p className="sr-only" role="status" aria-live="polite">
         {announce}
@@ -598,10 +607,10 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
           onDragCancel={() => setDragging(null)}
           onDragEnd={drop}
         >
-          <Cards cards={cards} current={card!.key} onPick={(k) => { setCardKey(k); setPick(null); setFilter("ALL"); setCls(null); }} reorder={reorder} setReorder={setReorder} onMove={(k, by) => apply(moveCard(sheet, data.cards, k, by))} sheet={sheet} ctx={ctx}
+          <Cards cards={cards} current={card!.key} onPick={(k) => { setCardKey(k); setPick(null); setBenchPick({ filter: "ALL", cls: null }); setLight((l) => (l?.kind === "bench" ? null : l)); }} reorder={reorder} setReorder={setReorder} onMove={(k, by) => apply(moveCard(sheet, data.cards, k, by))} sheet={sheet} ctx={ctx}
             aside={pickedPerson ? <SelectionBox {...shared} person={pickedPerson} when={when} /> : <p className="flex w-[320px] shrink-0 items-center px-3 text-[13px] text-muted min-[1440px]:w-[440px]">{T.pickHint}</p>} />
           <div className="grid min-h-0 flex-1 grid-cols-[324px_minmax(0,1fr)] items-stretch gap-3 min-[2200px]:grid-cols-[560px_minmax(0,1fr)] min-[3000px]:grid-cols-[820px_minmax(0,1fr)]">
-            <BenchPanel {...shared} filter={filter} setFilter={setFilter} cls={cls} setCls={setCls} outPeople={outPeople} when={when} />
+            <BenchPanel {...shared} filter={filter} cls={cls} press={pressBenchPill} outPeople={outPeople} when={when} />
             <CardArea {...shared} setClassColors={(on) => { setClassColors(on); localStorage.setItem(COLORS_KEY, on ? "1" : "0"); }} setShowBuffs={setShowBuffs} />
           </div>
           <DragOverlay dropAnimation={null}>{dragging ? <Ghost person={personOf(dragging.key)} spec={dragging.at ? (spotAt(sheet, dragging.at)?.spec ?? "MAIN") : "MAIN"} /> : null}</DragOverlay>
@@ -620,7 +629,7 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
       )}
       {!desktop && !data.night.cancelled && <PublishHint data={data} published={published} when={when(data.publishedAt)} postWhen={when(data.postAt)} />}
     </div>
-    </BuffFocusContext.Provider>
+    </HighlightContext.Provider>
   );
 }
 
@@ -758,16 +767,20 @@ function Ghost({ person, spec }: { person: LineupPerson | undefined; spec: SpotS
 
 /** A person on the Bench: drag them, or click them, then a spot. */
 /** Whether someone could bring the selected buff pill's effect, by either of their specs (the owner). */
-function useLit(person: LineupPerson, spec?: string | null) {
-  const f = useBuffFocus()?.focus;
-  return !!f && person.state === "IN" && canGive(f.id, person.wowClass, spec === undefined ? [person.spec, person.offSpec] : [spec]);
+function useLit(person: LineupPerson) {
+  const h = useHighlight();
+  return !!h && lights(h.light, h.bench, person, benchPlays(person));
 }
+/** Every spec and role someone on the Bench can play. */
+const benchPlays = (p: LineupPerson) => ({ specs: [p.spec, p.offSpec], roles: [p.role, p.offRole ?? null] });
+/** The spec and role a placed person plays in their spot. */
+const spotPlays = (p: LineupPerson, spot: { spec: Spot["spec"] }) => ({ specs: [specIn(p, spot)], roles: [roleIn(p, spot)] });
 
 function BenchRow({ person, shared }: { person: LineupPerson; shared: Shared }) {
   const { attributes: _a, listeners, setNodeRef, isDragging } = useDraggable({ id: `bench:${person.key}`, data: { key: person.key } });
   const picked = shared.pick?.key === person.key && !shared.pick.at;
   const lit = useLit(person);
-  const f = useBuffFocus()?.focus;
+  const f = useHighlight()?.light;
   return (
     <button
       ref={setNodeRef}
@@ -790,8 +803,10 @@ function BenchRow({ person, shared }: { person: LineupPerson; shared: Shared }) 
   );
 }
 
-function BenchPanel(props: Shared & { filter: BenchFilter; setFilter: (f: BenchFilter) => void; cls: string | null; setCls: (c: string | null) => void; outPeople: LineupPerson[]; when: (iso: string | null) => string | null }) {
-  const { data, sheet, card, filter, setFilter, cls, setCls, outPeople } = props;
+function BenchPanel(props: Shared & { filter: BenchFilter; cls: string | null; press: (p: { filter: BenchFilter } | { cls: string }) => void; outPeople: LineupPerson[]; when: (iso: string | null) => string | null }) {
+  const { data, sheet, card, filter, cls, press, outPeople } = props;
+  // A filled pill keeps its fill while the Bench is filtered; the white ring says it is also the page's light (UX).
+  const benchLit = useHighlight()?.light?.kind === "bench";
   const list = bench(sheet, data.people, card, filter, cls);
   const classes = [...list.classCounts.keys()].sort((a, b) => (CLASS_WORD[a] ?? a).localeCompare(CLASS_WORD[b] ?? b, "en"));
   const { setNodeRef, isOver } = useDroppable({ id: "bench" });
@@ -806,7 +821,7 @@ function BenchPanel(props: Shared & { filter: BenchFilter; setFilter: (f: BenchF
       </div>
       <div className="flex flex-wrap gap-1" role="group" aria-label={T.benchFilters}>
         {(["ALL", ...ROLES] as BenchFilter[]).map((f) => (
-          <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)} className={`min-h-8 rounded-full border px-[7px] text-xs font-semibold ${filter === f ? "border-indigo-400 bg-indigo-900 text-white" : `border-line-strong ${f === "ALL" ? "text-zinc-300" : ROLE_FILTER_TEXT[f]}`}`}>
+          <button key={f} type="button" aria-pressed={filter === f} onClick={() => press({ filter: f })} className={`min-h-8 rounded-full border px-[7px] text-xs font-semibold ${filter === f ? "border-indigo-400 bg-indigo-900 text-white" : `border-line-strong ${f === "ALL" ? "text-zinc-300" : ROLE_FILTER_TEXT[f]}`} ${filter === f && f !== "ALL" && benchLit ? "buff-on" : ""}`}>
             {`${T.filter[f]} ${list.counts[f]}`}
           </button>
         ))}
@@ -816,7 +831,7 @@ function BenchPanel(props: Shared & { filter: BenchFilter; setFilter: (f: BenchF
           {classes.map((c) => {
             const on = cls === c;
             return (
-              <button key={c} type="button" aria-pressed={on} onClick={() => setCls(on ? null : c)} className={`inline-flex min-h-6 shrink-0 items-center gap-1 rounded-full border px-1.5 text-[11px] font-semibold whitespace-nowrap ${on ? "border-indigo-400 bg-indigo-900" : "border-line-strong hover:bg-zinc-900"}`}>
+              <button key={c} type="button" aria-pressed={on} onClick={() => press({ cls: c })} className={`inline-flex min-h-6 shrink-0 items-center gap-1 rounded-full border px-1.5 text-[11px] font-semibold whitespace-nowrap ${on ? "border-indigo-400 bg-indigo-900" : "border-line-strong hover:bg-zinc-900"} ${on && benchLit ? "buff-on" : ""}`}>
                 <span aria-hidden="true" className={`size-2 rounded-full ${classBg(c)}`} />
                 <span className={classText(c)}>{CLASS_WORD[c] ?? c}</span>
                 <span className="text-muted">{list.classCounts.get(c)}</span>
@@ -982,17 +997,25 @@ export function ColorsButton({ classColors, setClassColors }: { classColors: boo
   );
 }
 
-export function RoleCounts({ raid, sheet, people, setBlink, large = false }: { raid: LineupRaid; sheet: Sheet; people: readonly LineupPerson[]; setBlink: Shared["setBlink"]; large?: boolean }) {
+/** A raid's role counts: each lights that role's people everywhere, as they play tonight, the same pill lit on every card (UX). */
+export function RoleCounts({ raid, sheet, people, large = false }: { raid: LineupRaid; sheet: Sheet; people: readonly LineupPerson[]; large?: boolean }) {
   const counts = roleCounts(sheet.spots.filter((s) => s.raidId === raid.id), people);
+  const h = useHighlight();
   return (
     <div className="flex flex-wrap gap-1.5">
       {ROLES.map((role) => (
-        <button key={role} type="button" title={T.showWhere[role]} onClick={() => setBlink({ raidId: raid.id, role, n: Date.now() })} className={`${chip} ${large ? "min-h-11 px-3 text-sm" : ""} cursor-pointer border border-transparent hover:border-current ${ROLE_CHIP[role]}`}>
+        <button key={role} type="button" title={T.showWhere[role]} aria-pressed={sameLight(h?.light ?? null, { kind: "role", role })} onClick={() => h?.toggle({ kind: "role", role })} className={`${chip} ${large ? "min-h-11 px-3 text-sm" : ""} cursor-pointer border border-transparent hover:border-current ${ROLE_CHIP[role]} ${sameLight(h?.light ?? null, { kind: "role", role }) ? "buff-on" : ""}`}>
           {T.roleCount[role](counts[role])}
         </button>
       ))}
     </div>
   );
+}
+
+/** A raid's tier tokens: its slots, and each group's count among those placed in it and in tonight. */
+function tokensOf(sheet: Sheet, people: readonly LineupPerson[], raid: LineupRaid) {
+  const classes = sheet.spots.filter((s) => s.raidId === raid.id).map((s) => people.find((p) => p.key === s.key)).filter((p) => p?.state === "IN").map((p) => p!.wowClass);
+  return { slots: tokenSlots(raid.instance), counts: tokenCounts(classes) };
 }
 
 function RaidCard(props: Shared & { raid: LineupRaid }) {
@@ -1006,7 +1029,7 @@ function RaidCard(props: Shared & { raid: LineupRaid }) {
         <h3 className="text-[15px] font-bold">{raid.label}</h3>
         <span className={`${chip} ${count >= raid.size ? "bg-[#1f3a2c] text-[#b7f0cf]" : "bg-[#3d331a] text-[#ffe08a]"}`}>{T.of(count, raid.size)}</span>
       </div>
-      <RoleCounts raid={raid} sheet={sheet} people={data.people} setBlink={props.setBlink} />
+      <RoleCounts raid={raid} sheet={sheet} people={data.people} />
       <div className={`grid gap-1.5 [grid-template-columns:repeat(auto-fit,minmax(220px,1fr))] ${groupsWidth(raid.groups)}`}>
         {Array.from({ length: raid.groups }, (_, g) => (
           <div key={g} className="flex min-w-0 flex-col gap-[3px] rounded-lg border border-line bg-bar p-[5px]">
@@ -1018,7 +1041,7 @@ function RaidCard(props: Shared & { raid: LineupRaid }) {
           </div>
         ))}
       </div>
-      <RaidBuffs missing={buffs.missing} present={buffs.present} placed={buffs.placed} blessings={buffs.blessings} open={showBuffs} onShow={(keys) => props.setBlink({ raidId: raid.id, keys, n: Date.now() })} />
+      <RaidBuffs missing={buffs.missing} present={buffs.present} placed={buffs.placed} blessings={buffs.blessings} tokens={tokensOf(sheet, data.people, raid)} open={showBuffs} onShow={(keys) => props.setBlink({ raidId: raid.id, keys, n: Date.now() })} />
     </section>
   );
 }
@@ -1106,8 +1129,9 @@ function Slot(props: Shared & { at: At; raid: LineupRaid; clash: Set<string> }) 
     drop.setNodeRef(el);
     drag.setNodeRef(el);
   };
-  const focus = useBuffFocus()?.focus;
-  const lit = !!focus && !!spot && !!person && person.state === "IN" && canGive(focus.id, person.wowClass, [specIn(person, spot)]);
+  const h = useHighlight();
+  const focus = h?.light;
+  const lit = !!h && !!spot && !!person && lights(h.light, h.bench, person, spotPlays(person, spot));
   if (!spot || !person) {
     return (
       <button
@@ -1123,7 +1147,7 @@ function Slot(props: Shared & { at: At; raid: LineupRaid; clash: Set<string> }) 
   }
   const stale = person.state !== "IN" || props.clash.has(person.key);
   const isPicked = !!pick?.at && same(pick.at, at);
-  const blinking = !!blink && blink.raidId === at.raidId && person.state === "IN" && ("keys" in blink ? blink.keys.includes(person.key) && (!blink.group || blink.group === at.group) : roleIn(person, spot) === blink.role);
+  const blinking = !!blink && blink.raidId === at.raidId && person.state === "IN" && blink.keys.includes(person.key) && (!blink.group || blink.group === at.group);
   // A plain box that drags: one button to pick them, and the MS and OS badges as
   // their own buttons beside it, never a button inside a button.
   return (
@@ -1160,7 +1184,7 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
   const nextOpen = Array.from({ length: raid.groups }, (_, i) => i + 1).find((n) => n !== g && openSlot(sheet, raid.id, n) !== undefined);
   const selected = pick?.at ? spotAt(sheet, pick.at) : undefined;
   const selectedPerson = selected ? personOf(selected.key) : undefined;
-  const focus = useBuffFocus()?.focus;
+  const h = useHighlight();
   const twice = clashes(sheet, data.cards, card);
   const [full, setFull] = useState<string | null>(null);
   function add(key: string, spec: SpotSpec = "MAIN") {
@@ -1224,11 +1248,11 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
         </div>
       )}
       <div className="flex flex-wrap items-center gap-2">
-        <RoleCounts raid={raid} sheet={sheet} people={data.people} setBlink={props.setBlink} large />
+        <RoleCounts raid={raid} sheet={sheet} people={data.people} large />
       </div>
       <div className="flex flex-wrap items-start justify-between gap-2 border-t border-line pt-2">
         <div className="min-w-0 flex-1">
-          <RaidBuffs key={String(showBuffs)} missing={buffs.missing} present={buffs.present} placed={buffs.placed} blessings={buffs.blessings} open={showBuffs} onShow={(keys) => props.setBlink({ raidId: raid.id, keys, n: Date.now() })} />
+          <RaidBuffs key={String(showBuffs)} missing={buffs.missing} present={buffs.present} placed={buffs.placed} blessings={buffs.blessings} tokens={tokensOf(sheet, data.people, raid)} open={showBuffs} onShow={(keys) => props.setBlink({ raidId: raid.id, keys, n: Date.now() })} />
         </div>
       </div>
       <div role="group" aria-label={T.groupTiles} className="grid grid-cols-4 gap-1.5">
@@ -1269,7 +1293,7 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
           const isPicked = !!pick?.at && same(pick.at, at);
           // A plain box: one button to select them, and the MS and OS badges as their own buttons.
           return (
-            <div key={slot} className={`relative ${plateClass({ person: p, spec: spot.spec, stale: p.state !== "IN" || twice.has(p.key), picked: isPicked, large: true, lit: !!focus && p.state === "IN" && canGive(focus.id, p.wowClass, [specIn(p, spot)]) })}`}>
+            <div key={slot} className={`relative ${plateClass({ person: p, spec: spot.spec, stale: p.state !== "IN" || twice.has(p.key), picked: isPicked, large: true, lit: !!h && lights(h.light, h.bench, p, spotPlays(p, spot)) })}`}>
               <button type="button" aria-pressed={isPicked} aria-label={T.selectPlate(p.name ?? T.noName)} onClick={() => setPick(isPicked ? null : { key: spot.key, at })} data-spot={spotKey(at)} className="absolute inset-0 rounded-[5px]" />
               <PlateBody person={p} spec={spot.spec} stale={p.state !== "IN" || twice.has(p.key)} clash={twice.has(p.key) && p.state === "IN" ? alsoIn(sheet, data.raids, data.cards, spot, p.key) : undefined} large onSpec={(s) => apply(setSpec(sheet, data.people, spot, s))} />
             </div>
@@ -1310,7 +1334,7 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
               <div key={grp.role} className="flex flex-col gap-1">
                 <h4 className="text-[11px] font-semibold tracking-[0.06em] text-zinc-400 uppercase">{T.benchMs(T.filter[grp.role], grp.people.length)}</h4>
                 {grp.people.map((p) => (
-                  <div key={p.key} className={`relative ${plateClass({ person: p, spec: "MAIN", large: true, lit: !!focus && canGive(focus.id, p.wowClass, [p.spec, p.offSpec]) })}`}>
+                  <div key={p.key} className={`relative ${plateClass({ person: p, spec: "MAIN", large: true, lit: !!h && lights(h.light, h.bench, { ...p, state: "IN" }, benchPlays(p)) })}`}>
                     <button type="button" aria-label={`${selectedPerson ? T.inFor(firstName(selectedPerson)) : T.addToGroup(g)}: ${p.name ?? T.noName}`} onClick={() => add(p.key)} className="absolute inset-0 rounded-[5px]" />
                     <PlateBody person={p} spec="MAIN" large onSpec={(s) => add(p.key, s)} />
                   </div>
