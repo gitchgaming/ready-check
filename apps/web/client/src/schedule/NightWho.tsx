@@ -67,8 +67,7 @@ export const specClass = (p: NightPerson) => [p.spec, p.wowClass ? (N.classes[p.
  * your own card's, one size up (56 × 40, 44 px tall filling the bar on phones), sent as your own.
  */
 export function StateSwitch({ person, data, onSettle, mine = false, fill = false }: { person: NightPerson; data: NightData; onSettle: Settle; mine?: boolean; /** Yours, in the narrow rail: as wide as the card, as on phones. */ fill?: boolean }) {
-  // An Optional night's switch, and a Freelancer's own on any night, is a sign-up; an officer's for a
-  // Freelancer brought in to a Mandatory one is In or Out like anyone's (Out sends them back to the bench).
+  // An Optional night's switch, and a Freelancer's own on any night, is a sign-up.
   const off = data.night.kind === "OFF_NIGHT" || (mine && person.memberId !== null);
   const yes = off ? person.signedUp : !person.out;
   // No toast: a mis-tap is put right in place (UX, option B).
@@ -144,7 +143,7 @@ export function PersonLine({ person, data, expects, onSettle, q, out }: { person
         </span>
       </div>
       {person.left && <span className="text-xs text-muted">{N.left}</span>}
-      {!person.placeEnded && data.can.attendance && expects && <StateSwitch person={person} data={data} onSettle={onSettle} />}
+      {!person.placeEnded && data.can.attendance && expects && (person.broughtIn && !off ? <MoveButton person={person} data={data} onSettle={onSettle} to="bench" /> : <StateSwitch person={person} data={data} onSettle={onSettle} />)}
     </div>
   );
 }
@@ -263,18 +262,41 @@ export function CalledOutCard({ people, data, expects, onSettle, q, cells = 1 }:
   );
 }
 
-const BENCH_SIDE = "border-l border-[#0c4a6e] bg-[#0b2233]";
+/** Its own fixed width, so nothing in it reflows while the column opens or closes around it. */
+const BENCH_SIDE = "w-[304px] border-l border-[#0c4a6e] bg-[#0b2233] min-[1440px]:w-[312px]";
+
+/**
+ * A Freelancer moves between the bench and the roles, so one button says where to (owner, 2027-01-01): Bring in
+ * from the bench, and Bench back to it. Each undoes the other, and focus follows them to the other one.
+ */
+function MoveButton({ person: p, data, onSettle, to }: { person: NightPerson; data: NightData; onSettle: Settle; to: "in" | "bench" }) {
+  const [busy, setBusy] = useState(false);
+  const move = async () => {
+    setBusy(true);
+    await onSettle(await personCall(data.night.id, p, { out: to === "bench" }), "");
+    setBusy(false);
+    requestAnimationFrame(() => {
+      if (document.activeElement === document.body) document.getElementById(`night-move-${rowKey(p)}`)?.focus({ preventScroll: true });
+    });
+  };
+  return (
+    <button
+      id={`night-move-${rowKey(p)}`}
+      type="button"
+      disabled={busy}
+      aria-label={(to === "in" ? N.bench.bringInName : N.bench.benchName)(nameOf(p))}
+      onClick={() => void move()}
+      className="inline-flex h-9 shrink-0 items-center rounded-[10px] border border-[#0284c7] bg-[#0b2233] px-2.5 text-[13px] font-semibold text-sky-50 hover:bg-[#0c4a6e] pointer-coarse:h-11"
+    >
+      {to === "in" ? N.bench.bringIn : N.bench.title}
+    </button>
+  );
+}
 
 /** A Freelancer waiting on the bench: who they are, and Bring in for officers (they become an ordinary row in their role). */
 function BenchRow({ person: p, data, onSettle, q }: { person: NightPerson; data: NightData; onSettle: Settle; q: string }) {
-  const [busy, setBusy] = useState(false);
-  const bringIn = async () => {
-    setBusy(true);
-    await onSettle(await personCall(data.night.id, p, { out: false }), "");
-    setBusy(false);
-  };
   return (
-    <li className="flex min-h-[52px] items-center gap-2 rounded-[10px] border border-dashed border-[#0284c7] bg-[#0c4a6e]/20 px-2.5 py-1.5">
+    <li className={`flex min-h-[52px] items-center gap-2 rounded-[10px] ${BENCH_EDGE} bg-[#0c4a6e]/20 px-2.5 py-1.5`}>
       <span className="origin-left scale-[0.82]">
         <RoleBadge role={p.role} off={p.offRole} />
       </span>
@@ -289,19 +311,18 @@ function BenchRow({ person: p, data, onSettle, q }: { person: NightPerson; data:
           {specClass(p)}
         </span>
       </span>
-      {data.can.attendance && !data.night.cancelled && (
-        <button
-          type="button"
-          disabled={busy}
-          aria-label={N.bench.bringInName(nameOf(p))}
-          onClick={() => void bringIn()}
-          className="inline-flex h-9 shrink-0 items-center rounded-[10px] border border-[#0284c7] bg-[#0b2233] px-2.5 text-[13px] font-semibold text-sky-50 hover:bg-[#0c4a6e] pointer-coarse:h-11"
-        >
-          {N.bench.bringIn}
-        </button>
-      )}
+      {data.can.attendance && !data.night.cancelled && <MoveButton person={p} data={data} onSettle={onSettle} to="in" />}
     </li>
   );
+}
+
+/** A Freelancer's dashed edge: on the bench, and kept once they're brought in (owner, 2027-01-01). */
+const BENCH_EDGE = "border border-dashed border-[#0284c7]";
+
+/** One person's box: a card in columns, a ruled line on phones, and a dashed card at either for a brought-in Freelancer. */
+function rowBox(list: boolean, broughtIn: boolean): string {
+  if (!list) return `rounded-[10px] px-2.5 py-1 ${broughtIn ? BENCH_EDGE : "border border-line"}`;
+  return broughtIn ? `-mx-2 my-1 rounded-[10px] px-2 py-1 ${BENCH_EDGE}` : "border-t border-line py-1 first:border-t-0";
 }
 
 const foldKey = (teamId: string) => `rc-night-fold:${teamId}`;
@@ -347,6 +368,8 @@ export function RoleSections({
   const off = data.night.kind === "OFF_NIGHT";
   const isIn = (p: NightPerson) => (off ? p.signedUp : !p.out);
   const side = bench?.side === true;
+  // Empty, the side bench slides shut and the roles take its room; it opens again when someone's waiting.
+  const shut = side && bench?.people.length === 0;
   const heads = useRef<Partial<Record<SpecRole, HTMLElement | null>>>({});
   const id = useId();
   const setFold = (role: SpecRole, closed: boolean) => {
@@ -431,11 +454,11 @@ export function RoleSections({
         </nav>
       )}
       {before}
-      <div className={`rounded-[14px] border border-line bg-surface ${side ? "grid grid-cols-[minmax(0,1fr)_304px] overflow-hidden min-[1440px]:grid-cols-[minmax(0,1fr)_312px]" : "flex flex-col"}`}>
+      <div className={`rounded-[14px] border border-line bg-surface ${side ? `grid overflow-hidden transition-[grid-template-columns] duration-200 motion-reduce:transition-none ${shut ? "grid-cols-[1fr_0px]" : "grid-cols-[1fr_304px] min-[1440px]:grid-cols-[1fr_312px]"}` : "flex flex-col"}`}>
         {side && (
           <>
-            <h3 className="px-4 pt-3.5 pb-1 text-base font-bold">{data.teamName}</h3>
-            <h3 className={`flex items-center gap-2 px-4 pt-3.5 pb-1 text-base font-bold text-[#7dd3fc] ${BENCH_SIDE}`}>
+            <h3 className="min-w-0 px-4 pt-3.5 pb-1 text-base font-bold">{data.teamName}</h3>
+            <h3 aria-hidden={shut || undefined} className={`flex items-center gap-2 px-4 pt-3.5 pb-1 text-base font-bold text-[#7dd3fc] ${BENCH_SIDE}`}>
               <RankGlyph rank="FREELANCER" size={16} />
               {N.bench.title}
               <span className="text-[13px] font-normal text-muted">{bench?.people.length}</span>
@@ -466,7 +489,7 @@ export function RoleSections({
           );
           return (
             <Fragment key={role}>
-            <section aria-label={off ? N.roleSection(N.group[role], inCount) : N.roleSectionOut(N.group[role], inCount, outCount)} data-role={role} ref={(el) => void (heads.current[role] = el)} className="scroll-mt-28">
+            <section aria-label={off ? N.roleSection(N.group[role], inCount) : N.roleSectionOut(N.group[role], inCount, outCount)} data-role={role} ref={(el) => void (heads.current[role] = el)} className="min-w-0 scroll-mt-28">
               {foldable ? (
                 <h4>
                   <button
@@ -495,7 +518,7 @@ export function RoleSections({
                         <li
                           key={rowKey(p)}
                           id={rowId(p)}
-                          className={`scroll-mt-28 ${cells === 1 ? "border-t border-line py-1 first:border-t-0" : "rounded-[10px] border border-line px-2.5 py-1"} ${isIn(p) ? "" : "bg-[#1c1407]"} ${ringed === rowKey(p) ? "rounded-[10px] ring-2 ring-indigo-400" : ""}`}
+                          className={`scroll-mt-28 ${rowBox(cells === 1, p.broughtIn && !off)} ${isIn(p) ? "" : "bg-[#1c1407]"} ${ringed === rowKey(p) ? "rounded-[10px] ring-2 ring-indigo-400" : ""}`}
                         >
                           <PersonLine person={p} data={data} expects={expects} onSettle={onSettle} q={q} out={!isIn(p)} />
                         </li>
@@ -527,7 +550,6 @@ export function RoleSections({
                     {benchShown.length === 0 ? <p className="text-sm text-muted">{N.noMatch}</p> : benchList}
                   </section>
                 )}
-                {role === "TANK" && bench?.people.length === 0 && <p className="pt-3 text-sm text-muted">{N.bench.empty}</p>}
               </div>
             )}
             </Fragment>

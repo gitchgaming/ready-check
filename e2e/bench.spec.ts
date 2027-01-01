@@ -22,7 +22,7 @@ async function nightWithBench(page: Page, guildId: string): Promise<string> {
   return night;
 }
 
-test("Bring in moves a Freelancer from the bench into their role, and the switch sends them back", async ({ page, request, baseURL }) => {
+test("Bring in moves a Freelancer from the bench into their role, and Bench sends them back", async ({ page, request, baseURL }) => {
   const { guildIds } = await reset(request, baseURL!);
   await signInAs(page, "officer");
   await page.goto(`/night?id=${await nightWithBench(page, guildIds.main)}`);
@@ -33,14 +33,42 @@ test("Bring in moves a Freelancer from the bench into their role, and the switch
   await bring.first().click();
   await expect(bring).toHaveCount(2);
   await expect(page.getByText("+2 on the bench").filter({ visible: true }).first()).toBeVisible();
-  // They're a normal card now: only the rank badge tells them apart.
+  // They sit in their role with everyone, and keep the bench's dashed outline (the owner's choice).
   const row = page.getByRole("listitem").filter({ hasText: name }).filter({ visible: true }).first();
   await expect(row).toBeVisible();
+  await expect(row).toHaveCSS("border-top-style", "dashed");
   await page.reload();
   await expect(bring).toHaveCount(2);
-  // Out on their card puts them back on the bench.
-  await page.getByRole("group", { name: `${name}'s attendance` }).filter({ visible: true }).getByText("Out", { exact: true }).click();
+  // They have one button, Bench, instead of In / Out.
+  await expect(page.getByRole("group", { name: `${name}'s attendance` })).toHaveCount(0);
+  await page.getByRole("button", { name: `Put ${name} back on the bench` }).click();
   await expect(bring).toHaveCount(3);
+});
+
+test("the bench goes away with its last person, Bench brings it back, and it stays gone on a reload", async ({ page, request, baseURL }) => {
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  await page.goto(`/night?id=${await nightWithBench(page, guildIds.main)}`);
+  const bring = page.getByRole("button", { name: /^Bring in / });
+  const title = page.getByRole("heading", { name: /^Bench/ });
+  await expect(title.first()).toBeVisible();
+  for (const left of [2, 1]) {
+    await bring.first().click();
+    await expect(bring).toHaveCount(left);
+  }
+  // By keyboard, focus follows them: Enter again undoes it.
+  const name = (await bring.first().getAttribute("aria-label"))!.replace("Bring in ", "");
+  await bring.first().press("Enter");
+  await expect(title).toHaveCount(0);
+  await expect(page.getByRole("button", { name: `Put ${name} back on the bench` })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(title.first()).toBeVisible();
+  await expect(page.getByRole("button", { name: `Bring in ${name}` })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(title).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByText("42/40").first()).toBeVisible();
+  await expect(title).toHaveCount(0);
 });
 
 test("no name on the night is cut short, whatever the width", async ({ page, request, baseURL }) => {

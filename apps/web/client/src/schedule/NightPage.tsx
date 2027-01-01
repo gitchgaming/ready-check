@@ -159,7 +159,7 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
   const onBench = (p: NightPerson) => !off && p.memberId !== null && !p.broughtIn;
   const benched = data.people.filter(onBench);
   const people = data.people.filter((p) => !onBench(p));
-  // Kept while anyone's brought in, so bringing in the last one doesn't move the page.
+  // True while anyone's brought in, so the page keeps its layout when the last one is and only the bench closes.
   const withBench = !off && data.people.some((p) => p.memberId !== null);
   const yes = (p: NightPerson) => (off ? p.signedUp : !p.out);
   const me = data.people.find((p) => p.me);

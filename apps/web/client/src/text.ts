@@ -1181,7 +1181,7 @@ export const text = {
       section: (role: string, n: number) => `Bench: ${role}, ${n}`,
       bringIn: "Bring in",
       bringInName: (name: string) => `Bring in ${name}`,
-      empty: "Nobody on the bench.",
+      benchName: (name: string) => `Put ${name} back on the bench`,
     },
     everyoneUp: "Everyone has signed up.",
     roleBar: "Jump to a role",

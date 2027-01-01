@@ -361,8 +361,11 @@ Vite 8 with Tailwind 4, in the bot's own process.
   night, keyed to `(guildId, personId)`). On a Mandatory night they wait on the
   **bench** until an officer brings them in (`setBroughtIn`, `attendance.manage`,
   agent refused; `SignUp.broughtInAt`, `broughtInById`, rule
-  `sign_up_brought_in`), and then they count and look like anyone else, their
-  rank badge the only difference; an Optional night has no bench. Bring in
+  `sign_up_brought_in`), and then they count and sit in their role like anyone
+  else, keeping the bench's dashed outline as well as their rank badge (owner,
+  2027-01-01); an Optional night has no bench. The bench goes
+  away once it's empty (owner, 2027-01-01). Brought in, a Freelancer's row has one Bench button instead
+  of In / Out, as they move (owner, 2027-01-01). Bring in
   sends no message (owner: that waits for published lineups); it shows on the
   site and in /attendance. `whosIn` and `countsOf` are the one counting rule for
   every reader. Joining a team clears what was chosen, and leaving the guild
