@@ -1110,7 +1110,7 @@ export const text = {
         case "no_raids":
           return "That night has no raids planned, so nobody is expected.";
         case "marked_no_show":
-          return "They're marked No-show. Change that to Was there in Take attendance, then bench them.";
+          return "They're marked No-show. Change that to Was there in Take attendance first.";
         case "busy":
           return "That's a lot of changes at once. Wait a moment and try again.";
         case "unreachable":
@@ -1176,7 +1176,6 @@ export const text = {
     notSignedUpTitle: "Not signed up",
     outByYou: "Out · by you",
     outShort: "Out",
-    railFooterOff: "Press Signed up to add someone. They move to their role.",
     nobodyOut: "Nobody has called out.",
     bench: {
       title: "Bench",
@@ -1201,11 +1200,11 @@ export const text = {
     detail: (cls: string, spec: string | null, place: string) => [cls, spec, place].filter(Boolean).join(" · "),
     nobody: "Nobody here.",
     stateLabel: (name: string) => `${name}'s attendance`,
-    signUpLabel: (name: string) => `${name}'s sign-up`,
-    /** A Freelancer on an Optional night. */
+    /** An Optional night's one button: Remove in the roles, Sign up in Not signed up. */
+    addSignUp: "Sign up",
+    addSignUpName: (name: string) => `Sign up ${name}`,
     removeSignUp: "Remove",
     removeSignUpName: (name: string) => `Remove ${name}'s sign-up`,
-    signUpRemoved: (name: string) => `Removed ${name}'s sign-up.`,
     you: "You",
     /** `not` is the switch's short word for notUp, which screen readers get in full. */
     states: { in: "In", out: "Out", up: "Signed up", not: "Not", notUp: "Not signed up" },

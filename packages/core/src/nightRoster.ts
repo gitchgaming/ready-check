@@ -125,6 +125,21 @@ export async function freelancerCheck(db: Tx | typeof prisma, guildId: string, p
   };
 }
 
+/**
+ * Everyone who's a Freelancer for a night, whether or not they signed up, by person. With `at` (a night that
+ * has started), those approved by then who had no place at that moment and are still in the guild.
+ */
+export async function guildFreelancers(guildId: string, at?: Date): Promise<string[]> {
+  if (!at) return (await prisma.guildMember.findMany({ where: freelancerWhere(guildId), select: { personId: true } })).map((m) => m.personId);
+  const members = await prisma.guildMember.findMany({
+    where: { guildId, status: "APPROVED", person: { forgottenAt: null }, OR: [{ decidedAt: null }, { decidedAt: { lte: at } }] },
+    select: { personId: true },
+  });
+  const ids = members.map((m) => m.personId);
+  const free = await freelancerCheck(prisma, guildId, ids);
+  return ids.filter((id) => free(id, at));
+}
+
 export interface NightAnswers {
   kind: NightKind;
   callOuts: readonly { teamMemberId: string }[];

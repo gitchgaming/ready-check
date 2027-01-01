@@ -80,6 +80,21 @@ describe("signing up", () => {
     expect(await rowOf(wed)).toBeUndefined();
   });
 
+  it("lists every Freelancer on an Optional night, signed up or not, and those of the time once it has started", async () => {
+    expect(await rowOf(thu)).toMatchObject({ memberId: finnMember.id, type: "FREE_LANCER", signedUp: false, broughtIn: false });
+    expect(await rowOf(wed)).toBeUndefined();
+    await signUp(thu);
+    expect((await page(thu)).people.filter((p) => p.memberId === finnMember.id)).toHaveLength(1);
+    await signUp(thu, finn, false);
+    expect(await rowOf(thu)).toMatchObject({ signedUp: false });
+    // Someone approved only after it started was never there to sign up.
+    await prisma.guildMember.update({ where: { id: finnMember.id }, data: { decidedAt: thu.startsAt } });
+    start(thu);
+    expect(await rowOf(thu)).toMatchObject({ signedUp: false });
+    await prisma.guildMember.update({ where: { id: finnMember.id }, data: { decidedAt: new Date(thu.startsAt.getTime() + 1) } });
+    expect(await rowOf(thu)).toBeUndefined();
+  });
+
   it("names a Freelancer who hasn't signed up on their own page only", async () => {
     await prisma.guild.update({ where: { id: guild.id }, data: { raidersSignIn: true } });
     setFeatures({ raidersOnSite: true });
@@ -323,8 +338,13 @@ describe("no-shows", () => {
     expect(await mark(thu, { memberId: finnMember.id }, "NO_SHOW")).toBe("passed");
     expect((await attendanceCard(raePlace.id))!).toMatchObject({ noShows: 0, there: 1, showedUp: 100 });
     expect(await signUpCard(guild, rae.id)).toMatchObject({ signedUp: 1, noShows: 1 });
-    // Taking them off the night clears it.
-    await setSignUpFor(directory, as(officer), { raidNightId: thu.id, memberId: finnMember.id, on: false });
+    // Taking them off never loses it: it's refused until the officer changes it.
+    const takeOff = (who: { memberId: string } | { teamMemberId: string }) => refused(setSignUpFor(directory, as(officer), { raidNightId: thu.id, ...who, on: false }));
+    expect(await takeOff({ memberId: finnMember.id })).toBe("marked_no_show");
+    expect(await takeOff({ teamMemberId: raePlace.id })).toBe("marked_no_show");
+    expect(await signUpCard(guild, finn.id)).toMatchObject({ signedUp: 1, noShows: 1 });
+    expect(await mark(thu, { memberId: finnMember.id }, "THERE")).toBe("passed");
+    expect(await takeOff({ memberId: finnMember.id })).toBe("passed");
     expect(await signUpCard(guild, finn.id)).toEqual({ nights: [], signedUp: 0, noShows: 0 });
   });
 
