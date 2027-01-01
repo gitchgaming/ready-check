@@ -1353,3 +1353,33 @@ test("on a phone, a Bench row under Can play healer (OS) is placed on its OS, as
   await dialog.getByRole("button", { name: "Done" }).click();
   await expect(page.locator(".plate").filter({ hasText: name }).first()).toContainText("playing OS");
 });
+
+test("Escape that closes a menu or a phone panel keeps what's picked or lit (engineering review)", async ({ page, request, baseURL }) => {
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  const { night } = await lineupNight(page, guildIds.main);
+  await page.goto(`/lineup?night=${night}`);
+  if (isPhone(page)) {
+    await page.getByRole("tab", { name: /^Onyxia/ }).first().click();
+    await page.getByRole("button", { name: "Details" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: /^Warden/ }).first().click();
+    await expect(page.getByRole("button", { name: /^Stop highlighting/ })).toBeVisible();
+    await page.getByRole("button", { name: "Details" }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Stop highlighting/ })).toBeVisible();
+    return;
+  }
+  const row = page.getByRole("region", { name: /^Bench for/ }).locator("[data-bench-row]").first();
+  await row.click();
+  await expect(row).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: /options$/ }).first().click();
+  await expect(page.getByRole("menu")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await expect(row).toHaveAttribute("aria-pressed", "true");
+  // A second Escape, with nothing open, lets go.
+  await page.keyboard.press("Escape");
+  await expect(row).toHaveAttribute("aria-pressed", "false");
+});

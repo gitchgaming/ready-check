@@ -395,8 +395,9 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
         undo();
       } else if (e.key === "Escape") letGo();
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    // Capture, so a menu or panel that Escape closes is still open when this looks (engineering review).
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [undo, letGo]);
 
   // A click on empty space lets go too (the owner): anywhere that isn't a control, a person, a spot
