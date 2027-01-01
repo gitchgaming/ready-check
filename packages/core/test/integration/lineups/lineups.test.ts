@@ -380,7 +380,8 @@ describe("many saves at once (QA B7)", () => {
     const order = await raidsNow();
     // The clock stays the test's (places are dated by it); the wall time is measured apart.
     const started = performance.now();
-    const results = await Promise.all(Array.from({ length: 10 }, (_, i) => refused(save([spot(h1!.id, i % 12)], { order }))));
+    // Every save is valid (group 1 or 2, slot 1 to 5), so whichever takes the lock first wins and the rest are stale.
+    const results = await Promise.all(Array.from({ length: 10 }, (_, i) => refused(save([spot(h1!.id, i, Math.floor(i / 5) + 1, (i % 5) + 1)], { order }))));
     expect(performance.now() - started).toBeLessThan(3000);
     expect(results.filter((r) => r === "passed")).toHaveLength(1);
     expect(results.filter((r) => r !== "passed"), JSON.stringify(results)).toEqual(Array(9).fill("stale"));
