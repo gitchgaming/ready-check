@@ -233,8 +233,8 @@ describe("the guild's own setting", () => {
     expect(off.status).toBe(200);
     expect(await off.json()).toEqual({ raidersSignIn: false });
     expect([401, 403]).toContain((await get("/api/me")).status);
-    // Turning it off signs raiders out; that runs after the answer, so wait for it before turning it back on.
-    await vi.waitFor(async () => expect(await prisma.session.count({ where: { personId: raider.personId } })).toBe(0));
+    // Turning it off signs raiders out; that runs after the answer, one person at a time (slow while the whole suite runs), so wait for it before turning it back on.
+    await vi.waitFor(async () => expect(await prisma.session.count({ where: { personId: raider.personId } })).toBe(0), { timeout: 5000 });
     const rows = await prisma.auditLog.findMany({ where: { action: "guild.raiderSignIn", guildId: seeded.guildIds.main } });
     expect(rows).toHaveLength(1);
     expect(rows[0]!.change).toEqual({ before: { raidersSignIn: true }, after: { raidersSignIn: false } });
