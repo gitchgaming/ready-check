@@ -138,6 +138,60 @@ test("on a phone, a selected person swaps with a Bench tap or moves to a group t
   await expect(page.getByRole("button", { name: /^OS · .+ · playing$/ }).first()).toBeVisible();
 });
 
+test("on a phone, the ··· menu holds Change order, colors and buffs, and a full group says so under the tiles", async ({ page, request, baseURL }) => {
+  test.skip(!isPhone(page), "The phone's own menu.");
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  const { night } = await lineupNight(page, guildIds.main);
+  await page.goto(`/lineup?night=${night}`);
+  await page.getByRole("tab", { name: /^Hyjal/ }).click();
+  await expect(page.getByRole("button", { name: "Show buffs" })).toHaveCount(0);
+  const more = page.getByRole("button", { name: /^More: / });
+  await more.click();
+  await expect(more).toHaveAttribute("aria-expanded", "true");
+  await page.getByRole("button", { name: "Class colors" }).click();
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+  await more.click();
+  await expect(page.getByRole("button", { name: "Role colors" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Role colors" })).toHaveCount(0);
+  // Fill group 1, select someone in group 2, then tap group 1: it's full, said under the tiles.
+  for (let i = 0; i < 5; i++) await page.getByRole("button", { name: /^Add to group 1: / }).first().click();
+  await page.getByRole("button", { name: /^Group 2/ }).click();
+  await page.getByRole("button", { name: /^Add to group 2: / }).first().click();
+  await page.getByRole("button", { name: /^Select / }).first().click();
+  await page.getByRole("button", { name: /^Group 1/ }).click();
+  const full = page.getByRole("status").filter({ hasText: "Group 1 is full" });
+  await expect(full).toBeVisible();
+  const tiles = await page.getByRole("group", { name: /group/i }).boundingBox();
+  expect((await full.boundingBox())!.y).toBeGreaterThan(tiles!.y);
+  await page.getByRole("button", { name: /^Group 3/ }).click();
+  await expect(full).toHaveCount(0);
+});
+
+test("by keyboard, Enter on a benched person places them and focus returns to the Bench", async ({ page, request, baseURL }) => {
+  test.skip(isPhone(page), "The desktop's keyboard flow.");
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  const { night } = await lineupNight(page, guildIds.main);
+  await page.goto(`/lineup?night=${night}`);
+  const bench = page.getByRole("region", { name: /^Bench for/ });
+  const first = bench.locator("[data-bench-row]").first();
+  await first.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("1/40", { exact: true })).toBeVisible();
+  await expect(bench.locator("[data-bench-row]").first()).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("2/40", { exact: true })).toBeVisible();
+  // Picking a plate and a spot by keyboard keeps focus on the plate that moved.
+  await page.getByRole("button", { name: /^Select / }).first().focus();
+  await page.keyboard.press("Space");
+  const open = page.getByRole("button", { name: /^Place / }).last();
+  await open.focus();
+  await page.keyboard.press("Space");
+  await expect(page.locator(":focus")).toHaveAttribute("aria-label", /^Select /);
+});
+
 test("leaving by a link with unsaved changes asks: Stay keeps them, Save draft and leave saves them", async ({ page, request, baseURL }) => {
   const { guildIds } = await reset(request, baseURL!);
   await signInAs(page, "officer");
@@ -326,7 +380,7 @@ test("published, a raider sees their line and the raid's lineup, never a newer d
   expect((await apiGet(page, `/api/raid-nights/${night}/lineup`)).status).toBe(403);
 });
 
-test("someone else's save since is refused, keeps this sheet, and See theirs shows theirs", async ({ page, request, baseURL }) => {
+test("someone else's save since is refused, keeps this sheet, and Use theirs shows theirs", async ({ page, request, baseURL }) => {
   test.skip(isPhone(page), "Once is enough: the refusal is the same at both sizes.");
   const { guildIds } = await reset(request, baseURL!);
   await signInAs(page, "officer");
@@ -344,9 +398,9 @@ test("someone else's save since is refused, keeps this sheet, and See theirs sho
   await expect(page.getByRole("status").filter({ hasText: "saved a newer version" })).toBeVisible();
   // Saving anyway is refused, since the sheet was opened before theirs.
   await page.getByRole("button", { name: "Save draft" }).click();
-  await expect(page.getByRole("alert")).toContainText("since you opened it");
+  await expect(page.getByRole("alert")).toContainText("after you opened it");
   await expect(page.getByText("Unsaved changes")).toBeVisible();
-  await page.getByRole("button", { name: "See theirs" }).click();
+  await page.getByRole("button", { name: "Use theirs" }).click();
   await expect(page.getByText("Draft saved", { exact: true })).toBeVisible();
 });
 

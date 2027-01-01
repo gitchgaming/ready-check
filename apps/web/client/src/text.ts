@@ -1603,7 +1603,7 @@ export const text = {
     leaveStay: "Stay",
     // A save refused, or someone else's save.
     refusal: {
-      stale: (who: string | null, when: string | null) => `${who ?? "Someone"} saved this lineup${when ? ` at ${when}` : ""} since you opened it. Your changes are still here.`,
+      stale: (who: string | null, when: string | null) => `${who ?? "Someone"} saved this lineup after you opened it${when ? ` (${when})` : ""}. Your changes are still here.`,
       raids_changed: "Tonight's raids changed since you opened the sheet. The sheet now has them as they are, with your other changes kept. Check it and save again.",
       not_in: (names: string) => `${names} isn't in tonight any more. Take them out, then save again.`,
       twice: (names: string) => `${names} has two spots on one card. Take one out, then save again.`,
@@ -1615,7 +1615,7 @@ export const text = {
       too_many: "That's more spots than this night's raids hold.",
       other: "That didn't save. Try again in a moment.",
     },
-    seeTheirs: "See theirs",
+    seeTheirs: "Use theirs",
     saveMineOver: "Save mine over it",
     copied: (raids: string) => `${raids} continues from an earlier night, so its lineup was copied from there. Save or publish to keep it.`,
     raidsGone: (names: string) => `${names} left this night, so its spots are off this sheet.`,
@@ -1642,7 +1642,10 @@ export const text = {
     benchLabel: (card: string) => `Bench for ${card}`,
     benchFilters: "Show on the bench",
     filter: { ALL: "All", TANK: "Tanks", HEALER: "Healers", DAMAGE: "Damage" },
-    howTo: "Drag a person onto a spot, onto someone to swap, or back here to take them out. Or click a person, then a spot. The colored badge on the right (MS or OS) is the spec they'll play; click the other to switch.",
+    howTo: "Drag someone to a spot, or click them and then a spot. Enter puts them in the first open spot.",
+    moreMenu: "···",
+    moreLabel: "More: change order, colors and buffs",
+    cardFull: "Every spot on this card is taken. Take someone out first.",
     goldRing: "Gold ring",
     goldRingNote: "on a badge: playing their OS.",
     benchScroll: "Bench, scrolls on its own",
@@ -1706,7 +1709,7 @@ export const text = {
     // A plate.
     plate: (name: string, spec: string, role: string) => `${name}, ${spec} (${role})`,
     plateOs: "playing OS",
-    plateClash: "Twice on this card: take one out",
+    plateClash: (raid: string | null, group: number) => (raid ? `Also in ${raid}, group ${group}` : group ? `Also in group ${group}` : "Twice on this card"),
     classes: { DRUID: "Druid", HUNTER: "Hunter", MAGE: "Mage", PALADIN: "Paladin", PRIEST: "Priest", ROGUE: "Rogue", SHAMAN: "Shaman", WARLOCK: "Warlock", WARRIOR: "Warrior" } as Record<string, string>,
     plateState: { OUT: "Called out", GONE: "Not in tonight", FORGOTTEN: "Someone who left" },
     msBadge: (spec: string, role: string, on: boolean) => (on ? `MS · ${spec} (${role}) · playing` : `Play ${spec} (${role}) instead`),

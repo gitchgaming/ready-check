@@ -3,7 +3,7 @@
 // the counts that leave out anyone no longer in.
 import { describe, expect, it } from "vitest";
 import type { LineupCard, LineupPerson, LineupRaid, Spot } from "../../client/src/lineup/api.js";
-import { bench, buffsOf, cardFill, clashes, fill, moveCard, orderOf, orderedCards, place, roleCounts, sameSheet, setSpec, takeOut, type Sheet } from "../../client/src/lineup/sheet.js";
+import { alsoIn, bench, buffsOf, cardFill, clashes, fill, moveCard, orderOf, orderedCards, place, roleCounts, sameSheet, setSpec, takeOut, type Sheet } from "../../client/src/lineup/sheet.js";
 
 const person = (key: string, over: Partial<LineupPerson> = {}): LineupPerson => ({
   key,
@@ -100,6 +100,10 @@ describe("the card's numbers", () => {
     const both: Sheet = { ...empty, spots: [spot("Aldo", "h1"), spot("Aldo", "h2"), spot("Aldo", "o")] };
     expect(clashes(both, cards, cards[1]!)).toEqual(new Set(["Aldo"]));
     expect(clashes(both, cards, cards[0]!).size).toBe(0);
+    // Each plate says where the other spot is.
+    const [a, b] = both.spots;
+    expect(alsoIn(both, raids, cards, a!, "Aldo")).toBe(`Also in Hyjal Summit 2, group ${b!.group}`);
+    expect(alsoIn(both, raids, cards, b!, "Aldo")).toBe(`Also in Hyjal Summit 1, group ${a!.group}`);
   });
 
   it("counts a raid's buffs from who plays there", () => {

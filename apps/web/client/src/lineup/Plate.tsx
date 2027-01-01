@@ -59,8 +59,8 @@ export type PlateProps = {
   /** The phone's 48 px rows and 44 px badges. */
   large?: boolean;
   onSpec?: (spec: SpotSpec) => void;
-  /** Someone on two spots of one card. */
-  clash?: boolean;
+  /** Someone on two spots of one card: where the other one is. */
+  clash?: string;
   extra?: ReactNode;
 };
 
@@ -84,8 +84,8 @@ export function PlateBody({ person: p, spec, stale, onSpec, large = false, clash
       <span className="plate-bar w-1 shrink-0 self-stretch" aria-hidden="true" />
       <span className={`min-w-0 shrink-0 truncate font-semibold ${large ? "max-w-[55%] text-base" : "max-w-[55%]"}`}>{firstName(p)}</span>
       {p.name && <RankMark rank={rank} />}
-      <span className={`min-w-0 flex-1 truncate ${large ? "text-sm" : "text-[11px]"} ${stale ? "text-red-300" : "text-zinc-400"}`}>
-        {stale && p.state !== "IN" ? T.plateState[p.state] : clash ? T.plateClash : specLine}
+      <span className={`plate-spec min-w-0 flex-1 truncate ${large ? "text-sm" : "text-[11px]"} ${stale ? "text-red-300" : "text-zinc-400"}`}>
+        {stale && p.state !== "IN" ? T.plateState[p.state] : clash ? clash : specLine}
       </span>
       {extra}
       <span className="relative z-[1] ml-auto inline-flex shrink-0 items-center gap-[3px]">

@@ -104,6 +104,8 @@ button {
   background: color-mix(in srgb, var(--cc) 22%, #141416);
   border-color: color-mix(in srgb, var(--cc) 42%, #141416);
 }
+/* Class colors tints light classes brightly, so the small spec goes lighter to keep 4.5:1. */
+.class-plates .plate:not(.stale) .plate-spec { color: #e4e4e7; }
 .plate.picked { background: #312e81; border-color: #818cf8; }
 .plate.stale { background: #2a1515; border-color: #7f1d1d; border-style: dashed; }
 .plate.lifted { opacity: 0.35; border-style: dashed; }

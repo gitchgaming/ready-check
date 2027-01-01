@@ -15,6 +15,7 @@ import {
   buffsOf,
   cardFill,
   cardOfRaid,
+  alsoIn,
   clashes,
   elsewhere,
   fill,
@@ -350,8 +351,28 @@ function Builder({ first, refetch, control }: { first: SheetData; refetch: Refet
     if (!key) return;
     const p = personOf(key);
     if (!p) return;
+    const fromBench = !pick?.at;
     apply(place(sheet, ctx, key, at));
     setPick(null);
+    // From the Bench, focus goes back there for the next person; a moved plate keeps it.
+    if (fromBench) focusBench();
+    else focusSpot(at);
+  }
+  /** Enter on a benched person: the first open spot on this card. */
+  function placeFirstOpen(key: string) {
+    for (const raidId of card?.raidIds ?? []) {
+      const raid = data.raids.find((r) => r.id === raidId);
+      for (let g = 1; raid && g <= raid.groups; g++) {
+        const slot = openSlot(sheet, raidId, g);
+        if (slot !== undefined) {
+          apply(place(sheet, ctx, key, { raidId, group: g, slot }));
+          setPick(null);
+          focusBench();
+          return;
+        }
+      }
+    }
+    setBanner({ tone: "info", words: T.cardFull });
   }
   function drop(e: DragEndEvent) {
     const from = dragging;
@@ -450,7 +471,7 @@ function Builder({ first, refetch, control }: { first: SheetData; refetch: Refet
     </div>
   );
 
-  const shared = { data, sheet, cards, card: card!, ctx, pick, setPick, pickPerson, placeAt, apply, personOf, classColors, showBuffs, blink, setBlink, dragging, say: (words: string) => setBanner({ tone: "info", words }) };
+  const shared = { data, sheet, cards, card: card!, ctx, pick, setPick, pickPerson, placeAt, placeFirstOpen, apply, personOf, classColors, showBuffs, blink, setBlink, dragging, say: (words: string) => setBanner({ tone: "info", words }) };
 
   return (
     <div className={`flex flex-col gap-3 ${desktop ? "-mb-10 h-[calc(100dvh-7.5rem)] min-h-[560px]" : "pb-[calc(5.5rem+env(safe-area-inset-bottom))]"} ${classColors ? "class-plates" : ""}`}>
@@ -531,6 +552,7 @@ type Shared = {
   setPick: (p: Pick) => void;
   pickPerson: (key: string, at?: At) => void;
   placeAt: (at: At, key?: string) => void;
+  placeFirstOpen: (key: string) => void;
   apply: (c: Change) => void;
   personOf: (key: string) => LineupPerson | undefined;
   classColors: boolean;
@@ -633,6 +655,13 @@ function BenchRow({ person, shared }: { person: LineupPerson; shared: Shared }) 
       type="button"
       {...listeners}
       onClick={() => shared.pickPerson(person.key)}
+      onKeyDown={(e) => {
+        // Enter places them at once; Space picks them, as a click does.
+        if (e.key !== "Enter" || e.repeat) return;
+        e.preventDefault();
+        shared.placeFirstOpen(person.key);
+      }}
+      data-bench-row=""
       aria-pressed={picked}
       className={plateClass({ person, spec: "MAIN", picked, lifted: isDragging })}
     >
@@ -848,6 +877,60 @@ function RaidCard(props: Shared & { raid: LineupRaid }) {
   );
 }
 
+const spotKey = (at: At) => `${at.raidId}:${at.group}:${at.slot}`;
+
+const findEl = (selector: string) => document.querySelector(selector) as HTMLElement | null;
+
+/** After placing from the Bench, focus goes to the Bench's first person. */
+function focusBench() {
+  requestAnimationFrame(() => findEl("[data-bench-row]")?.focus());
+}
+
+/** After placing someone, keyboard focus goes to their plate, not the page's top. */
+function focusSpot(at: At) {
+  const go = (tries: number) =>
+    requestAnimationFrame(() => {
+      const el = findEl(`[data-spot="${spotKey(at)}"]`);
+      if (el) el.focus();
+      else if (tries > 0) go(tries - 1);
+    });
+  go(3);
+}
+
+/** The phone's ··· menu: what the desktop shows as buttons beside the raids. */
+function PhoneMenu({ items }: { items: { label: string; run: () => void }[] }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: Event) => {
+      if (e instanceof KeyboardEvent ? e.key === "Escape" : !ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", close);
+    document.addEventListener("keydown", close);
+    return () => {
+      document.removeEventListener("pointerdown", close);
+      document.removeEventListener("keydown", close);
+    };
+  }, [open]);
+  return (
+    <div ref={ref} className="relative flex justify-end">
+      <button type="button" className={`${btn} min-h-11 min-w-11`} aria-expanded={open} aria-label={T.moreLabel} onClick={() => setOpen(!open)}>
+        {T.moreMenu}
+      </button>
+      {open && (
+        <div className="absolute top-12 right-0 z-20 flex min-w-52 flex-col rounded-xl border border-line-strong bg-surface p-1 shadow-lg">
+          {items.map((i) => (
+            <button key={i.label} type="button" className="min-h-11 rounded-lg px-3 text-left text-sm hover:bg-bar" onClick={() => { setOpen(false); i.run(); }}>
+              {i.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Slot(props: Shared & { at: At; raid: LineupRaid; clash: Set<string> }) {
   const { at, sheet, pick, personOf, raid, blink, apply, data } = props;
   const spot = spotAt(sheet, at);
@@ -885,8 +968,8 @@ function Slot(props: Shared & { at: At; raid: LineupRaid; clash: Set<string> }) 
       className={`relative ${plateClass({ person, spec: spot.spec, stale, picked: isPicked, lifted: drag.isDragging, blink: blinking })} ${drop.isOver && !drag.isDragging ? "drop-over" : ""}`}
       key={blinking ? blink!.n : undefined}
     >
-      <button type="button" onClick={() => props.pickPerson(spot.key, at)} aria-pressed={isPicked} aria-label={T.selectPlate(person.name ?? T.noName)} className="absolute inset-0 rounded-[5px]" />
-      <PlateBody person={person} spec={spot.spec} stale={stale} clash={props.clash.has(person.key) && person.state === "IN"} onSpec={(spec) => apply(setSpec(sheet, data.people, spot, spec))} />
+      <button type="button" onClick={() => props.pickPerson(spot.key, at)} aria-pressed={isPicked} aria-label={T.selectPlate(person.name ?? T.noName)} data-spot={spotKey(at)} className="absolute inset-0 rounded-[5px]" />
+      <PlateBody person={person} spec={spot.spec} stale={stale} clash={props.clash.has(person.key) && person.state === "IN" ? alsoIn(sheet, data.raids, data.cards, props.at, person.key) : undefined} onSpec={(spec) => apply(setSpec(sheet, data.people, spot, spec))} />
     </div>
   );
 }
@@ -913,7 +996,9 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
   const selected = pick?.at ? spotAt(sheet, pick.at) : undefined;
   const selectedPerson = selected ? personOf(selected.key) : undefined;
   const twice = clashes(sheet, data.cards, card);
+  const [full, setFull] = useState<string | null>(null);
   function add(key: string, spec: SpotSpec = "MAIN") {
+    setFull(null);
     // With someone selected, a Bench tap puts this person in for them.
     const slot = selected ? undefined : openSlot(sheet, raid.id, g);
     const at = selected && pick?.at ? pick.at : slot !== undefined ? { raidId: raid.id, group: g, slot } : undefined;
@@ -922,15 +1007,18 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
     const spot = spotAt(c.sheet, at);
     apply(spec === "OFF" && spot ? { sheet: setSpec(c.sheet, data.people, spot, "OFF").sheet, label: c.label } : c);
     setPick(null);
+    focusSpot(at);
   }
   function tile(n: number) {
+    setFull(null);
     // With someone selected, a group tile moves them to its first open spot.
     if (selected && pick?.at) {
       if (n === pick.at.group && pick.at.raidId === raid.id) return;
       const slot = openSlot(sheet, raid.id, n);
-      if (slot === undefined) return props.say(T.groupFull(n));
+      if (slot === undefined) return setFull(T.groupFull(n));
       apply(place(sheet, ctx, selected.key, { raidId: raid.id, group: n, slot }));
       setPick(null);
+      focusSpot({ raidId: raid.id, group: n, slot });
     }
     setGroup(n);
   }
@@ -947,13 +1035,13 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
           );
         })}
       </div>
-      {cards.length > 1 && (
-        <div className="flex justify-end">
-          <button type="button" className={`${btn} min-h-11`} aria-expanded={props.reorder} onClick={() => props.setReorder(!props.reorder)}>
-            {T.changeOrder}
-          </button>
-        </div>
-      )}
+      <PhoneMenu
+        items={[
+          ...(cards.length > 1 ? [{ label: T.changeOrder, run: () => props.setReorder(!props.reorder) }] : []),
+          { label: classColors ? T.roleColors : T.classColors, run: () => setClassColors(!classColors) },
+          { label: showBuffs ? T.hideBuffs : T.showBuffs, run: () => setShowBuffs(!showBuffs) },
+        ]}
+      />
       {props.reorder && <Reorder cards={cards} ctx={ctx} onMove={props.onMove} done={() => props.setReorder(false)} />}
       {raids.length > 1 && (
         <div role="tablist" aria-label={T.raidTabs} className="flex gap-1.5 overflow-x-auto">
@@ -969,17 +1057,11 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
       )}
       <div className="flex flex-wrap items-center gap-2">
         <RoleCounts raid={raid} sheet={sheet} people={data.people} setBlink={props.setBlink} large />
-        <span className="ml-auto">
-          <ColorsButton classColors={classColors} setClassColors={setClassColors} />
-        </span>
       </div>
       <div className="flex flex-wrap items-start justify-between gap-2 border-t border-line pt-2">
         <div className="min-w-0 flex-1">
           <RaidBuffs key={String(showBuffs)} missing={buffs.missing} present={buffs.present} placed={buffs.placed} open={showBuffs} />
         </div>
-        <button type="button" className={`${btn} min-h-11 ${showBuffs ? "border-indigo-400 bg-indigo-900" : ""}`} aria-pressed={showBuffs} onClick={() => setShowBuffs(!showBuffs)}>
-          {showBuffs ? T.hideBuffs : T.showBuffs}
-        </button>
       </div>
       <div role="group" aria-label={T.groupTiles} className="grid grid-cols-4 gap-1.5">
         {Array.from({ length: raid.groups }, (_, i) => {
@@ -998,6 +1080,9 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
           );
         })}
       </div>
+      <p role="status" className={full ? "text-sm text-amber-200" : "sr-only"}>
+        {full ?? ""}
+      </p>
       <section className="flex flex-col gap-2 rounded-[14px] border border-line bg-surface p-3" aria-label={T.phoneStrip(raid.name, g, filled)}>
         <div className="sticky top-14 z-10 -mx-3 -mt-3 flex flex-col gap-0.5 rounded-t-[14px] bg-surface px-3 pt-3 pb-1">
           <h3 className="text-lg font-bold">{`${raid.name} · ${T.group(g)}`}</h3>
@@ -1017,8 +1102,8 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
           // A plain box: one button to select them, and the MS and OS badges as their own buttons.
           return (
             <div key={slot} className={`relative ${plateClass({ person: p, spec: spot.spec, stale: p.state !== "IN", picked: isPicked, large: true })}`}>
-              <button type="button" aria-pressed={isPicked} aria-label={T.selectPlate(p.name ?? T.noName)} onClick={() => setPick(isPicked ? null : { key: spot.key, at })} className="absolute inset-0 rounded-[5px]" />
-              <PlateBody person={p} spec={spot.spec} stale={p.state !== "IN" || twice.has(p.key)} clash={twice.has(p.key) && p.state === "IN"} large onSpec={(s) => apply(setSpec(sheet, data.people, spot, s))} />
+              <button type="button" aria-pressed={isPicked} aria-label={T.selectPlate(p.name ?? T.noName)} onClick={() => setPick(isPicked ? null : { key: spot.key, at })} data-spot={spotKey(at)} className="absolute inset-0 rounded-[5px]" />
+              <PlateBody person={p} spec={spot.spec} stale={p.state !== "IN" || twice.has(p.key)} clash={twice.has(p.key) && p.state === "IN" ? alsoIn(sheet, data.raids, data.cards, spot, p.key) : undefined} large onSpec={(s) => apply(setSpec(sheet, data.people, spot, s))} />
             </div>
           );
         })}

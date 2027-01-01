@@ -210,6 +210,14 @@ export function clashes(sheet: Sheet, cards: readonly LineupCard[], card?: Lineu
   return new Set([...seen].filter(([, n]) => n > 1).map(([k]) => k.split(":")[1]!));
 }
 
+/** Where a clashing person's other spot on this card is, for their plate: "Also in Hyjal Summit 2". */
+export function alsoIn(sheet: Sheet, raids: readonly LineupRaid[], cards: readonly LineupCard[], at: At, key: string): string {
+  const card = cardOfRaid(cards, at.raidId);
+  const other = sheet.spots.find((s) => s.key === key && !(s.raidId === at.raidId && s.group === at.group && s.slot === at.slot) && cardOfRaid(cards, s.raidId)?.key === card?.key);
+  if (!other) return T.plateClash(null, 0);
+  return other.raidId === at.raidId ? T.plateClash(null, other.group) : T.plateClash(raidName(raids, other.raidId), other.group);
+}
+
 /** Where else someone plays tonight, for the selection box: "Onyxia's Lair, group 2". */
 export function elsewhere(sheet: Sheet, raids: readonly LineupRaid[], cards: readonly LineupCard[], key: string, card: LineupCard): string[] {
   return orderedCards(cards, sheet.order)
