@@ -226,5 +226,11 @@ describe("the schedule post in a lockout under way", () => {
     expect(await post()).toMatch(/-# \*\*OPTIONAL\*\*\n\*\*<t:\d+:F>\*\*\n-# 👥 \*\*0\/30\*\* · Hyjal Summit \(20\) · Barrow Deeps \(10\)/);
     vi.setSystemTime(THURSDAY);
     expect(await post()).toMatch(/· \*\*Optional\*\* · Hyjal Summit 2 \(20\) · Barrow Deeps 4 \(10\)\n👥 \*\*0\/30\*\*(\n|$)/);
+    // Then who signed up, by role (owner, 2026-12-31).
+    const { setSignUp } = await import("@ready-check/core/callOuts.js");
+    const night = await prisma.raidNight.findFirstOrThrow({ where: { teamId: team.id, kind: "OFF_NIGHT" } });
+    const rae = { kind: "person" as const, person: await prisma.person.findFirstOrThrow({ where: { discordId: RAE } }) };
+    await setSignUp(directory, rae, { raidNightId: night.id, on: true });
+    expect(await post()).toMatch(/👥 \*\*1\/30\*\*\n.*Damage 1: /);
   });
 });

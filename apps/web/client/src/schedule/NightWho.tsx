@@ -109,7 +109,8 @@ export function PersonLine({ person, data, expects, onSettle, q, out }: { person
   const off = data.night.kind === "OFF_NIGHT";
   const zone = data.timezone;
   const when = (iso: string) => `${shortDate(iso, zone)}, ${clockOf(iso, zone)} ${zoneName(zone)}`;
-  const state = out ? (off ? N.notSignedUp : person.outByMe ? N.outByYou : N.outShort) : null;
+  // Not signed up is its list's heading already.
+  const state = out && !off ? (person.outByMe ? N.outByYou : N.outShort) : null;
   const title = out && !off && !person.outByMe && person.outAt ? N.calledOut(when(person.outAt)) : undefined;
   return (
     <div className="flex min-h-11 min-w-0 items-center gap-2.5">
@@ -126,7 +127,7 @@ export function PersonLine({ person, data, expects, onSettle, q, out }: { person
           {person.me && <span className="ml-1.5 shrink-0 rounded-full border border-indigo-400/60 px-1.5 text-[11px] leading-4 font-semibold text-indigo-200">{N.you}</span>}
         </span>
         <span className="truncate text-xs text-muted" title={title ?? specClass(person)}>
-          {state && <span className={off ? "text-zinc-300" : "text-amber-300"}>{state}</span>}
+          {state && <span className="text-amber-300">{state}</span>}
           {state && specClass(person) ? " · " : ""}
           {specClass(person)}
         </span>
@@ -223,7 +224,7 @@ function OutRow({ person: p, data, expects, onSettle, q }: { person: NightPerson
  * Who called out (or hasn't signed up): a card, always open. On a raid night it's a plain
  * list (option B): each name goes to their row, which stays in its role (owner, 2026-12-30).
  */
-export function CalledOutCard({ people, data, expects, onSettle, q }: { people: NightPerson[]; data: NightData; expects: boolean; onSettle: Settle; q: string }) {
+export function CalledOutCard({ people, data, expects, onSettle, q, cells = 1 }: { people: NightPerson[]; data: NightData; expects: boolean; onSettle: Settle; q: string; cells?: 1 | 2 | 3 | 4 }) {
   const off = data.night.kind === "OFF_NIGHT";
   const shown = people.filter((p) => matches(p, q)).sort((a, b) => ROLES.indexOf(a.role) - ROLES.indexOf(b.role) || byRoleOrder(a, b));
   let list: ReactNode;
@@ -231,7 +232,7 @@ export function CalledOutCard({ people, data, expects, onSettle, q }: { people: 
   else if (shown.length === 0) list = <p className="px-4 pb-3.5 text-sm text-muted">{N.noMatch}</p>;
   else
     list = (
-      <ul className="flex flex-col gap-1 px-2 pb-2">
+      <ul className={`gap-1 px-2 pb-2 ${cells === 1 ? "flex flex-col" : cells === 2 ? "grid grid-cols-2" : cells === 3 ? "grid grid-cols-3" : "grid grid-cols-4"}`}>
         {shown.map((p) => (
           <OutRow key={p.teamMemberId} person={p} data={data} expects={expects} onSettle={onSettle} q={q} />
         ))}

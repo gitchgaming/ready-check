@@ -213,14 +213,27 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
     </section>
   );
 
+  // Called out leads a raid night; an Optional one leads with who signed up (owner, 2026-12-31).
+  const notInCard = <CalledOutCard people={notIn} data={data} expects={expects} onSettle={settle} q={q} cells={wide && off ? cells : 1} />;
+
   let body: ReactNode;
-  if (wide) body = (
+  // Wide, Not signed up would be most of the team in a narrow rail, its names cut to a letter: it goes below, in cells.
+  if (wide && off) body = (
+        <>
+          {raids}
+          {me && <MyRow person={me} data={data} onSettle={settle} />}
+          {whoCard}
+          <RoleSections people={others} data={data} expects={expects} onSettle={settle} q={q} cells={cells} foldable={false} />
+          {notInCard}
+        </>
+  );
+  else if (wide) body = (
         <>
           {raids}
           <div className="grid items-start gap-4 [--rail:300px] min-[1440px]:[--rail:330px] min-[2200px]:[--rail:400px] xl:grid-cols-[var(--rail)_minmax(0,1fr)]">
             <div className="flex flex-col gap-4 xl:sticky xl:top-20">
               {me && <MyRow person={me} data={data} onSettle={settle} />}
-              <CalledOutCard people={notIn} data={data} expects={expects} onSettle={settle} q={q} />
+              {notInCard}
             </div>
             <div className="flex min-w-0 flex-col gap-4">
               {whoCard}
@@ -234,8 +247,9 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
           {raids}
           {me && <MyRow person={me} data={data} onSettle={settle} />}
           {whoCard}
-          <CalledOutCard people={notIn} data={data} expects={expects} onSettle={settle} q={q} />
+          {!off && notInCard}
           <RoleSections people={others} data={data} expects={expects} onSettle={settle} q={q} cells={1} foldable />
+          {off && notInCard}
         </>
   );
   else body = (
@@ -245,8 +259,9 @@ function LiveNight({ id, guildId, control }: { id: string; guildId: string; cont
           <div className={`${ran ? "col-span-12" : "col-span-7"} flex flex-col gap-4`}>
             {me && <MyRow person={me} data={data} onSettle={settle} />}
             {whoCard}
-            <CalledOutCard people={notIn} data={data} expects={expects} onSettle={settle} q={q} />
+            {!off && notInCard}
             <RoleSections people={others} data={data} expects={expects} onSettle={settle} q={q} cells={1} foldable={false} />
+            {off && notInCard}
           </div>
         </div>
   );

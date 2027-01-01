@@ -48,6 +48,8 @@ export interface PostNight {
   trialsOut: number;
   /** Who signed up for an Optional night (counted as in the state's totals). */
   signedUp: number;
+  /** Their places, for the post's names on an Optional night. */
+  upIds: string[];
   /** The places that called out (counted ones), for the post's Called out list. */
   outIds: string[];
 }
@@ -114,6 +116,7 @@ export async function schedulePostState(teamId: string, now = new Date()): Promi
       const counted = n.startsAt <= now ? then(n.startsAt) : today;
       // A switched night keeps its earlier answers, which only count under their own kind.
       const outIds = (n.kind === "MANDATORY" ? n.callOuts : []).map((c) => c.teamMemberId).filter((id) => counted.has(id));
+      const upIds = (n.kind === "OFF_NIGHT" ? n.signUps : []).map((u) => u.teamMemberId).filter((id) => counted.has(id));
       return {
         id: n.id,
         startsAt: n.startsAt,
@@ -125,7 +128,8 @@ export async function schedulePostState(teamId: string, now = new Date()): Promi
         raids: lockouts.on(n).map((r) => ({ instance: r.instance, size: r.size, title: r.title, number: r.number, cancelled: r.cancelled, movedFrom: r.movedFrom, down: r.down ?? r.before, bosses: r.bosses })),
         raidersOut: count(outIds, "RAIDER"),
         trialsOut: count(outIds, "TRIAL"),
-        signedUp: n.kind === "OFF_NIGHT" ? n.signUps.filter((u) => counted.has(u.teamMemberId)).length : 0,
+        signedUp: upIds.length,
+        upIds,
         outIds,
       };
     })

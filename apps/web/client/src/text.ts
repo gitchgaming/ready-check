@@ -1249,7 +1249,6 @@ export const text = {
     noMain: "No main on this team",
     calledOut: (when: string) => `Called out ${when}`,
     signedUpAt: (when: string) => `Signed up ${when}`,
-    notSignedUp: "Not signed up",
     place: { RAIDER: "Raider", TRIAL: "Trial" },
     detail: (cls: string, spec: string | null, place: string) => [cls, spec, place].filter(Boolean).join(" · "),
     nobody: "Nobody here.",

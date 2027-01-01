@@ -133,6 +133,12 @@ test("an officer adds a raid night and an Optional one, then opens the night", a
   await edit.getByRole("button", { name: "Save" }).click();
   await expect(page.getByRole("heading", { name: /9:00 PM–12:00 AM/ })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Who signed up" })).toBeVisible();
+  // An Optional night leads with who signed up; Not signed up comes after the roles, its names readable.
+  const top = async (l: import("@playwright/test").Locator) => (await l.boundingBox())!.y;
+  expect(await top(page.getByRole("heading", { name: /^Not signed up/ }))).toBeGreaterThan(await top(page.locator("section[data-role]").last()));
+  const names = page.getByRole("region", { name: /^Not signed up/ }).locator("span.truncate[title].font-semibold");
+  for (const width of await names.evaluateAll((all) => all.slice(0, 10).map((el) => (el as unknown as { clientWidth: number }).clientWidth))) expect(width).toBeGreaterThan(60);
+  await shots(page, "night-optional");
 });
 
 test("a week too busy for the grid shows every week as day tiles", async ({ page, request, baseURL }) => {

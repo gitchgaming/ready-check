@@ -15,6 +15,7 @@ import {
 import { onChange } from "@ready-check/core/changes.js";
 import { appEmoji } from "@ready-check/core/emojis.js";
 import { countedPlaces, type RosterPerson } from "@ready-check/core/nightRoster.js";
+import type { SpecRole } from "@ready-check/core/generated/prisma/client.js";
 import { FULL_RAID, instanceName, raidNames } from "@ready-check/core/raidInstances.js";
 import { discordTime, raidTime } from "@ready-check/core/time.js";
 import { frontPage } from "../commands/site.js";
@@ -56,6 +57,9 @@ export const POST_TEXT = {
   calledOutCount: (n: number) => `${n} called out`,
   nobody: "Nobody on the team yet.",
   roles: (tanks: string, healers: string, damage: string) => `${tanks}   ${healers}   ${damage}`,
+  /** An Optional night's sign-ups, a role to a line: "Tanks 2: Grumbark, Ursoth". */
+  signedUpRole: { TANK: "Tanks", HEALER: "Healers", DAMAGE: "Damage" },
+  signedUpNames: (role: string, n: number, names: string) => `${role} ${n}: ${names}`,
   calledOutLabel: (n: number) => `-# **CALLED OUT · ${n}**`,
   andMore: (n: number) => `and ${n} more`,
   started: "-# This night has started. Call-outs are closed.",
@@ -80,6 +84,8 @@ const CLEARED_NAMED = 3;
 
 /** The Called out list stops here and says how many more. */
 export const CALLED_OUT_SHOWN = 25;
+/** Each role of an Optional night's sign-ups stops here and says how many more. */
+export const SIGNED_UP_SHOWN = 20;
 
 const CLASS_ICON = (c: string | null) => (c ? appEmoji(c.toLowerCase()) : "");
 // Every role has its mark, damage too (owner, 2026-12-30: "add the sword on damage dealers for continuity").
@@ -175,6 +181,25 @@ export function calledOutText(people: RosterPerson[], outIds: string[], fit: Pic
   return [POST_TEXT.calledOutLabel(out.length), lines.join("\n") + (more > 0 ? `\n${POST_TEXT.andMore(more)}` : "")].join("\n");
 }
 
+/** Someone signed up, by the name the post shows (shortNames). */
+export interface SignedUp {
+  key: string;
+  name: string;
+  role: SpecRole;
+}
+
+/** Who signed up for an Optional night (owner, 2026-12-31): a line a role that has anyone, names A to Z. */
+export function signedUpText(people: SignedUp[], fit: Pick<Fit, "signedUp"> = FULL): string[] {
+  const icon = { TANK: "tank", HEALER: "healer", DAMAGE: "dps" } as const;
+  return (["TANK", "HEALER", "DAMAGE"] as const).flatMap((role) => {
+    const all = people.filter((p) => p.role === role).sort((a, b) => a.name.localeCompare(b.name) || a.key.localeCompare(b.key));
+    if (all.length === 0) return [];
+    const names = all.slice(0, fit.signedUp).map((p) => escapeName(p.name));
+    if (all.length > names.length) names.push(POST_TEXT.andMore(all.length - names.length));
+    return `${appEmoji(icon[role])} ${POST_TEXT.signedUpNames(POST_TEXT.signedUpRole[role], all.length, names.join(", "))}`.trim();
+  });
+}
+
 /** The post's button ids (commands/callout.ts answers them). */
 export const POST_IDS = {
   out: (nightId: string) => `rc-att:out:${nightId}`,
@@ -233,8 +258,8 @@ export const POST_TEXT_MAX = 4000;
  * can run to twice that (owner, 2026-12-30). Each step keeps everything
  * the one before dropped dropped.
  */
-type Fit = { comingTitles: boolean; comingLines: boolean; barIcons: boolean; nextTitles: boolean; marks: boolean; classes: boolean; calledOut: number; raidNights: number; offNights: number };
-const FULL: Fit = { comingTitles: true, comingLines: true, barIcons: true, nextTitles: true, marks: true, classes: true, calledOut: CALLED_OUT_SHOWN, raidNights: Infinity, offNights: Infinity };
+type Fit = { comingTitles: boolean; comingLines: boolean; barIcons: boolean; nextTitles: boolean; marks: boolean; classes: boolean; calledOut: number; signedUp: number; raidNights: number; offNights: number };
+const FULL: Fit = { comingTitles: true, comingLines: true, barIcons: true, nextTitles: true, marks: true, classes: true, calledOut: CALLED_OUT_SHOWN, signedUp: SIGNED_UP_SHOWN, raidNights: Infinity, offNights: Infinity };
 const FITS: Fit[] = [
   FULL,
   { ...FULL, barIcons: false },
@@ -243,8 +268,8 @@ const FITS: Fit[] = [
   { ...FULL, comingTitles: false, barIcons: false, nextTitles: false, marks: false },
   { ...FULL, comingTitles: false, barIcons: false, nextTitles: false, marks: false, classes: false },
   { ...FULL, comingTitles: false, comingLines: false, barIcons: false, nextTitles: false, marks: false, classes: false },
-  { ...FULL, comingTitles: false, comingLines: false, barIcons: false, nextTitles: false, marks: false, classes: false, calledOut: 10 },
-  { ...FULL, comingTitles: false, comingLines: false, barIcons: false, nextTitles: false, marks: false, classes: false, calledOut: 10, raidNights: 2, offNights: 1 },
+  { ...FULL, comingTitles: false, comingLines: false, barIcons: false, nextTitles: false, marks: false, classes: false, calledOut: 10, signedUp: 5 },
+  { ...FULL, comingTitles: false, comingLines: false, barIcons: false, nextTitles: false, marks: false, classes: false, calledOut: 10, signedUp: 5, raidNights: 2, offNights: 1 },
 ];
 
 /** The text a payload holds, as Discord counts it toward POST_TEXT_MAX. */
@@ -289,8 +314,11 @@ function drawFitted(s: SchedulePostState, people: RosterPerson[], now: Date, sit
     head.push(sub.filter(Boolean).join(" · "));
     if (!n.cancelled) head.push(...raids.lines);
     const expects = nightExpectsPeople(n);
-    if (n.kind === "OFF_NIGHT") head.push(...(expects ? [POST_TEXT.count(n.signedUp, spots(n))] : []));
-    else if (expects) {
+    if (n.kind === "OFF_NIGHT") {
+      const names = shortNames(people);
+      const up = people.filter((p) => n.upIds.includes(p.teamMemberId)).map((p) => ({ key: p.teamMemberId, name: names.get(p.teamMemberId) ?? "?", role: p.role }));
+      if (expects) head.push(POST_TEXT.count(n.signedUp, spots(n)), ...signedUpText(up, fit));
+    } else if (expects) {
       const total = people.length;
       const out = n.outIds.length;
       if (total === 0) head.push(POST_TEXT.nobody);

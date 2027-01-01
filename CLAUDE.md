@@ -805,7 +805,9 @@ Vite 8 with Tailwind 4, in the bot's own process.
 - **The schedule post fits Discord's 4,000 characters** (`POST_TEXT_MAX`):
   `drawSchedulePost` drops what's least missed until it fits (`FITS`: the
   bar's custom squares, then titles, then role marks and class icons, then
-  names past 10 and later nights), never the counts. In a channel it
+  names past 10 and later nights), never the counts. An Optional night in Next
+  up names who signed up instead, a line a role (`signedUpText`; owner,
+  2026-12-31), as its Night page leads with them. In a channel it
   shares with the Ask to join post, the Join post is posted first
   (`schedulePostsBelowJoin` reposts a schedule post left above it). Coming
   up shows each night's "👥 38/40". Its site links show only while
