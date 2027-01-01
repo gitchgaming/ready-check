@@ -197,7 +197,7 @@ function GuideFrame({ children, onMenu }: { children: ReactNode; onMenu?: () => 
             <Search />
           </div>
         )}
-        <a href="/" className="hidden min-h-11 items-center rounded-[10px] border border-line-strong px-4 text-sm font-semibold whitespace-nowrap hover:bg-zinc-800 sm:inline-flex">
+        <a href="/" className={`${onMenu ? "hidden sm:inline-flex" : "inline-flex"} min-h-11 items-center rounded-[10px] border border-line-strong px-3 text-sm font-semibold whitespace-nowrap hover:bg-zinc-800 sm:px-4`}>
           {G.openApp}
         </a>
         {onMenu && (
@@ -545,6 +545,9 @@ export function GuideArticlePage() {
 
       {menuOpen && (
         <Dialog title={G.menu} onClose={() => setMenuOpen(false)}>
+          <a href="/" className="mb-2 inline-flex min-h-11 items-center justify-center rounded-[10px] border border-line-strong px-4 text-sm font-semibold hover:bg-zinc-800">
+            {G.openApp}
+          </a>
           <RolePicker role={role} setRole={setRole} compact />
           <Contents current={article.slug} role={role} onPick={() => setMenuOpen(false)} />
         </Dialog>

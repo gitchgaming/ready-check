@@ -55,7 +55,7 @@ export function anchor(words: string): string {
     .replace(/^-|-$/g, "");
 }
 
-const SITE_RAIDERS = "if your guild lets raiders sign in (a guild leader turns that on in Settings)";
+const SITE_RAIDERS = "if your guild lets raiders sign in (an officer turns that on in Settings)";
 
 export const GUIDE_SECTIONS: Section[] = [
   {
@@ -589,7 +589,7 @@ export const GUIDE_SECTIONS: Section[] = [
         body: [
           p("On the night's page, press **Open lineup**. The sheet has a card for each raid kind of the night (two Hyjal Summits share one card), and a **bench** of everyone who's in and not yet placed."),
           shot("site-lineup", "The lineup sheet, with one raid locked in and published."),
-          h("Place people"),
+          h("Place people on a computer"),
           list(
             "Drag someone from the bench to a spot, or click them and then a spot. **Enter** puts them in the first open spot.",
             "The filters narrow the bench to Tanks, Healers or Damage, or one class.",
@@ -597,16 +597,22 @@ export const GUIDE_SECTIONS: Section[] = [
             "**Undo** (or Ctrl+Z) takes back the last change. **Show buffs** lists each group's buffs and what the raid is missing.",
             "**Change order** sets the order you run the raids in. Raiders see the night in that order.",
           ),
+          h("Place people on a phone"),
+          p("A phone has no dragging, so you tap instead. Pick a raid at the top, then:"),
+          steps(
+            "Tap an open spot. The **Bench** opens.",
+            "Tap someone to place them. Keep tapping to fill the group, then tap **Done**.",
+          ),
+          p("Tap someone who's placed to switch the spec they play, **Swap with someone**, **Move to another group**, or take them out. **Details** shows the raid's roles, tier tokens and buffs."),
+          shot("site-lineup-phone", "On a phone, tapping an open spot opens the Bench."),
+          h("Tier tokens and highlights"),
+          p("The top of each raid shows its **tier tokens**. Click one to light up everyone who can use it. Click a Tanks, Healers or Damage count to light up those people. Everyone else dims, and clicking it again stops the highlight."),
           p("**Save draft** keeps your work for the other officers. Drafts never reach raiders or Discord."),
           h("Each raid's status"),
           table(["Status", "Means"], ["**Not published**", "Raiders can't see this raid's lineup yet."], ["**Published**", "Raiders see it as it stands."], ["**Changed**", "Changed since it was published. Raiders still see the last publish."]),
           h("Lock in and publish"),
-          p("Each raid's ··· menu has:"),
-          list(
-            "**Lock in**: stops changes to it until someone unlocks it. It's how you say a raid is ready.",
-            "**Unlock**: lets officers change it again. Raiders keep what's published.",
-            "**Publish and post now**: shows it to raiders and posts it to Discord now, locked in or not.",
-          ),
+          p("Click a raid's **lock**, at the right of its heading, to lock it in. The lock turns gold, and nobody can change the raid until someone clicks the lock again to unlock it. Locking in is how you say a raid is ready. Raiders keep what's published while it's unlocked."),
+          p("The raid's ··· menu has **Publish and post now**: it shows the raid to raiders and posts it to Discord now, locked in or not."),
           p("**Publish night** publishes every locked-in raid at once and leaves the rest out. Published raids show on the site straight away, where raiders can sign in, and post in Discord below the schedule post 24 hours before the night."),
           h("When someone calls out"),
           p("Someone who calls out leaves every raid that night, and a locked-in raid shows the gap. Unlock it to fill the spot, then publish again: the Discord post is edited with a **Changed** line."),
@@ -819,7 +825,7 @@ export const GUIDE_SECTIONS: Section[] = [
             ["**No-show / Excused**", "Marks an officer gives after a night starts."],
             ["**Archive**", "Where removed members wait, so they can be reinstated."],
             ["**Lineup**", "Who goes in which raid and group on a night. Raiders see it once it's published."],
-            ["**Locked in**", "A raid's lineup that's ready: nobody changes it until it's unlocked."],
+            ["**Locked in**", "A raid's lineup that's ready, shown by a gold lock: nobody changes it until it's unlocked."],
             ["**Ready**", "How many are in for a night, out of what it needs (40 on a Mandatory night)."],
           ),
         ],
@@ -828,12 +834,12 @@ export const GUIDE_SECTIONS: Section[] = [
       {
         slug: "privacy",
         title: "Privacy and your data",
-        summary: "What Ready Check keeps, and asking to be forgotten.",
+        summary: "What Ready Check keeps about you.",
         roles: ["raider", "freelancer", "officer", "leader"],
         minutes: 1,
         body: [
           p("Ready Check keeps only what it needs to run your guild's raids: your Discord id, your characters, your places on teams, your call-outs and sign-ups, and a record of changes. It never reads your messages."),
-          p("The [privacy page](/privacy) says exactly what is kept and for how long, and how to ask to be forgotten."),
+          p("The [privacy page](/privacy) says exactly what is kept and for how long."),
         ],
         related: ["discord-or-website"],
       },
@@ -847,7 +853,7 @@ export const GUIDE_SECTIONS: Section[] = [
           table(
             ["What you see", "What to do"],
             ["\"Ready Check is starting up\"", "The bot just restarted. Try again in a minute."],
-            ["The site says you can't sign in", "Ask your guild leader for the Officer role, or to let raiders sign in."],
+            ["The site says you can't sign in", "Ask your guild leader for the Officer role, or ask an officer to let raiders sign in."],
             ["No schedule post in the channel", "An officer chooses its channel in Settings. If the bot can't post there, Home says so."],
             ["Your name is taken", "Names are one per guild. Ask an officer if it's yours."],
             ["You can't call out", "The night has started, is cancelled, has no raids, or is Optional."],
