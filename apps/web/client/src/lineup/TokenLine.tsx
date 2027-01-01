@@ -64,6 +64,9 @@ export function TokenHeaders({ slots, counts, tight = false, oneLine = false, la
   );
 }
 
+/** The row's two 12 px gaps around its spacer, plus 8 px so the tokens never touch the role circles. */
+const GAPS = 32;
+
 /** A desktop raid card's second row: tokens at the left, role circles at the far right, never wrapping. */
 export function RaidHeadRow({ roles, slots, counts }: { roles: ReactNode; slots: readonly TokenSlot[]; counts: TokenCount[] }) {
   const row = useRef<HTMLDivElement>(null);
@@ -79,12 +82,15 @@ export function RaidHeadRow({ roles, slots, counts }: { roles: ReactNode; slots:
       const circles = el.querySelector<HTMLElement>("[data-roles]");
       if (!probe || !group || !circles) return;
       const slotsNow = group.firstElementChild as HTMLElement;
-      const need = group.scrollWidth - slotsNow.offsetWidth + probe.offsetWidth + circles.offsetWidth + 12;
+      const need = group.scrollWidth - slotsNow.offsetWidth + probe.offsetWidth + circles.offsetWidth + GAPS;
       setTight(need > el.clientWidth);
     };
     check();
+    // The row, and the probe and headers too: their widths change when the web font arrives, which doesn't resize the row.
     const watch = new ResizeObserver(check);
     watch.observe(el);
+    for (const part of el.querySelectorAll("[data-probe], [role=group] > button, [data-roles]")) watch.observe(part);
+    void document.fonts?.ready.then(check);
     return () => watch.disconnect();
   }, [slotWords, counts]);
   return (
