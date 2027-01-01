@@ -159,6 +159,7 @@ export const text = {
           "Your place: which team you're on as a Raider or Trial, or that you're a Freelancer, and a Trial's review date.",
           "Marks after a raid night, such as a no-show or excused.",
           "Whether they brought you in from the bench, and the lineups they build.",
+          "Which raids you were in, and which ones you're saved to until the reset.",
           "Notes about a character, which only that guild's officers see.",
           "If they remove you from the guild, their reason and your place in the Archive: the teams you were on and your characters' names as they were then (so nobody else in the guild can take them). An officer can bring you back, and you can ask to join again.",
         ],
@@ -171,7 +172,7 @@ export const text = {
         heading: "Who sees it",
         points: [
           "Your guild's officers and guild leaders see everything above for their guild, and nothing about you in other guilds.",
-          "Raiders never see officers' notes, join requests, decline reasons or attendance marks.",
+          "Raiders never see officers' notes, join requests, decline reasons, attendance marks, or who was in a raid and who's saved to it.",
           "Anyone who can read the schedule channel sees who signed up for or called out of a raid night, and the posted lineup, by character name and class.",
           "Each guild chooses whether its raiders can sign in to the website. Where they can, everyone in the guild sees its rosters, raid nights and sign-ups by character name, class and spec, and changes only their own.",
           "Officers see your Discord name on your join request. Everyone else sees your character's name.",
