@@ -1,0 +1,56 @@
+import { Link } from "@tanstack/react-router";
+import { PAGES } from "../pages.js";
+import { text } from "../text.js";
+import type { NightData } from "../schedule/api.js";
+
+// The Night page's lineup card: officers get one Open lineup button with the
+// draft's state (and how many published spots need filling again);
+// everyone gets View lineup for each published raid, and their own line per
+// card once they're in a published lineup.
+
+const T = text.lineup.night;
+const link = "inline-flex min-h-11 items-center justify-center rounded-[10px] border border-line-strong px-3.5 text-sm font-semibold hover:bg-zinc-800";
+
+export function LineupLines({ data }: { data: NightData }) {
+  const l = data.lineup;
+  const officer = l.state !== null;
+  const raids = data.night.raids.filter((r) => l.publishedRaidIds.includes(r.id));
+  if (!officer && raids.length === 0) return null;
+  if (data.night.raids.length === 0 || data.night.cancelled) return null;
+  return (
+    <section aria-labelledby="lineup-title" className="flex flex-col gap-2.5 rounded-[14px] border border-line bg-surface px-4 py-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 id="lineup-title" className="text-base font-bold">
+          {T.heading}
+        </h3>
+        {officer && (
+          <span className="flex flex-wrap items-center gap-1.5 text-xs">
+            <span className={`rounded-full px-2 py-0.5 ${l.state === "PUBLISHED" ? "bg-[#1f3a2c] text-[#b7f0cf]" : "bg-zinc-800 text-zinc-300"}`}>{T.state[l.state!]}</span>
+            {!!l.toFill && <span className="rounded-full bg-[#3d331a] px-2 py-0.5 text-[#ffe08a]">{T.toFill(l.toFill)}</span>}
+          </span>
+        )}
+      </div>
+      {l.mine && (
+        <div className="flex flex-col gap-0.5 rounded-[10px] border border-[#3f7a4f] bg-[#14251a] px-3 py-2.5 text-[13px]">
+          <span className="font-semibold">{T.yours}</span>
+          {l.mine.map((m) => (
+            <span key={m.card}>{m.state === "placed" ? T.placed(m.card, m.raid!, m.group!, m.os) : m.state === "not_placed" ? T.notPlaced(m.card) : T.noLineup(m.card)}</span>
+          ))}
+        </div>
+      )}
+      <div className="flex flex-wrap gap-2">
+        {officer && (
+          <Link to={PAGES.lineup} search={{ night: data.night.id }} className={`${link} border-accent bg-accent text-white hover:bg-indigo-500`}>
+            {T.open}
+          </Link>
+        )}
+        {raids.map((r) => (
+          <Link key={r.id} to={PAGES.lineup} search={{ night: data.night.id, raid: r.id }} className={link}>
+            {T.view(r.name)}
+          </Link>
+        ))}
+      </div>
+      {!officer && raids.length === 0 && <p className="text-[13px] text-muted">{T.none}</p>}
+    </section>
+  );
+}

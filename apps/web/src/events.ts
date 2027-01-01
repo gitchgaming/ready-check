@@ -155,18 +155,24 @@ export function eventRoutes(
     gathering = [];
   }
 
+  /** Changes only officers see: saving a lineup's draft (publishing it tells everyone). */
+  const OFFICERS_ONLY: ReadonlySet<string> = new Set(["lineup.save"]);
+
   /** One batch of changes: sessions that ended close their streams; the rest become change messages. */
   async function deliver(batch: { event: ChangeEvent; seq: number }[]) {
     const endedSessions = new Set<string>();
     const endedPeople = new Set<string>();
     // Each changed guild or server, with the number of its latest change.
     const guildSeq = new Map<string, number>();
+    const openGuilds = new Set<string>();
     const serverSeq = new Map<string, number>();
     for (const { event, seq: n } of batch) {
       if (event.kind === "sessionEnded") endedSessions.add(event.sessionId);
       else if (event.kind === "sessionsEnded") endedPeople.add(event.personId);
       else if (event.kind === "record") {
         if (event.guildId) guildSeq.set(event.guildId, n);
+        // A guild changed only by officers-only work (a lineup's draft) tells only those who see its setup.
+        if (event.guildId && !OFFICERS_ONLY.has(event.action)) openGuilds.add(event.guildId);
       } else if (site.allowedServerIds.includes(event.serverId)) serverSeq.set(event.serverId, n);
     }
     const guildIds = new Set(guildSeq.keys());
@@ -216,7 +222,8 @@ export function eventRoutes(
       for (const guild of changed) {
         // View as: only the chosen guild, and only what the test person may see (Security's condition 2).
         if (found.scope && guild.id !== found.scope.guildId) continue;
-        if (await runViewingAs(found.scope, () => mayView(actor, guild.id))) visible.push(guild);
+        const officersOnly = guildIds.has(guild.id) && !openGuilds.has(guild.id) && serverSeq.size === 0;
+        if (await runViewingAs(found.scope, () => mayView(actor, guild.id, officersOnly))) visible.push(guild);
       }
       for (const stream of list) {
         if (allSeq > stream.since) {
@@ -231,9 +238,9 @@ export function eventRoutes(
 
   // Officers and the server's owner (guild.viewSetup), and the guild's members
   // where they may see its roster (raiders on the site): ids only, either way.
-  const mayView = async (actor: Actor, guildId: string) =>
+  const mayView = async (actor: Actor, guildId: string, officersOnly = false) =>
     (await checkAccess(site.directory, actor, "guild.viewSetup", { guildId }, { allowedServerIds: site.allowedServerIds })) ||
-    (await checkAccess(site.directory, actor, "roster.view", { guildId }, { allowedServerIds: site.allowedServerIds }));
+    (!officersOnly && await checkAccess(site.directory, actor, "roster.view", { guildId }, { allowedServerIds: site.allowedServerIds }));
 
   /** Sends now if the stream hasn't had a change message within throttleMs; otherwise merges it into one sent at the window's end. */
   function queue(stream: Stream, message: ChangeMessage) {

@@ -1,0 +1,131 @@
+// The lineup sheet's changes (client/src/lineup/sheet.ts): placing, swapping,
+// once per card, taking out, MS and OS, Fill from, moving cards, the Bench and
+// the counts that leave out anyone no longer in.
+import { describe, expect, it } from "vitest";
+import type { LineupCard, LineupPerson, LineupRaid, Spot } from "../../client/src/lineup/api.js";
+import { bench, buffsOf, cardFill, clashes, fill, moveCard, orderOf, orderedCards, place, roleCounts, sameSheet, setSpec, takeOut, type Sheet } from "../../client/src/lineup/sheet.js";
+
+const person = (key: string, over: Partial<LineupPerson> = {}): LineupPerson => ({
+  key,
+  name: `${key} Vale`,
+  wowClass: "WARRIOR",
+  type: "RAIDER",
+  lead: null,
+  role: "DAMAGE",
+  spec: "Arms",
+  offRole: null,
+  offSpec: null,
+  state: "IN",
+  outAt: null,
+  mark: null,
+  attendance: { satOut: null, satOutLast: null, noShows: 0, noShowLast: null, calledOut: 0 },
+  ...over,
+});
+const raid = (id: string, instance: string, size: number, name: string): LineupRaid => ({ id, instance, size, name, label: `${name} (${size})`, groups: size / 5 });
+const raids = [raid("o", "ONY", 40, "Onyxia's Lair"), raid("h1", "HYJAL", 20, "Hyjal Summit 1"), raid("h2", "HYJAL", 20, "Hyjal Summit 2"), raid("b", "BARROW", 10, "Barrow Deeps")];
+const cards: LineupCard[] = [
+  { key: "o", instance: "ONY", name: "Onyxia's Lair", short: "Onyxia", raidIds: ["o"] },
+  { key: "h1", instance: "HYJAL", name: "Hyjal Summit", short: "Hyjal", raidIds: ["h1", "h2"] },
+  { key: "b", instance: "BARROW", name: "Barrow Deeps", short: "Barrow", raidIds: ["b"] },
+];
+const people = [person("Aldo", { role: "TANK", spec: "Protection", offRole: "DAMAGE", offSpec: "Fury" }), person("Brumm", { role: "HEALER", spec: "Holy", wowClass: "PRIEST" }), person("Cedra"), person("Dorn", { state: "OUT" })];
+const ctx = { cards, raids, people };
+const empty: Sheet = { spots: [], order: orderOf(cards) };
+const at = (raidId: string, group = 1, slot = 1) => ({ raidId, group, slot });
+const spot = (key: string, raidId: string, group = 1, slot = 1, spec: Spot["spec"] = "MAIN"): Spot => ({ key, raidId, group, slot, spec });
+
+describe("placing", () => {
+  it("places someone, names the change, and plays their MS", () => {
+    const c = place(empty, ctx, "Aldo", at("h1"));
+    expect(c.sheet.spots).toEqual([spot("Aldo", "h1")]);
+    expect(c.label).toBe("Aldo into Hyjal Summit 1, group 1");
+  });
+
+  it("moves someone within a card, never twice on one card", () => {
+    const one = place(empty, ctx, "Aldo", at("h1")).sheet;
+    const c = place(one, ctx, "Aldo", at("h2", 2, 3));
+    expect(c.sheet.spots).toEqual([spot("Aldo", "h2", 2, 3)]);
+    expect(c.label).toBe("Aldo moved to Hyjal Summit 2, group 2");
+    // Another card keeps its own spot.
+    expect(place(one, ctx, "Aldo", at("o")).sheet.spots).toHaveLength(2);
+  });
+
+  it("swaps two placed people, and sends someone in the way back to the Bench", () => {
+    const two = place(place(empty, ctx, "Aldo", at("h1")).sheet, ctx, "Brumm", at("h1", 1, 2)).sheet;
+    const swapped = place(two, ctx, "Aldo", at("h1", 1, 2));
+    expect(swapped.sheet.spots).toEqual(expect.arrayContaining([spot("Aldo", "h1", 1, 2), spot("Brumm", "h1", 1, 1)]));
+    expect(swapped.label).toBe("Aldo and Brumm swapped");
+    const benched = place(two, ctx, "Cedra", at("h1", 1, 2));
+    expect(benched.sheet.spots).toEqual(expect.arrayContaining([spot("Aldo", "h1"), spot("Cedra", "h1", 1, 2)]));
+    expect(benched.label).toBe("Cedra in for Brumm. Brumm is on the bench.");
+  });
+
+  it("takes out, and switches MS and OS only to an OS they have", () => {
+    const one = place(empty, ctx, "Aldo", at("h1")).sheet;
+    expect(takeOut(one, ctx, one.spots[0]!).sheet.spots).toEqual([]);
+    const os = setSpec(one, people, one.spots[0]!, "OFF");
+    expect(os.sheet.spots[0]!.spec).toBe("OFF");
+    expect(os.label).toBe("Aldo plays Fury");
+    const b = place(empty, ctx, "Brumm", at("h1")).sheet;
+    expect(setSpec(b, people, b.spots[0]!, "OFF").label).toBe("");
+  });
+});
+
+describe("the card's numbers", () => {
+  it("counts only who's in, from the spec they play", () => {
+    const s: Sheet = { ...empty, spots: [spot("Aldo", "h1", 1, 1, "OFF"), spot("Brumm", "h1", 1, 2), spot("Dorn", "h1", 1, 3)] };
+    expect(roleCounts(s.spots, people)).toEqual({ TANK: 0, HEALER: 1, DAMAGE: 1 });
+    expect(cardFill(s, ctx, cards[1]!)).toEqual({ placed: 2, size: 40, bench: 1, off: 1 });
+  });
+
+  it("benches who's in and not on the card, by role, with OS players under a role's filter", () => {
+    const s: Sheet = { ...empty, spots: [spot("Brumm", "h1")] };
+    const all = bench(s, people, cards[1]!, "ALL");
+    expect(all.total).toBe(2);
+    expect(all.groups.map((g) => [g.role, g.people.map((p) => p.key)])).toEqual([
+      ["TANK", ["Aldo"]],
+      ["DAMAGE", ["Cedra"]],
+    ]);
+    const damage = bench(s, people, cards[1]!, "DAMAGE");
+    expect(damage.groups.map((g) => [g.os, g.people.map((p) => p.key)])).toEqual([
+      [false, ["Cedra"]],
+      [true, ["Aldo"]],
+    ]);
+  });
+
+  it("finds someone twice on one card", () => {
+    expect(clashes({ ...empty, spots: [spot("Aldo", "h1"), spot("Aldo", "h2")] }, cards)).toEqual(new Set(["Aldo"]));
+    expect(clashes({ ...empty, spots: [spot("Aldo", "h1"), spot("Aldo", "o")] }, cards).size).toBe(0);
+  });
+
+  it("counts a raid's buffs from who plays there", () => {
+    const b = buffsOf({ ...empty, spots: [spot("Brumm", "h1")] }, people, raids[1]!);
+    expect(b.placed).toBe(1);
+    expect(b.present.map((p) => p.buff.id)).toContain("fortitude");
+    expect(b.missing.map((m) => m.id)).toContain("kings");
+  });
+});
+
+describe("the night's order and Fill from", () => {
+  it("moves whole cards, and the order sent keeps each card's raids together", () => {
+    const c = moveCard(empty, cards, "b", -1);
+    expect(orderedCards(cards, c.sheet.order).map((x) => x.key)).toEqual(["o", "b", "h1"]);
+    expect(c.sheet.order).toEqual(["o", "b", "h1", "h2"]);
+    expect(moveCard(empty, cards, "o", -1).label).toBe("");
+  });
+
+  it("fills a 40's groups 1 to 4 into the first 20 and 5 to 8 into the second, for who's still in", () => {
+    const s: Sheet = { ...empty, spots: [spot("Aldo", "o", 1, 1), spot("Dorn", "o", 1, 2), spot("Brumm", "o", 5, 1, "MAIN"), spot("Cedra", "o", 8, 5)] };
+    const c = fill(s, ctx, cards[0]!, cards[1]!);
+    const added = c.sheet.spots.filter((x) => x.raidId !== "o");
+    expect(added).toEqual([spot("Aldo", "h1", 1, 1), spot("Brumm", "h2", 1, 1), spot("Cedra", "h2", 4, 1)]);
+    expect(c.label).toBe("Hyjal filled from Onyxia");
+  });
+
+  it("says when two sheets differ", () => {
+    const a: Sheet = { ...empty, spots: [spot("Aldo", "h1")] };
+    expect(sameSheet(a, { ...a, spots: [...a.spots] })).toBe(true);
+    expect(sameSheet(a, empty)).toBe(false);
+    expect(sameSheet(a, { ...a, spots: [spot("Aldo", "h1", 1, 1, "OFF")] })).toBe(false);
+  });
+});

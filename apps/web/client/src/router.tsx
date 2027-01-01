@@ -5,6 +5,7 @@ import { PAGES } from "./pages.js";
 import { RequestsPage } from "./requests/RequestsPage.js";
 import { RosterPage } from "./roster/RosterPage.js";
 import { NightPage } from "./schedule/NightPage.js";
+import { LineupPage } from "./lineup/LineupPage.js";
 import { SchedulePage } from "./schedule/SchedulePage.js";
 import { SetupPage } from "./setup/SetupPage.js";
 import { SettingsPage } from "./setup/Settings.js";
@@ -38,6 +39,8 @@ export type RequestsSearch = { guild?: string; pick?: string };
 export type ScheduleSearch = { guild?: string; team?: string; tab?: "weekly" | "past"; view?: "calendar" };
 /** `raid`: whose result to open at, from a raid pressed on the Schedule page. */
 export type NightSearch = { id?: string; raid?: string };
+/** A night's lineup sheet (officers), or with `raid`, that raid's published lineup. */
+export type LineupSearch = { night?: string; raid?: string };
 export type PlayerSearch = { id?: string; member?: string };
 const isId = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v);
 
@@ -99,6 +102,12 @@ const routeTree = root.addChildren([
     path: PAGES.night,
     component: NightPage,
     validateSearch: (search: Record<string, unknown>): NightSearch => (isId(search.id) ? { id: search.id, ...(isId(search.raid) ? { raid: search.raid } : {}) } : {}),
+  }),
+  createRoute({
+    getParentRoute: () => root,
+    path: PAGES.lineup,
+    component: LineupPage,
+    validateSearch: (search: Record<string, unknown>): LineupSearch => (isId(search.night) ? { night: search.night, ...(isId(search.raid) ? { raid: search.raid } : {}) } : {}),
   }),
   createRoute({
     getParentRoute: () => root,

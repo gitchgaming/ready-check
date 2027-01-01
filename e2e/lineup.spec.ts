@@ -1,0 +1,188 @@
+// The lineup builder, at both sizes: opening it from the Night page,
+// placing people (drag on a desktop, click then click, tap on a phone),
+// switching MS and OS, Undo, Save draft and Publish night, what a raider
+// sees once it's published (and never the draft), someone else's save, and
+// that only officers open the sheet.
+import { expect, test, type Page } from "@playwright/test";
+import { apiGet, reset, signInAs, signInAsMember } from "./helpers.js";
+
+const send = (page: Page, path: string, method: string, body: unknown) =>
+  page.evaluate(
+    async ([p, m, b]) => (await fetch(p!, { method: m!, headers: { "Content-Type": "application/json" }, body: b! })).status,
+    [path, method, JSON.stringify(body)] as const,
+  );
+
+const SHOTS = process.env.LINEUP_SHOTS;
+
+/** A Mandatory night in three days with Onyxia, two Hyjal Summits and a Barrow Deeps, as the officer on this page. */
+async function lineupNight(page: Page, guildId: string): Promise<{ night: string; teamId: string }> {
+  const { teams } = (await apiGet(page, `/api/guilds/${guildId}/teams`)).body as { teams: { id: string }[] };
+  const teamId = teams[0]!.id;
+  const date = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+  for (const instance of ["ONY", "HYJAL", "HYJAL", "BARROW"]) expect(await send(page, `/api/teams/${teamId}/raids`, "POST", { kind: "MANDATORY", date, hour: 20, minute: 0, lengthMinutes: 180, instance })).toBe(201);
+  const { weeks } = (await apiGet(page, `/api/teams/${teamId}/schedule`)).body as { weeks: { nights: { id: string; raids: unknown[] }[] }[] };
+  const night = weeks.flatMap((w) => w.nights).find((n) => n.raids.length === 4)!.id;
+  return { night, teamId };
+}
+
+const isPhone = (page: Page) => (page.viewportSize()?.width ?? 0) < 1024;
+
+test("an officer opens the lineup from the Night page, places people, saves a draft and it stays", async ({ page, request, baseURL }) => {
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  const { night } = await lineupNight(page, guildIds.main);
+  await page.goto(`/night?id=${night}`);
+  await page.getByRole("link", { name: "Open lineup" }).click();
+  await expect(page).toHaveURL(new RegExp(`/lineup\\?night=${night}`));
+  await expect(page.getByText("Nothing saved yet")).toBeVisible();
+  if (isPhone(page)) {
+    await page.getByRole("tab", { name: /^Hyjal/ }).click();
+    const add = page.getByRole("button", { name: /^Add to group 1: / });
+    const first = (await add.first().getAttribute("aria-label"))!.replace("Add to group 1: ", "");
+    await add.first().click();
+    await add.first().click();
+    await expect(page.getByText("3 open")).toBeVisible();
+    await expect(page.getByRole("button", { name: new RegExp(`^${first.split(" ")[0]}`) }).first()).toBeVisible();
+  } else {
+    await page.getByRole("button", { name: /^Hyjal Summit/ }).click();
+    const bench = page.getByRole("region", { name: /^Bench for/ });
+    const person = bench.getByRole("button").filter({ hasText: /\w/ }).nth(4);
+    // Click, then click an open spot.
+    await person.click();
+    await page.getByRole("button", { name: /^Place / }).first().click();
+    // Drag another onto the next open spot.
+    const drag = bench.getByRole("button", { pressed: false }).nth(4);
+    const target = page.getByRole("button", { name: /^Open spot 2, Hyjal Summit 1, group 1$/ });
+    await drag.hover();
+    await page.mouse.down();
+    const box = (await target.boundingBox())!;
+    await page.mouse.move(box.x + 20, box.y + 10, { steps: 8 });
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 4 });
+    await page.mouse.up();
+    await expect(page.getByText("2/20").first()).toBeVisible();
+  }
+  await expect(page.getByText("Unsaved changes")).toBeVisible();
+  await expect(page.getByText(/^Last change: /)).toBeVisible();
+  await page.getByRole("button", { name: "Save draft" }).click();
+  await expect(page.getByText("Draft saved", { exact: true }).first()).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("Draft saved", { exact: true })).toBeVisible();
+  if (!isPhone(page)) await expect(page.getByRole("button", { name: /^Hyjal Summit/ })).toContainText("2/40 placed");
+});
+
+test("Undo takes back each change, by button and by Ctrl+Z, and MS or OS switches the spec played", async ({ page, request, baseURL }) => {
+  test.skip(isPhone(page), "The keyboard shortcut is a desktop one; the phone's Undo is in its bottom bar.");
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  const { night } = await lineupNight(page, guildIds.main);
+  await page.goto(`/lineup?night=${night}`);
+  const bench = page.getByRole("region", { name: /^Bench for/ });
+  for (let i = 0; i < 3; i++) {
+    await bench.getByRole("button", { pressed: false }).nth(4).click();
+    await page.getByRole("button", { name: /^Place / }).first().click();
+  }
+  await expect(page.getByText("3/40", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByText("2/40", { exact: true })).toBeVisible();
+  await page.keyboard.press("Control+z");
+  await expect(page.getByText("1/40", { exact: true })).toBeVisible();
+  // Someone with an OS: their grey badge plays it, with a gold ring.
+  const osBadge = page.getByRole("button", { name: /^Play .+ instead$/ }).first();
+  if (await osBadge.count()) {
+    await osBadge.click();
+    await expect(page.getByText(/ plays /).first()).toBeVisible();
+  }
+});
+
+test("published, a raider sees their line and the raid's lineup, never a newer draft", async ({ page, request, baseURL }) => {
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  expect(await send(page, `/api/guilds/${guildIds.main}/raider-sign-in`, "PUT", { on: true })).toBe(200);
+  const { night } = await lineupNight(page, guildIds.main);
+  const sheet = (await apiGet(page, `/api/raid-nights/${night}/lineup`)).body as { raids: { id: string; instance: string }[]; people: { key: string; name: string }[]; version: number };
+  const ony = sheet.raids.find((r) => r.instance === "ONY")!;
+  const spots = sheet.people.slice(0, 40).map((p, i) => ({ raidId: ony.id, group: Math.floor(i / 5) + 1, slot: (i % 5) + 1, key: p.key, spec: "MAIN" }));
+  expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: 0, order: [], spots, publish: true })).toBe(200);
+  // A newer draft moves nobody raiders can see.
+  expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: 1, order: [], spots: spots.slice(1), publish: false })).toBe(200);
+  await signInAsMember(page, `/night?id=${night}`);
+  await expect(page.getByText("Your lineup")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open lineup" })).toHaveCount(0);
+  await page.getByRole("link", { name: /^View Onyxia's Lair lineup$/ }).click();
+  await expect(page.getByRole("heading", { name: /^Onyxia's Lair \(40\)/ })).toBeVisible();
+  await expect(page.getByText(/^Published /)).toBeVisible();
+  expect((await apiGet(page, `/api/raid-nights/${night}/lineup`)).status).toBe(403);
+});
+
+test("someone else's save since is refused, keeps this sheet, and See theirs shows theirs", async ({ page, request, baseURL }) => {
+  test.skip(isPhone(page), "Once is enough: the refusal is the same at both sizes.");
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  const { night } = await lineupNight(page, guildIds.main);
+  await page.goto(`/lineup?night=${night}`);
+  const sheet = (await apiGet(page, `/api/raid-nights/${night}/lineup`)).body as { raids: { id: string; instance: string }[]; people: { key: string }[] };
+  const ony = sheet.raids.find((r) => r.instance === "ONY")!;
+  // Another officer's save lands first.
+  expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: 0, order: [], spots: [{ raidId: ony.id, group: 1, slot: 1, key: sheet.people[0]!.key, spec: "MAIN" }], publish: false })).toBe(200);
+  const bench = page.getByRole("region", { name: /^Bench for/ });
+  await bench.getByRole("button", { pressed: false }).nth(6).click();
+  await page.getByRole("button", { name: /^Place / }).nth(3).click();
+  await page.getByRole("button", { name: "Save draft" }).click();
+  await expect(page.getByRole("alert")).toContainText("since you opened it");
+  await expect(page.getByText("Unsaved changes")).toBeVisible();
+  await page.getByRole("button", { name: "See theirs" }).click();
+  await expect(page.getByText("Draft saved", { exact: true })).toBeVisible();
+});
+
+test("a raider can't open the sheet", async ({ page, request, baseURL }) => {
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  expect(await send(page, `/api/guilds/${guildIds.main}/raider-sign-in`, "PUT", { on: true })).toBe(200);
+  const { night } = await lineupNight(page, guildIds.main);
+  await signInAsMember(page, `/lineup?night=${night}`);
+  await expect(page.getByText("Only officers build lineups.")).toBeVisible();
+});
+
+test("screenshots for review", async ({ page, request, baseURL }) => {
+  test.skip(!SHOTS, "Only when LINEUP_SHOTS names a folder.");
+  test.setTimeout(120_000);
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  const { night } = await lineupNight(page, guildIds.main);
+  const sheet = (await apiGet(page, `/api/raid-nights/${night}/lineup`)).body as { raids: { id: string; instance: string; groups: number }[]; people: { key: string; role: string; offRole: string | null }[] };
+  // Onyxia full, Hyjal 1 mostly full, Hyjal 2 half, Barrow empty; a few on OS.
+  const byRole = (r: string) => sheet.people.filter((p) => p.role === r);
+  const order = [...byRole("TANK"), ...byRole("HEALER"), ...byRole("DAMAGE")];
+  const spots: { raidId: string; group: number; slot: number; key: string; spec: string }[] = [];
+  const ony = sheet.raids.find((r) => r.instance === "ONY")!;
+  const [h1, h2] = sheet.raids.filter((r) => r.instance === "HYJAL");
+  order.slice(0, 40).forEach((p, i) => spots.push({ raidId: ony.id, group: Math.floor(i / 5) + 1, slot: (i % 5) + 1, key: p.key, spec: "MAIN" }));
+  order.slice(0, 18).forEach((p, i) => spots.push({ raidId: h1!.id, group: Math.floor(i / 5) + 1, slot: (i % 5) + 1, key: p.key, spec: p.offRole && i % 7 === 3 ? "OFF" : "MAIN" }));
+  order.slice(18, 28).forEach((p, i) => spots.push({ raidId: h2!.id, group: Math.floor(i / 5) + 1, slot: (i % 5) + 1, key: p.key, spec: "MAIN" }));
+  expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: 0, order: [], spots, publish: false })).toBe(200);
+  const sizes = isPhone(page) ? [{ w: 390, h: 844, n: "phone-390" }] : [{ w: 1280, h: 800, n: "desktop-1280" }, { w: 1440, h: 900, n: "desktop-1440" }, { w: 1920, h: 1080, n: "desktop-1920" }, { w: 3440, h: 1440, n: "ultrawide-3440" }];
+  for (const s of sizes) {
+    await page.setViewportSize({ width: s.w, height: s.h });
+    await page.goto(`/lineup?night=${night}`);
+    if (!isPhone(page)) await page.getByRole("button", { name: /^Hyjal Summit/ }).click();
+    else await page.getByRole("tab", { name: /^Hyjal/ }).click();
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: `${SHOTS}/${s.n}-hyjal.png`, fullPage: isPhone(page) });
+    if (!isPhone(page)) {
+      await page.getByRole("region", { name: /^Bench for/ }).getByRole("button", { pressed: false }).nth(4).click();
+      await page.getByRole("button", { name: "Show buffs" }).click();
+      await page.waitForTimeout(200);
+      await page.screenshot({ path: `${SHOTS}/${s.n}-picked-buffs.png` });
+      await page.getByRole("button", { name: /^Onyxia's Lair/ }).first().click();
+      await page.getByRole("button", { name: "Class colors" }).click();
+      await page.waitForTimeout(200);
+      await page.screenshot({ path: `${SHOTS}/${s.n}-onyxia-class.png` });
+      await page.getByRole("button", { name: "Role colors" }).click();
+    }
+  }
+  if (!isPhone(page)) {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(`/night?id=${night}`);
+    await page.screenshot({ path: `${SHOTS}/night-page-officer.png`, fullPage: true });
+  }
+});

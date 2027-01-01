@@ -24,6 +24,7 @@ import {
   type SpecRole,
 } from "./api.js";
 import { ChangeNightDialog } from "./Changes.js";
+import { LineupLines } from "../lineup/NightLineup.js";
 import { TakeAttendanceDialog } from "./TakeAttendance.js";
 import { useRaidControls } from "./Lockout.js";
 import { barLevel, type BarLevel, LEVEL_FILL, NightWhen, Tag, ToastLine, useToast, wantedOn } from "./parts.js";
@@ -193,7 +194,13 @@ function LiveNight({ id, raid, guildId, control }: { id: string; raid: string | 
   const title = `${dayOf(n.startsAt, zone)}`;
   const ran = n.started && !n.cancelled && n.raids.length !== 0;
   const Raids = wide ? RaidStrip : RaidList;
-  const raids = ran ? <Results data={data} settle={settle} controls={controls} at={raid} onAt={cameAt} /> : <Raids data={data} settle={settle} controls={controls} />;
+  const raidsOnly = ran ? <Results data={data} settle={settle} controls={controls} at={raid} onAt={cameAt} /> : <Raids data={data} settle={settle} controls={controls} />;
+  const raids = (
+    <>
+      {raidsOnly}
+      <LineupLines data={data} />
+    </>
+  );
   const whoCard = (
     <section aria-labelledby="who-title" className="flex flex-col gap-2 rounded-[14px] border border-line bg-surface px-4 pt-3.5 pb-3.5">
       <div className="flex flex-wrap items-baseline justify-between gap-2">

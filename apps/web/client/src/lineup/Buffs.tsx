@@ -1,0 +1,99 @@
+import { useId, useState } from "react";
+import { text } from "../text.js";
+import type { Buff, BuffCount } from "./buffList.js";
+
+// The buff lines under each group and each raid (the canvas's buffs board):
+// closed, one line says how many; open, missing ones are dashed red chips and
+// present ones grey, each naming what it does and who brings it on hover.
+
+const T = text.lineup;
+
+const Caret = ({ open }: { open: boolean }) => (
+  <span className="w-2.5 shrink-0 text-[10px] text-zinc-500" aria-hidden="true">
+    {open ? "▾" : "▸"}
+  </span>
+);
+
+function Chip({ buff, from, missing }: { buff: Buff; from?: string[]; missing?: boolean }) {
+  const title = `${buff.name}: ${buff.does}${from?.length ? ` ${T.gives(from.join(", "))}.` : ""}`;
+  return (
+    <span title={title} className={`rounded-full px-[7px] py-0.5 text-[11px] ${missing ? "border border-dashed border-[#8a4a4a] text-[#ffb3b3]" : "bg-zinc-800 text-zinc-300"}`}>
+      {buff.name}
+    </span>
+  );
+}
+
+/** A group's own buffs: one line, open to see them. */
+export function GroupBuffs({ buffs, open: forced }: { buffs: BuffCount[]; open: boolean }) {
+  const [mine, setMine] = useState<boolean | null>(null);
+  const open = mine ?? forced;
+  const id = useId();
+  if (buffs.length === 0)
+    return (
+      <p className="mt-0.5 flex min-h-5 items-center gap-1.5 rounded-[5px] bg-[#131316] px-1.5 py-[3px] text-[11px] text-zinc-500">
+        <Caret open={false} />
+        {T.noGroupBuffs}
+      </p>
+    );
+  return (
+    <div>
+      <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setMine(!open)} className="mt-0.5 flex min-h-5 w-full cursor-pointer flex-wrap items-center gap-1.5 rounded-[5px] bg-[#131316] px-1.5 py-[3px] text-left text-[11px] text-zinc-400 hover:text-zinc-100">
+        <Caret open={open} />
+        {T.groupBuffs(buffs.length)}
+        {!open && <span className="truncate text-zinc-500">{buffs.map((b) => b.buff.name).slice(0, 2).join(" · ")}</span>}
+      </button>
+      {open && (
+        <div id={id} className="mt-1 flex flex-wrap gap-1">
+          {buffs.map((b) => (
+            <Chip key={b.buff.id} buff={b.buff} from={b.from} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** A raid's buffs and boss debuffs: "1 missing · Leader of the Pack", open to see them all. */
+export function RaidBuffs({ missing, present, placed, open: forced }: { missing: Buff[]; present: BuffCount[]; placed: number; open: boolean }) {
+  const [mine, setMine] = useState<boolean | null>(null);
+  const open = mine ?? forced;
+  const id = useId();
+  const chip = placed === 0 ? "bg-zinc-800 text-zinc-300" : missing.length ? "bg-[#3d331a] text-[#ffe08a]" : "bg-[#1f3a2c] text-[#b7f0cf]";
+  const words = placed === 0 ? T.nobodyPlaced : missing.length ? T.missing(missing.length) : T.allCovered;
+  const firstTwo = missing.slice(0, 2).map((b) => b.name).join(", ");
+  return (
+    <div className="border-t border-line pt-1.5 text-xs">
+      <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setMine(!open)} className="flex min-h-7 w-full cursor-pointer flex-wrap items-center gap-1.5 text-left text-zinc-300 hover:text-zinc-100">
+        <Caret open={open} />
+        <span className="font-semibold">{T.raidBuffs}</span>
+        <span className={`rounded-full px-2 py-0.5 text-xs ${chip}`}>{words}</span>
+        {!open && placed > 0 && missing.length > 0 && (
+          <span className="truncate text-zinc-400">
+            {firstTwo}
+            {missing.length > 2 ? ` ${T.more(missing.length - 2)}` : ""}
+          </span>
+        )}
+      </button>
+      {open && (
+        <div id={id} className="mt-1.5 flex flex-col gap-1.5">
+          {missing.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1">
+              <span className="mr-1 text-[10px] font-semibold tracking-[0.06em] text-zinc-400 uppercase">{T.missingHeading}</span>
+              {missing.map((b) => (
+                <Chip key={b.id} buff={b} missing />
+              ))}
+            </div>
+          )}
+          {present.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1">
+              <span className="mr-1 text-[10px] font-semibold tracking-[0.06em] text-zinc-400 uppercase">{T.present}</span>
+              {present.map((b) => (
+                <Chip key={b.buff.id} buff={b.buff} from={b.from} />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

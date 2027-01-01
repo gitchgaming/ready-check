@@ -1,3 +1,4 @@
+import type { NightLineupSummary } from "../lineup/api.js";
 import { fetchApiOrMissing, sendApi, type ApiResult, type ChangeResult } from "../session.js";
 
 // The Schedule and Night pages' calls and shapes, out of the .tsx so their
@@ -103,6 +104,8 @@ export type NightData = {
   /** Officers only, once a night has started: attendance marks, by `rowKey`. */
   marks?: Record<string, "NO_SHOW" | "EXCUSED">;
   instances: { code: string; name: string; size: number }[];
+  /** The night's lineup: officers get the draft's state; everyone what's published and their own place in it. */
+  lineup: NightLineupSummary;
 };
 
 export type Mark = "THERE" | "NO_SHOW" | "EXCUSED";

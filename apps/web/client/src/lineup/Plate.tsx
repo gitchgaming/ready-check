@@ -1,0 +1,113 @@
+import type { ReactNode } from "react";
+import { RankMark, rankOf } from "../components/RankBadge.js";
+import { ROLE_PATH, OS_STYLE } from "../components/RoleBadge.js";
+import { text } from "../text.js";
+import type { LineupPerson, SpecRole, SpotSpec } from "./api.js";
+import { firstName } from "./sheet.js";
+
+// One name plate: a class bar, the first name with its rank mark, the spec
+// it plays, and two small badges on the right, MS and OS: the lit one is
+// what they play here (OS with a gold ring), the grey one plays that instead.
+// Pressing a badge never starts a drag.
+
+const T = text.lineup;
+const GREY = "border-zinc-700 bg-zinc-800 text-zinc-500";
+
+export function RoleGlyph({ role, size = 12 }: { role: SpecRole; size?: number }) {
+  return (
+    <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={ROLE_PATH[role]} />
+    </svg>
+  );
+}
+
+function Badge({ role, on, os, label, onPick, large }: { role: SpecRole; on: boolean; os: boolean; label: string; onPick?: () => void; large: boolean }) {
+  const box = `inline-flex shrink-0 items-center justify-center rounded-[5px] border ${large ? "size-11 rounded-lg" : "size-[22px]"} ${on ? OS_STYLE[role].box : GREY} ${on && os ? "os-ring" : ""}`;
+  if (!onPick)
+    return (
+      <span className={box} title={label}>
+        <RoleGlyph role={role} size={large ? 18 : 12} />
+        <span className="sr-only">{label}</span>
+      </span>
+    );
+  return (
+    <button
+      type="button"
+      className={`${box} relative cursor-pointer hover:outline hover:outline-1 hover:outline-zinc-400 ${large ? "" : "after:absolute after:-inset-[6px]"}`}
+      title={label}
+      aria-label={label}
+      aria-pressed={on}
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={(e) => {
+        e.stopPropagation();
+        if (!on) onPick();
+      }}
+    >
+      <RoleGlyph role={role} size={large ? 18 : 12} />
+    </button>
+  );
+}
+
+export type PlateProps = {
+  person: LineupPerson;
+  spec: SpotSpec;
+  /** On the sheet: its state words show for someone no longer in. */
+  stale?: boolean;
+  picked?: boolean;
+  lifted?: boolean;
+  blink?: boolean;
+  /** The phone's 48 px rows and 44 px badges. */
+  large?: boolean;
+  onSpec?: (spec: SpotSpec) => void;
+  /** Someone on two spots of one card. */
+  clash?: boolean;
+  extra?: ReactNode;
+};
+
+/** The inside of a plate; the caller's button or row holds it. */
+export function PlateBody({ person: p, spec, stale, onSpec, large = false, clash, extra }: PlateProps) {
+  const os = spec === "OFF" && !!p.offSpec;
+  const role = os ? p.offRole! : p.role;
+  const specName = (os ? p.offSpec : p.spec) ?? T.noSpec;
+  const rank = rankOf(p.type, p.lead);
+  return (
+    <>
+      <span className="plate-bar w-1 shrink-0 self-stretch" aria-hidden="true" />
+      <span className={`min-w-0 shrink-0 truncate font-semibold ${large ? "max-w-[55%] text-base" : "max-w-[55%]"}`}>{firstName(p)}</span>
+      {p.name && <RankMark rank={rank} />}
+      <span className={`min-w-0 flex-1 truncate ${large ? "text-sm" : "text-[11px]"} ${stale ? "text-red-300" : "text-zinc-400"}`}>
+        {stale && p.state !== "IN" ? T.plateState[p.state] : clash ? T.plateClash : specName}
+      </span>
+      {extra}
+      <span className="ml-auto inline-flex shrink-0 items-center gap-[3px]">
+        <Badge role={p.role} on={!os} os={false} large={large} label={T.msBadge(p.spec ?? T.noSpec, T.roleWord[p.role], !os)} onPick={onSpec ? () => onSpec("MAIN") : undefined} />
+        <span className={`text-[11px] ${p.offRole ? "text-zinc-600" : "invisible"}`} aria-hidden="true">
+          /
+        </span>
+        {p.offRole ? (
+          <Badge role={p.offRole} on={os} os large={large} label={T.osBadge(p.offSpec ?? "", T.roleWord[p.offRole], os)} onPick={onSpec ? () => onSpec("OFF") : undefined} />
+        ) : (
+          <span className={`invisible ${large ? "size-11" : "size-[22px]"}`} aria-hidden="true" />
+        )}
+      </span>
+      <span className="sr-only">{T.plate(firstName(p), specName, T.roleWord[role]) + (os ? `, ${T.plateOs}` : "")}</span>
+    </>
+  );
+}
+
+/** A plate's own classes: its role's tint (or its class's, with Class colors on), picked, stale, lifted, blinking. */
+export function plateClass({ person: p, spec, stale, picked, lifted, blink, large }: PlateProps): string {
+  const os = spec === "OFF" && !!p.offSpec;
+  const role = os ? p.offRole! : p.role;
+  return [
+    "plate flex w-full items-center gap-1.5 overflow-hidden rounded-[5px] border pr-1.5 text-left text-zinc-100 select-none",
+    large ? "min-h-12 text-sm" : "min-h-[30px] text-xs",
+    `t-${role}`,
+    p.wowClass ? `cc-${p.wowClass}` : "",
+    p.type === "FREE_LANCER" ? "free" : "",
+    stale ? "stale" : "",
+    picked ? "picked" : "",
+    lifted ? "lifted" : "",
+    blink ? "blink" : "",
+  ].join(" ");
+}

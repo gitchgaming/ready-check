@@ -1,7 +1,8 @@
 import type { Context, Hono } from "hono";
 import { z } from "zod";
 import { prisma } from "@ready-check/core/db.js";
-import { AccessDenied, type Target } from "@ready-check/core/accessControl.js";
+import { AccessDenied, actingPerson, checkAccess, type Target } from "@ready-check/core/accessControl.js";
+import { nightLineupSummary, type NightLineupSummary } from "@ready-check/core/lineups.js";
 import { NothingToChange, TeamRemoved } from "@ready-check/core/teams.js";
 import {
   addRaid,
@@ -35,7 +36,7 @@ const idParam = (c: Context, name: string) => {
 };
 
 export type SchedulePageResponse = Awaited<ReturnType<typeof schedulePage>>;
-export type NightPageResponse = Awaited<ReturnType<typeof nightPage>>;
+export type NightPageResponse = Awaited<ReturnType<typeof nightPage>> & { lineup: NightLineupSummary };
 
 const targets = {
   team: async (c: Context): Promise<Target> => {
@@ -132,7 +133,11 @@ export function scheduleRoutes(app: Hono): void {
 
   guardedRoute(app, "GET", "/api/raid-nights/:raidNightId", run(async (c) => {
     const { directory, actor } = ctx(c);
-    const answer: NightPageResponse = await nightPage(directory, actor, { raidNightId: idParam(c, "raidNightId") });
+    const raidNightId = idParam(c, "raidNightId");
+    const page = await nightPage(directory, actor, { raidNightId });
+    // The lineup's lines: officers get the draft's state, everyone what's published and their own place in it.
+    const officer = await checkAccess(directory, actor, "lineup.manage", { teamId: page.teamId });
+    const answer: NightPageResponse = { ...page, lineup: await nightLineupSummary(raidNightId, actingPerson(actor)?.id, officer) };
     return c.json(answer);
   }), { target: targets.night });
 

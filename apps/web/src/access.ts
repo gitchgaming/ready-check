@@ -69,6 +69,9 @@ export const ROUTE_ACTIONS: Readonly<Record<string, RouteAction>> = Object.freez
   "GET /api/teams/:teamId/past": "night.view",
   "POST /api/teams/:teamId/raids": "raid.manage",
   "GET /api/raid-nights/:raidNightId": "night.view",
+  "GET /api/raid-nights/:raidNightId/lineup": "lineup.manage",
+  "PUT /api/raid-nights/:raidNightId/lineup": "lineup.manage",
+  "GET /api/raid-nights/:raidNightId/raids/:raidId/lineup": "night.view",
   "PATCH /api/raid-nights/:raidNightId": "raid.manage",
   "POST /api/raid-nights/:raidNightId/cancel": "raid.manage",
   "POST /api/raid-nights/:raidNightId/restore": "raid.manage",
@@ -124,7 +127,7 @@ export const ROUTE_ACTIONS: Readonly<Record<string, RouteAction>> = Object.freez
 export type RouteAction = Action | "public" | "session";
 
 /** The site's pages; the client's own list (client/src/pages.ts) must match. */
-export const PAGE_PATHS = ["/", "/setup", "/settings", "/roster", "/player", "/requests", "/schedule", "/night", "/me", "/signin-failed", "/privacy"] as const;
+export const PAGE_PATHS = ["/", "/setup", "/settings", "/roster", "/player", "/requests", "/schedule", "/night", "/lineup", "/me", "/signin-failed", "/privacy"] as const;
 
 /** What guarded routes check against: set once by createSite, never by a request. */
 export type SiteContext = {

@@ -158,17 +158,18 @@ export interface LineupSheet {
 }
 
 /**
- * The night's raids in cards: each instance's raids, in the given order, fill
- * a card up to a full raid before a new card of that instance starts. A card
- * sits where its first raid is in the order. Ids the order doesn't know go
- * last, in the night's usual order (biggest first).
+ * The night's raids in cards: each instance's raids fill
+ * a card up to a full raid before a new card of that instance starts, in the
+ * night's usual order (biggest first), so the order only moves whole cards. A
+ * card sits where its first raid is in the order; cards the order doesn't
+ * know go last.
  */
 export function lineupCards(raids: readonly LineupRaid[], order: readonly string[]): LineupCard[] {
   const at = new Map(order.map((id, i) => [id, i]));
-  const sorted = [...raids].sort((a, b) => (at.get(a.id) ?? Infinity) - (at.get(b.id) ?? Infinity));
   const cards: { instance: string; raids: LineupRaid[] }[] = [];
   const open = new Map<string, { instance: string; raids: LineupRaid[] }>();
-  for (const raid of sorted) {
+  // Raids join cards in the night's own order, so moving a card never regroups them.
+  for (const raid of raids) {
     const card = open.get(raid.instance);
     const filled = card ? card.raids.reduce((n, r) => n + r.size, 0) : 0;
     if (card && filled + raid.size <= FULL_RAID) card.raids.push(raid);
@@ -178,6 +179,9 @@ export function lineupCards(raids: readonly LineupRaid[], order: readonly string
       open.set(raid.instance, fresh);
     }
   }
+  const first = (c: { raids: LineupRaid[] }) => Math.min(...c.raids.map((r) => at.get(r.id) ?? Infinity));
+  const natural = new Map(cards.map((c, i) => [c, i]));
+  cards.sort((a, b) => first(a) - first(b) || natural.get(a)! - natural.get(b)!);
   const perInstance = new Map<string, number>();
   for (const c of cards) perInstance.set(c.instance, (perInstance.get(c.instance) ?? 0) + 1);
   return cards.map((c) => {
@@ -566,6 +570,7 @@ export interface PublishedRaid {
   timezone: string;
   teamName: string;
   teamId: string;
+  guildId: string;
   raid: LineupRaid;
   card: { name: string; raids: number };
   /** The card's people in tonight on MS, and who can tank or heal (MS or OS): the supply line. */
@@ -601,6 +606,7 @@ export async function publishedRaid(directory: MemberDirectory, actor: Actor, in
     timezone: night.team.guild.timezone,
     teamName: night.team.name,
     teamId: night.teamId,
+    guildId: night.guildId,
     raid,
     card: { name: card.name, raids: card.raidIds.length },
     supply: { tanks: main("TANK"), healers: main("HEALER"), damage: main("DAMAGE"), canTank: can("TANK"), canHeal: can("HEALER") },

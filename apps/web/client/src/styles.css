@@ -81,3 +81,45 @@ button {
   border-block: 4px solid transparent;
   border-image: repeating-linear-gradient(135deg, var(--color-indigo-600) 0 8px, var(--color-indigo-950) 8px 16px) 4;
 }
+
+/* The lineup builder's name plates (the design canvas's night sheet). A plate is
+   tinted by the role it plays; with Class colors on, by its class instead
+   (22% of the class colour, its edge 42%). Each class sets --cc, as pages
+   can't set a style of their own (the security policy). */
+.cc-WARRIOR { --cc: #c69b6d; }
+.cc-PALADIN { --cc: #f48cba; }
+.cc-HUNTER { --cc: #aad372; }
+.cc-ROGUE { --cc: #fff468; }
+.cc-PRIEST { --cc: #ffffff; }
+.cc-SHAMAN { --cc: #2b8cff; }
+.cc-MAGE { --cc: #3fc7eb; }
+.cc-WARLOCK { --cc: #8788ee; }
+.cc-DRUID { --cc: #ff7c0a; }
+.plate { --cc: #52525b; }
+.plate.t-TANK { background: #2a1719; border-color: #45201f; }
+.plate.t-HEALER { background: #14261b; border-color: #1d3d27; }
+.plate.t-DAMAGE { background: #151d2e; border-color: #1f2c48; }
+.class-plates .plate:not(.picked):not(.stale) {
+  background: color-mix(in srgb, var(--cc) 22%, #141416);
+  border-color: color-mix(in srgb, var(--cc) 42%, #141416);
+}
+.plate.picked { background: #312e81; border-color: #818cf8; }
+.plate.stale { background: #2a1515; border-color: #7f1d1d; border-style: dashed; }
+.plate.lifted { opacity: 0.35; border-style: dashed; }
+/* A Freelancer keeps the bench's dashed outline (owner, 2027-01-01). */
+.plate.free { border-style: dashed; border-color: #38bdf8; }
+.plate-bar { background: var(--cc); }
+.os-ring { box-shadow: 0 0 0 2px #facc15; }
+
+/* A role count pressed: its plates blink three times over about three seconds; a steady outline under Reduce Motion. */
+@keyframes plate-blink {
+  0%, 100% { outline-color: transparent; box-shadow: 0 0 0 0 transparent; }
+  50% { outline-color: #fff; box-shadow: 0 0 0 4px rgb(255 255 255 / 0.28); filter: brightness(1.5); }
+}
+.plate.blink { outline: 2px solid transparent; outline-offset: -1px; position: relative; z-index: 1; animation: plate-blink 0.9s ease-in-out 3; }
+@media (prefers-reduced-motion: reduce) {
+  .plate.blink { animation: none; outline-color: #fff; }
+}
+/* While dragging, a spot under the pointer shows where it lands. */
+.drop-over { outline: 2px solid #818cf8; outline-offset: -1px; }
+.bench-over { outline: 2px dashed #818cf8; outline-offset: -2px; }

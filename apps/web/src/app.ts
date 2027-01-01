@@ -12,6 +12,7 @@ import { manageRoutes } from "./manage.js";
 import { archiveRoutes } from "./archive.js";
 import { raidRoutes } from "./raids.js";
 import { scheduleRoutes } from "./schedule.js";
+import { lineupRoutes } from "./lineups.js";
 import { viewAsRoutes } from "./viewAs.js";
 import { meRoutes } from "./me.js";
 import { playerRoutes } from "./players.js";
@@ -110,6 +111,7 @@ export function createSite(options: SiteOptions = {}): Hono {
   archiveRoutes(app);
   raidRoutes(app);
   scheduleRoutes(app);
+  lineupRoutes(app);
   meRoutes(app);
   viewAsRoutes(app);
   playerRoutes(app);
