@@ -123,6 +123,17 @@ button {
 @media (prefers-reduced-motion: reduce) {
   .plate.blink { animation: none; outline-color: #fff; }
 }
+/* A selected buff pill: who could bring it blinks once, then stays lit with a white outline and dot (UX: white outlines nothing else on the sheet), over picked's indigo and outside a Freelancer's dashed edge (the owner). */
+@keyframes plate-lit {
+  0%, 100% { box-shadow: 0 0 0 0 transparent; }
+  50% { box-shadow: 0 0 0 4px rgb(255 255 255 / 0.35); filter: brightness(1.4); }
+}
+.plate.lit { outline: 2px solid #fff; outline-offset: 1px; position: relative; z-index: 1; animation: plate-lit 0.9s ease-in-out 1; }
+.plate.lit::before { content: ""; position: absolute; left: 3px; top: 3px; width: 5px; height: 5px; border-radius: 9999px; background: #fff; }
+.buff-on { outline: 2px solid #fff; outline-offset: 1px; }
+@media (prefers-reduced-motion: reduce) {
+  .plate.lit { animation: none; }
+}
 /* While dragging, a spot under the pointer shows where it lands. */
 .drop-over { outline: 2px solid #818cf8; outline-offset: -1px; }
 .bench-over { outline: 2px dashed #818cf8; outline-offset: -2px; }
