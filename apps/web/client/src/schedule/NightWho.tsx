@@ -765,7 +765,7 @@ function useResultPicks(nightId: string, settle: Settle) {
  * the raid pressed on the Schedule page: shown, ringed for 2 s and its
  * dropdown focused, then `onAt`.
  */
-export function Results({ data, settle, controls, at, onAt }: { data: NightData; settle: Settle; controls: RaidControls; at: string | undefined; onAt: () => void }) {
+export function Results({ data, settle, controls, at, openWho = false, onAt }: { data: NightData; settle: Settle; controls: RaidControls; at: string | undefined; openWho?: boolean; onAt: () => void }) {
   const n = data.night;
   const zone = data.timezone;
   const R = S.result;
@@ -780,6 +780,9 @@ export function Results({ data, settle, controls, at, onAt }: { data: NightData;
     row?.scrollIntoView({ block: "center" });
     row?.querySelector("select")?.focus({ preventScroll: true });
     if (row) setRinged(at);
+    // From the lineup sheet's saved line: straight into its Who was in.
+    const raid = openWho && manage ? n.raids.find((r) => r.id === at) : undefined;
+    if (raid && raid.down !== null) setWhoOf(raid);
     onAt();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [at]);

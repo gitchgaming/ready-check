@@ -3,7 +3,7 @@ import { actingPerson, authorize, type Actor, type MemberDirectory } from "./acc
 import type { Tx } from "./audit.js";
 import { audited, NothingToChange } from "./teams.js";
 import { raidNames } from "./raidInstances.js";
-import { countedPlaces, placeAt } from "./nightRoster.js";
+import { countedPlaces, freelancerCheck, placeAt, whosIn } from "./nightRoster.js";
 import { lockNights, lockRaid, lockTeamForRaids, teamOf } from "./raidNights.js";
 import type { WowClass } from "./generated/prisma/client.js";
 
@@ -120,6 +120,49 @@ export async function subPeople(db: Db, raidNightId: string, raidId: string): Pr
   return [...new Set((await listSpots(db, raidNightId, raidId)).filter((s) => s.group === 0).map((s) => s.personId))];
 }
 
+/**
+ * Who was there on a started night, by person: the team's who were in (who
+ * didn't call out, or signed up on an Optional night) and the Freelancers
+ * brought in or signed up, less anyone marked No-show or Excused. `freelancers`
+ * is those Freelancers, whom Who was in may add.
+ */
+/** Why someone in a lineup wasn't there: called out, marked, or not in that night at all. */
+export type Away = "CALLED_OUT" | "NO_SHOW" | "EXCUSED" | "NOT_IN";
+
+export async function thereOn(db: Db, raidNightId: string): Promise<{ there: Set<string>; freelancers: string[]; away: (personId: string) => Away | null }> {
+  const night = await db.raidNight.findUnique({
+    where: { id: raidNightId },
+    select: {
+      guildId: true,
+      teamId: true,
+      kind: true,
+      startsAt: true,
+      callOuts: { where: { endedAt: null }, select: { teamMemberId: true } },
+      signUps: { where: { endedAt: null }, select: { personId: true, broughtInAt: true } },
+      nightMarks: { select: { personId: true, mark: true } },
+    },
+  });
+  if (!night) return { there: new Set(), freelancers: [], away: () => "NOT_IN" };
+  const places = await countedPlaces(night.teamId, night.guildId, night.startsAt, db);
+  const counted = new Map(places.map((p) => [p.teamMemberId, p.personId]));
+  const free = await freelancerCheck(db, night.guildId, night.signUps.map((u) => u.personId));
+  const who = whosIn({ kind: night.kind, callOuts: night.kind === "MANDATORY" ? night.callOuts : [], signUps: night.signUps }, counted, (id) => free(id, night.startsAt));
+  const mandatory = night.kind === "MANDATORY";
+  const freelancers = mandatory ? who.broughtIn : who.freelancers;
+  const marked = new Set(night.nightMarks.map((m) => m.personId));
+  const there = new Set([...(mandatory ? who.in : who.signedUp).map((id) => counted.get(id)!), ...freelancers].filter((id) => !marked.has(id)));
+  const marks = new Map(night.nightMarks.map((m) => [m.personId, m.mark]));
+  const out = new Set(who.out.map((id) => counted.get(id)!));
+  const away = (personId: string): Away | null => (there.has(personId) ? null : (marks.get(personId) ?? (out.has(personId) ? "CALLED_OUT" : "NOT_IN")));
+  return { there, freelancers: freelancers.filter((id) => !marked.has(id)), away };
+}
+
+/** Who was in a raid on a night until an officer says otherwise: its lineup, less anyone who wasn't there. */
+export async function defaultWho(db: Db, raidNightId: string, raidId: string): Promise<string[]> {
+  const { there } = await thereOn(db, raidNightId);
+  return (await lineupPeople(db, raidNightId, raidId)).filter((id) => there.has(id));
+}
+
 type RunForSaves = {
   id: string;
   raidId: string;
@@ -150,7 +193,7 @@ async function whoOf(db: Db, guildId: string, teamId: string, runs: readonly Run
       result.set(run.id, run.players);
       continue;
     }
-    const people = await lineupPeople(db, run.raidNightId, run.raidId);
+    const people = await defaultWho(db, run.raidNightId, run.raidId);
     const played = await playedAs(db, guildId, teamId, people, run.night.startsAt);
     result.set(run.id, people.map((personId) => ({ personId, characterId: played.get(personId)?.characterId ?? null })));
   }
@@ -162,6 +205,8 @@ export interface Save {
   characterId: string;
   personId: string;
   raidId: string;
+  /** The night of the kill that saved them, where Who was in can say otherwise. */
+  raidNightId: string;
   teamId: string;
   instance: string;
   /** "Hyjal Summit 2", with the team's name when it's another team's ("Hyjal Summit 2 · Alt Raid"), against `forTeamId`. */
@@ -174,7 +219,7 @@ export interface Save {
  * saves nobody. `forTeamId` is the team asking, so another team's raids say
  * whose they are.
  */
-export async function lockoutSaves(db: Db, guildId: string, weekStart: Date, opts: { instance?: string; forTeamId?: string } = {}): Promise<Save[]> {
+export async function lockoutSaves(db: Db, guildId: string, weekStart: Date, opts: { instance?: string; forTeamId?: string; lineupOf?: string } = {}): Promise<Save[]> {
   const raids = await db.raid.findMany({
     where: { guildId, weekStart, removedAt: null, ...(opts.instance ? { instance: opts.instance } : {}), runs: { some: { bossesDown: { gt: 0 } } } },
     select: {
@@ -195,12 +240,16 @@ export async function lockoutSaves(db: Db, guildId: string, weekStart: Date, opt
     const who = await whoOf(db, guildId, raid.teamId, kills);
     const seen = new Set<string>();
     const name = `${named.get(raid.id)!}${opts.forTeamId && raid.teamId !== opts.forTeamId ? ` · ${raid.team.name}` : ""}`;
-    for (const run of kills)
+    for (const run of kills) {
+      // `lineupOf`'s own lineup doesn't save anyone against itself: people who traded raids on
+      // the night can be swapped there after the fact (QA S2). A list an officer set still does.
+      if (run.raidNightId === opts.lineupOf && !run.whoSetAt) continue;
       for (const p of who.get(run.id)!) {
         if (!p.characterId || seen.has(p.characterId)) continue;
         seen.add(p.characterId);
-        saves.push({ characterId: p.characterId, personId: p.personId, raidId: raid.id, teamId: raid.teamId, instance: raid.instance, raidName: name });
+        saves.push({ characterId: p.characterId, personId: p.personId, raidId: raid.id, raidNightId: run.raidNightId, teamId: raid.teamId, instance: raid.instance, raidName: name });
       }
+    }
   }
   return saves;
 }
@@ -231,6 +280,10 @@ export interface WhoPerson {
   from: WhoFrom;
   /** Ticked: they were in. */
   in: boolean;
+  /** Ticked when it goes back to the lineup: in it and there that night. */
+  usual: boolean;
+  /** In the lineup but not there that night, and why: they start unticked. */
+  away: Away | null;
   /** Saved to another copy of this instance this lockout, by this character: they can't be ticked here. */
   savedTo: string | null;
 }
@@ -287,8 +340,10 @@ export async function whoWasIn(directory: MemberDirectory, actor: Actor, input: 
   const { raid, night, run } = await loadRun(prisma, raidId, raidNightId);
   const lineup = await lineupPeople(prisma, raidNightId, raidId);
   const subs = (await subPeople(prisma, raidNightId, raidId)).filter((id) => !lineup.includes(id));
-  const listed = run.whoSetAt ? run.players.map((p) => p.personId) : lineup;
-  const team = (await countedPlaces(raid.teamId, raid.guildId, night.startsAt)).map((p) => p.personId);
+  const { there, freelancers, away } = await thereOn(prisma, raidNightId);
+  const usual = new Set(lineup.filter((id) => there.has(id)));
+  const listed = run.whoSetAt ? run.players.map((p) => p.personId) : [...usual];
+  const team = [...new Set([...(await countedPlaces(raid.teamId, raid.guildId, night.startsAt)).map((p) => p.personId), ...freelancers])];
   const everyone = [...new Set([...lineup, ...subs, ...listed, ...team])];
   const played = await playedAs(prisma, raid.guildId, raid.teamId, everyone, night.startsAt);
   // A stored row keeps the character it was saved with.
@@ -307,7 +362,7 @@ export async function whoWasIn(directory: MemberDirectory, actor: Actor, input: 
     const key = keyOf.get(personId);
     if (!key) return null;
     const p = played.get(personId);
-    return { key, name: p?.name ?? null, wowClass: p?.wowClass ?? null, spec: p?.spec ?? null, from, in: ticked.has(personId), savedTo: (p?.characterId && elsewhere.get(p.characterId)) || null };
+    return { key, name: p?.name ?? null, wowClass: p?.wowClass ?? null, spec: p?.spec ?? null, from, in: ticked.has(personId), usual: usual.has(personId), away: from === "LINEUP" ? away(personId) : null, savedTo: (p?.characterId && elsewhere.get(p.characterId)) || null };
   };
   const people = [...lineup.map((id) => person(id, "LINEUP")), ...subs.map((id) => person(id, "SUB")), ...listed.filter((id) => !lineupSet.has(id)).map((id) => person(id, "ADDED"))].filter((p): p is WhoPerson => p !== null);
   const shown = new Set([...lineup, ...subs, ...listed]);
@@ -342,12 +397,12 @@ export async function setWhoWasIn(directory: MemberDirectory, actor: Actor, inpu
     await lockNights(tx, [raidNightId]);
     await lockRaid(tx, raidId);
     const { raid, night, run } = await loadRun(tx, raidId, raidNightId);
-    const before = { count: run.whoSetAt ? run.players.length : (await lineupPeople(tx, raidNightId, raidId)).length, edited: run.whoSetAt !== null };
+    const before = { count: run.whoSetAt ? run.players.length : (await defaultWho(tx, raidNightId, raidId)).length, edited: run.whoSetAt !== null };
     if (keys === null) {
       if (!run.whoSetAt) throw new NothingToChange(null);
       await tx.raidRunPlayer.deleteMany({ where: { runId: run.id } });
       await tx.raidRun.update({ where: { id: run.id }, data: { whoSetAt: null, whoSetById: null } });
-      const count = (await lineupPeople(tx, raidNightId, raidId)).length;
+      const count = (await defaultWho(tx, raidNightId, raidId)).length;
       return { result: null, entry: { action: "raid.whoWasIn", guildId: team.guildId, teamId, targetIds: [raidId, raidNightId], change: { before, after: { count, edited: false } } } };
     }
     const members = await tx.guildMember.findMany({ where: { id: { in: keys }, guildId: raid.guildId }, select: { id: true, personId: true, status: true } });
@@ -392,6 +447,8 @@ export function saveRefusal(err: unknown): { code: SaveRefusalCode; names: strin
 /** A raid someone is saved to, as a lineup sheet needs it. */
 export interface SavedTo {
   raidId: string;
+  /** The night whose Who was in saved them. */
+  raidNightId: string;
   instance: string;
   raidName: string;
 }
@@ -401,14 +458,14 @@ export interface SavedTo {
  * they play on that team (the sheet's rule). Someone saved to one copy of an
  * instance can't be placed in another copy of it (`blockedBy`).
  */
-export async function savedByPerson(db: Db, night: { guildId: string; teamId: string; weekStart: Date; startsAt: Date }, personIds: readonly string[]): Promise<Map<string, SavedTo[]>> {
+export async function savedByPerson(db: Db, night: { id: string; guildId: string; teamId: string; weekStart: Date; startsAt: Date }, personIds: readonly string[]): Promise<Map<string, SavedTo[]>> {
   const result = new Map<string, SavedTo[]>();
   if (personIds.length === 0) return result;
-  const saves = await lockoutSaves(db, night.guildId, night.weekStart, { forTeamId: night.teamId });
+  const saves = await lockoutSaves(db, night.guildId, night.weekStart, { forTeamId: night.teamId, lineupOf: night.id });
   if (saves.length === 0) return result;
   const played = await playedAs(db, night.guildId, night.teamId, personIds, night.startsAt);
   const byCharacter = new Map<string, SavedTo[]>();
-  for (const s of saves) byCharacter.set(s.characterId, [...(byCharacter.get(s.characterId) ?? []), { raidId: s.raidId, instance: s.instance, raidName: s.raidName }]);
+  for (const s of saves) byCharacter.set(s.characterId, [...(byCharacter.get(s.characterId) ?? []), { raidId: s.raidId, raidNightId: s.raidNightId, instance: s.instance, raidName: s.raidName }]);
   for (const [personId, p] of played) {
     const list = p.characterId ? byCharacter.get(p.characterId) : undefined;
     if (list) result.set(personId, list);

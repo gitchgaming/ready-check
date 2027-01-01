@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from "react";
 import { buttonClass, secondaryClass } from "../App.js";
-import { Dialog, dialogFooter } from "../components/Dialog.js";
+import { Dialog, dialogFooter, pinnedFooter } from "../components/Dialog.js";
 import { classText } from "../components/classColors.js";
 import { text } from "../text.js";
 import { getWho, whoCall, type WhoPerson, type WhoWasIn } from "./api.js";
@@ -31,6 +31,7 @@ function Row({ person: p, ticked, onToggle }: { person: WhoPerson; ticked: boole
       <label htmlFor={id} className={`flex min-w-0 grow flex-wrap items-baseline gap-x-2 ${locked ? "text-muted" : ""}`}>
         <span className={`font-semibold ${locked ? "" : classText(p.wowClass)}`}>{p.name ?? W.noName}</span>
         {p.spec && <span className="text-[13px] text-muted">{p.spec}</span>}
+        {p.away && <span className="text-[13px] text-amber-300">{W.away[p.away]}</span>}
       </label>
       {p.savedTo && (
         <span id={`${id}-saved`} className={`shrink-0 text-[13px] ${ticked ? "text-red-300" : "text-muted"}`}>
@@ -106,12 +107,26 @@ export function WhoWasInDialog({ raidId, raidNightId, raidName, onClose, onSaved
   const shown = [...who.people, ...(adding ? who.others : [])];
   const order = new Map(shown.map((p, i) => [p.key, i]));
   const keys = [...ticked].filter((k) => order.has(k)).sort((a, b) => order.get(a)! - order.get(b)!);
+  // Back to the lineup only sets the ticks back (UX); Save sends it, as the lineup when it matches.
+  const usual = [...who.people, ...who.others].filter((p) => p.usual).map((p) => p.key);
+  const atUsual = keys.length === usual.length && usual.every((k) => ticked.has(k));
+  const unchanged = keys.length === who.people.filter((p) => p.in).length && who.people.every((p) => !p.in || ticked.has(p.key));
+  const save = () => {
+    if (unchanged && (who.edited ? !atUsual : true)) return onClose();
+    void send(atUsual ? null : keys);
+  };
   return (
-    <Dialog title={W.title} eyebrow={W.eyebrow(who.name)} onClose={onClose}>
+    <Dialog
+      title={W.title}
+      eyebrow={W.eyebrow(who.name)}
+      onClose={onClose}
+      pinned={
+        <p className="text-sm font-semibold" aria-live="polite" data-who-count>
+          {W.count(keys.length, who.size)}
+        </p>
+      }
+    >
       <p className="text-sm text-zinc-300">{who.kill ? W.lead : W.noKill}</p>
-      <p className="text-sm font-semibold" aria-live="polite">
-        {W.count(keys.length, who.size)}
-      </p>
       {error && (
         <p role="alert" className="rounded-lg border border-red-800 bg-red-950/60 px-3 py-2 text-sm text-red-200">
           {error}
@@ -128,19 +143,22 @@ export function WhoWasInDialog({ raidId, raidNightId, raidName, onClose, onSaved
             {W.add}
           </button>
         ))}
-      <div className={dialogFooter}>
-        {who.edited ? (
-          <button type="button" className={secondaryClass} disabled={busy} onClick={() => void send(null)}>
+      <div className={`${dialogFooter} ${pinnedFooter}`}>
+        {!atUsual ? (
+          <button type="button" className="min-h-11 text-sm font-medium text-indigo-300 hover:text-indigo-200" onClick={() => setTicked(new Set(usual))}>
             {W.reset}
           </button>
         ) : (
+          <span />
+        )}
+        <span className="flex gap-2">
           <button type="button" className={secondaryClass} onClick={onClose}>
             {W.cancel}
           </button>
-        )}
-        <button type="button" className={buttonClass} disabled={busy} onClick={() => void send(keys)}>
-          {W.save}
-        </button>
+          <button type="button" className={buttonClass} disabled={busy} onClick={save}>
+            {W.save}
+          </button>
+        </span>
       </div>
     </Dialog>
   );
