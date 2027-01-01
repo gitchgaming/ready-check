@@ -1,7 +1,7 @@
 // The lineup page's one highlight (the owner: only one thing lights people at
 // a time; UX, 2027-01-01: the Bench's filter stays when something else is lit).
 import { describe, expect, it } from "vitest";
-import { lights, pressBench, sameLight, type BenchPick, type Light } from "../../client/src/lineup/highlight.js";
+import { lights, pressBench, sameLight, type BenchPick, type Light } from "../../client/src/lineup/highlightRules.js";
 
 const none: BenchPick = { filter: "ALL", cls: null };
 const priest = { wowClass: "PRIEST", state: "IN" } as const;
