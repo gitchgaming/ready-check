@@ -8,7 +8,8 @@ import { lineupChanges, lineupDiscord, postLineupNow, prepareLineupPosts } from 
 import { markMembersCached, memberDirectory, resetMembersCached } from "../../src/lib/memberDirectory.js";
 import { resetSchedulePosts } from "../../src/lib/schedulePosts.js";
 import { resetDiscordPosts } from "../../src/lib/discordPosts.js";
-import { drawLineupPost, lineupPostsIdle, resetLineupPosts, startLineupPosts, sweepLineupPosts } from "../../src/lib/lineupPosts.js";
+import { loadAppEmojis } from "@ready-check/core/emojis.js";
+import { FIELD_MAX, drawLineupPost, lineupPostsIdle, resetLineupPosts, startLineupPosts, sweepLineupPosts } from "../../src/lib/lineupPosts.js";
 import { cancelNightAs, postSchedule, weeklyNight } from "../raidSetup.js";
 import { fakeChannel, fakeClient, fakeGuild, fakeMember, fakeRole, type FakeChannel, type FakeMessage } from "../../../../test/discord.js";
 import { makeCharacter, makeForeverTeam, makeGuild, makeGuildMember, makeGuildRole, makePerson, makeRosterCharacter, makeSpec, makeTeamMember, resetForever } from "../../../../test/forever.js";
@@ -198,6 +199,24 @@ describe("subs (owner, 2027-01-01)", () => {
     const one = embedOf(posts()[0]!);
     expect(one.description).not.toContain("Changed");
     expect(one.fields.at(-1)).toEqual({ name: "Subs", value: "Fenn" });
+  });
+});
+
+describe("ten subs at their longest", () => {
+  // Every icon as long as Discord writes it: <:name_hash8:19-digit id>.
+  const longEmojis = (names: string[]) => loadAppEmojis({ application: { emojis: { fetch: async () => new Map(names.map((n, i) => [String(i), { name: `${n}_0123abcd`, toString: () => `<:${n}_0123abcd:${"1".repeat(19)}>` }])) } } } as never);
+  afterEach(() => longEmojis([]));
+
+  it("fits one field, dropping names from the end with and N more, never cutting an icon", async () => {
+    await longEmojis(["priest", "mark_healer", "mark_tank"]);
+    const base = { teamName: "Main Raid", night: { id: "n", startsAt: WED, endsAt: WED, kind: "MANDATORY" as const }, publishedAt: WED, publishedBy: null, raidersSignIn: false };
+    // Healers who share a first name, so each shows in full.
+    const subs = Array.from({ length: 10 }, (_, i) => ({ name: `Abcdefghijkl ${"Mnopqrstuvw".slice(0, 11)}${"abcdefghij"[i]}`, wowClass: "PRIEST" as const, role: "HEALER" as const }));
+    const raid = { rowId: "r", raidId: "x", channelId: "c", messageId: null, drawn: null, name: "Hyjal Summit", label: "Hyjal Summit (20)", size: 20, groups: 4, spots: [], subs, bench: null, changes: [], published: null };
+    const field = drawLineupPost(base, raid).embeds[0]!.toJSON().fields!.find((f) => f.name === "Subs")!;
+    expect(field.value.length).toBeLessThanOrEqual(FIELD_MAX);
+    expect(field.value).toMatch(/ · and \d more$/);
+    expect(field.value.match(/<:priest_0123abcd:1{19}> Abcdefghijkl Mnopqrstuvw. <:mark_healer_0123abcd:1{19}>/g)!.length).toBe(10 - Number(field.value.match(/and (\d) more$/)![1]));
   });
 });
 

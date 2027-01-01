@@ -119,10 +119,10 @@ function changeLine(c: PostChange, short: (n: string) => string): string {
   }
 }
 
-/** Lines that fit one field, with "and N more" when they don't all. */
-function fieldValue(lines: string[], most = Infinity): string {
+/** Lines (or, with `join`, items on one line) that fit one field, with "and N more" when they don't all. */
+function fieldValue(lines: string[], most = Infinity, join = "\n"): string {
   let shown = lines.slice(0, most);
-  const more = () => (lines.length > shown.length ? [...shown, LINEUP_TEXT.andMore(lines.length - shown.length)] : shown).join("\n");
+  const more = () => (lines.length > shown.length ? [...shown, LINEUP_TEXT.andMore(lines.length - shown.length)] : shown).join(join);
   while (shown.length > 1 && more().length > FIELD_MAX) shown = shown.slice(0, -1);
   return more().slice(0, FIELD_MAX);
 }
@@ -176,7 +176,7 @@ function drawFitted(plan: Pick<LineupPostPlan, "teamName" | "night" | "published
     embed.addFields({ name: LINEUP_TEXT.group(group), value: fieldValue(spots.map((s) => (s.person ? personLine(s.person, short, fit) : LINEUP_TEXT.open))), inline: true });
   }
   // Subs may swap in on bosses: one line under the groups, in the officers' order (owner: "Subs · Fenna · Nyx").
-  if (raid.subs.length) embed.addFields({ name: LINEUP_TEXT.subs, value: fieldValue([raid.subs.map((p) => personLine(p, short, fit)).join(" · ")]) });
+  if (raid.subs.length) embed.addFields({ name: LINEUP_TEXT.subs, value: fieldValue(raid.subs.map((p) => personLine(p, short, fit)), Infinity, " · ") });
   if (raid.bench) {
     const people = [...raid.bench.people].sort((a, b) => ROLE_ORDER[a.role] - ROLE_ORDER[b.role] || a.name.localeCompare(b.name));
     embed.addFields({ name: escapeName(LINEUP_TEXT.bench(raid.bench.label)), value: fieldValue(people.map((p) => personLine(p, short, fit)), fit.benchShown) });
