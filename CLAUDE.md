@@ -699,8 +699,8 @@ Vite 8 with Tailwind 4, in the bot's own process.
   card, and the player page's nights. Where pressing moves them to another list,
   each list has one plain button saying what it does, with their name for screen
   readers: Bring in and Bench, and on an Optional night Remove and Sign up
-  (`SignUpButton`). Keyboard focus follows them, and there's no Undo; on an
-  Optional night a 3-second message names who moved (UX).
+  (`SignUpButton`). Keyboard focus follows them, and there's no Undo; a
+  3-second message names who moved (UX).
 - **Change type and Remove from the guild** (feature 4 slices 2 and 3, the
   site first; Discord's Manage doesn't have them yet). Change type takes the
   place's version, tells the person, and its Undo puts the old type and
