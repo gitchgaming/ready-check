@@ -3,13 +3,13 @@ import { prisma } from "@ready-check/core/db.js";
 
 /**
  * E1's claims rule, checked against the database as it stands: every live
- * character of everyone PENDING or APPROVED in a guild has exactly one claim
+ * character of everyone PENDING, APPROVED or ARCHIVED in a guild has exactly one claim
  * there, under its current name key, and no other claim exists. E1's tests
  * use it, and so will the ghost seed, E3 and E4.
  */
 export async function expectClaimsMatchMemberships(): Promise<void> {
   const memberships = await prisma.guildMember.findMany({
-    where: { status: { in: ["PENDING", "APPROVED"] } },
+    where: { status: { in: ["PENDING", "APPROVED", "ARCHIVED"] } },
     select: { guildId: true, personId: true },
   });
   const characters = await prisma.character.findMany({
@@ -22,5 +22,5 @@ export async function expectClaimsMatchMemberships(): Promise<void> {
   const actual = (await prisma.characterNameClaim.findMany({ select: { guildId: true, characterId: true, nameKey: true } }))
     .map((c) => `${c.guildId} ${c.characterId} ${c.nameKey}`)
     .sort();
-  expect(actual, "claims match PENDING and APPROVED memberships' live characters").toEqual(expected);
+  expect(actual, "claims match PENDING, APPROVED and ARCHIVED memberships' live characters").toEqual(expected);
 }

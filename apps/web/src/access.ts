@@ -111,6 +111,10 @@ export const ROUTE_ACTIONS: Readonly<Record<string, RouteAction>> = Object.freez
   // Slice 3: Remove from the guild, what it would end first.
   "GET /api/guilds/:guildId/members/:personId/removal": "member.remove",
   "POST /api/guilds/:guildId/members/:personId/remove": "member.remove",
+  // The Archive: who an officer removed, one of them for their player page, and Reinstate.
+  "GET /api/guilds/:guildId/archive": "member.reinstate",
+  "GET /api/members/:memberId/archived": "member.reinstate",
+  "POST /api/members/:memberId/reinstate": "member.reinstate",
 });
 
 /**

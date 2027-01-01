@@ -10,11 +10,11 @@ import type { Tx } from "./audit.js";
 // The contract is /mnt/project-files/rework/e6-5-manage-people-contract.md.
 
 /** The kinds a notice can be: the change's action, or an Undo of it. */
-export const NOTICE_KINDS = ["roster.add", "roster.end", "roster.type", "member.remove", "undone", "raid.night.move"] as const;
+export const NOTICE_KINDS = ["roster.add", "roster.end", "roster.type", "member.remove", "member.reinstate", "undone", "raid.night.move"] as const;
 export type NoticeKind = (typeof NOTICE_KINDS)[number];
 
 /** The announcements whose changes may have written a notice. */
-export const NOTICE_ACTIONS = ["roster.add", "roster.end", "roster.type", "member.remove", "roster.restore", "roster.undoAdd", "roster.typeUndo", "raid.night.move"] as const;
+export const NOTICE_ACTIONS = ["roster.add", "roster.end", "roster.type", "member.remove", "member.reinstate", "roster.restore", "roster.undoAdd", "roster.typeUndo", "raid.night.move"] as const;
 
 /**
  * Inside an Undo's transaction: cancels the change's notices not yet sent,

@@ -190,10 +190,10 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** An id that isn't a UUID becomes the nil UUID, which no record has, so access refuses it rather than the database throwing. */
 const asUuid = (id: unknown): string => (typeof id === "string" && UUID.test(id) ? id : NIL_UUID);
 
-/** The guilds where the person's name claims belong: their memberships that are pending or approved. */
+/** The guilds where the person's name claims belong: their memberships that are pending, approved or archived (kept for a reinstate). */
 async function claimGuildIds(tx: Tx, personId: string): Promise<string[]> {
   const rows = await tx.guildMember.findMany({
-    where: { personId, status: { in: ["PENDING", "APPROVED"] } },
+    where: { personId, status: { in: ["PENDING", "APPROVED", "ARCHIVED"] } },
     select: { guildId: true },
   });
   return rows.map((r) => r.guildId);

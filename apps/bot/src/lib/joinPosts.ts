@@ -73,8 +73,8 @@ function decisionLine(r: RequestForPost, dmFailed: boolean): { line: string; col
   let line: string;
   let colour = GREY;
   if (r.status === "PENDING") return undefined;
-  // Someone approved who has since left or was removed: the post keeps its decision.
-  const status = r.status === "LEFT" && r.decidedType ? "APPROVED" : r.status;
+  // Someone approved who has since left or was archived: the post keeps its decision.
+  const status = (r.status === "LEFT" || r.status === "ARCHIVED") && r.decidedType ? "APPROVED" : r.status;
   // A Freelancer has no team, so "team to be decided" is only for a Raider or Trial approved without one.
   const where = r.decidedTeam || r.decidedType === "FREE_LANCER" ? placeText(r) : `${placeText(r)} · team to be decided`;
   const when = r.decidedAt ? ` · ${ts(r.decidedAt)}` : "";

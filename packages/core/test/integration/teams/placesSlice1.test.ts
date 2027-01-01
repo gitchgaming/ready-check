@@ -191,7 +191,7 @@ describe("addCandidates", () => {
     // (the factories' world above makes no claims, so this checks her alone).
     const check = async () => {
       const live = await prisma.character.findMany({ where: { personId: p.maelis.id, removedAt: null } });
-      const guilds = await prisma.guildMember.findMany({ where: { personId: p.maelis.id, status: { in: ["PENDING", "APPROVED"] } } });
+      const guilds = await prisma.guildMember.findMany({ where: { personId: p.maelis.id, status: { in: ["PENDING", "APPROVED", "ARCHIVED"] } } });
       const want = new Set(guilds.flatMap((g) => live.map((c) => `${g.guildId}|${c.id}|${c.nameKey}`)));
       const claims = await prisma.characterNameClaim.findMany({ where: { character: { personId: p.maelis.id } } });
       expect(new Set(claims.map((c) => `${c.guildId}|${c.characterId}|${c.nameKey}`))).toEqual(want);
@@ -225,9 +225,9 @@ describe("addCandidates", () => {
     await check();
     await removeCharacter(directory, as(p.maelis), second.id);
     await check();
-    // Removed from Valor, her names there are freed and Valor no longer lists her; Ascend still lists both live characters.
+    // Removed from Valor, she's archived there: her names stay reserved, and Valor no longer lists her; Ascend still lists both live characters.
     await removeFromGuild(directory, asB, { guildId: guildB.id, personId: p.maelis.id });
-    expect((await claimedIn(guildB)).size).toBe(0);
+    expect((await claimedIn(guildB)).size).toBeGreaterThan(0);
     expect((await addCandidates(directory, asB, teamB.id)).map((c) => c.personId)).not.toContain(p.maelis.id);
     const inAscend = (await addCandidates(directory, officer(), main.id)).find((c) => c.personId === p.maelis.id)!;
     expect(inAscend.characters.map((c) => c.id).sort()).toEqual([first.id, third.id].sort());

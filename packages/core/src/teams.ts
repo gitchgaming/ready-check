@@ -971,9 +971,10 @@ export async function endPlace(directory: MemberDirectory, actor: Actor, teamMem
 // ---------------------------------------------------------------- removing from the guild
 
 /**
- * Removes someone from the guild: their membership becomes LEFT, every
- * active place on the guild's teams ends with its roster rows, and their
- * names are released there. Refused for themselves, someone with no
+ * Removes someone from the guild: every active place on the guild's teams
+ * ends with its roster rows, and so do their coming sign-ups. An approved
+ * member is ARCHIVED, keeping their names here, and an officer can reinstate
+ * them (archive.ts); a waiting request becomes LEFT and its names are freed. Refused for themselves, someone with no
  * pending or approved membership, the server's owner, anyone holding a
  * mapped role (their power comes from Discord, so remove the role first),
  * and anyone of the remover's standing or higher. Discord roles are never
@@ -1020,8 +1021,11 @@ export async function removeFromGuild(
       if (input.fingerprint !== undefined && (await removalFingerprint(tx, guildId, personId, member.version)) !== input.fingerprint) throw new RemovalChanged();
       await tx.rosterCharacter.updateMany({ where: { teamMemberId: { in: places.map((p) => p.id) }, endedAt: null }, data: { endedAt: now } });
       await tx.teamMember.updateMany({ where: { id: { in: places.map((p) => p.id) } }, data: { endedAt: now, endedById: by, endReason: "REMOVED_FROM_GUILD", version: { increment: 1 } } });
-      await tx.guildMember.update({ where: { id: member.id }, data: { status: "LEFT", leftAt: now, removedById: by, version: { increment: 1 } } });
-      await releaseNamesInGuild(tx, personId, guildId);
+      // An approved member goes into the Archive, names kept, for an officer to
+      // reinstate (archive.ts); a waiting request just ends, as they never joined.
+      const archive = member.status === "APPROVED";
+      await tx.guildMember.update({ where: { id: member.id }, data: { status: archive ? "ARCHIVED" : "LEFT", leftAt: now, removedById: by, version: { increment: 1 } } });
+      if (!archive) await releaseNamesInGuild(tx, personId, guildId);
       await endComingSignUpsInTx(tx, { guildId, personId }, now);
       return places.length;
     },

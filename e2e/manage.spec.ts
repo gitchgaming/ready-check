@@ -106,17 +106,43 @@ test("a Freelancer's page: Add to a team makes them a Trial there, and Take off 
   await expect(page.getByRole("button", { name: "Add to Main Raid" })).toBeVisible();
 });
 
-test("Remove from guild lists what it ends first, then removes them", async ({ page, request, baseURL }) => {
+test("Remove from guild lists what it ends first, archives them, and Reinstate brings them back", async ({ page, request, baseURL }) => {
+  await reset(request, baseURL!);
+  await signInAs(page, "officer", "/roster");
+  await page.getByLabel("Team").selectOption({ label: "Alt Raid (9)" });
+  await tile(page, "Raiders").click();
+  await openPlayer(page);
+  const name = (await page.getByRole("heading", { level: 2 }).textContent())!;
+  await page.getByRole("button", { name: "Remove from guild" }).click();
+  const form = page.getByRole("form", { name: /from the guild$/ });
+  await expect(form.getByText(/^Ends their place.* on .*Alt Raid/)).toBeVisible();
+  await expect(form.getByText(/They go to the Archive/)).toBeVisible();
+  await form.getByLabel("Reason (optional)").fill("Moved on");
+  await form.getByRole("button", { name: /from the guild$/ }).click();
+  // Their page is now the Archive's: who, when, why, and their place to bring back.
+  await expect(page.getByRole("status").filter({ hasText: /removed from .* and archived/ })).toBeVisible();
+  const reinstate = page.getByRole("form", { name: /^Reinstate / });
+  await expect(page.getByText(/Archived by .* Reason: Moved on/)).toBeVisible();
+  await expect(reinstate.getByRole("checkbox", { name: "Back on Alt Raid" })).toBeChecked();
+  await reinstate.getByRole("radio", { name: "Trial" }).check();
+  await expect(reinstate.getByText(/A new Trial's review date/)).toBeVisible();
+  await reinstate.getByRole("button", { name: /^Reinstate / }).click();
+  await expect(page.getByRole("heading", { name: "Place on Alt Raid", level: 3 })).toBeVisible();
+  await expect(page.getByRole("heading", { name, level: 2 })).toBeVisible();
+});
+
+test("the Roster lists the Archive, and each person opens their page", async ({ page, request, baseURL }) => {
   await reset(request, baseURL!);
   await signInAs(page, "officer", "/roster");
   await page.getByLabel("Team").selectOption({ label: "Alt Raid (9)" });
   await tile(page, "Raiders").click();
   await openPlayer(page);
   await page.getByRole("button", { name: "Remove from guild" }).click();
-  const form = page.getByRole("form", { name: /from the guild$/ });
-  await expect(form.getByText(/^Ends their place.* on .*Alt Raid/)).toBeVisible();
-  await expect(form.getByText(/This can't be undone/)).toBeVisible();
-  await form.getByLabel("Reason (optional)").fill("Moved on");
-  await form.getByRole("button", { name: /from the guild$/ }).click();
-  await expect(page.getByRole("status").filter({ hasText: /removed from .* just now/ })).toBeVisible();
+  await page.getByRole("form", { name: /from the guild$/ }).getByRole("button", { name: /from the guild$/ }).click();
+  await expect(page.getByRole("form", { name: /^Reinstate / })).toBeVisible();
+  await page.goto("/roster");
+  const archive = page.getByRole("region", { name: /^Archive/ });
+  await expect(archive.getByRole("link")).toHaveCount(1);
+  await archive.getByRole("link").click();
+  await expect(page.getByRole("form", { name: /^Reinstate / })).toBeVisible();
 });

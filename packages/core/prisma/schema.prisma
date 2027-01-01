@@ -167,6 +167,10 @@ enum MembershipStatus {
   LEFT
   // They took back their own request before it was decided (E3).
   WITHDRAWN
+  // An officer removed an approved member: off every team and every coming
+  // night, but their names stay reserved here and an officer can reinstate
+  // them (archive.ts). leftAt and removedById say when and by whom.
+  ARCHIVED
 }
 
 enum Commitment {

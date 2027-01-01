@@ -302,7 +302,10 @@ export const text = {
     removalEnds: (teams: string[]) => `Ends ${teams.length ? `their place${teams.length === 1 ? "" : "s"} on ${listAnd(teams)} and ` : ""}any sign-ups for coming nights.`,
     removalPending: "Their join request ends too.",
     removalNoUndo: "This can't be undone. They can ask to join again.",
+    /** An approved member goes to the Archive instead. */
+    removalArchive: "They go to the Archive on the Roster page, where an officer can reinstate them.",
     removed: (name: string, guild: string) => `${name} removed from ${guild}`,
+    removedArchived: (name: string, guild: string) => `${name} removed from ${guild} and archived`,
     /** Core's PLACE_REFUSALS, worded as the bot words them (lib/manageText.ts). */
     refusal: (code: string, team?: string, character?: string): string => {
       switch (code) {
@@ -1482,6 +1485,44 @@ export const text = {
     backOn: (name: string, team: string) => `${name} is back on ${team}`,
     openFreelancer: "Open their player page",
     failed: "That didn't save. Check your connection and try again.",
+  },
+  // The Archive: who an officer removed from the guild, and Reinstate on their player page.
+  archive: {
+    title: "Archive",
+    line: "Removed from the guild by an officer. Open someone to reinstate them.",
+    archivedOn: (date: string) => `Archived ${date}`,
+    eyebrow: (guild: string) => `${guild} · Archived`,
+    archivedBy: (by: string | null, date: string) => (by ? `Archived by ${by} on ${date}.` : `Archived on ${date}.`),
+    reason: (reason: string) => `Reason: ${reason}`,
+    reinstate: "Reinstate",
+    reinstateLine: "Choose where they go back. Nothing changes until you press Reinstate.",
+    placesLegend: "Their places",
+    teamGone: (team: string) => `${team} was removed, so this place can't come back.`,
+    keepPlace: (team: string) => `Back on ${team}`,
+    noPlaces: "They were a Freelancer, on no team.",
+    noneChosen: "With no team ticked, they come back as a Freelancer.",
+    characters: (names: string) => `Characters: ${names}`,
+    newTrial: "A new Trial's review date is 4 weeks from today.",
+    button: (name: string) => `Reinstate ${name}`,
+    signUps: "Sign-ups they had are gone: they sign up again for coming nights.",
+    refusal: (code: string, detail?: string): string => {
+      switch (code) {
+        case "stale":
+          return "Something changed since. Here it is now.";
+        case "not_archived":
+          return "They aren't in the Archive any more.";
+        case "self":
+          return "You can't reinstate yourself.";
+        case "name_taken":
+          return `${detail ?? "One of their characters"} is now someone else's name in this guild, so they can't come back until one of them renames it.`;
+        case "no_character":
+          return "They have no character left, so they'll need to ask to join again.";
+        case "team_removed":
+          return `${detail ?? "That team"} was removed. Untick it and try again.`;
+        default:
+          return "That didn't work. Refresh and try again.";
+      }
+    },
   },
   // My character: the person's own characters and nights.
   me: {

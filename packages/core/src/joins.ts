@@ -182,7 +182,7 @@ export interface DecisionRefusal {
 export async function decisionRefusal(err: unknown): Promise<DecisionRefusal | undefined> {
   if (err instanceof AlreadyDecided) {
     if (err.status === "WITHDRAWN") return { code: "withdrew" };
-    if (err.status === "LEFT" || err.status === "PENDING") return { code: "no_longer_waiting" };
+    if (err.status === "LEFT" || err.status === "ARCHIVED" || err.status === "PENDING") return { code: "no_longer_waiting" };
     if (err.status === "APPROVED" && !err.byPersonId) return { code: "auto_approved" };
     const by = err.byPersonId
       ? await prisma.person.findUnique({ where: { id: err.byPersonId }, select: { displayName: true, forgottenAt: true } })
@@ -852,7 +852,7 @@ export async function requestForPost(memberIdRaw: unknown): Promise<RequestForPo
     removedBy: remover,
     decidedType: row.decidedType,
     decidedTeam: team,
-    auto: (row.status === "APPROVED" || row.status === "LEFT") && row.decidedType !== null && row.decidedById === null && row.decidedAt !== null,
+    auto: (row.status === "APPROVED" || row.status === "LEFT" || row.status === "ARCHIVED") && row.decidedType !== null && row.decidedById === null && row.decidedAt !== null,
     mayAskAgainAt: row.mayAskAgainAt,
     reason: forgotten ? null : (decision?.texts[0]?.text ?? null),
     requestChannelId: row.requestChannelId,

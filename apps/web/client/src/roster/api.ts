@@ -143,3 +143,50 @@ export type PlayerData = {
 export type PlayerRef = { id?: string; member?: string };
 export const playerPath = (ref: PlayerRef) => (ref.id ? `/api/places/${encodeURIComponent(ref.id)}` : `/api/members/${encodeURIComponent(ref.member ?? "")}`);
 export const getPlayer = (ref: PlayerRef): Promise<ApiResult<PlayerData> | { status: "notFound" }> => fetchApiOrMissing<PlayerData>(`${playerPath(ref)}/player`);
+
+// The Archive (member.reinstate): who an officer removed, one of them, and Reinstate.
+export type ArchivedPlace = {
+  teamMemberId: string;
+  team: { id: string; name: string };
+  type: "RAIDER" | "TRIAL";
+  reviewBy: string | null;
+  teamRemoved: boolean;
+  characters: { id: string; firstName: string; lastName: string; isMain: boolean }[];
+};
+export type ArchivedPerson = {
+  memberId: string;
+  personId: string;
+  displayName: string;
+  characterName: string | null;
+  archivedAt: string;
+  archivedBy: { displayName: string } | null;
+  reason: string | null;
+  version: number;
+  places: ArchivedPlace[];
+  block?: { code: string; detail?: string };
+  member: MemberName;
+};
+export type ArchiveData = { guild: { id: string; name: string }; people: ArchivedPerson[] };
+export type ArchivedData = ArchivedPerson & { guild: { id: string; name: string; timezone: string } };
+export const getArchive = (guildId: string): Promise<ApiResult<ArchiveData>> => fetchApi<ArchiveData>(`/api/guilds/${encodeURIComponent(guildId)}/archive`);
+export const getArchived = (memberId: string): Promise<ApiResult<ArchivedData> | Missing> =>
+  fetchApiOrMissing<ArchivedData>(`/api/members/${encodeURIComponent(memberId)}/archived`);
+export type ReinstateResult = { status: "ok" } | { status: "refused"; code: string; detail?: string } | { status: "signedOut" } | { status: "unreachable" };
+export async function reinstate(guildId: string, memberId: string, body: { version: number; places: { teamMemberId: string; type: "RAIDER" | "TRIAL" }[] }): Promise<ReinstateResult> {
+  let res: Response;
+  try {
+    res = await fetch(`/api/members/${encodeURIComponent(memberId)}/reinstate`, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    return { status: "unreachable" };
+  }
+  if (res.status === 401) return { status: "signedOut" };
+  const json = (await res.json().catch(() => ({}))) as { error?: string; detail?: string };
+  if (!res.ok) return typeof json.error === "string" && res.status !== 403 ? { status: "refused", code: json.error, ...(json.detail ? { detail: json.detail } : {}) } : { status: "unreachable" };
+  noteOwnChange(guildId);
+  return { status: "ok" };
+}

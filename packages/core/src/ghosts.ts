@@ -248,7 +248,7 @@ function nameMaker(seed: number | string, taken: Set<string>) {
 async function guildNames(tx: Tx, guildId: string): Promise<Set<string>> {
   const claims = await tx.characterNameClaim.findMany({ where: { guildId }, select: { nameKey: true } });
   const characters = await tx.character.findMany({
-    where: { removedAt: null, person: { guildMembers: { some: { guildId, status: { in: ["PENDING", "APPROVED"] } } } } },
+    where: { removedAt: null, person: { guildMembers: { some: { guildId, status: { in: ["PENDING", "APPROVED", "ARCHIVED"] } } } } },
     select: { nameKey: true },
   });
   return new Set([...claims, ...characters].map((c) => c.nameKey));

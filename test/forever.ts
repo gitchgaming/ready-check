@@ -216,9 +216,9 @@ export async function makeAuditText(entry: AuditLog, over: Over<AuditText> = {})
   return prisma.auditText.create({ data: { id, auditLogId: entry.id, kind: "reason", text: "Swapped for the fight.", ...over } });
 }
 
-/** Every live character of every pending or approved member has a claim there, and nothing else has one. */
+/** Every live character of every pending, approved or archived member has a claim there, and nothing else has one. */
 export async function expectClaimsMatchMemberships(): Promise<void> {
-  const members = await prisma.guildMember.findMany({ where: { status: { in: ["PENDING", "APPROVED"] } } });
+  const members = await prisma.guildMember.findMany({ where: { status: { in: ["PENDING", "APPROVED", "ARCHIVED"] } } });
   const want = new Set<string>();
   for (const m of members) {
     const characters = await prisma.character.findMany({ where: { personId: m.personId, removedAt: null } });

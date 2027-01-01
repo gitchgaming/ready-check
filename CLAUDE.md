@@ -219,6 +219,8 @@ Vite 8 with Tailwind 4, in the bot's own process.
   `markOutcomeSeen`, and the bot post's system-job helpers
   `requestForPost` and friends), `siteAccess.ts`
   (`endSessionsIfRefused`),
+  `archive.ts` (the Archive: `listArchived`, `archivedMember`,
+  `reinstateMember`, `REINSTATE_REFUSALS`),
   `places.ts` (feature 4: `restorePlace`, `undoAdd`, `addCandidates`,
   `undoCheck`, `PLACE_REFUSALS`/`placeRefusal`), `notices.ts` (feature 4's
   `PersonNotice`s, written by `AuditEntry.notify`; the bot's
@@ -722,6 +724,26 @@ Vite 8 with Tailwind 4, in the bot's own process.
   rows. Every `GuildMember` write bumps its `version`. The person hears
   "You were removed from Ascend." with the reason; they drop out of coming
   nights' counts and rosters at once.
+- **The Archive** (owner, 2027-01-01;
+  `/mnt/project-files/rework/archive-reinstate-proposal.md`, core's
+  `archive.ts`, the site's `archive.ts` and `roster/ArchivedPlayer.tsx`). An
+  officer's Remove from the guild of an approved member sets `ARCHIVED`
+  (`leftAt`, `removedById`): places and coming sign-ups end as before, but
+  their names stay claimed here (`claimGuildIds` counts `ARCHIVED`). A
+  waiting request removed is still `LEFT`, names freed; someone who leaves
+  by themselves is never archived, and asks to join again. An archived
+  person may also ask again (the row resets to `PENDING`). Reinstate
+  (`member.reinstate`, officers, agent refused; site only, owner) is on their
+  player page (`/player?member=`), reached from the Roster's Archive card:
+  the places the archive ended (ended `REMOVED_FROM_GUILD` at `leftAt`) are
+  listed ticked with Raider or Trial, nothing counts until Reinstate, and it
+  reopens only what's ticked, with their live roster characters
+  (`pickRestoredMain`); none ticked is a Freelancer. A new Trial gets a fresh
+  review date. Sign-ups stay ended. Refused: a stale version, themselves, a
+  removed team's place, no live character, or a name someone took (only for
+  people removed before the Archive, whom `20270115000100_archive_removed_members`
+  archived, claiming their names where still free). They hear "You're back
+  in Ascend." (`member.reinstate` notice). Forgotten people are never listed.
 - **Characters** (E1, `characters.ts`). Every Forever character has a first
   and a last name, 2 to 12 letters each from `NAME_LETTERS` (A–Z, Latin-1
   and Latin Extended-A letters, minus look-alikes), stored as the game

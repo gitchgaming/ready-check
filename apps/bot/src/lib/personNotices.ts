@@ -6,7 +6,7 @@ import { contactableIds } from "./ghostGuard.js";
 import { escapeName, escapeNote } from "./joinPosts.js";
 
 // Feature 4: telling a person about a change an officer made to their place
-// (Add, Take off, Change type, Remove from the guild,
+// (Add, Take off, Change type, Remove from the guild, Reinstate,
 // and an Undo of any). Core writes a
 // PersonNotice with the change; this sends it by DM right away, one at a
 // time, or else puts it on their next private reply (the router's
@@ -20,6 +20,7 @@ export const NOTICE_TEXT = {
   takenOff: (team: string, guild: string) => `An officer took you off **${team}** in **${guild}**.`,
   nowType: (place: string, team: string) => `You're now a ${place} on **${team}**.`,
   removed: (guild: string) => `You were removed from **${guild}**.`,
+  reinstated: (guild: string) => `You're back in **${guild}**. An officer brought you back.`,
   reason: (reason: string) => `Reason: ${reason}`,
   undone: "That change was undone.",
   nightMoved: (raids: string, to: number, end: number) => `A night you signed up for moved. ${raids ? `${raids} is` : "It's"} now <t:${to}:F> – <t:${end}:t>.\nYou're still signed up.`,
@@ -39,6 +40,8 @@ export function noticeText(n: NoticeToSend): string | null {
       return n.teamName && n.type ? NOTICE_TEXT.nowType(NOTICE_TEXT.place[n.type], escapeName(n.teamName)) : null;
     case "member.remove":
       return `${NOTICE_TEXT.removed(escapeName(n.guildName))}${reason}`;
+    case "member.reinstate":
+      return NOTICE_TEXT.reinstated(escapeName(n.guildName));
     case "undone":
       return NOTICE_TEXT.undone;
     case "raid.night.move":

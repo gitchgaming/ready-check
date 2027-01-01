@@ -16,8 +16,9 @@ import { MyNightRow } from "../schedule/MyNights.js";
 import { signUpClass } from "../schedule/NightWho.js";
 import { refusedCode, shortDate } from "../schedule/api.js";
 import { PageHeader } from "../components/PageHeader.js";
-import { changePlaceType, getPlayer, getTeams, playerPath, takeOff, type PlayerData, type PlayerSpec as Spec, type SignUpsData } from "./api.js";
+import { changePlaceType, getArchived, getPlayer, getTeams, playerPath, takeOff, type PlayerData, type PlayerSpec as Spec, type SignUpsData } from "./api.js";
 import { AddForm, RemoveFromGuild, UndoLine, type LastChange } from "./Manage.js";
+import { ArchivedPlayer } from "./ArchivedPlayer.js";
 
 // The player page (officers): one place on a team, or a Freelancer (on no
 // team), from a roster row. Place
@@ -48,6 +49,12 @@ function Player({ control }: { control: GateControl }) {
   // Kept here, as Take off goes on to the page they have as a Freelancer, and its Undo back.
   const [last, setLast] = useState<LastChange | null>(null);
   const player = useQuery({ queryKey: ["player", id ?? ""], queryFn: () => getPlayer(search), enabled: id !== undefined });
+  // A membership that isn't approved may be archived: its page is the Archive's, with Reinstate.
+  const archived = useQuery({
+    queryKey: ["archived", search.member ?? ""],
+    queryFn: () => getArchived(search.member ?? ""),
+    enabled: search.member !== undefined && player.data?.status === "notFound",
+  });
   useEffect(() => {
     if (player.data?.status === "signedOut") control.signedOut();
     // Only when the answer changes.
@@ -58,6 +65,8 @@ function Player({ control }: { control: GateControl }) {
       <span aria-hidden="true">‹</span> {P.back}
     </Link>
   );
+  if (archived.data?.status === "ok") return <ArchivedPlayer key={search.member} data={archived.data.data} back={back} last={last} refetch={() => archived.refetch().then(() => undefined)} onReinstated={() => setLast(null)} />;
+  if (search.member !== undefined && player.data?.status === "notFound" && archived.isPending) return back;
   if (id === undefined || player.data?.status === "notFound")
     return (
       <>
@@ -101,6 +110,8 @@ function Loaded({ data, back, refetch, last, setLast }: { data: PlayerData; back
   const changed = (ch: LastChange) => {
     setLast(ch);
     if (ch.kind === "takeOff" && data.memberId && data.joinedAt) void navigate({ to: PAGES.player, search: { member: data.memberId }, replace: true });
+    // An approved member goes to the Archive: their page becomes the archived one, with Reinstate.
+    else if (ch.kind === "removeMember" && data.memberId && data.joinedAt) void navigate({ to: PAGES.player, search: { member: data.memberId }, replace: true });
     else if (ch.kind !== "removeMember" || data.team) void refetch();
   };
   // Undoing Take off from their Freelancer page goes back to their place.

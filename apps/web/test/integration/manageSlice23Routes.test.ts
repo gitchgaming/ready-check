@@ -64,7 +64,7 @@ describe("Remove from the guild on the site", () => {
     expect(preview.body).toMatchObject({ ok: true, teams: ["Main Raid"] });
     const { version, fingerprint } = preview.body as { version: number; fingerprint: string };
     expect((await call("POST", `/api/guilds/${guild.id}/members/${rae.id}/remove`, officer, { version, fingerprint, reason: "Moved on" })).body).toEqual({ ok: true });
-    expect((await prisma.guildMember.findFirstOrThrow({ where: { personId: rae.id } })).status).toBe("LEFT");
+    expect((await prisma.guildMember.findFirstOrThrow({ where: { personId: rae.id } })).status).toBe("ARCHIVED");
   });
 
   it("refuses a changed list with 409, and says why it isn't offered for an officer", async () => {
@@ -73,5 +73,42 @@ describe("Remove from the guild on the site", () => {
     expect(await call("POST", `/api/guilds/${guild.id}/members/${rae.id}/remove`, officer, { version, fingerprint: "0000" })).toMatchObject({ status: 409, body: { error: "removal_changed" } });
     expect((await call("GET", `/api/guilds/${guild.id}/members/${officer.id}/removal`, officer)).body).toEqual({ ok: false, refusal: "self" });
     expect((await call("POST", `/api/guilds/${guild.id}/members/${rae.id}/remove`, officer, { version })).status).toBe(400);
+  });
+});
+
+describe("the Archive and Reinstate on the site", () => {
+  const removeRae = async () => {
+    const preview = await call("GET", `/api/guilds/${guild.id}/members/${rae.id}/removal`, officer);
+    const { version, fingerprint } = preview.body as { version: number; fingerprint: string };
+    await call("POST", `/api/guilds/${guild.id}/members/${rae.id}/remove`, officer, { version, fingerprint, reason: "Moved on" });
+    return prisma.guildMember.findFirstOrThrow({ where: { personId: rae.id } });
+  };
+
+  it("lists who was archived, opens one, and reinstates them on the place chosen", async () => {
+    const member = await removeRae();
+    const list = await call("GET", `/api/guilds/${guild.id}/archive`, officer);
+    expect(list.status).toBe(200);
+    const people = list.body.people as { memberId: string; reason: string; places: { teamMemberId: string; type: string }[] }[];
+    expect(people).toHaveLength(1);
+    expect(people[0]).toMatchObject({ memberId: member.id, reason: "Moved on", places: [{ teamMemberId: place.id, type: "RAIDER" }] });
+    expect(JSON.stringify(list.body)).not.toContain(rae.discordId);
+    const one = await call("GET", `/api/members/${member.id}/archived`, officer);
+    expect(one.body).toMatchObject({ memberId: member.id, guild: { id: guild.id } });
+    const version = one.body.version as number;
+    expect(await call("POST", `/api/members/${member.id}/reinstate`, officer, { version: version + 1, places: [] })).toMatchObject({ status: 409, body: { error: "stale" } });
+    expect((await call("POST", `/api/members/${member.id}/reinstate`, officer, { version, places: [{ teamMemberId: place.id, type: "NOPE" }] })).status).toBe(400);
+    expect(await call("POST", `/api/members/${member.id}/reinstate`, officer, { version, places: [{ teamMemberId: place.id, type: "TRIAL" }] })).toMatchObject({ status: 200, body: { ok: true, places: 1 } });
+    expect(await prisma.teamMember.findUniqueOrThrow({ where: { id: place.id } })).toMatchObject({ endedAt: null, type: "TRIAL" });
+    expect((await call("GET", `/api/members/${member.id}/archived`, officer)).status).toBe(404);
+  });
+
+  it("refuses a raider everything", async () => {
+    const member = await removeRae();
+    const other = await makePerson({ discordId: "900000000000000009", displayName: "Other Raider" });
+    await makeGuildMember(guild, other);
+    directory.join(S1, other.discordId);
+    expect((await call("GET", `/api/guilds/${guild.id}/archive`, other)).status).toBe(403);
+    expect((await call("GET", `/api/members/${member.id}/archived`, other)).status).toBe(403);
+    expect((await call("POST", `/api/members/${member.id}/reinstate`, other, { version: member.version, places: [] })).status).toBe(403);
   });
 });

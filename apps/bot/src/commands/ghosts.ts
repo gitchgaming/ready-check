@@ -163,6 +163,7 @@ const STATUS_LABELS: Record<string, string> = {
   APPROVED: "member",
   DECLINED: "declined",
   LEFT: "left",
+  ARCHIVED: "archived",
   WITHDRAWN: "withdrew",
   REMOVED: "removed",
 };

@@ -246,7 +246,7 @@ describe("places", () => {
 });
 
 describe("removeFromGuild", () => {
-  it("ends places, releases names, keeps who approved them, and refuses the agent", async () => {
+  it("ends places, archives them with their names kept, keeps who approved them, and refuses the agent", async () => {
     const team = await createTeam(directory, as(officer), { guildId: guild.id, name: "Main Raid" });
     const ch = await character(raider);
     await addToTeam(directory, as(officer), { teamId: team.id, personId: raider.id, type: "RAIDER", characterIds: [ch.id], mainId: ch.id });
@@ -254,7 +254,7 @@ describe("removeFromGuild", () => {
     const before = await prisma.guildMember.findUniqueOrThrow({ where: { guildId_personId: { guildId: guild.id, personId: raider.id } } });
     await removeFromGuild(directory, as(officer), { guildId: guild.id, personId: raider.id, reason: "Left for another guild" });
     const after = await prisma.guildMember.findUniqueOrThrow({ where: { id: before.id } });
-    expect(after).toMatchObject({ status: "LEFT", removedById: officer.id, decidedById: before.decidedById });
+    expect(after).toMatchObject({ status: "ARCHIVED", removedById: officer.id, decidedById: before.decidedById });
     const place = await prisma.teamMember.findFirstOrThrow({ where: { personId: raider.id } });
     expect(place).toMatchObject({ endReason: "REMOVED_FROM_GUILD", endedById: officer.id });
     const row = await prisma.auditLog.findFirstOrThrow({ where: { action: "member.remove" }, include: { texts: true } });

@@ -9,6 +9,7 @@ import { EMPTY_DIRECTORY, type SiteDirectory } from "./directory.js";
 import { homeRoutes } from "./home.js";
 import { rosterRoutes } from "./roster.js";
 import { manageRoutes } from "./manage.js";
+import { archiveRoutes } from "./archive.js";
 import { raidRoutes } from "./raids.js";
 import { scheduleRoutes } from "./schedule.js";
 import { viewAsRoutes } from "./viewAs.js";
@@ -106,6 +107,7 @@ export function createSite(options: SiteOptions = {}): Hono {
   setupRoutes(app, options.endSessionsIfRefused);
   rosterRoutes(app);
   manageRoutes(app);
+  archiveRoutes(app);
   raidRoutes(app);
   scheduleRoutes(app);
   meRoutes(app);

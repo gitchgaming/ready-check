@@ -560,7 +560,7 @@ describe("restoreTeam", () => {
 });
 
 describe("removing someone from the guild", () => {
-  it("sets LEFT with removedById, ends their places with REMOVED_FROM_GUILD, releases their claims, and keeps decidedById", async () => {
+  it("archives them with removedById, ends their places with REMOVED_FROM_GUILD, keeps their claims, and keeps decidedById", async () => {
     const t = await team();
     const t2 = await team("Second");
     const other = await team("Other guild", guildB);
@@ -573,10 +573,11 @@ describe("removing someone from the guild", () => {
     await place(t2, p.member, "TRIAL", [await char(p.member), c]);
     await addToTeam(directory, as(p.officerB), { teamId: other.id, personId: p.member.id, type: "RAIDER", characterIds: [c.id], mainId: c.id });
     await prisma.$transaction((tx) => claimNamesInGuild(tx, p.member.id, guildB.id));
+    await prisma.$transaction((tx) => claimNamesInGuild(tx, p.member.id, guild.id));
 
     await removeFromGuild(directory, officer(), { guildId: guild.id, personId: p.member.id, reason: "Inactive" });
     const row = await prisma.guildMember.findUniqueOrThrow({ where: { guildId_personId: { guildId: guild.id, personId: p.member.id } } });
-    expect(row).toMatchObject({ status: "LEFT", removedById: p.officer.id, decidedById: p.leader.id });
+    expect(row).toMatchObject({ status: "ARCHIVED", removedById: p.officer.id, decidedById: p.leader.id });
     expect(row.leftAt).not.toBeNull();
     const places = await prisma.teamMember.findMany({ where: { personId: p.member.id }, include: { team: true } });
     for (const pl of places.filter((x) => x.team.guildId === guild.id)) expect(pl).toMatchObject({ endReason: "REMOVED_FROM_GUILD", endedById: p.officer.id });
@@ -588,12 +589,12 @@ describe("removing someone from the guild", () => {
     expect(JSON.stringify(entry)).not.toContain("Inactive");
   });
 
-  it("releases claims, and a rejoin claims them again", async () => {
+  it("keeps an archived member's claims, and a rejoin keeps them", async () => {
     await createCharacter(directory, as(p.member), { personId: p.member.id, firstName: "Rejoin", lastName: "Test", wowClass: "MAGE", main: "Frost" });
     await prisma.$transaction((tx) => claimNamesInGuild(tx, p.member.id, guild.id));
     await removeFromGuild(directory, officer(), { guildId: guild.id, personId: p.member.id });
     await expectClaimsMatchMemberships();
-    expect(await prisma.characterNameClaim.count({ where: { guildId: guild.id } })).toBe(0);
+    expect(await prisma.characterNameClaim.count({ where: { guildId: guild.id, character: { personId: p.member.id } } })).toBeGreaterThan(0);
     await prisma.$transaction(async (tx) => {
       await tx.guildMember.update({ where: { guildId_personId: { guildId: guild.id, personId: p.member.id } }, data: { status: "PENDING", leftAt: null } });
       await claimNamesInGuild(tx, p.member.id, guild.id);
@@ -625,7 +626,8 @@ describe("removing someone from the guild", () => {
       ["leader", "goneFromDiscord"],
     ] as const)("%s may remove %s", async (by, who) => {
       await remove(by, who);
-      expect((await prisma.guildMember.findUniqueOrThrow({ where: { guildId_personId: { guildId: guild.id, personId: p[who].id } } })).status).toBe("LEFT");
+      // An approved member is archived; a waiting request just ends.
+      expect((await prisma.guildMember.findUniqueOrThrow({ where: { guildId_personId: { guildId: guild.id, personId: p[who].id } } })).status).toBe(who === "pending" ? "LEFT" : "ARCHIVED");
     });
 
     it.each([

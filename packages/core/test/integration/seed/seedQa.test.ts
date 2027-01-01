@@ -291,7 +291,7 @@ describe("twice and at once", () => {
     await removeFromGuild(world.directory, world.asOfficer, { guildId: world.guild.id, personId: b!.personId });
     await seed();
     expect(await prisma.teamMember.count({ where: { personId: a!.personId, teamId: main.id, endedAt: null } })).toBe(0);
-    expect((await prisma.guildMember.findFirstOrThrow({ where: { personId: b!.personId, guildId: world.guild.id } })).status).toBe("LEFT");
+    expect((await prisma.guildMember.findFirstOrThrow({ where: { personId: b!.personId, guildId: world.guild.id } })).status).toBe("ARCHIVED");
   });
 
   it("a declined person past their wait isn't asked again", async () => {

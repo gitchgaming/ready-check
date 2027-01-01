@@ -255,7 +255,7 @@ export function RemoveFromGuild({ guildId, guildName, personId, name, onChange }
     const result = await removeMember(guildId, personId, { version: data.version, fingerprint: data.fingerprint, ...(reason.trim() ? { reason: reason.trim() } : {}) });
     setBusy(false);
     if (result.status === "ok") {
-      onChange({ kind: "removeMember", line: T.removed(name, guildName), at: new Date().toISOString() });
+      onChange({ kind: "removeMember", line: data.pending ? T.removed(name, guildName) : T.removedArchived(name, guildName), at: new Date().toISOString() });
       return;
     }
     setRefusal(result.status === "refused" ? refusalText(result.refusal) : T.unreachable);
@@ -273,7 +273,7 @@ export function RemoveFromGuild({ guildId, guildName, personId, name, onChange }
         {open && (
           <form className={panelClass} onSubmit={(e) => void submit(e)} aria-label={T.removeButton(name)}>
             <p id={endsId} className="text-zinc-200">
-              {T.removalEnds(data.teams)} {data.pending ? T.removalPending : ""} {T.removalNoUndo}
+              {T.removalEnds(data.teams)} {data.pending ? `${T.removalPending} ${T.removalNoUndo}` : T.removalArchive}
             </p>
             <div className="flex flex-col gap-1">
               <label htmlFor={reasonId} className="text-sm text-zinc-300">

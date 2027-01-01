@@ -109,6 +109,8 @@ export const ACTION_RULES = {
   "join.decide": { atLeast: "OFFICER" },
   "roster.manage": { atLeast: "OFFICER" },
   "member.remove": { atLeast: "OFFICER" },
+  // The Archive: seeing who an officer removed, and reinstating them (archive.ts).
+  "member.reinstate": { atLeast: "OFFICER" },
   "team.manage": { atLeast: "OFFICER" },
   // Removing a team ends every place on it at once (E2): removing, its preview and restoring.
   "team.remove": { atLeast: "OFFICER" },
@@ -189,6 +191,7 @@ export const AGENT_REFUSED: readonly Action[] = [
   "officer.confirm",
   // Social decisions with a person on the other end, and hard to undo (E2).
   "member.remove",
+  "member.reinstate",
   "team.remove",
   // Who's on a team, and Undo of it, stays with a person (feature 4).
   "roster.manage",

@@ -7,7 +7,7 @@ import { UpdatedJustNow } from "../LiveUpdates.js";
 import { PAGES } from "../pages.js";
 import { fetchHome, siteFeatures, type ApiResult, type Person } from "../session.js";
 import { text } from "../text.js";
-import { getRoster, getTeams, type RosterData, type RosterPlace, type TeamsData } from "./api.js";
+import { getArchive, getRoster, getTeams, type RosterData, type RosterPlace, type TeamsData } from "./api.js";
 import { ICON_LARGE_SPOT, ROLE_STYLE, RoleBadge, RoleIcon, type SpecRole } from "../components/RoleBadge.js";
 import { RANK_STYLE, RankedName, RankIcon, rankOf, type Rank } from "../components/RankBadge.js";
 import { PageHeader } from "../components/PageHeader.js";
@@ -329,6 +329,7 @@ function TeamRoster({ guildId, teamId, control, picker }: { guildId: string; tea
         <div className="flex flex-col gap-4">
           {canManage && reviews.length > 0 && <TrialReviews reviews={reviews} />}
           <WaitingCard guildId={guildId} />
+          {canManage && <ArchiveCard guildId={guildId} />}
         </div>
         <div className="flex min-w-0 flex-col gap-3">
           {!placed.length && <p className="rounded-xl border border-dashed border-line-strong p-5 text-center text-muted">{T.empty(team.name)}</p>}
@@ -525,5 +526,35 @@ function WaitingList({ guildId }: { guildId: string }) {
         {T.reviewRequests}
       </Link>
     </p>
+  );
+}
+
+/** Beside the roster: the guild's Archive (member.reinstate), each person opening their page with Reinstate. Hidden while empty. */
+function ArchiveCard({ guildId }: { guildId: string }) {
+  const A = text.archive;
+  const headingId = useId();
+  const query = useQuery({ queryKey: ["guild", guildId, "archive"], queryFn: () => getArchive(guildId) });
+  if (query.data?.status !== "ok" || query.data.data.people.length === 0) return null;
+  const people = query.data.data.people;
+  const day = (iso: string) => new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" }).format(new Date(iso));
+  return (
+    <section aria-labelledby={headingId} className="flex flex-col rounded-[14px] border border-line bg-surface">
+      <div className="border-b border-line px-3 py-3">
+        <h3 id={headingId} className="text-sm font-semibold">
+          {A.title} <span className="font-normal text-muted">{people.length}</span>
+        </h3>
+        <p className="text-xs text-muted">{A.line}</p>
+      </div>
+      <ul className="flex flex-col">
+        {people.map((p) => (
+          <li key={p.memberId} className="border-b border-line last:border-b-0">
+            <Link to={PAGES.player} search={{ member: p.memberId }} className="flex min-h-11 items-center justify-between gap-3 px-3 py-2 text-sm hover:bg-zinc-900">
+              <span className="font-medium text-zinc-100">{p.characterName ?? p.member?.displayName ?? p.displayName}</span>
+              <span className="text-xs text-muted">{A.archivedOn(day(p.archivedAt))}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
