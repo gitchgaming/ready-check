@@ -46,6 +46,10 @@ test("a raid's tier tokens light who can use them, and only one thing is lit at 
   await expect(raid.getByText("· Warden: Hunter, Mage, Druid")).toBeVisible();
   const lit = page.locator(".plate.lit");
   await expect(lit.first()).toBeVisible();
+  // A full Bench never squeezes its class pills' row (UX).
+  const classRow = page.getByRole("group", { name: "Show one class on the bench" });
+  const pill = classRow.getByRole("button").first();
+  expect((await classRow.boundingBox())!.height).toBeGreaterThanOrEqual((await pill.boundingBox())!.height);
   // A role count replaces it, and the same role pill is lit on every card.
   const healers = raid.getByRole("button", { name: /^Healers \d+/ });
   await healers.click();
@@ -86,7 +90,8 @@ test("tier token screenshots for review", async ({ page, request, baseURL }) => 
     else await page.getByRole("button", { name: "Show buffs" }).click();
     await page.getByRole("button", { name: /^Warden \d+/ }).first().click();
     await page.waitForTimeout(3000);
-    await page.screenshot({ path: `${SHOTS}/tokens-${s.n}-warden.png`, fullPage: isPhone(page) });
+    if (isPhone(page)) await page.getByRole("button", { name: /^Tier tokens/ }).scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${SHOTS}/tokens-${s.n}-warden.png` });
     if (!isPhone(page)) {
       const bench = page.getByRole("region", { name: /^Bench for/ });
       await bench.getByRole("button", { name: /^Healers \d+/ }).click();

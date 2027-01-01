@@ -1759,6 +1759,7 @@ export const text = {
     tokenWho: (group: string, classes: string) => `${group}: ${classes}`,
     tokenLabel: (pill: string, who: string) => `${pill}. ${who}. Light everyone who can use it`,
     mostContested: (groups: string) => `Most contested: ${groups}`,
+    mostContestedTag: " · most contested",
     group: (n: number) => `Group ${n}`,
     open: "Open",
     placeHere: (name: string) => `Place ${name}`,

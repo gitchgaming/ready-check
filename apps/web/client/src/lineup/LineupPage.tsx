@@ -989,7 +989,7 @@ function BenchPanel(props: Shared & { filter: BenchFilter; cls: string | null; p
         <h3 className="text-[15px] font-bold">{T.bench}</h3>
         <span className="text-[13px] text-muted">{list.total}</span>
       </div>
-      <div className="flex flex-wrap gap-1" role="group" aria-label={T.benchFilters}>
+      <div className="flex shrink-0 flex-wrap gap-1" role="group" aria-label={T.benchFilters}>
         {(["ALL", ...ROLES] as BenchFilter[]).map((f) => (
           <button key={f} type="button" aria-pressed={filter === f} onClick={() => press({ filter: f })} className={`min-h-8 rounded-full border px-[7px] text-xs font-semibold ${filter === f ? "border-indigo-400 bg-indigo-900 text-white" : `border-line-strong ${f === "ALL" ? "text-zinc-300" : ROLE_FILTER_TEXT[f]}`} ${filter === f && f !== "ALL" && benchLit ? "buff-on" : ""}`}>
             {`${T.filter[f]} ${list.counts[f]}`}
@@ -997,7 +997,7 @@ function BenchPanel(props: Shared & { filter: BenchFilter; cls: string | null; p
         ))}
       </div>
       {classes.length > 1 && (
-        <div className="-mr-3 flex gap-1 overflow-x-auto pr-3 pb-0.5 [mask-image:linear-gradient(to_right,black_88%,transparent)] min-[2200px]:flex-wrap min-[2200px]:[mask-image:none]" role="group" aria-label={T.classFilters}>
+        <div className="-mr-3 flex shrink-0 gap-1 overflow-x-auto pr-3 pb-0.5 [mask-image:linear-gradient(to_right,black_88%,transparent)] min-[2200px]:flex-wrap min-[2200px]:[mask-image:none]" role="group" aria-label={T.classFilters}>
           {classes.map((c) => {
             const on = cls === c;
             return (
@@ -1428,7 +1428,8 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
         <RoleCounts raid={raid} sheet={sheet} people={data.people} large />
       </div>
       <LockedLines {...props} raid={raid} />
-      <div className="flex flex-wrap items-start justify-between gap-2 border-t border-line pt-2">
+      {/* The first section draws its own line above it, so this box has none (UX). */}
+      <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
           <RaidBuffs key={String(showBuffs)} missing={buffs.missing} present={buffs.present} placed={buffs.placed} blessings={buffs.blessings} tokens={tokensOf(sheet, data.people, raid)} open={showBuffs} onShow={(keys) => props.setBlink({ raidId: raid.id, keys, n: Date.now() })} />
         </div>

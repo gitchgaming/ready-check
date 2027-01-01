@@ -112,7 +112,7 @@ function BuffSection({ title, missing, present, placed, open: forced, onShow, bl
         )}
       </button>
       {open && (
-        <div id={id} className="mt-1.5 flex flex-col gap-1.5">
+        <div id={id} className="mt-1.5 mb-2 flex flex-col gap-1.5">
           {missing.length > 0 && (
             <div className="flex flex-wrap items-center gap-1">
               <span className="mr-1 text-[10px] font-semibold tracking-[0.06em] text-zinc-400 uppercase">{T.missingHeading}</span>
@@ -159,13 +159,15 @@ function TokenSection({ slots, counts, open: forced }: { slots: readonly TokenSl
         {!open && !lit && most.length > 0 && <span className="truncate text-zinc-400">{`· ${T.mostContested(most.map((c) => T.tokenGroup[c.group]).join(", "))}`}</span>}
       </button>
       {open && (
-        <div id={id} className="mt-1.5 flex flex-wrap items-center gap-1">
+        <div id={id} className="mt-1.5 mb-2 flex flex-wrap items-center gap-1">
           {counts.map((c) => {
             const on = lit === c.group;
             const label = T.tokenPill(T.tokenGroup[c.group], c.count, c.most);
+            // "Most contested" is bold on a grey pill: some group always is, and amber here means something to fix (UX).
             return (
-              <button key={c.group} type="button" title={who(c)} aria-pressed={on} aria-label={T.tokenLabel(label, who(c))} onClick={() => h?.toggle({ kind: "token", group: c.group })} className={`min-h-6 cursor-pointer rounded-full border px-[7px] py-0.5 text-[11px] pointer-coarse:min-h-11 ${c.most ? "border-[#8a6d2a] bg-[#3d331a] text-[#ffe08a]" : "border-transparent bg-zinc-800 text-zinc-300"} hover:border-zinc-500 hover:text-zinc-100 ${on ? "buff-on" : ""}`}>
-                {label}
+              <button key={c.group} type="button" title={who(c)} aria-pressed={on} aria-label={T.tokenLabel(label, who(c))} onClick={() => h?.toggle({ kind: "token", group: c.group })} className={`min-h-6 cursor-pointer rounded-full border px-[7px] py-0.5 text-[11px] pointer-coarse:min-h-11 border-transparent bg-zinc-800 text-zinc-300 hover:border-zinc-500 hover:text-zinc-100 ${on ? "buff-on" : ""}`}>
+                {T.tokenPill(T.tokenGroup[c.group], c.count, false)}
+                {c.most && <strong className="font-semibold text-zinc-100">{T.mostContestedTag}</strong>}
               </button>
             );
           })}
