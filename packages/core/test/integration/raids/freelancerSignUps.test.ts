@@ -243,6 +243,17 @@ describe("joining and leaving the team", () => {
   });
 });
 
+describe("names on a past night", () => {
+  it("never shows a character from another guild once they've left this one", async () => {
+    await signUp(wed);
+    start(wed);
+    await removeFromGuild(directory, as(officer), { guildId: guild.id, personId: finn.id });
+    expect((await rowOf(wed))!.name).toBe("Finn Drift");
+    await makeGuildMember(await makeGuild({ serverId: "222222222222222222" }), finn);
+    expect((await rowOf(wed))!.name).toBeNull();
+  });
+});
+
 describe("no-shows", () => {
   const mark = (night: RaidNight, who: { memberId: string } | { teamMemberId: string }, value: string) => refused(setNightMark(directory, as(officer), { raidNightId: night.id, ...who, mark: value }));
 
@@ -257,6 +268,18 @@ describe("no-shows", () => {
     // Back to the bench clears it.
     await bring(false);
     expect(await prisma.nightMark.count()).toBe(0);
+  });
+
+  it("leaves a night that started before they joined as it was: their new place can't be marked or called out of it", async () => {
+    await signUp(wed);
+    start(wed);
+    const place = await joinTeam();
+    expect(await mark(wed, { teamMemberId: place.id }, "NO_SHOW")).toBe("joined_since");
+    expect(await refused(setAttendanceFor(directory, as(officer), { raidNightId: wed.id, teamMemberId: place.id, out: true }))).toBe("joined_since");
+    expect(await live()).not.toBeNull();
+    expect(await signUpCard(guild, finn.id)).toMatchObject({ noShows: 0, nights: [{ state: "BENCH" }] });
+    // Someone who was on the team is marked as before.
+    expect(await mark(wed, { teamMemberId: raePlace.id }, "NO_SHOW")).toBe("passed");
   });
 
   it("marks anyone who signed up for an Optional night, without counting for attendance", async () => {

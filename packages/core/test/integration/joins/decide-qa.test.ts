@@ -459,10 +459,21 @@ describe("auto-approve", () => {
     expect(JSON.stringify(rows[1]!.change)).toContain('"status":"PENDING"');
     expect(JSON.stringify(rows[1]!.change)).not.toContain('"auto"');
     expect(await audit("join.approve")).toHaveLength(0);
-    expect(await prisma.teamMember.count({ where: { personId: { in: [p.asker.id, p.asker2.id] } } })).toBe(0);
+    expect(await prisma.teamMember.findMany({ where: { personId: { in: [p.asker.id, p.asker2.id] } } })).toMatchObject([{ personId: p.asker.id, teamId: team.id, type: "TRIAL" }]);
     await flush();
     expect(events.filter((e) => e.kind === "record" && e.action === "join.request")).toHaveLength(2);
     await expectClaimsMatchMemberships();
+  });
+
+  // Approved with no team means Freelancer, and becoming one takes an officer (security, 2027-01-01).
+  it.each(["no team", "several teams"])("waits for an officer with %s to choose from, except for someone holding a mapped role", async (which) => {
+    await updateGuildSettings(directory, as(p.leader), guild.id, { autoApprove: true });
+    if (which === "no team") await prisma.team.update({ where: { id: team.id }, data: { removedAt: new Date() } });
+    else await makeForeverTeam(guild, { name: "Alt Raid" });
+    expect(await ask(p.asker, "EVERY_RAID")).toMatchObject({ status: "PENDING", decidedType: null });
+    directory.join(SERVER, p.asker2.discordId, [ROLE.officer]);
+    expect(await ask(p.asker2, "EVERY_RAID")).toMatchObject({ status: "APPROVED", decidedType: "FREE_LANCER", decidedTeamId: null });
+    expect(await prisma.teamMember.count({ where: { personId: { in: [p.asker.id, p.asker2.id] } } })).toBe(0);
   });
 
   // Owner, 2026-12-30: leaders and officers are treated as Raiders.

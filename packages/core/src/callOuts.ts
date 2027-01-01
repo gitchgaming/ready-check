@@ -5,7 +5,7 @@ import { lockPersonCharacters } from "./characters.js";
 import { audited, NothingToChange, TeamRemoved } from "./teams.js";
 import { lockTeamShare } from "./raidNights.js";
 import { clearMarkInTx } from "./nightMarks.js";
-import { freelancerCheck } from "./nightRoster.js";
+import { coveredStart, freelancerCheck } from "./nightRoster.js";
 import { RAID_ORDER } from "./raidInstances.js";
 import { HOLDS_INCLUDE, nightHolds, raidOff } from "./raidState.js";
 
@@ -33,6 +33,7 @@ export const ATTENDANCE_REFUSALS = {
   other_team: "You're on another of the guild's teams, so you can't sign up for this one's raids yet.",
   not_freelancer: "They're on the team now, so they're in unless they call out.",
   no_bench: "That's an Optional night: everyone who signed up is in.",
+  joined_since: "They joined the team after that night started.",
   not_signed_up: "They're not signed up for that night any more.",
 } as const;
 export type AttendanceRefusalCode = keyof typeof ATTENDANCE_REFUSALS;
@@ -170,6 +171,7 @@ async function changeInTx(tx: Tx, locked: LockedNight, who: Who, wanted: boolean
   if (night.kind !== "MANDATORY") throw new AttendanceRefused("off_night");
   const place = await placeOf(tx, team.id, who.personId);
   if (!place || (who.teamMemberId && place.id !== who.teamMemberId)) throw new AttendanceRefused("not_on_team");
+  if (byOfficer && night.startsAt <= new Date() && !(await coveredStart(tx, place.id, night.startsAt))) throw new AttendanceRefused("joined_since");
   const live = await tx.callOut.findFirst({ where: { raidNightId: id, teamMemberId: place.id, endedAt: null } });
   const out = wanted === "toggle" ? !live : wanted;
   const result = (changed: boolean): AttendanceResult => ({ nightId: id, teamId: team.id, teamName: team.name, startsAt: night.startsAt, out, changed });

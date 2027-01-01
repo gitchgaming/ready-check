@@ -769,8 +769,8 @@ export const text = {
     channelCleared: "Join requests won't be posted anywhere.",
     autoApprove: "Auto-approve",
     autoApproveOff: "Off: an officer decides each request.",
-    /** Where auto-approve puts someone asking to be a Raider: the guild's one team while several teams is off. Freelancers always wait for an officer. */
-    autoApproveWhere: (f: { multipleTeams: boolean }) => `${f.multipleTeams ? "with no team until you add them to one" : "as a Trial on the guild's team"}. Freelancers still wait for an officer.`,
+    /** Where auto-approve puts someone asking to be a Raider: the guild's one team. With several, or none, they wait for an officer. Freelancers always wait for an officer. */
+    autoApproveWhere: (f: { multipleTeams: boolean }) => `as a Trial on the guild's team. ${f.multipleTeams ? "With several teams, they wait for an officer. " : ""}Freelancers still wait for an officer.`,
     autoApproveOn: (where: string) => `On: anyone in the server who asks to be a Raider gets in, ${where}`,
     turnOn: "Turn on auto-approve",
     turnOff: "Turn off auto-approve",
@@ -1097,6 +1097,8 @@ export const text = {
           return "That's a Mandatory night: everyone is in unless they call out.";
         case "not_on_team":
           return "They're not a Raider or Trial on this team.";
+        case "joined_since":
+          return "They joined the team after that night started.";
         case "cancelled":
           return "That night is cancelled.";
         case "no_raids":
@@ -1119,7 +1121,7 @@ export const text = {
     backLink: "← Back to schedule",
     left: "Left since",
     gone: "That night isn't there any more.",
-    noAccess: "Only officers, and the team's own raiders, can see this night.",
+    noAccess: "Only people in the guild can see this night.",
     editNight: "Edit night",
     cancelNight: "Cancel night",
     restoreNight: "Restore night",
@@ -1254,6 +1256,8 @@ export const text = {
             return "That night had no raids, so nobody was expected.";
           case "not_on_team":
             return "They're not a Raider or Trial on that team any more.";
+          case "joined_since":
+            return "They joined the team after that night started.";
           case "not_found":
             return "That night isn't there any more.";
           default:

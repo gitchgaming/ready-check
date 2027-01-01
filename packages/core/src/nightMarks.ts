@@ -5,7 +5,7 @@ import { lockPersonCharacters } from "./characters.js";
 import { audited, NothingToChange } from "./teams.js";
 import { HOLDS_INCLUDE, nightHolds } from "./raidState.js";
 import { lockTeamShare, weekStartOf } from "./raidNights.js";
-import { freelancerCheck } from "./nightRoster.js";
+import { coveredStart, freelancerCheck } from "./nightRoster.js";
 import { DateTime } from "luxon";
 import type { Guild, NightKind, NightMarkKind } from "./generated/prisma/client.js";
 
@@ -43,6 +43,7 @@ export const MARK_REFUSALS = {
   no_raids: "That night had no raids, so nobody was expected.",
   called_out: "They called out of that night, so there's nothing to mark.",
   not_on_team: "They're not a Raider or Trial on that team.",
+  joined_since: "They joined the team after that night started.",
   bad_mark: "Pick Was there, No-show or Excused.",
 } as const;
 export type MarkRefusalCode = keyof typeof MARK_REFUSALS;
@@ -112,6 +113,7 @@ export async function setNightMark(directory: MemberDirectory, actor: Actor, inp
       if (night.kind === "MANDATORY" && !up.broughtInAt) throw new MarkRefused("on_bench");
       if (mark === "EXCUSED") throw new MarkRefused("only_no_show");
     } else {
+      if (!(await coveredStart(tx, rowId, night.startsAt))) throw new MarkRefused("joined_since");
       const out = await tx.callOut.findFirst({ where: { raidNightId: id, teamMemberId: rowId, endedAt: null }, select: { id: true } });
       if (out) throw new MarkRefused("called_out");
     }

@@ -4,7 +4,7 @@ import { resetJoinAttempts } from "@ready-check/core/joins.js";
 import type { Guild, Person } from "@ready-check/core/generated/prisma/client.js";
 import * as join from "../../src/commands/join.js";
 import { routeInteraction, RETIRED_VIEW_REPLY } from "../../src/interactions/router.js";
-import { makeGuild, makeGuildMember, makeGuildRole, makePerson, resetForever } from "../../../../test/forever.js";
+import { makeForeverTeam, makeGuild, makeGuildMember, makeGuildRole, makePerson, resetForever } from "../../../../test/forever.js";
 import { fakeButton, fakeChannel, fakeChatInput, fakeClient, fakeGuild, fakeModalSubmit, fakeSelect, flattenComponents, payloadText } from "../../../../test/discord.js";
 import { FakeDirectory } from "../../../../packages/core/test/integration/access/directory.js";
 
@@ -49,6 +49,7 @@ async function stepOneFor(userId = USER) {
 describe("/join", () => {
   // UX, 2026-12-30: a Guild Leader or Officer by role joins at once, so the form says so.
   it("tells an officer by role they're in at once, and lets them in as a Raider", async () => {
+    await makeForeverTeam(guild);
     directory.join(SERVER, USER, [OFFICER_ROLE]);
     let view = await stepOneFor();
     expect(payloadText(view)).toContain("ASCEND · JOIN · STEP 1 OF 2");

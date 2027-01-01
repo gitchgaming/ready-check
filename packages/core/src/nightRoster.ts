@@ -68,6 +68,11 @@ const NOT_UNDONE = { OR: [{ endReason: null }, { endReason: { not: "ADD_UNDONE" 
 /** Places that counted at a moment gone by: begun by then, and not ended yet. */
 const placeAt = (at: Date) => ({ addedAt: { lte: at }, AND: [{ OR: [{ endedAt: null }, { endedAt: { gt: at } }] }, NOT_UNDONE] });
 
+/** Whether a place covered a started night's start. One made since says nothing about that night. */
+export async function coveredStart(tx: Tx, teamMemberId: string, startsAt: Date): Promise<boolean> {
+  return (await tx.teamMember.count({ where: { id: teamMemberId, ...placeAt(startsAt) } })) > 0;
+}
+
 /**
  * The team's Raiders and Trials who count (approved, not forgotten, active
  * place), with their mains. With `at`, those who counted then, for a night
@@ -199,7 +204,9 @@ export const countsOf = (w: WhosIn) => ({ in: w.in.length + w.broughtIn.length, 
 
 /**
  * Freelancers as a night lists them, by their oldest live character in this
- * guild (someone who has left since has none there, so their oldest live one).
+ * guild. Someone who has left since has none there, so their oldest live one
+ * shows, unless they've been in another guild: then no name, as that
+ * character may be one this guild never saw.
  */
 export async function freelancerPeople(guildId: string, personIds: readonly string[]): Promise<NightFreelancer[]> {
   if (personIds.length === 0) return [];
@@ -212,13 +219,14 @@ export async function freelancerPeople(guildId: string, personIds: readonly stri
       person: {
         select: {
           discordId: true,
+          guildMembers: { where: { guildId: { not: guildId } }, select: { id: true }, take: 1 },
           characters: { where: { removedAt: null }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], include: { specs: true, claims: { where: { guildId }, select: { characterId: true } } } },
         },
       },
     },
   });
   return members.map((m) => {
-    const character = m.person.characters.find((c) => c.claims.length > 0) ?? m.person.characters[0];
+    const character = m.person.characters.find((c) => c.claims.length > 0) ?? (m.person.guildMembers.length === 0 ? m.person.characters[0] : undefined);
     const spec = character?.specs.find((s) => s.slot === "MAIN");
     const off = character?.specs.find((s) => s.slot === "OFF");
     return {

@@ -277,8 +277,8 @@ function checkCooldown(row: Pick<GuildMember, "status" | "mayAskAgainAt"> | null
   }
 }
 
-/** Auto-approve's place: Trial for a Raider request (Raider for someone holding a mapped role), Freelancer for a Freelancer one. */
-const autoType = (c: Commitment, leads = false): TeamMemberType => (c === "EVERY_RAID" ? (leads ? "RAIDER" : "TRIAL") : "FREE_LANCER");
+/** Auto-approve's place on the guild's one team: Trial, or Raider for someone holding a mapped role. */
+const autoType = (leads: boolean): TeamMemberType => (leads ? "RAIDER" : "TRIAL");
 
 const actingPersonId = (actor: Actor): string =>
   actor.kind === "person" ? actor.person.id : actor.kind === "agent" ? actor.officer.id : NIL_UUID;
@@ -374,11 +374,12 @@ export async function requestToJoin(directory: MemberDirectory, actor: Actor, in
     }),
     async (tx) => {
       const { autoApprove: guildAuto } = await lockGuild(tx, guild.id);
-      // Asking as a Freelancer waits for an officer even with auto-approve on, as anyone approved can sign up and be named on the post.
-      const autoApprove = leads || (guildAuto && commitment === "EVERY_RAID");
-      // While several teams are off, auto-approve puts a Raider or Trial on the
-      // guild's one team, as Approve does: locked after the guild, before the person.
-      const autoTeamId = autoApprove && autoType(commitment, leads) !== "FREE_LANCER" ? await lockOneTeam(tx, guild.id) : undefined;
+      // The guild's one team, for a Raider request: locked after the guild, before the person.
+      const autoTeamId = commitment === "EVERY_RAID" && (leads || guildAuto) ? await onlyTeam(tx, guild.id) : undefined;
+      // Anyone approved with no team is a Freelancer, who can sign up and be named on the post, so that waits
+      // for an officer even with auto-approve on: asking as one, or as a Raider with no one team to join.
+      const autoApprove = leads || autoTeamId !== undefined;
+      const autoDecided = autoTeamId ? autoType(leads) : ("FREE_LANCER" as const);
       await lockPersonCharacters(tx, personId);
       const existing = await tx.guildMember.findUnique({ where: { guildId_personId: { guildId: guild.id, personId } } });
       if (existing?.status === "PENDING") throw new AlreadyPending();
@@ -396,7 +397,7 @@ export async function requestToJoin(directory: MemberDirectory, actor: Actor, in
       if (live > 0 && character) throw new InvalidJoin("character-not-needed");
 
       const now = new Date();
-      // E4: with auto-approve on, approved in this transaction, with no team.
+      // E4: with auto-approve on, approved in this transaction.
       const fresh = {
         status: autoApprove ? ("APPROVED" as const) : ("PENDING" as const),
         commitment,
@@ -404,7 +405,7 @@ export async function requestToJoin(directory: MemberDirectory, actor: Actor, in
         requestedAt: now,
         decidedById: null,
         decidedAt: autoApprove ? now : null,
-        decidedType: autoApprove ? autoType(commitment, leads) : null,
+        decidedType: autoApprove ? autoDecided : null,
         decidedTeamId: autoTeamId ?? null,
         leftAt: null,
         removedById: null,
@@ -423,7 +424,7 @@ export async function requestToJoin(directory: MemberDirectory, actor: Actor, in
       if (autoTeamId) {
         // Their main alone: the oldest live character (with alts off, their only one).
         const main = await tx.character.findFirstOrThrow({ where: { personId, removedAt: null }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { id: true } });
-        await placeInTx(tx, null, { teamId: autoTeamId, personId, type: autoType(commitment, leads), characterIds: [main.id], mainId: main.id }, now);
+        await placeInTx(tx, null, { teamId: autoTeamId, personId, type: autoType(leads), characterIds: [main.id], mainId: main.id }, now);
       }
       return { ...row, newCharacter: character !== undefined };
     },
@@ -569,7 +570,11 @@ function cleanRequestedAt(raw: unknown): number {
  * one (a guild from before the switch): nothing guesses a team.
  */
 async function lockOneTeam(tx: Tx, guildId: string): Promise<string | undefined> {
-  if (featureOn("multipleTeams")) return undefined;
+  return featureOn("multipleTeams") ? undefined : onlyTeam(tx, guildId);
+}
+
+/** The guild's one live team, locked FOR SHARE, whatever the switch says; undefined with none or several. */
+async function onlyTeam(tx: Tx, guildId: string): Promise<string | undefined> {
   const live = await tx.team.findMany({ where: { guildId, removedAt: null }, select: { id: true }, take: 2 });
   if (live.length !== 1) return undefined;
   await tx.$queryRaw`SELECT "id" FROM "Team" WHERE "id" = ${live[0]!.id}::uuid FOR SHARE`;

@@ -417,9 +417,9 @@ Vite 8 with Tailwind 4, in the bot's own process.
   none if the officer waives it), which `requestToJoin` checks before the
   attempts limiter; the reason is only in `AuditText`. Auto-approve
   (`Guild.autoApprove`) approves a Raider request in its own transaction, as a
-  Trial, one `join.request` row with `auto: true`; a Freelancer request always
-  waits for an officer (owner, 2026-12-31), except from someone holding a
-  mapped role.
+  Trial on the guild's one team, one `join.request` row with `auto: true`. With
+  no team or several it waits for an officer, as a Freelancer request always
+  does (owner, 2026-12-31), except from someone holding a mapped role.
   The outcome is a DM; when that fails `outcomeUnseen` stays set and the
   router puts it on their next private reply, then clears it. A ghost is
   never DMed. A request that ends with no decision (an officer removes the
