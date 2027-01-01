@@ -440,6 +440,20 @@ test("a plate never stretches past 340 px, whatever the raid's size or the windo
   }
 });
 
+test("the raid cards at the top keep their own width at the left, even with one card on a wide screen", async ({ page, request, baseURL }) => {
+  test.skip(isPhone(page), "A desktop layout.");
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  const { night } = await lineupNight(page, guildIds.main);
+  for (const w of [1440, 2560]) {
+    await page.setViewportSize({ width: w, height: 1000 });
+    await page.goto(`/lineup?night=${night}`);
+    const cards = page.getByRole("group", { name: /raids/i }).first().getByRole("button");
+    await expect(cards.first()).toBeVisible();
+    for (const box of await cards.evaluateAll((els) => els.map((e) => (e as unknown as { getBoundingClientRect(): { width: number } }).getBoundingClientRect().width))) expect(box).toBeLessThanOrEqual(381);
+  }
+});
+
 test("at 1440 each Hyjal shows two groups side by side, and a 10's groups stay plate-sized", async ({ page, request, baseURL }) => {
   test.skip(isPhone(page), "A phone shows one group at a time.");
   const { guildIds } = await reset(request, baseURL!);
