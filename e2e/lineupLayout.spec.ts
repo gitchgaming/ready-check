@@ -173,3 +173,35 @@ test("the player card keeps a long name on a narrow Bench column, with where the
   expect(where.y).toBeGreaterThan(name.y + 4);
   await shot(page, "1280-hyjal-picked-bench");
 });
+
+// Engineering: with unsaved changes and a team name at its 50-character limit, nothing in the title bar may run
+// past its edge or make the page scroll sideways. "Inside the window" alone missed this, so it compares widths.
+for (const w of [1024, 1100, 1180, 1280, 1440]) {
+  test(`at ${w}: the title bar fits with unsaved changes and a 50-character team name`, async ({ page, request, baseURL }) => {
+    test.setTimeout(60_000);
+    const { guildIds } = await reset(request, baseURL!);
+    await signInAs(page, "leader");
+    const night = await bigNight(page, guildIds.main);
+    const { teams } = (await apiGet(page, `/api/guilds/${guildIds.main}/teams`)).body as { teams: { id: string }[] };
+    const long = "Wednesday and Thursday Main Raid Team of Ascendant";
+    expect(long.length).toBe(50);
+    expect(await send(page, `/api/teams/${teams[0]!.id}`, "PATCH", { name: long })).toBe(200);
+    await page.setViewportSize({ width: w, height: 800 });
+    await page.goto(`/lineup?night=${night}`);
+    await expect(page.locator("[data-raid-card]").first()).toBeVisible();
+    await page.getByRole("region", { name: /^Onyxia's Lair/ }).getByRole("button", { name: /^Select / }).first().click();
+    await page.locator("[data-selection]").getByRole("button", { name: /^Take out of/ }).click();
+    await expect(page.getByRole("button", { name: "Save draft" })).toBeEnabled();
+    await expect(page.locator("[data-title-bar]")).toContainText(/unsaved/i);
+    const fit = await page.locator("[data-title-bar]").evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth, right: el.getBoundingClientRect().right }));
+    expect(fit.scroll).toBeLessThanOrEqual(fit.client);
+    expect(await page.locator("html").evaluate((el) => el.scrollWidth)).toBeLessThanOrEqual(w);
+    // The status ends inside the bar, never past it.
+    const status = await box(page, "[data-status-lines]");
+    expect(status.x + status.width).toBeLessThanOrEqual(fit.right + 1);
+    // Undo keeps its name for screen readers where only its icon shows.
+    await expect(page.getByRole("button", { name: "Undo", exact: true })).toBeVisible();
+    await expect(page.locator("[data-title-bar] h2")).toHaveJSProperty("scrollWidth", await page.locator("[data-title-bar] h2").evaluate((el) => el.clientWidth));
+    await shot(page, `${w}-long-team-unsaved`);
+  });
+}

@@ -683,14 +683,14 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
   );
   const buttons = (
     <>
-      <button type="button" className={btn} onClick={undo} disabled={!lastStep} title={lastStep ? T.undoTitle(lastStep.label) : T.undoNone}>
+      <button type="button" className={`${btn} lg:max-[1279px]:px-2.5`} onClick={undo} disabled={!lastStep} title={lastStep ? T.undoTitle(lastStep.label) : T.undoNone}>
         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M9 14 4 9l5-5" />
           <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
         </svg>
-        {T.undo}
+        <span className="lg:max-[1279px]:sr-only">{T.undo}</span>
       </button>
-      <button type="button" className={btn} onClick={() => void save()} disabled={saving !== null || data.night.cancelled}>
+      <button type="button" className={`${btn} lg:max-[1279px]:px-2.5`} onClick={() => void save()} disabled={saving !== null || data.night.cancelled}>
         {T.saveDraft}
       </button>
     </>
@@ -759,9 +759,9 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
       <Link ref={backRef} to={PAGES.night} search={{ id: data.night.id }} aria-label={T.backLabel} className="inline-flex min-h-6 shrink-0 items-center text-sm text-indigo-300 hover:underline">
         {T.backShort}
       </Link>
-      {/* Where room is short, whole items go, never cut: the count first, then the team (the top bar has it); the time always shows (UX). */}
+      {/* Where room is short, the team goes first (the top bar has it) and a long one is cut with its full name on hover; then the count, and Undo keeps only its icon. The time always shows (UX). Nothing here may push the status past the window (engineering). */}
       <h2 className="shrink-0 text-[19px] font-bold whitespace-nowrap" title={title}>{title}</h2>
-      <span className="shrink-0 text-xs font-semibold tracking-[0.06em] whitespace-nowrap text-indigo-300 uppercase max-[1179px]:hidden">{data.teamName}</span>
+      <span className="min-w-0 truncate text-xs font-semibold tracking-[0.06em] whitespace-nowrap text-indigo-300 uppercase max-[1279px]:hidden" title={data.teamName}>{data.teamName}</span>
       <span className="min-w-0 shrink-0 text-[13px] whitespace-nowrap text-muted max-[1279px]:hidden" title={T.supply(sup)}>
         {headWords}
       </span>
