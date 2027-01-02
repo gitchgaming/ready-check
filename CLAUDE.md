@@ -785,7 +785,11 @@ Vite 8 with Tailwind 4, in the bot's own process.
   characters they make later claim nothing in this guild, a rename leaves this
   guild's claim on the old name (`CLAIMS_NEW_NAMES` in `characters.ts`;
   Security), and a request from the Archive that ends releases the names of
-  characters made since (`releaseNamesSinceArchive`). Officers see only
+  characters made since (`releaseNamesSinceArchive`) and gives a character
+  renamed since its kept name back (`CharacterNameClaim.keptNameKey`, set while
+  the request waits, "" for a character with no name kept here, cleared on
+  approval; gone if someone took it meanwhile). A blank run an officer set Who
+  was in for is never deleted, so filling its result in again brings the list back. Officers see only
   characters with a name kept here, by that kept name. The Privacy page says so. A waiting request removed is still
   `LEFT`, names freed; someone who leaves by themselves is never archived, and
   asks to join again. An archived person may also ask again (the row resets to
@@ -965,7 +969,9 @@ Vite 8 with Tailwind 4, in the bot's own process.
   paragraphs, steps, tips, tables, screenshots and a Discord | Website
   switch), drawn by `guide/GuidePage.tsx`, with the frame's words in
   `text.guide`. The role and the Discord | Website choice are kept in
-  localStorage. The landing page's How it works and the account menu's User
+  localStorage. A page whose words follow the several-teams or alts switch has
+  a `body` function of them (`bodyOf`), read from `/api/session`'s `features`,
+  which every answer carries, signed out too. The landing page's How it works and the account menu's User
   guide open it. Keep a page's words true to what the app does when a
   feature changes, and retake the screenshots (`npm run guide:shots`; an
   image whose bytes happen to spell the owner's name is encoded again).

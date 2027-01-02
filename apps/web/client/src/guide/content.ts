@@ -22,6 +22,9 @@ export type Block =
   | { kind: "table"; head: string[]; rows: string[][] }
   | { kind: "doors"; discord: Block[]; site: Block[] };
 
+/** The deployment's switches the guide's words follow (QA: it mentioned several teams and alts where they're off). */
+export type GuideSwitches = { multipleTeams: boolean; alts: boolean };
+
 export type Article = {
   slug: string;
   title: string;
@@ -29,7 +32,8 @@ export type Article = {
   summary: string;
   roles: GuideRole[];
   minutes: number;
-  body: Block[];
+  /** A page whose words follow a switch is a function of them. */
+  body: Block[] | ((f: GuideSwitches) => Block[]);
   related?: string[];
 };
 
@@ -69,14 +73,14 @@ export const GUIDE_SECTIONS: Section[] = [
         summary: "A raid planner for WoW Forever guilds, in Discord and on the web.",
         roles: ["raider", "freelancer", "officer", "leader"],
         minutes: 2,
-        body: [
+        body: (f) => [
           p("Ready Check plans your guild's raid nights and keeps track of who's coming. It lives in two places: a **bot in your Discord server**, and **this website**."),
           p("Raiders mostly use Discord. The bot keeps a schedule post in your raid channel, and everyone says whether they're in with one button. Officers and guild leaders use the website to run the guild: the roster, join requests, the schedule and attendance."),
           shot("discord-schedule-post", "The schedule post the bot keeps up to date in your raid channel."),
           h("What it keeps track of"),
           list(
-            "**Your guild**, its Guild Leader and Officer roles, and one or more **teams** (a team is a raid group, like Main Raid).",
-            "**Who's on each team**: Raiders and Trials. Approved members on no team are **Freelancers**.",
+            `**Your guild**, its Guild Leader and Officer roles, and ${f.multipleTeams ? "one or more **teams**" : "its **team**"} (a team is a raid group, like Main Raid).`,
+            `**Who's on ${f.multipleTeams ? "each team" : "your team"}**: Raiders and Trials. Approved members on no team are **Freelancers**.`,
             "**Each player's characters**: name, class, main spec (MS) and off-spec (OS).",
             "**Raid nights**: the weekly ones and any extra ones, which raids run on each, and who's coming.",
             "**Attendance**: who called out, who didn't show, and each lockout's results.",
@@ -194,8 +198,8 @@ export const GUIDE_SECTIONS: Section[] = [
         summary: "What each part of your team's schedule post means.",
         roles: ["raider", "freelancer", "officer"],
         minutes: 3,
-        body: [
-          p("Each team has one schedule post in the channel its officers chose. The bot keeps it up to date by itself, so it's always right."),
+        body: (f) => [
+          p(`${f.multipleTeams ? "Each team has one schedule post in the channel its officers chose." : "Your team has one schedule post, in the channel your officers chose."} The bot keeps it up to date by itself, so it's always right.`),
           shot("discord-schedule-post", "A team's schedule post."),
           h("Next up"),
           p("The next night, with its raids, a bar of how many are ready out of 40, the tanks, healers and damage, and who called out. It stays until that night ends."),
@@ -340,9 +344,9 @@ export const GUIDE_SECTIONS: Section[] = [
         summary: "Approved in the guild, on no team.",
         roles: ["freelancer", "officer"],
         minutes: 1,
-        body: [
-          p("A **Freelancer** is anyone approved in the guild who isn't a Raider or Trial on any team. You're never expected, and you never call out. You sign up for the nights you want, on any team."),
-          p("Nobody marks you as a Freelancer: you become one when an officer approves you as one, or takes you off your last team. You stop being one when you're added to a team."),
+        body: (f) => [
+          p(`A **Freelancer** is anyone approved in the guild who isn't a Raider or Trial on ${f.multipleTeams ? "any team" : "the team"}. You're never expected, and you never call out. You sign up for the nights you want${f.multipleTeams ? ", on any team" : ""}.`),
+          p(`Nobody marks you as a Freelancer: you become one when an officer approves you as one, or takes you off ${f.multipleTeams ? "your last team" : "the team"}. You stop being one when you're added to a team.`),
           tip("Leaving the guild ends your coming sign-ups. Joining a team clears them, as you're in for that team's nights instead."),
         ],
         related: ["freelancer-nights", "join-a-guild"],
@@ -353,10 +357,10 @@ export const GUIDE_SECTIONS: Section[] = [
         summary: "How Freelancers get into a night.",
         roles: ["freelancer", "officer"],
         minutes: 2,
-        body: [
+        body: (f) => [
           doors(
             [steps("Press **I'm in** under Next up on a team's schedule post, or **Sign up** for an Optional night.", "For later nights, open **My attendance** and pick from the dropdown of nights you can sign up for.")],
-            [steps("Open **Schedule** and pick the team.", "Open the night and press **Sign up**.")],
+            [steps(f.multipleTeams ? "Open **Schedule** and pick the team." : "Open **Schedule**.", "Open the night and press **Sign up**.")],
           ),
           h("The bench"),
           p("On a **Mandatory** night, a Freelancer who signs up waits **on the bench** until an officer brings them in. Once brought in, you count and sit in your role like anyone else. On an **Optional** night there's no bench: signing up is enough."),
@@ -408,21 +412,21 @@ export const GUIDE_SECTIONS: Section[] = [
         summary: "Approve or decline people who asked to join.",
         roles: ["officer", "leader"],
         minutes: 3,
-        body: [
+        body: (f) => [
           p("Each request is posted in your officer channel in Discord, and listed on the **Requests** page, oldest first. The menu shows how many are waiting."),
           shot("site-requests", "The Requests page, with one request open."),
           h("Approve"),
           steps(
             "Open the request. You see their character, how they want to raid and their note.",
             "Pick a **Place**: Raider, Trial or Freelancer.",
-            "For a Raider or Trial, pick the **Team** if your guild has several.",
+            ...(f.multipleTeams ? ["For a Raider or Trial, pick the **Team** if your guild has several."] : []),
             "Press **Approve**. They get a DM, and the Discord post shows who approved them.",
           ),
           p("A new Trial's review date is four weeks away. A Freelancer goes on no team."),
           h("Decline"),
           steps("Press **Decline**.", "Type a reason if you like. They'll see it.", "Pick when they can ask again: **In 7 days** or **Straight away**.", "Press **Decline**."),
           doors(
-            [p("The request's post in your officer channel has **Approve** and **Decline** too. Approve asks for the place and team in a private message, then saves."), shot("discord-request-post", "A join request in the officer channel.")],
+            [p(`The request's post in your officer channel has **Approve** and **Decline** too. Approve asks for the place${f.multipleTeams ? " and team" : ""} in a private message, then saves.`), shot("discord-request-post", "A join request in the officer channel.")],
             [p("Each request has its own link: the **Requests** button on its Discord post opens it on the website.")],
           ),
           tip("You can't decide your own request. Another officer, or a guild leader, has to."),
@@ -435,8 +439,8 @@ export const GUIDE_SECTIONS: Section[] = [
         summary: "Everyone on a team, by role, with filters.",
         roles: ["officer", "leader"],
         minutes: 2,
-        body: [
-          p("**Roster** shows one team at a time: its Raiders and Trials, then the guild's Freelancers. Everyone is grouped into Tanks, Healers and Damage, with their class, specs and rank."),
+        body: (f) => [
+          p(`**Roster** shows ${f.multipleTeams ? "one team at a time" : "your team"}: its Raiders and Trials, then the guild's Freelancers. Everyone is grouped into Tanks, Healers and Damage, with their class, specs and rank.`),
           shot("site-roster", "The Roster page."),
           list(
             "The tiles at the top filter by rank or role, with how many are in each.",
@@ -454,7 +458,7 @@ export const GUIDE_SECTIONS: Section[] = [
         summary: "Put approved members on a team, or take them off.",
         roles: ["officer", "leader"],
         minutes: 2,
-        body: [
+        body: (f) => [
           h("Add a player"),
           steps(
             "On the Roster, press **Add player**.",
@@ -465,10 +469,10 @@ export const GUIDE_SECTIONS: Section[] = [
           shot("site-roster-add", "Adding a player to a team."),
           h("Take off"),
           steps("Open their player page.", "Press **Take off**, add a reason if you like (they'll see it), and confirm."),
-          p("Taken off their last team, they become a Freelancer."),
+          p(f.multipleTeams ? "Taken off their last team, they become a Freelancer." : "Taken off the team, they become a Freelancer."),
           h("Undo"),
           p("Taking someone off shows an **Undo**, which works for 24 hours. If they'd already heard about the change, they're told it was undone. Adding has no Undo: take them off again instead."),
-          tip("A character can be the main on only one team of a guild. To put someone on a second team, use another character as the main there."),
+          ...(f.multipleTeams ? [tip("A character can be the main on only one team of a guild. To put someone on a second team, use another character as the main there.")] : []),
         ],
         related: ["change-type-and-remove", "roster"],
       },
@@ -478,13 +482,13 @@ export const GUIDE_SECTIONS: Section[] = [
         summary: "Change someone's place, or remove them from the guild.",
         roles: ["officer", "leader"],
         minutes: 2,
-        body: [
+        body: (f) => [
           h("Make someone a Raider or a Trial"),
           p("On their player page, under **Place on** the team, pick **Raider** or **Trial**. They keep their characters and their place. A new Trial gets a review date four weeks away, and they get a DM."),
           h("Remove from the guild"),
           steps(
             "On their player page, press **Remove from guild**.",
-            "Ready Check lists what it ends: their places on teams and any sign-ups for coming nights.",
+            `Ready Check lists what it ends: ${f.multipleTeams ? "their places on teams" : "their place on the team"} and any sign-ups for coming nights.`,
             "Add a reason if you like, and confirm.",
           ),
           p("An approved member goes to the [Archive](archive), where an officer can reinstate them. Their character names stay theirs in the guild."),
@@ -498,8 +502,8 @@ export const GUIDE_SECTIONS: Section[] = [
         summary: "Their characters, places, attendance and an officer note.",
         roles: ["officer", "leader"],
         minutes: 2,
-        body: [
-          p("A player's page shows their characters and specs, the teams they're on, their coming nights and their **attendance card**. Only officers can see it."),
+        body: (f) => [
+          p(`A player's page shows their characters and specs, ${f.multipleTeams ? "the teams they're on" : "their place on the team"}, their coming nights and their **attendance card**. Only officers can see it.`),
           shot("site-player", "A player's page."),
           h("The attendance card"),
           p("The last four lockouts, and the time since they joined the team: every Mandatory night that ran, as **there**, **called out**, **excused** or **no-show**. **Showed up** is the nights they were there out of the nights held."),
@@ -514,7 +518,7 @@ export const GUIDE_SECTIONS: Section[] = [
         summary: "Bring back someone who was removed from the guild.",
         roles: ["officer", "leader"],
         minutes: 2,
-        body: [
+        body: (f) => [
           p("When an officer removes an approved member, they go to the **Archive**, at the foot of the Roster. Their names stay claimed, so nobody else can take them."),
           steps(
             "On the Roster, open the **Archive** card and pick them.",
@@ -522,7 +526,7 @@ export const GUIDE_SECTIONS: Section[] = [
             "Press **Reinstate**. Nothing changes until you do. With nothing ticked, they come back as a Freelancer.",
           ),
           shot("site-archive", "Reinstating someone from the Archive."),
-          p("They start a new place on each team, and they get a DM: \"You're back in\" your guild. Their attendance while away counts neither way."),
+          p(`They start a new place on ${f.multipleTeams ? "each team" : "the team"}, and they get a DM: \"You're back in\" your guild. Their attendance while away counts neither way.`),
           tip("An archived person can also ask to join again. While they wait, they're out of the Archive."),
         ],
         related: ["change-type-and-remove"],
@@ -533,8 +537,8 @@ export const GUIDE_SECTIONS: Section[] = [
         summary: "Coming weeks, the weekly plan, and past lockouts.",
         roles: ["officer", "leader", "raider"],
         minutes: 3,
-        body: [
-          p("**Schedule** shows one team's nights, lockout by lockout. A lockout runs from the weekly reset to the next."),
+        body: (f) => [
+          p(`**Schedule** shows ${f.multipleTeams ? "one team's nights" : "your team's nights"}, lockout by lockout. A lockout runs from the weekly reset to the next.`),
           list(
             "**Coming weeks**: this lockout and the next ones, as a **List** or a **Calendar**. This lockout's raids are listed first, with how many bosses are down.",
             "**Weekly**: the usual nights and raids Ready Check makes each week.",
@@ -655,7 +659,7 @@ export const GUIDE_SECTIONS: Section[] = [
         summary: "Fill in how many bosses went down.",
         roles: ["officer", "leader"],
         minutes: 2,
-        body: [
+        body: (f) => [
           p("After a raid, fill in how many bosses are down in the lockout so far. Ready Check uses it to show what's cleared, and to carry an unfinished raid on."),
           doors(
             [steps("Type `/results`.", "Each raid of this lockout that has started has a dropdown. Pick the bosses down; it saves as you pick."), shot("discord-results", "/results, officers only.")],
@@ -674,7 +678,7 @@ export const GUIDE_SECTIONS: Section[] = [
             "Press **Save**. **Back to the lineup** sets the ticks back to how the list started; nothing changes until you save.",
           ),
           shot("site-who-was-in", "Who was in, from a raid's result."),
-          p("Everyone ticked is **saved** to that raid until the reset, by the character they played, on every team of the guild. The lineup sheet then keeps them out of other copies of that raid."),
+          p(`Everyone ticked is **saved** to that raid until the reset, by the character they played${f.multipleTeams ? ", on every team of the guild" : ""}. The lineup sheet then keeps them out of other copies of that raid.`),
           p("Results can still be corrected later, from **Past**."),
         ],
         related: ["plan-raids", "take-attendance", "build-a-lineup"],
@@ -692,15 +696,15 @@ export const GUIDE_SECTIONS: Section[] = [
         summary: "The setup wizard, step by step.",
         roles: ["leader"],
         minutes: 4,
-        body: [
+        body: (f) => [
           p("The server owner creates the guild. Then the wizard walks through the rest; you can stop any time and carry on where you left off. A banner reminds you until setup is done."),
           table(
             ["Step", "What you do"],
             ["Guild", "The guild's name and timezone. Raid times are set in this timezone."],
             ["Roles", "Which Discord roles are Guild Leader and Officer. See [Leader and Officer roles](roles)."],
-            ["Team", "Name your first team, like Main Raid."],
+            ["Team", f.multipleTeams ? "Name your first team, like Main Raid." : "Name your team, like Main Raid."],
             ["Join requests", "The officer channel where requests are posted, and whether Raiders are approved automatically."],
-            ["Discord posts", "Optional: where the Ask to join post and each team's schedule post go."],
+            ["Discord posts", `Optional: where the Ask to join post and ${f.multipleTeams ? "each team's" : "your team's"} schedule post go.`],
             ["Raid nights", "Optional: your weekly nights, like Wednesdays at 8:00 PM."],
             ["Raids", "Optional: which raids run on each night."],
             ["Done", "A summary, with Edit beside each step."],
@@ -750,18 +754,19 @@ export const GUIDE_SECTIONS: Section[] = [
       },
       {
         slug: "raid-nights",
-        title: "Teams and weekly raid nights",
-        summary: "Add teams and set the nights Ready Check makes each week.",
+        title: "Weekly raid nights",
+        summary: "Set the nights Ready Check makes each week.",
         roles: ["leader", "officer"],
         minutes: 2,
-        body: [
-          p("Each team has its own weekly nights. On Schedule's **Weekly** tab (or the wizard's Raid nights step), press **+ Add a raid night**, pick the day, start time and length, then add its raids."),
+        body: (f) => [
+          p(`${f.multipleTeams ? "Each team has its own weekly nights. " : ""}On Schedule's **Weekly** tab (or the wizard's Raid nights step), press **+ Add a raid night**, pick the day, start time and length, then add its raids.`),
           p("Ready Check makes the coming weeks' nights from this plan, once each. Changing one dated night never changes the plan, and changing the plan never undoes what you changed by hand."),
           shot("site-schedule-weekly", "The weekly plan."),
           h("Clock changes and timezones"),
           p("A night keeps its local time across daylight saving. Changing the guild's timezone moves every coming night to keep its local date and time, or says why it can't."),
-          h("More than one team"),
-          p("Where your guild has several teams, the wizard's Team step and Settings let you add and rename them. Each team has its own roster, nights and schedule post."),
+          ...(f.multipleTeams
+            ? [h("More than one team"), p("Where your guild has several teams, the wizard's Team step and Settings let you add and rename them. Each team has its own roster, nights and schedule post.")]
+            : []),
         ],
         related: ["plan-raids", "set-up-your-guild"],
       },
@@ -771,12 +776,16 @@ export const GUIDE_SECTIONS: Section[] = [
         summary: "Everything from setup, and who can sign in.",
         roles: ["leader", "officer"],
         minutes: 2,
-        body: [
+        body: (f) => [
           p("**Settings** lists every setup step with **Edit**, then the Discord posts. Officers can see it; guild leaders change most of it."),
           h("Raiders on the website"),
           p("**Let raiders sign in** lets your guild's Raiders, Trials and Freelancers use the website: the schedule, their nights and their character. Off, only leaders and officers can sign in, and raiders use Discord. Turning it off signs raiders out."),
           h("Auto-approve"),
-          p("In the **Join requests** step (Edit beside it in Settings), you can approve Raider requests automatically when the guild has one team. They join it as a Trial. Freelancer requests, and guilds with several teams, always wait for an officer."),
+          p(
+            f.multipleTeams
+              ? "In the **Join requests** step (Edit beside it in Settings), you can approve Raider requests automatically when the guild has one team. They join it as a Trial. Freelancer requests, and guilds with several teams, always wait for an officer."
+              : "In the **Join requests** step (Edit beside it in Settings), you can approve Raider requests automatically. They join your team as a Trial. Freelancer requests always wait for an officer.",
+          ),
         ],
         related: ["channels-and-posts", "join-requests"],
       },
@@ -834,7 +843,7 @@ export const GUIDE_SECTIONS: Section[] = [
         summary: "A glossary.",
         roles: ["raider", "freelancer", "officer", "leader"],
         minutes: 2,
-        body: [
+        body: (f) => [
           table(
             ["Word", "Means"],
             ["**Guild**", "Your WoW guild in Ready Check. A server usually has one."],
@@ -845,7 +854,7 @@ export const GUIDE_SECTIONS: Section[] = [
             ["**Call out**", "Say you can't make a Mandatory night."],
             ["**Bench**", "Where a Freelancer who signed up for a Mandatory night waits to be brought in."],
             ["**MS / OS**", "Main spec and off-spec."],
-            ["**Main**", "The character someone raids on a team. Others are alts."],
+            ["**Main**", f.alts ? "The character someone raids on a team. Others are alts." : "The character someone raids on a team."],
             ["**No-show / Excused**", "Marks an officer gives after a night starts."],
             ["**Archive**", "Where removed members wait, so they can be reinstated."],
             ["**Lineup**", "Who goes in which raid and group on a night. Raiders see it once it's published."],
@@ -894,3 +903,6 @@ export const GUIDE_SECTIONS: Section[] = [
 ];
 
 export const GUIDE_ARTICLES: Article[] = GUIDE_SECTIONS.flatMap((s) => s.articles);
+
+/** A page's blocks, with the words for the deployment's switches. */
+export const bodyOf = (a: Article, f: GuideSwitches): Block[] => (typeof a.body === "function" ? a.body(f) : a.body);

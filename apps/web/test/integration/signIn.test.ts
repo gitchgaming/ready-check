@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@ready-check/core/db.js";
 import { createSession } from "@ready-check/core/sessions.js";
+import { features } from "@ready-check/core/features.js";
 import { createSite } from "../../src/app.js";
 import type { DiscordOAuth } from "../../src/auth/oauth.js";
 import { makePerson, resetForever } from "../../../../test/forever.js";
@@ -324,7 +325,7 @@ describe("GET /auth/callback, failing", () => {
 describe("GET /api/session", () => {
   it("says you're signed out without a cookie", async () => {
     const res = await get("/api/session");
-    expect(await res.json()).toEqual({ signedIn: false });
+    expect(await res.json()).toEqual({ signedIn: false, features: features() });
   });
 
   it("says who you are, and never the token", async () => {
@@ -340,7 +341,7 @@ describe("GET /api/session", () => {
 
   it.each(["__Host-rc_session=" + "A".repeat(43), "__Host-rc_session=garbage"])("clears a cookie for no session (%s)", async (cookie) => {
     const res = await get("/api/session", cookie);
-    expect(await res.json()).toEqual({ signedIn: false, ended: true });
+    expect(await res.json()).toEqual({ signedIn: false, ended: true, features: features() });
     expectCleared(res, "__Host-rc_session");
   });
 
@@ -356,7 +357,7 @@ describe("GET /api/session", () => {
     const { token, cookie } = await sessionCookieFrom(await signIn());
     clock = new Date(T0.getTime() + 30 * DAY);
     const res = await get("/api/session", cookie);
-    expect(await res.json()).toEqual({ signedIn: false, ended: true });
+    expect(await res.json()).toEqual({ signedIn: false, ended: true, features: features() });
     expectCleared(res, "__Host-rc_session");
     expect(await prisma.session.findUnique({ where: { tokenHash: sha256(token) } })).toBeNull();
   });
@@ -381,7 +382,7 @@ describe("POST /auth/signout", () => {
     expectCleared(res, "__Host-rc_session");
     expect(cookieNamed(res, "__Host-rc_session")!.attrs.httponly).toBe(true);
     expect(await prisma.session.findUnique({ where: { tokenHash: sha256(token) } })).toBeNull();
-    expect(await (await get("/api/session", cookie)).json()).toEqual({ signedIn: false, ended: true });
+    expect(await (await get("/api/session", cookie)).json()).toEqual({ signedIn: false, ended: true, features: features() });
   });
 
   it("goes home without a session too", async () => {
@@ -421,7 +422,7 @@ describe("without sign-in configured", () => {
 
   it("still answers /api/session", async () => {
     const res = await createSite({ logError: () => {} }).request("/api/session");
-    expect(await res.json()).toEqual({ signedIn: false });
+    expect(await res.json()).toEqual({ signedIn: false, features: features() });
   });
 });
 

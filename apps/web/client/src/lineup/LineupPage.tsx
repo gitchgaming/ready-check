@@ -748,7 +748,10 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
       {leaving.status === "blocked" && <LeaveDialog T={T} btn={btn} primary={primary} onSave={() => void save().then((ok) => (ok ? leaving.proceed() : stay()))} onLeave={() => { keepUnsaved(data.night.id, me, version, null); leaving.proceed(); }} onStay={stay} />}
       {copiedNote && (
         <p role="note" className="rounded-xl border border-accent-line bg-accent-soft px-3 py-2 text-sm">
-          {T.copied(listNames(data.carried.map((id) => data.raids.find((r) => r.id === id)?.name ?? "").filter(Boolean)))}
+          {(() => {
+            const carried = data.carried.map((id) => data.raids.find((r) => r.id === id)?.name ?? "").filter(Boolean);
+            return T.copied(listNames(carried), carried.length);
+          })()}
         </p>
       )}
       {data.night.cancelled && <p role="note" className="rounded-xl border border-line-strong bg-surface px-3 py-2 text-sm text-zinc-300">{T.cancelled}</p>}

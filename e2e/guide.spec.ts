@@ -2,6 +2,7 @@
 // you are first (option A), search finds pages, and a page's Discord |
 // Website switch is remembered from one page to the next.
 import { expect, test } from "@playwright/test";
+import { reset } from "./helpers.js";
 
 test("signed out, the guide's front page asks who you are and lists your pages", async ({ page }) => {
   await page.goto("/guide");
@@ -56,3 +57,12 @@ for (const width of [360, 390]) {
     }
   });
 }
+
+test("signed out, the guide follows the switches, here with several teams and alts on (QA)", async ({ page, request, baseURL }) => {
+  // The world's reset turns the switches back on, after the switches-off tests.
+  await reset(request, baseURL!);
+  await page.goto("/guide/roster");
+  await expect(page.getByText(/^Roster shows one team at a time: /)).toBeVisible();
+  await page.goto("/guide/words-we-use");
+  await expect(page.getByText("The character someone raids on a team. Others are alts.", { exact: true })).toBeVisible();
+});

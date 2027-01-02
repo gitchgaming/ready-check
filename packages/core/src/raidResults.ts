@@ -93,9 +93,10 @@ export async function setRaidResult(
     const before = run?.bossesDown ?? null;
     if (before === bossesDown) throw new NothingToChange({ run: run ?? null, before, movedTo: null });
     const recordedById = personId(actor);
-    // Blank on the night it's still on needs no row; one it has left keeps its row, as it did run there.
+    // Blank on the night it's still on needs no row; one it has left keeps its row, as it did run there,
+    // and so does one whose Who was in an officer set, so filling it in again brings that list back (QA).
     const saved =
-      bossesDown === null && here
+      bossesDown === null && here && !run!.whoSetAt
         ? (await tx.raidRun.delete({ where: { id: run!.id } }), null)
         : run
           ? await tx.raidRun.update({ where: { id: run.id }, data: { bossesDown, recordedById } })
@@ -109,7 +110,7 @@ export async function setRaidResult(
       if (movedTo) await putOnNightInTx(tx, raid, movedTo, here, now);
     }
     return {
-      result: { run: bossesDown === null && movedTo === nightId ? null : saved, before, movedTo },
+      result: { run: bossesDown === null && movedTo === nightId && !saved?.whoSetAt ? null : saved, before, movedTo },
       entry: {
         action: "raid.result",
         guildId: team.guildId,
