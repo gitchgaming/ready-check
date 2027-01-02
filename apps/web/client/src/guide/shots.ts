@@ -48,7 +48,7 @@ export const SHOTS: Record<string, { w: number; h: number; phone?: { w: number; 
     "h": 373,
     "phone": {
       "w": 380,
-      "h": 490
+      "h": 471
     }
   },
   "discord-my-attendance": {
@@ -77,10 +77,10 @@ export const SHOTS: Record<string, { w: number; h: number; phone?: { w: number; 
   },
   "discord-schedule-post": {
     "w": 640,
-    "h": 693,
+    "h": 714,
     "phone": {
       "w": 380,
-      "h": 1161
+      "h": 1181
     }
   },
   "site-add-raid": {
