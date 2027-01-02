@@ -154,7 +154,7 @@ function Notice({ back, children }: { back: string; children: ReactNode }) {
 type Step = { sheet: Sheet; label: string };
 type Pick = { key: string; at?: At } | null;
 /** `retry`: a save to offer again with more raids (Publish both); `unlock`: a locked-in raid to offer Unlock for. */
-type Banner = { tone: "problem" | "done" | "info"; words: string; theirs?: boolean; over?: number; retry?: SaveMode; unlock?: string; who?: SavedTo; undoLock?: string } | null;
+type Banner = { tone: "problem" | "done" | "info"; words: string; theirs?: boolean; over?: number; retry?: SaveMode; unlock?: string; who?: SavedTo; undoLock?: string; mode?: SaveMode; quiet?: boolean } | null;
 
 /** A raid's name as the phone's tabs write it: "Barrow 1" for "Barrow Deeps 1". */
 const shortRaid = (name: string, cardShort: string) => name.replace(/^[^ ]+ [^ ]+ /, `${cardShort.split(" ")[0]} `);
@@ -472,7 +472,7 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
         // Publish night names what it published and what it left out (UX).
         const left = data.raids.map((x) => x.id).filter((id) => !r.final.includes(id) && !(mode.publishRaids ?? []).includes(id));
         const words = r.published.length ? T.publishedNight(names(r.published), names(left)) : T.nothingNew;
-        setBanner({ tone: "done", words });
+        setBanner({ tone: "done", words, quiet: true });
         setAnnounce(words);
       } else if (mode.finalOn?.length && r.published.some((id) => mode.finalOn!.includes(id))) {
         // The lock publishes (the owner): say so, what's open, when Discord gets it, with an Undo that really undoes (UX).
@@ -480,7 +480,7 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
         const open = done.reduce((n, id) => n + openSpots(id), 0);
         const postAt = data.postAt && new Date(data.postAt).getTime() > Date.now() ? T.lockedDiscordAt(when(data.postAt) ?? "") : T.lockedDiscordSoon;
         const words = T.lockedPublished(names(done), data.raidersSee, open, postAt);
-        setBanner({ tone: "done", words, ...(done.length === 1 ? { undoLock: done[0]! } : {}) });
+        setBanner({ tone: "done", words, quiet: true, ...(done.length === 1 ? { undoLock: done[0]! } : {}) });
         setAnnounce(words);
       } else if (publishing) setAnnounce(r.published.length === 1 ? T.publishedRaid(raidName(r.published[0]!)) : data.raidersSee ? T.publishedToast : T.publishedToastOff);
       else if (mode.finalOn?.length) setAnnounce(T.lockedToast(names(mode.finalOn)));
@@ -545,7 +545,7 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
                 : answer.code in R && typeof R[answer.code as keyof typeof R] === "string"
                   ? (R[answer.code as keyof typeof R] as string)
                   : R.other;
-    setBanner({ tone: "problem", words, ...(answer.code === "stale" ? { theirs: true, over: answer.version } : {}), ...(answer.code === "saved_elsewhere" && answer.savedTo?.length === 1 ? { who: answer.savedTo[0]! } : {}) });
+    setBanner({ tone: "problem", words, ...(answer.code === "stale" ? { theirs: true, over: answer.version, mode } : {}), ...(answer.code === "saved_elsewhere" && answer.savedTo?.length === 1 ? { who: answer.savedTo[0]! } : {}) });
     return false;
   }
 
@@ -564,6 +564,15 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
   };
 
   /** Undo a lock-in: raiders see what they saw before it, and the raid is unlocked with its draft as it is (UX). */
+  /** Back to the raid's lock, where Undo's press came from, rather than the page's body (QA). */
+  function lockFocus(raidId: string) {
+    requestAnimationFrame(() => {
+      // The one on screen: a phone may hold another copy out of sight.
+      const locks: HTMLElement[] = Array.from(document.querySelectorAll(`[data-lock-raid="${CSS.escape(raidId)}"]`));
+      locks.find((el) => el.getClientRects().length > 0)?.focus();
+    });
+  }
+
   async function undoLock(raidId: string) {
     setSaving("raid");
     const answer = await undoLockSheet(data.night.id, data.guildId, { version, raidId });
@@ -575,12 +584,14 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
       setData((d) => ({ ...d, raidStatus: r.raidStatus, final: r.final, publishedAt: r.publishedAt }));
       setRecheck((n) => n + 1);
       const words = T.undoneLock(raidName(raidId));
-      setBanner({ tone: "info", words });
+      setBanner({ tone: "info", words, quiet: true });
       setAnnounce(words);
+      lockFocus(raidId);
       return;
     }
     if (answer.status === "signedOut") return control.signedOut();
     if (answer.status === "closed") return control.reload();
+    lockFocus(raidId);
     setBanner({ tone: "problem", words: answer.status === "refused" && answer.code === "undo_gone" ? T.refusal.undo_gone : answer.status === "refused" && answer.code === "undo_clash" ? T.refusal.undo_clash(listNames(answer.names ?? []), listNames((answer.raidIds ?? []).map(raidName))) : answer.status === "refused" && answer.code === "stale" ? T.refusal.stale(answer.savedBy ?? null, when(answer.savedAt ?? null)) : T.refusal.other, ...(answer.status === "refused" && answer.code === "stale" ? { theirs: true } : {}) });
   }
 
@@ -700,7 +711,7 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
   // "Lock in both?" is a question, not an error, so it's amber, and it stays until it's answered.
   const bannerTone = banner?.retry ? "border-amber-500 bg-[#2a2212] text-amber-100" : banner?.tone === "problem" ? "border-red-500 bg-[#2a1515]" : banner?.tone === "done" ? "border-green-800 bg-[#0f2e1a] text-green-200" : "border-accent-line bg-[#1b1d3a]";
   const bannerLine = banner && (
-    <div role={banner.tone === "problem" && !banner.retry ? "alert" : "status"} data-banner className={`z-40 flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2 text-sm shadow-[0_8px_28px_rgba(0,0,0,0.55)] ${desktop ? "fixed bottom-6 left-1/2 w-max max-w-[min(880px,calc(100vw-2rem))] -translate-x-1/2" : `absolute inset-x-3 bottom-full ${light ? "mb-[3.75rem]" : "mb-2"}`} ${bannerTone}`}>
+    <div role={banner.quiet ? undefined : banner.tone === "problem" && !banner.retry ? "alert" : "status"} data-banner className={`z-40 flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2 text-sm shadow-[0_8px_28px_rgba(0,0,0,0.55)] ${desktop ? "fixed bottom-6 left-1/2 w-max max-w-[min(880px,calc(100vw-2rem))] -translate-x-1/2" : `absolute inset-x-3 bottom-full ${light ? "mb-[3.75rem]" : "mb-2"}`} ${bannerTone}`}>
       <span className="grow">{banner.words}</span>
       {banner.who && <WhoLink saved={banner.who} />}
       {banner.undoLock && (
@@ -714,7 +725,7 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
             {T.seeTheirs}
           </button>
           {banner.over !== undefined && (
-            <button type="button" className={btnSm} onClick={() => void save({}, banner.over)}>
+            <button type="button" className={btnSm} onClick={() => void save(banner.mode ?? {}, banner.over)}>
               {T.saveMineOver}
             </button>
           )}
@@ -982,6 +993,7 @@ function RaidControls(props: Shared & { raid: LineupRaid; before?: ReactNode; no
         disabled={off}
         onClick={() => props.raidAction(raid.id, isLocked ? "unlock" : "lock")}
         data-lock-tab
+        data-lock-raid={raid.id}
         data-locked-in={isLocked ? "" : undefined}
         className={`grid shrink-0 place-items-center rounded-md hover:bg-zinc-800 focus-visible:outline-2 focus-visible:outline-white disabled:opacity-60 ${props.phone ? "size-11" : "size-[30px] pointer-coarse:size-11"} ${isLocked ? "text-[#fbbf24]" : "text-zinc-400"}`}
       >
