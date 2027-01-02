@@ -887,6 +887,13 @@ describe("Final (the owner's locked in)", () => {
     expect(await refused(undoLock(directory, as(raiders[0]!.person), { raidNightId: wed.id, raidId: h1!.id, version: forced.version }))).toBe("access");
   });
 
+  it("refuses Undo on a cancelled night, as saving is (engineering review)", async () => {
+    const [h1] = await hyjal();
+    const m = await save([spot(h1!.id, 0)], { finalOn: [h1!.id] });
+    await prisma.raidNight.update({ where: { id: wed.id }, data: { cancelledAt: NOW } });
+    expect(await refused(undoLock(directory, as(officer), { raidNightId: wed.id, raidId: h1!.id, version: m.version }))).toBe("cancelled");
+  });
+
   it("refuses Undo after an unlock and a lock-in with nothing changed (Security review 7)", async () => {
     const [h1] = await hyjal();
     const m = await save([spot(h1!.id, 0)], { finalOn: [h1!.id] });
