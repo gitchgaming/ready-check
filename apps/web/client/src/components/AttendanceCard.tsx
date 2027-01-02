@@ -73,8 +73,8 @@ export function AttendanceCard({ data, zone, heading = T.heading }: { data: Atte
           </ol>
         </div>
       )}
+      {held !== 0 && <p className="text-xs text-muted">{T.legend}</p>}
       <p className="text-xs text-muted">
-        {held !== 0 && `${T.legend} `}
         {T.sinceLine(T.since(data.since.showedUp, data.since.nights, shortDate(data.since.from, zone)))}
       </p>
     </section>
