@@ -75,7 +75,7 @@ test("an officer adds subs, who leave the Bench and never count, and swaps one i
     await row.click();
     await page.getByRole("button", { name: `Add ${who} as a sub` }).first().click();
     const strip = page.locator(`[data-subs="${h1.id}"]`);
-    await expect(strip.getByRole("heading")).toHaveText("Subs · 1");
+    await expect(strip.getByRole("heading")).toContainText("Subs · 1");
     await expect(bench.locator("[data-bench-row]")).toHaveCount(before - 1);
     // The fill chip still reads 1/20.
     await expect(page.getByRole("region", { name: /^Hyjal Summit 1/ }).getByText("1/20")).toBeVisible();

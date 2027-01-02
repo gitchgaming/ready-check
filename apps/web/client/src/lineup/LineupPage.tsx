@@ -683,14 +683,14 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
   );
   const buttons = (
     <>
-      <button type="button" className={btn} onClick={undo} disabled={!lastStep} title={lastStep ? T.undoTitle(lastStep.label) : T.undoNone}>
+      <button type="button" className={`${btn} lg:max-[1279px]:px-2.5`} onClick={undo} disabled={!lastStep} title={lastStep ? T.undoTitle(lastStep.label) : T.undoNone}>
         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M9 14 4 9l5-5" />
           <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
         </svg>
-        {T.undo}
+        <span className="lg:max-[1279px]:sr-only">{T.undo}</span>
       </button>
-      <button type="button" className={btn} onClick={() => void save()} disabled={saving !== null || data.night.cancelled}>
+      <button type="button" className={`${btn} lg:max-[1279px]:px-2.5`} onClick={() => void save()} disabled={saving !== null || data.night.cancelled}>
         {T.saveDraft}
       </button>
     </>
@@ -743,7 +743,40 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
     </div>
   );
 
-  const header = (
+  const sup = supply(data.people);
+  const headWords = data.night.kind === "MANDATORY" ? (
+    <>
+      {T.headIn(inCount)}
+      <span className="hidden min-[1600px]:inline">{` · ${T.headTank(sup.canTank)} · ${T.headHeal(sup.canHeal)}`}</span>
+      {outPeople.length > 0 ? ` · ${T.headOut(outPeople.length)}` : ""}
+    </>
+  ) : (
+    T.summaryOff(inCount)
+  );
+  // One line (layout B, the owner): the night on the left; Saved, Undo, Save draft and the short status on the right.
+  const header = desktop ? (
+    <div className="flex min-w-0 items-center gap-3" data-title-bar>
+      <Link ref={backRef} to={PAGES.night} search={{ id: data.night.id }} aria-label={T.backLabel} className="inline-flex min-h-6 shrink-0 items-center text-sm text-indigo-300 hover:underline">
+        {T.backShort}
+      </Link>
+      {/* Where room is short, the team goes first (the top bar has it) and a long one is cut with its full name on hover; then the count, and Undo keeps only its icon. The time always shows (UX). Nothing here may push the status past the window (engineering). */}
+      <h2 className="shrink-0 text-[19px] font-bold whitespace-nowrap" title={title}>{title}</h2>
+      <span className="min-w-0 truncate text-xs font-semibold tracking-[0.06em] whitespace-nowrap text-indigo-300 uppercase max-[1279px]:hidden" title={data.teamName}>{data.teamName}</span>
+      <span className="min-w-0 shrink-0 text-[13px] whitespace-nowrap text-muted max-[1279px]:hidden" title={T.supply(sup)}>
+        {headWords}
+      </span>
+      <div className="ml-auto flex shrink-0 items-center gap-2">
+        {stateChip}
+        {buttons}
+        {!data.night.cancelled && (
+          <>
+            <span className="mx-1 h-8 w-px bg-line-strong" aria-hidden="true" />
+            <StatusLines data={data} published={published} postWhen={when(data.postAt)} />
+          </>
+        )}
+      </div>
+    </div>
+  ) : (
     <div className="flex flex-wrap items-end justify-between gap-2.5">
       <div className="flex min-w-0 flex-col gap-0.5">
         <Link ref={backRef} to={PAGES.night} search={{ id: data.night.id }} className="mb-1 inline-flex min-h-6 items-center self-start text-sm text-indigo-300 pointer-coarse:min-h-11 hover:underline">
@@ -753,15 +786,6 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
         <h2 className="text-xl font-bold lg:text-[22px]">{title}</h2>
         <span className="text-[13px] text-muted">{data.night.kind === "MANDATORY" ? T.summary(inCount, outPeople.length) : T.summaryOff(inCount)}</span>
       </div>
-      {desktop && (
-        <div className="flex flex-col items-end gap-1.5">
-          <div className="flex flex-wrap items-center gap-2">
-            {stateChip}
-            {buttons}
-          </div>
-          {!data.night.cancelled && <PublishHint data={data} published={published} when={when(data.publishedAt)} postWhen={when(data.postAt)} />}
-        </div>
-      )}
     </div>
   );
 
@@ -779,21 +803,25 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
     </div>
   );
   const shared = { data, sheet, cards, card: card!, ctx, pick, setPick, pickPerson, placeAt, placeFirstOpen, apply, personOf, classColors, showBuffs, dragging, say: (words: string) => setBanner({ tone: "info", words }), base, busy: saving !== null, raidAction, when, phone: !desktop, hitLocked: (raidId: string) => { setLockedHit(raidId); setAnnounce(T.lockedNote(data.raids.find((r) => r.id === raidId)?.name ?? "")); } };
-  // The top row's right: the locked-in line, the picked person's box, or the hint (always there, so nothing moves).
-  const lockedAside = <div className="flex w-[320px] shrink-0 items-center min-[1440px]:w-[440px]">{lockedLine}</div>;
-  const pickedAside = pickedPerson ? <SelectionBox {...shared} person={pickedPerson} when={when} /> : null;
-  const aside = lockedLine ? lockedAside : (pickedAside ?? <p className="flex w-[320px] shrink-0 items-center px-3 text-[13px] text-muted min-[1440px]:w-[440px]">{T.pickHint}</p>);
+  // The player card above the Bench (layout B, the owner): the locked-in line, the picked person, or a dashed
+  // box saying what to do. Its space is always there, at a fixed height, so picking never moves the Bench.
+  const nobodyCard = (
+    <p className="flex h-full items-center justify-center rounded-xl border border-dashed border-line-strong px-3 text-center text-[13px] text-muted" data-player-card-empty>
+      {T.pickHint}
+    </p>
+  );
+  const lockedCard = <div className="flex h-full items-center [&>*]:w-full">{lockedLine}</div>;
+  const pickedCard = pickedPerson ? <SelectionBox {...shared} person={pickedPerson} when={when} /> : nobodyCard;
+  const playerCard = lockedLine ? lockedCard : pickedCard;
 
   return (
     <HighlightContext.Provider value={highlight}>
-    <div className={`flex flex-col gap-3 ${desktop ? "-mb-10 h-[calc(100dvh-7.5rem)] min-h-[560px]" : "pb-[calc(5.5rem+env(safe-area-inset-bottom))]"} ${classColors ? "class-plates" : ""} ${light ? "focusing" : ""}`}>
+    <div className={`flex flex-col gap-3 ${desktop ? "-mt-7 -mb-10 h-[calc(100dvh-5.75rem)] min-h-[560px]" : "pb-[calc(5.5rem+env(safe-area-inset-bottom))]"} ${classColors ? "class-plates" : ""} ${light ? "focusing" : ""}`}>
       <p className="sr-only" role="status" aria-live="polite">
         {announce}
       </p>
       {header}
       {desktop && bannerLine}
-      {/* Always one line tall, so the sheet never jumps at the first change. */}
-      {desktop && <p className="-mt-1 h-5 truncate text-right text-[13px] text-muted">{lastStep ? T.lastChange(lastStep.label) : ""}</p>}
       {leaving.status === "blocked" && <LeaveDialog T={T} btn={btn} primary={primary} onSave={() => void save().then((ok) => (ok ? leaving.proceed() : stay()))} onLeave={() => { keepUnsaved(data.night.id, me, version, null); leaving.proceed(); }} onStay={stay} />}
       {copiedNote && (
         <p role="note" className="rounded-xl border border-accent-line bg-accent-soft px-3 py-2 text-sm">
@@ -814,10 +842,15 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
         >
           <Cards cards={cards} current={card!.key} onPick={(k) => { setCardKey(k); setPick(null); setBenchPick({ filter: "ALL", cls: null }); setLight((l) => (l?.kind === "bench" ? null : l)); }} reorder={reorder} setReorder={setReorder} onMove={(k, by) => apply(moveCard(sheet, data.cards, k, by))} sheet={sheet} ctx={ctx}
             statusFor={(id) => statusOf({ data, sheet, base }, id)}
-            aside={aside} />
+            classColors={classColors} setClassColors={(on) => { setClassColors(on); localStorage.setItem(COLORS_KEY, on ? "1" : "0"); }} showBuffs={showBuffs} setShowBuffs={setShowBuffs} />
           <div className="grid min-h-0 flex-1 grid-cols-[324px_minmax(0,1fr)] items-stretch gap-3 min-[2200px]:grid-cols-[560px_minmax(0,1fr)] min-[3000px]:grid-cols-[820px_minmax(0,1fr)]">
-            <BenchPanel {...shared} filter={filter} cls={cls} press={pressBenchPill} outPeople={outPeople} when={when} />
-            <CardArea {...shared} setClassColors={(on) => { setClassColors(on); localStorage.setItem(COLORS_KEY, on ? "1" : "0"); }} setShowBuffs={setShowBuffs} />
+            <div className="@container flex min-h-0 flex-col gap-3">
+              <div className="h-[98px] shrink-0 @[420px]:h-[68px]" data-player-card>
+                {playerCard}
+              </div>
+              <BenchPanel {...shared} filter={filter} cls={cls} press={pressBenchPill} outPeople={outPeople} when={when} />
+            </div>
+            <CardArea {...shared} />
           </div>
           <DragOverlay dropAnimation={null}>{dragging ? <Ghost person={personOf(dragging.key)} spec={dragging.at ? (spotAt(sheet, dragging.at)?.spec ?? "MAIN") : "MAIN"} /> : null}</DragOverlay>
         </DndContext>
@@ -865,6 +898,37 @@ function PublishHint({ data, published, when, postWhen }: { data: SheetData; pub
         )}
       </p>
       <p data-discord-hint>{published ? (posted ? T.discordPosted : T.discordAt(postWhen ?? "")) : posted ? T.discordSoon : T.discordWhen(postWhen ?? "")}</p>
+    </div>
+  );
+}
+
+/**
+ * The title bar's status, two short right-aligned lines (layout B): whether raiders can see it, and
+ * when the Discord post goes up. The full words are on hover and for screen readers.
+ */
+function StatusLines({ data, published, postWhen }: { data: SheetData; published: boolean; postWhen: string | null }) {
+  const posted = Date.parse(data.postAt) <= Date.now();
+  const siteFull = data.raidersSee ? (published ? T.siteNow : T.publishHintOn) : T.publishHintOff;
+  const discordFull = published ? (posted ? T.discordPosted : T.discordAt(postWhen ?? "")) : posted ? T.discordSoon : T.discordWhen(postWhen ?? "");
+  const discordShort = published && posted ? T.statusDiscord.posted : posted ? T.statusDiscord.soon : T.statusDiscord.at(postWhen ?? "");
+  return (
+    <div className="flex flex-col items-end text-right text-xs leading-[1.35] whitespace-nowrap text-muted" role="note" data-status-lines>
+      <p title={siteFull}>
+        <span aria-hidden="true">{data.raidersSee ? (published ? T.statusSite.now : T.statusSite.on) : T.statusSite.off}</span>
+        <span className="sr-only">{siteFull}</span>
+        {!data.raidersSee && (
+          <>
+            <span aria-hidden="true">{" · "}</span>
+            <Link to={PAGES.settings} search={{ guild: data.guildId }} className="text-indigo-300 underline">
+              {T.publishHintSettings}
+            </Link>
+          </>
+        )}
+      </p>
+      <p title={discordFull} data-discord-hint>
+        <span aria-hidden="true">{discordShort}</span>
+        <span className="sr-only">{discordFull}</span>
+      </p>
     </div>
   );
 }
@@ -1010,13 +1074,14 @@ function cardSize(card: LineupCard, raids: readonly LineupRaid[]) {
   return raids.find((r) => r.id === card.raidIds[0])?.size ?? 40;
 }
 
-function Cards({ cards, current, onPick, reorder, setReorder, onMove, sheet, ctx, aside, statusFor }: { statusFor: (raidId: string) => RaidPublishState; aside: ReactNode; cards: LineupCard[]; current: string; onPick: (k: string) => void; reorder: boolean; setReorder: (on: boolean) => void; onMove: (k: string, by: -1 | 1) => void; sheet: Sheet; ctx: Shared["ctx"] }) {
+function Cards({ cards, current, onPick, reorder, setReorder, onMove, sheet, ctx, statusFor, classColors, setClassColors, showBuffs, setShowBuffs }: { statusFor: (raidId: string) => RaidPublishState; classColors: boolean; setClassColors: (on: boolean) => void; showBuffs: boolean; setShowBuffs: (on: boolean) => void; cards: LineupCard[]; current: string; onPick: (k: string) => void; reorder: boolean; setReorder: (on: boolean) => void; onMove: (k: string, by: -1 | 1) => void; sheet: Sheet; ctx: Shared["ctx"] }) {
   return (
     <>
       {reorder && <Reorder cards={cards} ctx={ctx} onMove={onMove} done={() => setReorder(false)} />}
       {/* Cards keep their own width and sit at the left, however wide the window (the owner). */}
-      {/* The picked person's box fills the room right of the cards, so it never covers the Bench (the owner); it's always there, so picking never moves the page. */}
-      <div className="mb-4 flex h-[68px] items-stretch gap-2 overflow-hidden">
+      {/* The raid tabs, Change order right beside the last one, then the view buttons at the far right (layout B, the owner).
+          The tabs narrow before they reach the buttons, then scroll sideways in their own part. */}
+      <div className="flex h-[68px] items-stretch gap-2 overflow-hidden">
       <div role="group" aria-label={T.cardsLabel} className="grid h-full min-w-0 flex-initial auto-cols-[minmax(180px,380px)] grid-rows-[100%] grid-flow-col gap-2 overflow-x-auto">
         {cards.map((c) => {
           const f = cardFill(sheet, ctx, c);
@@ -1051,11 +1116,14 @@ function Cards({ cards, current, onPick, reorder, setReorder, onMove, sheet, ctx
         })}
       </div>
       {cards.length > 1 && (
-        <button type="button" className={`${btnSm} self-center`} aria-expanded={reorder} onClick={() => setReorder(!reorder)}>
+        <button type="button" className={`${btnSm} shrink-0 self-center`} aria-expanded={reorder} onClick={() => setReorder(!reorder)}>
           {T.changeOrder}
         </button>
       )}
-      {aside}
+      <div className="ml-auto flex shrink-0 items-center gap-2 pl-2">
+        <ColorsButton classColors={classColors} setClassColors={setClassColors} compact />
+        <BuffsButton showBuffs={showBuffs} setShowBuffs={setShowBuffs} compact />
+      </div>
       </div>
     </>
   );
@@ -1141,7 +1209,7 @@ function BenchPanel(props: Shared & { filter: BenchFilter; cls: string | null; p
   const emptyCard = !sheet.spots.some((s) => card.raidIds.includes(s.raidId));
   return (
     // The column takes drops all the way down; the Bench itself is only as tall as what's on it, up to the column, then scrolls (the owner).
-    <div ref={setNodeRef} data-bench-drop className="flex min-h-0 flex-col">
+    <div ref={setNodeRef} data-bench-drop className="flex min-h-0 flex-1 flex-col">
     <section aria-label={T.benchLabel(card.short)} className={`flex max-h-full min-h-0 flex-col gap-2.5 overflow-hidden rounded-[14px] border border-line bg-surface p-3 ${isOver && props.dragging?.at ? "bench-over" : ""}`}>
       <div className="flex items-baseline justify-between gap-2">
         <h3 className="text-[15px] font-bold">{T.bench}</h3>
@@ -1292,6 +1360,12 @@ function SelectionBox({ data, sheet, card, person, pick, setPick, apply, ctx, wh
   const spot = at ? spotAt(sheet, at) : undefined;
   const raid = spot ? data.raids.find((r) => r.id === spot.raidId) : undefined;
   const others = elsewhere(sheet, data.raids, data.cards, person.key, card);
+  // Short, for the card's one line: "also Onyxia, Hyjal 2" (UX); the full words are its tooltip.
+  const alsoShort = orderedCards(data.cards, sheet.order).filter((c) => c.key !== card.key).flatMap((c) => {
+    const s = spotOn(sheet, c, person.key);
+    const r = s && data.raids.find((x) => x.id === s.raidId);
+    return r ? [c.raidIds.length > 1 ? shortRaid(r.name, c.short) : c.short] : [];
+  });
   // Saved to another copy of the raid they're in: the full line the plate shortens.
   const keptOut = raid ? savedElsewhere(person, raid) : undefined;
   const a = person.attendance;
@@ -1301,24 +1375,28 @@ function SelectionBox({ data, sheet, card, person, pick, setPick, apply, ctx, wh
   const none = a.held === 0 && a.noShows === 0;
   const full = none ? T.attNoNights : [T.attHeading(a.held), `${T.satOut}: ${a.satOut === null ? T.attNotYet : a.satOut ? T.attLast(a.satOut, day(a.satOutLast)) : T.attNone}`, `${T.noShows}: ${a.noShows ? T.attNoShow(a.noShows, day(a.noShowLast)) : T.attNone}`, `${T.calledOutAtt}: ${a.calledOut ? T.attToldUs(a.calledOut) : T.attNone}`].join(". ");
   return (
-    <div className="flex w-[320px] shrink-0 flex-col justify-center gap-1 overflow-hidden rounded-xl min-[1440px]:w-[440px] border border-accent bg-surface px-3 py-2 text-[13px]" aria-live="polite" data-selection>
-      <div className="flex min-w-0 items-center gap-1">
-        {/* The name shortens first, so where they are always shows (UX). */}
-        <strong className="min-w-0 shrink truncate">{person.name ?? T.noName}</strong>
-        <span className="min-w-0 shrink-[0.2] truncate">
-          {T.placeDot}
+    // The player card above the Bench (layout B): the name in class color, never squeezed away; where the
+    // column is narrow, where they are goes on its own line. This also fixes QA's 0 px name at 1100 and 1280.
+    <div className="flex h-full flex-col justify-center gap-1 overflow-hidden rounded-xl border border-accent bg-surface px-3 py-2 text-[13px]" aria-live="polite" data-selection>
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 @[420px]:flex-nowrap">
+        <strong className={`min-w-[5rem] shrink truncate @[420px]:max-w-[50%] @[420px]:shrink-0 ${classText(person.wowClass)}`} data-selection-name>
+          {person.name ?? T.noName}
+        </strong>
+        <span className="order-last min-w-0 basis-full truncate text-zinc-300 @[420px]:order-none @[420px]:shrink-[3] @[420px]:basis-auto" title={[spot && raid ? T.where(raid.name, spot.group) : T.benchWord, others.length ? T.elsewhere(listNames(others)) : "", keptOut ? T.savedTo(keptOut.raidName) : ""].filter(Boolean).join(" ")} data-selection-where>
           {spot && raid ? T.where(raid.name, spot.group) : T.benchWord}
-          {others.length ? `. ${T.elsewhere(listNames(others))}` : ""}
-          {keptOut && <span className="text-red-300" title={T.savedTo(keptOut.raidName)}>{`. ${T.savedTo(keptOut.raidName)}`}</span>}
+          {alsoShort.length ? ` · ${T.alsoIn(alsoShort.join(", "))}` : ""}
+          {keptOut && <span className="text-red-300">{`. ${T.savedTo(keptOut.raidName)}`}</span>}
         </span>
-        {spot && (
-          <button type="button" className={`${btnSm} shrink-0`} onClick={() => { apply(takeOut(sheet, ctx, spot)); setPick(null); }}>
-            {T.takeOut(card.short)}
+        <span className="ml-auto flex shrink-0 items-center gap-1.5">
+          {spot && (
+            <button type="button" className={btnSm} aria-label={T.takeOut(card.short)} onClick={() => { apply(takeOut(sheet, ctx, spot)); setPick(null); }}>
+              {T.takeOutShort}
+            </button>
+          )}
+          <button type="button" className={btnSm} onClick={() => setPick(null)}>
+            {T.done}
           </button>
-        )}
-        <button type="button" className={`${btnSm} shrink-0`} onClick={() => setPick(null)}>
-          {T.done}
-        </button>
+        </span>
       </div>
       {/* Attendance always shows, with plain zeros on a clean record, so an empty box never looks like missing data (the owner). */}
       <p className="truncate text-xs text-zinc-300" title={full} aria-label={`${T.attLabel}: ${full}`} data-attendance>
@@ -1344,57 +1422,84 @@ function SelectionBox({ data, sheet, card, person, pick, setPick, apply, ctx, wh
   );
 }
 
-function CardArea(props: Shared & { setClassColors: (on: boolean) => void; setShowBuffs: (on: boolean) => void }) {
-  const { data, sheet, cards, card, ctx, classColors, showBuffs, setClassColors, setShowBuffs, apply } = props;
+function CardArea(props: Shared) {
+  const { data, sheet, cards, card, ctx, showBuffs, apply } = props;
   const i = cards.findIndex((c) => c.key === card.key);
   const above = i > 0 ? cards[i - 1] : undefined;
   const empty = !sheet.spots.some((s) => card.raidIds.includes(s.raidId));
   const raids = card.raidIds.map((id) => data.raids.find((r) => r.id === id)!).filter(Boolean);
+  const area = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const el = area.current;
+    if (!el) return;
+    const measure = () => setWidth(el.clientWidth);
+    measure();
+    const seen = new ResizeObserver(measure);
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, []);
   return (
     <section aria-label={card.name} className="relative flex min-h-0 min-w-0 flex-col gap-2.5 overflow-y-auto overscroll-contain pr-1">
-      {/* One slim row: the card strip above already names it. */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-        <span className="min-w-0 text-[13px] text-muted">{T.supply(supply(data.people))}</span>
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          <ColorsButton classColors={classColors} setClassColors={setClassColors} />
-          <button type="button" className={`${btnSm} ${showBuffs ? "border-indigo-400 bg-indigo-900" : ""}`} aria-pressed={showBuffs} onClick={() => setShowBuffs(!showBuffs)}>
-            <svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M10 2.5l1.9 4.6 4.6 1.9-4.6 1.9L10 15.5l-1.9-4.6L3.5 9l4.6-1.9z" />
-            </svg>
-            {showBuffs ? T.hideBuffs : T.showBuffs}
+      {above && empty && fillOffered(data.raids, above, card) && (
+        <div className="flex justify-end px-1">
+          <button type="button" className={btn} title={T.fillTitle} onClick={() => apply(keepLocked(sheet, fill(sheet, ctx, above, card), data.final))}>
+            {T.fillFrom(above.short)}
           </button>
-          {above && empty && fillOffered(data.raids, above, card) && (
-            <span className="flex items-center gap-2">
-              <button type="button" className={btn} title={T.fillTitle} onClick={() => apply(keepLocked(sheet, fill(sheet, ctx, above, card), data.final))}>
-                {T.fillFrom(above.short)}
-              </button>
-            </span>
-          )}
         </div>
-      </div>
-      <div className="grid items-start gap-2.5 [grid-template-columns:repeat(auto-fit,minmax(min(100%,470px),1fr))]">
+      )}
+      {/* Cards keep their size by raid (the owner): a column per group, every column the same width; spare room stays at the right. */}
+      <div ref={area} className="flex flex-wrap content-start items-start gap-2.5" data-raid-cards>
         {raids.map((raid) => (
-          <RaidCard key={`${raid.id}${showBuffs}`} raid={raid} {...props} />
+          <RaidCard key={`${raid.id}${showBuffs}`} raid={raid} cols={columnsFor(raid.groups, width)} {...props} />
         ))}
       </div>
     </section>
   );
 }
 
-export function ColorsButton({ classColors, setClassColors }: { classColors: boolean; setClassColors: (on: boolean) => void }) {
+/** Under 1600 px the raid row's view buttons are icons, with their names as tooltips and labels (layout B). */
+const COMPACT_LABEL = "max-[1599px]:sr-only";
+
+export function ColorsButton({ classColors, setClassColors, compact = false }: { classColors: boolean; setClassColors: (on: boolean) => void; compact?: boolean }) {
   // Never shown as pressed: it says what it switches to (the canvas).
   return (
-    <button type="button" className={btnSm} title={T.colorsTitle} onClick={() => setClassColors(!classColors)}>
+    <button type="button" className={`${btnSm} ${compact ? "max-[1599px]:min-w-9 max-[1599px]:justify-center max-[1599px]:px-2" : ""}`} title={compact ? `${classColors ? T.roleColors : T.classColors}. ${T.colorsTitle}` : T.colorsTitle} onClick={() => setClassColors(!classColors)}>
       <svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M10 2.5a7.5 7.5 0 1 0 0 15c1 0 1.6-.7 1.6-1.5 0-1.2-1-1.4-1-2.4 0-.8.6-1.4 1.5-1.4h1.6a3.8 3.8 0 0 0 3.8-3.8C17.5 5.3 14.2 2.5 10 2.5z" />
         <circle cx="6.5" cy="9" r=".9" />
         <circle cx="9" cy="6" r=".9" />
         <circle cx="12.8" cy="6.6" r=".9" />
       </svg>
-      {classColors ? T.roleColors : T.classColors}
+      <span className={compact ? COMPACT_LABEL : ""}>{classColors ? T.roleColors : T.classColors}</span>
     </button>
   );
 }
+
+function BuffsButton({ showBuffs, setShowBuffs, compact = false }: { showBuffs: boolean; setShowBuffs: (on: boolean) => void; compact?: boolean }) {
+  return (
+    <button type="button" className={`${btnSm} ${showBuffs ? "border-indigo-400 bg-indigo-900" : ""} ${compact ? "max-[1599px]:min-w-9 max-[1599px]:justify-center max-[1599px]:px-2" : ""}`} title={compact ? (showBuffs ? T.hideBuffs : T.showBuffs) : undefined} aria-pressed={showBuffs} onClick={() => setShowBuffs(!showBuffs)}>
+      <svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M10 2.5l1.9 4.6 4.6 1.9-4.6 1.9L10 15.5l-1.9-4.6L3.5 9l4.6-1.9z" />
+      </svg>
+      <span className={compact ? COMPACT_LABEL : ""}>{showBuffs ? T.hideBuffs : T.showBuffs}</span>
+    </button>
+  );
+}
+
+/** Each group column's width, the same on every card (the owner: a 10 is 2 columns, a 20 is 4, a 40 is 8). */
+const GROUP_COL = 232;
+const GROUP_GAP = 6;
+/** A card's padding and border, both sides. */
+const CARD_EDGE = 22;
+const cardWidth = (cols: number) => cols * GROUP_COL + (cols - 1) * GROUP_GAP + CARD_EDGE;
+/** A card that doesn't fit halves its columns (8, then 4 + 4, then 2 × 4), never 6 + 2 or sideways scrolling. */
+export function columnsFor(groups: number, room: number): number {
+  let cols = groups;
+  while (room > 0 && cols > 2 && cols % 2 === 0 && cardWidth(cols) > room) cols /= 2;
+  return cols;
+}
+const GROUP_COLS: Record<number, string> = { 1: "grid-cols-[232px]", 2: "grid-cols-[repeat(2,232px)]", 4: "grid-cols-[repeat(4,232px)]", 8: "grid-cols-[repeat(8,232px)]" };
 
 /** The small role symbol before a raid card's role count: UX recommends it, the owner's pick is pending. Flip to true to show it. */
 const ROLE_SYMBOL_ON_COUNTS = false;
@@ -1450,14 +1555,15 @@ function TakeOutSavedChip({ raid, sheet, data, apply, large = false }: { sheet: 
 /** Placed spots in a raid that count: in tonight, not subs, not saved to another copy of it. */
 const countedIn = (sheet: Sheet, people: readonly LineupPerson[], raid: LineupRaid) => sheet.spots.filter((s) => s.raidId === raid.id && counted(people, s, [raid])).length;
 
-function RaidCard(props: Shared & { raid: LineupRaid }) {
-  const { raid, sheet, data, showBuffs } = props;
+function RaidCard(props: Shared & { raid: LineupRaid; cols: number }) {
+  const { raid, sheet, data, showBuffs, cols } = props;
   const count = countedIn(sheet, data.people, raid);
   const buffs = buffsOf(sheet, data.people, raid);
   const twice = clashes(sheet, data.cards, props.card);
   return (
-    <section aria-label={raid.label} className="flex min-w-0 flex-col gap-2 rounded-[14px] border border-line bg-surface p-2.5">
-      <div className="flex flex-wrap items-center justify-between gap-1.5">
+    // As wide as its groups, and no wider: everything else takes the card's width (w-0 min-w-full), so a long line wraps or is cut, never widening it.
+    <section aria-label={raid.label} className="flex w-max max-w-full flex-col gap-1.5 rounded-[14px] border border-line bg-surface px-2.5 py-2" data-raid-card={raid.id} data-cols={cols}>
+      <div className="flex w-0 min-w-full flex-wrap items-center justify-between gap-1.5">
         <h3 className="text-[15px] font-bold">{raid.label}</h3>
         <span className="ml-auto flex items-center gap-1.5">
           <RaidControls
@@ -1472,9 +1578,14 @@ function RaidCard(props: Shared & { raid: LineupRaid }) {
           />
         </span>
       </div>
-      <LockedLines {...props} />
-      <RaidHeadRow roles={<RoleCounts raid={raid} sheet={sheet} people={data.people} />} {...tokensOf(sheet, data.people, raid)} />
-      <div className={`grid gap-1.5 [grid-template-columns:repeat(auto-fit,minmax(220px,1fr))] ${groupsWidth(raid.groups)}`}>
+      <div className="w-0 min-w-full">
+        <LockedLines {...props} />
+      </div>
+      <div className="w-0 min-w-full">
+        <RaidHeadRow roles={<RoleCounts raid={raid} sheet={sheet} people={data.people} />} {...tokensOf(sheet, data.people, raid)} />
+      </div>
+      {/* Groups read across, then down (1 to 4, then 5 to 8). */}
+      <div className={`grid gap-1.5 ${GROUP_COLS[cols] ?? GROUP_COLS[2]}`}>
         {Array.from({ length: raid.groups }, (_, g) => (
           <div key={g} className="flex min-w-0 flex-col gap-[3px] rounded-lg border border-line bg-bar p-[5px]">
             <h4 className="mb-px text-[10px] font-semibold tracking-[0.06em] text-zinc-400 uppercase">{T.group(g + 1)}</h4>
@@ -1485,8 +1596,14 @@ function RaidCard(props: Shared & { raid: LineupRaid }) {
           </div>
         ))}
       </div>
-      {raid.subs && <SubsStrip {...props} clash={twice} />}
-      <RaidBuffs missing={buffs.missing} present={buffs.present} placed={buffs.placed} blessings={buffs.blessings} open={showBuffs} />
+      {raid.subs && (
+        <div className="w-0 min-w-full">
+          <SubsStrip {...props} clash={twice} />
+        </div>
+      )}
+      <div className="w-0 min-w-full">
+        <RaidBuffs missing={buffs.missing} present={buffs.present} placed={buffs.placed} blessings={buffs.blessings} open={showBuffs} />
+      </div>
     </section>
   );
 }
@@ -1502,17 +1619,22 @@ function SubsStrip(props: Shared & { raid: LineupRaid; clash: Set<string> }) {
   const subs = subsOf(sheet, raid.id);
   const next = nextSubSlot(sheet, raid.id);
   return (
-    <div role="group" aria-label={T.subsStrip(raid.name, subs.length)} className={`flex flex-col gap-[3px] border-t border-line pt-2 ${groupsWidth(raid.groups)}`} data-subs={raid.id}>
-      <div className="flex items-baseline justify-between gap-2">
-        <h4 className="text-[10px] font-semibold tracking-[0.06em] text-zinc-400 uppercase">{subs.length ? `${T.subs} · ${subs.length}` : T.subs}</h4>
-        <span className="text-[11px] text-muted">{T.subsNote}</span>
-      </div>
-      <div className="grid gap-1.5 [grid-template-columns:repeat(auto-fill,minmax(180px,1fr))]">
-        {subs.map((s) => (
-          <Slot key={s.slot} {...props} at={{ raidId: raid.id, group: SUB_GROUP, slot: s.slot }} raid={raid} clash={props.clash} />
-        ))}
-      </div>
-      {next !== undefined && <Slot {...props} at={{ raidId: raid.id, group: SUB_GROUP, slot: next }} raid={raid} clash={props.clash} />}
+    // One line that wraps (layout B): the label, the subs, then the next one's box; what subs don't count is the label's tooltip.
+    <div role="group" aria-label={T.subsStrip(raid.name, subs.length)} className="flex flex-wrap items-center gap-1.5 border-t border-line pt-2" data-subs={raid.id}>
+      <h4 className="mr-1 shrink-0 text-[10px] font-semibold tracking-[0.06em] text-zinc-400 uppercase" title={T.subsNote}>
+        {subs.length ? `${T.subs} · ${subs.length}` : T.subs}
+        <span className="sr-only">{`, ${T.subsNote}`}</span>
+      </h4>
+      {subs.map((s) => (
+        <div key={s.slot} className="w-[190px] min-w-0">
+          <Slot {...props} at={{ raidId: raid.id, group: SUB_GROUP, slot: s.slot }} raid={raid} clash={props.clash} />
+        </div>
+      ))}
+      {next !== undefined && (
+        <div className={subs.length ? "w-[190px] min-w-0" : "min-w-0 flex-1"}>
+          <Slot {...props} at={{ raidId: raid.id, group: SUB_GROUP, slot: next }} raid={raid} clash={props.clash} />
+        </div>
+      )}
     </div>
   );
 }

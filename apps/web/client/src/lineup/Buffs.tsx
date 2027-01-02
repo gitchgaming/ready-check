@@ -63,10 +63,10 @@ export function GroupBuffs({ buffs, open: forced, onShow }: { buffs: BuffCount[]
     );
   return (
     <div>
-      <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setMine(!open)} className="mt-0.5 flex min-h-6 pointer-coarse:min-h-11 w-full cursor-pointer flex-wrap items-center gap-1.5 rounded-[5px] bg-[#131316] px-1.5 py-[3px] text-left text-[11px] text-zinc-400 hover:text-zinc-100">
+      <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setMine(!open)} className={`mt-0.5 flex min-h-6 pointer-coarse:min-h-11 w-full cursor-pointer items-center gap-1.5 rounded-[5px] ${open ? "flex-wrap" : "flex-nowrap whitespace-nowrap"} bg-[#131316] px-1.5 py-[3px] text-left text-[11px] text-zinc-400 hover:text-zinc-100`}>
         <Caret open={open} />
-        {T.groupBuffs(buffs.length)}
-        {!open && <span className="truncate text-zinc-400">{buffs.map((b) => b.buff.name).slice(0, 2).join(" · ")}</span>}
+        <span className="shrink-0">{T.groupBuffs(buffs.length)}</span>
+        {!open && <span className="min-w-0 truncate text-zinc-400">{buffs.map((b) => b.buff.name).slice(0, 2).join(" · ")}</span>}
       </button>
       {open && (
         <div id={id} className="mt-1 flex flex-wrap gap-1">
@@ -92,10 +92,10 @@ function BuffSection({ title, missing, present, placed, open: forced, onShow, bl
   const picked = focus?.focus ? [...missing, ...present.map((c) => c.buff)].find((b) => b.id === focus.focus!.id || alternatives(b).some((o) => o.id === focus.focus!.id)) : undefined;
   return (
     <div className="border-t border-line pt-1.5 text-xs">
-      <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setMine(!open)} className="flex min-h-7 pointer-coarse:min-h-11 w-full cursor-pointer flex-wrap items-center gap-1.5 text-left text-zinc-300 hover:text-zinc-100">
+      <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setMine(!open)} className={`flex min-h-7 pointer-coarse:min-h-11 w-full cursor-pointer items-center gap-1.5 text-left text-zinc-300 hover:text-zinc-100 ${open || picked ? "flex-wrap" : "flex-nowrap whitespace-nowrap"}`}>
         <Caret open={open} />
-        <span className="font-semibold">{title}</span>
-        <span className={`rounded-full px-2 py-0.5 text-xs ${chip}`}>{words}</span>
+        <span className="shrink-0 font-semibold">{title}</span>
+        <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs ${chip}`}>{words}</span>
         {picked && focus && (
           <span className="font-semibold text-white" role="status">
             {/* On a phone the short form, so the heading never wraps onto the pills (UX). */}
@@ -104,7 +104,7 @@ function BuffSection({ title, missing, present, placed, open: forced, onShow, bl
           </span>
         )}
         {!open && placed > 0 && missing.length > 0 && (
-          <span className="truncate text-zinc-400">
+          <span className="min-w-0 truncate text-zinc-400">
             {firstTwo}
             {missing.length > 2 ? ` ${T.more(missing.length - 2)}` : ""}
           </span>
