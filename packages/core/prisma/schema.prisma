@@ -863,7 +863,8 @@ model NightMark {
   guildId      String        @db.Uuid
   teamId       String        @db.Uuid
   raidNightId  String        @db.Uuid
-  // Null for a no-show on a sign-up, which never counts for attendance
+  // Null for a no-show on a sign-up, which counts for attendance only when
+  // they were in the lineup (countedNoShows.ts)
   // (rule night_mark_sign_up: only NO_SHOW is allowed there).
   teamMemberId String?       @db.Uuid
   personId     String        @db.Uuid
@@ -968,6 +969,10 @@ model NightLineup {
   /// Locking a raid in publishes it; for a short while Undo puts back what raiders saw before:
   /// raidId → { at, byId, before: null (never published) | { spots, stamp } } (lineups.ts, LOCK_UNDO_MS).
   lockUndo       Json      @default("{}")
+  /// The published spots, subs left out, as they stood when the night began: [{ raidId, personId }].
+  /// Saved by the first publish after the start (empty if nothing was published by then), so a
+  /// later edit never changes whose no-show counts (countedNoShows.ts). Null until then.
+  startSpots     Json?
 
   guild Guild     @relation(fields: [guildId], references: [id], onDelete: Cascade)
   team  Team      @relation(fields: [teamId, guildId], references: [id, guildId], onDelete: Cascade)

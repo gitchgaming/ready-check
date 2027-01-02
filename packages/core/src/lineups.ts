@@ -7,6 +7,7 @@ import { lockTeamForRaids, weekStartOf } from "./raidNights.js";
 import { bossTotal, FULL_RAID, instanceName, instanceShort, RAID_ORDER, raidNames } from "./raidInstances.js";
 import { raidOff } from "./raidState.js";
 import { blockedBy, lockoutSaves, savedByPerson, type SavedTo } from "./raidSaves.js";
+import { countedSignUpNoShows } from "./countedNoShows.js";
 import { countedAt, countedPlaces, freelancerCheck, freelancerPeople, whosIn, type RosterPerson } from "./nightRoster.js";
 import type { NightKind, SpecRole, SpecSlot, WowClass } from "./generated/prisma/client.js";
 
@@ -309,7 +310,12 @@ export async function nightPeople(night: StoredNight, extraPersonIds: readonly s
   return { byPerson, forgotten, keyOf, waiting: mandatory ? who.bench.length : 0 };
 }
 
-/** Each person's attendance over the last SIT_WEEKS lockout weeks: call-outs, no-shows and, from published lineups, sits. */
+/**
+ * Each person's attendance over the last SIT_WEEKS lockout weeks: call-outs,
+ * no-shows and, from published lineups, sits. No-shows are those marked on a
+ * Raider's or Trial's place, and those on a sign-up that count (countedNoShows.ts:
+ * in the lineup, on an Optional night or brought in on a Mandatory one).
+ */
 async function attendanceOf(night: StoredNight, personIds: readonly string[], now: Date): Promise<Map<string, LineupPerson["attendance"]>> {
   const from = DateTime.fromJSDate(weekStartOf(night.team.guild, now)).minus({ weeks: SIT_WEEKS - 1 }).toJSDate();
   const nights = await prisma.raidNight.findMany({
@@ -328,7 +334,7 @@ async function attendanceOf(night: StoredNight, personIds: readonly string[], no
   const ids = nights.map((n) => n.id);
   const [outs, marks, spots, raids] = await Promise.all([
     prisma.callOut.findMany({ where: { raidNightId: { in: ids }, endedAt: null, personId: { in: [...personIds] } }, select: { raidNightId: true, personId: true, teamMemberId: true } }),
-    prisma.nightMark.findMany({ where: { raidNightId: { in: ids }, personId: { in: [...personIds] } }, select: { raidNightId: true, personId: true, mark: true } }),
+    prisma.nightMark.findMany({ where: { raidNightId: { in: ids }, personId: { in: [...personIds] } }, select: { raidNightId: true, personId: true, teamMemberId: true, mark: true } }),
     prisma.lineupSpot.findMany({ where: { raidNightId: { in: ids }, published: true }, select: { raidNightId: true, raidId: true, personId: true, group: true } }),
     prisma.raid.findMany({ where: { teamId: night.teamId, weekStart: { gte: from } }, select: { id: true, instance: true } }),
   ]);
@@ -337,12 +343,14 @@ async function attendanceOf(night: StoredNight, personIds: readonly string[], no
   const counted = await countedAt(night.teamId);
   const result = new Map<string, LineupPerson["attendance"]>(personIds.map((id) => [id, { satOut: null, satOutLast: null, noShows: 0, noShowLast: null, calledOut: 0, held: nights.length }]));
   for (const o of outs) result.get(o.personId)!.calledOut++;
-  for (const m of marks) {
-    if (m.mark !== "NO_SHOW") continue;
+  const missed = [
+    ...marks.filter((m) => m.mark === "NO_SHOW" && m.teamMemberId !== null).map((m) => ({ personId: m.personId, at: startOf.get(m.raidNightId)! })),
+    ...(await countedSignUpNoShows({ teamId: night.teamId, personIds, from, now })).map((n) => ({ personId: n.personId, at: n.startsAt })),
+  ];
+  for (const m of missed) {
     const r = result.get(m.personId)!;
     r.noShows++;
-    const at = startOf.get(m.raidNightId)!;
-    if (!r.noShowLast || at > r.noShowLast) r.noShowLast = at;
+    if (!r.noShowLast || m.at > r.noShowLast) r.noShowLast = m.at;
   }
   // Sat out: on a held night with a published lineup, in (not called out, no mark) but in none of an instance's raids.
   const published = nights.filter((n) => n.lineup?.publishedAt);
@@ -804,6 +812,11 @@ export async function saveLineup(
       }
     }
     const published = finalOrder.filter((r) => toPublish.has(r));
+    // The first publish after the start keeps the lineup as it stood then, so whose no-show counts never moves with it.
+    const startSpots =
+      published.length && night.startsAt <= now && lineup.startSpots === null
+        ? await tx.lineupSpot.findMany({ where: { raidNightId: id, published: true, group: { not: SUB_GROUP } }, select: { raidId: true, personId: true }, orderBy: [{ raidId: "asc" }, { personId: "asc" }] })
+        : undefined;
     if (published.length) {
       await tx.lineupSpot.deleteMany({ where: { raidNightId: id, raidId: { in: published }, published: true } });
       const pub = rows.filter((r) => toPublish.has(r.raidId));
@@ -833,6 +846,7 @@ export async function saveLineup(
         finalRaidIds: final,
         raidFinal,
         lockUndo,
+        ...(startSpots ? { startSpots } : {}),
         ...(published.length
           ? { publishedOrder: finalOrder.filter((r) => publishedNow.has(r)), raidPublished, publishedAt: now, publishedById: person?.id ?? null, publishedVersion: lineup.version + 1 }
           : {}),

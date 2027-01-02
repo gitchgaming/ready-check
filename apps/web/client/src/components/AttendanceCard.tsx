@@ -5,9 +5,22 @@ import type { AttendanceData, NightState } from "./attendance.js";
 
 // The attendance card (officers only; never sent to a Raider): the last four
 // lockout weeks as tiles and a strip of raid nights, one state each, then one
-// line since joining. Sat out waits for published lineups.
+// line since joining. An Optional night is there only as a counted no-show:
+// NS with a dashed edge, and its words say so. Each square's date is the
+// month over the day, so every square is the same height (UX). Sat out waits for published lineups.
 
 const T = text.attendance;
+/** A square's date: the month over the day, so none wraps on its own. */
+export function NightDate({ iso, zone }: { iso: string; zone: string }) {
+  const [month, day] = shortDate(iso, zone).split(" ");
+  return (
+    <span aria-hidden="true" className="flex flex-col items-center text-[11px] leading-tight text-muted">
+      <span>{month}</span>
+      <span>{day}</span>
+    </span>
+  );
+}
+
 const SQUARE: Record<NightState, string> = {
   THERE: "border-[#1d3d27] bg-[#0f2e1a] text-green-300",
   CALLED_OUT: "border-line-strong bg-zinc-800 text-zinc-300",
@@ -50,10 +63,8 @@ export function AttendanceCard({ data, zone, heading = T.heading }: { data: Atte
           </span>
           <ol aria-label={T.stripLabel} className="grid grid-cols-8 gap-1">
             {data.nights.map((n) => (
-              <li key={n.id} aria-label={T.square(shortDate(n.startsAt, zone), T.states[n.state] ?? n.state)} className={`flex flex-col items-center gap-[3px] rounded-lg border py-1.5 ${SQUARE[n.state]}`}>
-                <span aria-hidden="true" className="text-[11px] text-muted">
-                  {shortDate(n.startsAt, zone)}
-                </span>
+              <li key={n.id} aria-label={T.square(shortDate(n.startsAt, zone), n.kind === "OFF_NIGHT" ? T.optionalNoShow : (T.states[n.state] ?? n.state))} className={`flex flex-col items-center gap-[3px] rounded-lg border py-1.5 ${SQUARE[n.state]} ${n.kind === "OFF_NIGHT" ? "border-dashed" : ""}`}>
+                <NightDate iso={n.startsAt} zone={zone} />
                 <span aria-hidden="true" className="text-[11px] font-bold">
                   {T.short[n.state]}
                 </span>
@@ -62,8 +73,8 @@ export function AttendanceCard({ data, zone, heading = T.heading }: { data: Atte
           </ol>
         </div>
       )}
+      {held !== 0 && <p className="text-xs text-muted">{T.legend}</p>}
       <p className="text-xs text-muted">
-        {held !== 0 && `${T.legend} `}
         {T.sinceLine(T.since(data.since.showedUp, data.since.nights, shortDate(data.since.from, zone)))}
       </p>
     </section>

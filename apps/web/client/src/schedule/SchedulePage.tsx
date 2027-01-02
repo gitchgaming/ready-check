@@ -46,7 +46,7 @@ import { PeopleCount, NightWhen, RaidTile, Tag, ToastLine, raidLabel, raidTitle,
 // The Schedule page: a team's coming lockouts (each a box with its raids'
 // list, its nights, and the raids with no night yet), its weekly raid nights,
 // and the lockouts gone by. Add raid is the one primary action. Mandatory nights count for
-// attendance; Optional ones are sign-ups and never do. The guild, team, tab
+// attendance; Optional ones are sign-ups, where only a no-show from the lineup counts. The guild, team, tab
 // and view live in the address bar; live updates refetch under the guild's
 // key, so what's open stays put.
 

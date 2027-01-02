@@ -328,7 +328,7 @@ describe("no-shows", () => {
     expect(await mark(wed, { teamMemberId: raePlace.id }, "NO_SHOW")).toBe("passed");
   });
 
-  it("marks anyone who signed up for an Optional night, without counting for attendance", async () => {
+  it("marks anyone who signed up for an Optional night, not counted while they weren't in the lineup", async () => {
     await signUp(thu);
     start(thu);
     expect(await mark(thu, { teamMemberId: raePlace.id }, "NO_SHOW")).toBe("not_signed_up");
@@ -337,12 +337,12 @@ describe("no-shows", () => {
     expect(await mark(thu, { teamMemberId: raePlace.id }, "NO_SHOW")).toBe("passed");
     expect(await mark(thu, { memberId: finnMember.id }, "NO_SHOW")).toBe("passed");
     expect((await attendanceCard(raePlace.id))!).toMatchObject({ noShows: 0, there: 1, showedUp: 100 });
-    expect(await signUpCard(guild, rae.id)).toMatchObject({ signedUp: 1, noShows: 1 });
+    expect(await signUpCard(guild, rae.id)).toMatchObject({ signedUp: 1, noShows: 0, nights: [{ state: "NO_SHOW", counted: false }] });
     // Taking them off never loses it: it's refused until the officer changes it.
     const takeOff = (who: { memberId: string } | { teamMemberId: string }) => refused(setSignUpFor(directory, as(officer), { raidNightId: thu.id, ...who, on: false }));
     expect(await takeOff({ memberId: finnMember.id })).toBe("marked_no_show");
     expect(await takeOff({ teamMemberId: raePlace.id })).toBe("marked_no_show");
-    expect(await signUpCard(guild, finn.id)).toMatchObject({ signedUp: 1, noShows: 1 });
+    expect(await signUpCard(guild, finn.id)).toMatchObject({ signedUp: 1, noShows: 0, nights: [{ state: "NO_SHOW" }] });
     expect(await mark(thu, { memberId: finnMember.id }, "THERE")).toBe("passed");
     expect(await takeOff({ memberId: finnMember.id })).toBe("passed");
     expect(await signUpCard(guild, finn.id)).toEqual({ nights: [], signedUp: 0, noShows: 0 });
