@@ -23,7 +23,7 @@ export const HELP_TEXT = {
   title: "### How Ready Check works",
   nights: (where: string) => `**Raid nights:** Attendance is required for Raiders and Trials. Can't make it? Press **Call out** on the post in ${where}.`,
   ahead: "**Planning ahead:** Press **My attendance** or use `/attendance` to see your nights and call out of later ones.",
-  offNights: "**Optional nights:** These don't count toward attendance. Press **Sign up** to join one.",
+  offNights: "**Optional nights:** Press **Sign up** to join one. Not signing up never counts, but once you're signed up and in the lineup, not coming counts as a no-show. Can't make it? Cancel your sign-up before it starts.",
   freelancers: "**Freelancers:** Not on a team? Press **I'm in** or **Sign up** for any night, and officers bring people in.",
   character: "**Your character:** Use `/character` to change your name or specs.",
   site: "-# Everything works right here in Discord, no sign-in needed.",

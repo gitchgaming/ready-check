@@ -10,7 +10,8 @@ import { specClass } from "./NightWho.js";
 // Attendance (officers only, once a night has started): everyone who was in
 // (not called out, and not left on the bench), each with Was there (the
 // default), No-show or Excused. A sign-up (an Optional night, or a Freelancer)
-// is Was there or No-show, and never counts for attendance. Each tap saves at
+// is Was there or No-show; a No-show counts for attendance only when they were
+// in the lineup (core's countedNoShows.ts). Each tap saves at
 // once as one audited mark, with a line naming it and Undo. Raiders never
 // see these marks.
 
