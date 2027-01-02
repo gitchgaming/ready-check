@@ -1,5 +1,5 @@
 {
-  "capturedAt": "2027-01-02T02:10:48.311Z",
+  "capturedAt": "2027-01-02T05:42:23.664Z",
   "names": {
     "920000000000000055": "Maelis"
   },
@@ -14,7 +14,7 @@
             "components": [
               {
                 "type": 10,
-                "content": "-# **MAIN RAID · NEXT UP**\n## <t:1799028000:F> – <t:1799038800:t>\n<t:1799028000:R> · last before reset · Barrow Deeps 1 (10) · Barrow Deeps 2 (10)\n<:seg_green:9026><:seg_green:9026><:seg_green:9026><:seg_green:9026><:seg_green:9026><:seg_green:9026><:seg_green:9026><:seg_green:9026><:seg_green:9026><:seg_yellow:9028>\n**36/40** ready · 3 called out\n<:tank:9030> Tanks 6   <:healer:9010> Healers 9   <:dps:9008> Damage 21"
+                "content": "-# **MAIN RAID · NEXT UP**\n## <t:1799028000:F> – <t:1799038800:t>\n<t:1799028000:R> · last before reset · Barrow Deeps 1 (10) · Barrow Deeps 2 (10)\n<:seg_green:9026><:seg_green:9026><:seg_green:9026><:seg_green:9026><:seg_green:9026><:seg_green:9026><:seg_green:9026><:seg_green:9026><:seg_green:9026><:seg_yellow:9028>\n**36/40** ready · 3 called out\n<:tank:9030> Tanks 6   <:healer:9010> Healers 11   <:dps:9008> Damage 19"
               },
               {
                 "type": 14,
@@ -23,7 +23,7 @@
               },
               {
                 "type": 10,
-                "content": "-# **CALLED OUT · 3**\n<:druid:9009> Tamsin <:mark_healer:9014>\n<:paladin:9022> Liora <:mark_healer:9014>\n<:shaman:9029> Kaelen <:mark_dps:9013>"
+                "content": "-# **CALLED OUT · 3**\n<:druid:9009> Isolde <:mark_dps:9013>\n<:hunter:9011> Éldra <:mark_dps:9013>\n<:mage:9012> Ossian <:mark_dps:9013>"
               },
               {
                 "type": 1,
@@ -34,7 +34,7 @@
                       "name": "mark_out",
                       "animated": false
                     },
-                    "custom_id": "rc-att:out:2d974b45-adeb-4907-a483-9ab4937bba70",
+                    "custom_id": "rc-att:out:e63b6987-ddd8-4b42-951e-24ccbf33181a",
                     "label": "Call out",
                     "style": 2
                   },
@@ -44,13 +44,13 @@
                       "name": "mark_in",
                       "animated": false
                     },
-                    "custom_id": "rc-att:in:2d974b45-adeb-4907-a483-9ab4937bba70",
+                    "custom_id": "rc-att:in:e63b6987-ddd8-4b42-951e-24ccbf33181a",
                     "label": "I'm in",
                     "style": 2
                   },
                   {
                     "type": 2,
-                    "url": "https://readycheck.example/night?id=2d974b45-adeb-4907-a483-9ab4937bba70",
+                    "url": "https://readycheck.example/night?id=e63b6987-ddd8-4b42-951e-24ccbf33181a",
                     "label": "Open the night",
                     "style": 5
                   }
@@ -100,7 +100,7 @@
                     "name": "📅",
                     "animated": false
                   },
-                  "custom_id": "rc-att:my:e2544605-165f-45de-909a-d8172e677845",
+                  "custom_id": "rc-att:my:ea759b75-339e-4320-8afa-7c61bcb2fe4c",
                   "label": "My attendance",
                   "style": 1
                 }
@@ -169,7 +169,7 @@
                 ],
                 "accessory": {
                   "type": 2,
-                  "custom_id": "rc-att:mset:all:2d974b45-adeb-4907-a483-9ab4937bba70:out",
+                  "custom_id": "rc-att:mset:all:e63b6987-ddd8-4b42-951e-24ccbf33181a:out",
                   "label": "Call out",
                   "style": 2
                 }
@@ -184,7 +184,7 @@
                 ],
                 "accessory": {
                   "type": 2,
-                  "custom_id": "rc-att:mset:all:7b133f58-6622-422b-a5a7-f767ee1efc86:out",
+                  "custom_id": "rc-att:mset:all:2b8560b0-163c-4a00-a318-90d7c2917257:out",
                   "label": "Call out",
                   "style": 2
                 }
@@ -199,7 +199,7 @@
                 ],
                 "accessory": {
                   "type": 2,
-                  "custom_id": "rc-att:mset:all:db456d80-7eff-4bd9-8a13-bde545a4acf6:out",
+                  "custom_id": "rc-att:mset:all:95d5474a-c1d3-464a-beb7-301306c78ff3:out",
                   "label": "Call out",
                   "style": 2
                 }
@@ -214,7 +214,7 @@
                 ],
                 "accessory": {
                   "type": 2,
-                  "custom_id": "rc-att:mset:all:fb9628b0-1df5-401f-bcfa-9d57730be2d2:out",
+                  "custom_id": "rc-att:mset:all:1a5c9f8e-c49e-4d17-b20b-3838603b8eaa:out",
                   "label": "Call out",
                   "style": 2
                 }
@@ -229,7 +229,7 @@
                 ],
                 "accessory": {
                   "type": 2,
-                  "custom_id": "rc-att:mset:all:f23d6a18-7903-450b-affd-ace94c232229:out",
+                  "custom_id": "rc-att:mset:all:8716775c-8449-443a-9b6a-e17fd1189cf9:out",
                   "label": "Call out",
                   "style": 2
                 }
@@ -244,7 +244,7 @@
                 ],
                 "accessory": {
                   "type": 2,
-                  "custom_id": "rc-att:mset:all:55e6695f-cc01-400b-9bdf-580100447ae1:out",
+                  "custom_id": "rc-att:mset:all:c1f0ddbc-bff9-4f38-bf0b-bb6487554eda:out",
                   "label": "Call out",
                   "style": 2
                 }
@@ -259,7 +259,7 @@
                 ],
                 "accessory": {
                   "type": 2,
-                  "custom_id": "rc-att:mset:all:91356fc1-ca47-4577-9a87-d7fe6fb03531:out",
+                  "custom_id": "rc-att:mset:all:b0c65d26-0bfd-43e1-91ce-bc057d3362af:out",
                   "label": "Call out",
                   "style": 2
                 }
@@ -325,7 +325,7 @@
                 "components": [
                   {
                     "type": 2,
-                    "custom_id": "rc-join:start:57f07a85-2be9-4125-b5ff-4651cc9356a5",
+                    "custom_id": "rc-join:start:71a575ad-a463-4d22-aadb-41999994ac9b",
                     "label": "Ask to join",
                     "style": 1
                   },
@@ -365,7 +365,7 @@
                 "components": [
                   {
                     "type": 3,
-                    "custom_id": "rc-join:cls:57f07a85-2be9-4125-b5ff-4651cc9356a5:n.-.-.-.r.0",
+                    "custom_id": "rc-join:cls:71a575ad-a463-4d22-aadb-41999994ac9b:n.-.-.-.r.0",
                     "placeholder": "Pick a class",
                     "options": [
                       {
@@ -435,7 +435,7 @@
                 ],
                 "accessory": {
                   "type": 2,
-                  "custom_id": "rc-join:pick:57f07a85-2be9-4125-b5ff-4651cc9356a5:n.-.-.-.f.0",
+                  "custom_id": "rc-join:pick:71a575ad-a463-4d22-aadb-41999994ac9b:n.-.-.-.f.0",
                   "label": "Pick",
                   "style": 2
                 }
@@ -452,14 +452,14 @@
                 "components": [
                   {
                     "type": 2,
-                    "custom_id": "rc-join:next:57f07a85-2be9-4125-b5ff-4651cc9356a5:n.-.-.-.r.0",
+                    "custom_id": "rc-join:next:71a575ad-a463-4d22-aadb-41999994ac9b:n.-.-.-.r.0",
                     "label": "Next: your name",
                     "style": 1,
                     "disabled": true
                   },
                   {
                     "type": 2,
-                    "custom_id": "rc-join:cancel:57f07a85-2be9-4125-b5ff-4651cc9356a5",
+                    "custom_id": "rc-join:cancel:71a575ad-a463-4d22-aadb-41999994ac9b",
                     "label": "Cancel",
                     "style": 2
                   }
@@ -490,7 +490,7 @@
             "components": [
               {
                 "type": 2,
-                "custom_id": "rc-att:set:2d974b45-adeb-4907-a483-9ab4937bba70:in",
+                "custom_id": "rc-att:set:e63b6987-ddd8-4b42-951e-24ccbf33181a:in",
                 "label": "Undo",
                 "style": 2
               }
@@ -525,13 +525,13 @@
                 "components": [
                   {
                     "type": 2,
-                    "custom_id": "rc-char:specs:d09e634b-5607-42e5-9e1b-945a314c6722",
+                    "custom_id": "rc-char:specs:2f5cdb3d-17e0-46c9-b805-2d21f4693a4b",
                     "label": "Change specs",
                     "style": 1
                   },
                   {
                     "type": 2,
-                    "custom_id": "rc-char:rename:d09e634b-5607-42e5-9e1b-945a314c6722",
+                    "custom_id": "rc-char:rename:2f5cdb3d-17e0-46c9-b805-2d21f4693a4b",
                     "label": "Rename",
                     "style": 2
                   },
@@ -609,12 +609,12 @@
                     "options": [
                       {
                         "label": "Main Raid",
-                        "value": "e2544605-165f-45de-909a-d8172e677845",
+                        "value": "ea759b75-339e-4320-8afa-7c61bcb2fe4c",
                         "default": true
                       },
                       {
                         "label": "Alt Raid",
-                        "value": "2fa13d20-f82b-4aa7-b9e5-949f2b3cc162",
+                        "value": "397ae009-d414-4745-ae34-862dcda9e8e3",
                         "default": false
                       }
                     ]
@@ -630,7 +630,7 @@
                 "components": [
                   {
                     "type": 3,
-                    "custom_id": "rc-res:set:526fa9d8-bb5d-4d81-8524-3c00214b5568:13e90cab-b868-4ee4-a6e3-ac925b5bf6cc:0:0",
+                    "custom_id": "rc-res:set:f9a31583-9608-467b-a795-06f6f5c21976:8b879692-958d-4744-a023-88b51234efb1:0:0",
                     "placeholder": "Not filled in",
                     "options": [
                       {
@@ -656,7 +656,7 @@
                 "components": [
                   {
                     "type": 3,
-                    "custom_id": "rc-res:set:a257b446-6ac1-4b02-9200-a74b1299734a:13e90cab-b868-4ee4-a6e3-ac925b5bf6cc:0:0",
+                    "custom_id": "rc-res:set:a103332e-573d-47df-9855-7190f73ef3b7:8b879692-958d-4744-a023-88b51234efb1:0:0",
                     "placeholder": "Not filled in",
                     "options": [
                       {
@@ -742,7 +742,7 @@
                 "components": [
                   {
                     "type": 3,
-                    "custom_id": "rc-res:set:0e6b0739-b6f2-4ce9-9200-ccdf314f3333:13e90cab-b868-4ee4-a6e3-ac925b5bf6cc:0:0",
+                    "custom_id": "rc-res:set:2b3b55ce-91b8-4895-a022-36588c23fddd:8b879692-958d-4744-a023-88b51234efb1:0:0",
                     "placeholder": "Not filled in",
                     "options": [
                       {
@@ -824,7 +824,7 @@
                 "components": [
                   {
                     "type": 2,
-                    "url": "https://readycheck.example/schedule?guild=57f07a85-2be9-4125-b5ff-4651cc9356a5&team=e2544605-165f-45de-909a-d8172e677845",
+                    "url": "https://readycheck.example/schedule?guild=71a575ad-a463-4d22-aadb-41999994ac9b&team=ea759b75-339e-4320-8afa-7c61bcb2fe4c",
                     "label": "More on the site",
                     "style": 5
                   }
@@ -851,26 +851,26 @@
             "components": [
               {
                 "type": 10,
-                "content": "## Join request · Test Guild\n**Maelis Hopeful**, Druid · Feral (bear), OS Restoration\nWants to join as a Raider\n**Note:**\n> Hello officers! A bit about me.\n> I raided as a main tank for two tiers.\n> I can play feral or restoration.\n> Free Tuesdays, Thursdays and most Sundays.\n> Consumables farmed, attunements done.\n> A friend in your guild told me you are great.\n> Thanks for reading! I hope to see you in a raid soon. Cheers, Maelis.\n-# Discord: <@920000000000000055> · in the server since <t:1795399848:R>\n-# Asked <t:1798855847:R> · 6 waiting"
+                "content": "## Join request · Test Guild\n**Maelis Hopeful**, Druid · Feral (bear), OS Restoration\nWants to join as a Raider\n**Note:**\n> Hello officers! A bit about me.\n> I raided as a main tank for two tiers.\n> I can play feral or restoration.\n> Free Tuesdays, Thursdays and most Sundays.\n> Consumables farmed, attunements done.\n> A friend in your guild told me you are great.\n> Thanks for reading! I hope to see you in a raid soon. Cheers, Maelis.\n-# Discord: <@920000000000000055> · in the server since <t:1795412543:R>\n-# Asked <t:1798868543:R> · 6 waiting"
               },
               {
                 "type": 1,
                 "components": [
                   {
                     "type": 2,
-                    "custom_id": "rc-req:approve:11a3f7d6-43cd-4fa7-a81e-166521c54dd8:1798855847636",
+                    "custom_id": "rc-req:approve:4ff4aea3-6ef3-4c53-83f7-b01cfcfab53b:1798868543186",
                     "label": "Approve",
                     "style": 3
                   },
                   {
                     "type": 2,
-                    "custom_id": "rc-req:decline:11a3f7d6-43cd-4fa7-a81e-166521c54dd8:1798855847636",
+                    "custom_id": "rc-req:decline:4ff4aea3-6ef3-4c53-83f7-b01cfcfab53b:1798868543186",
                     "label": "Decline",
                     "style": 4
                   },
                   {
                     "type": 2,
-                    "url": "https://readycheck.example/requests/11a3f7d6-43cd-4fa7-a81e-166521c54dd8",
+                    "url": "https://readycheck.example/requests/4ff4aea3-6ef3-4c53-83f7-b01cfcfab53b",
                     "label": "Requests",
                     "style": 5
                   }
@@ -898,16 +898,16 @@
             "footer": {
               "text": "Published"
             },
-            "timestamp": "2027-01-02T02:10:48.232Z",
+            "timestamp": "2027-01-02T05:42:23.605Z",
             "fields": [
               {
                 "name": "Group 1",
-                "value": "<:warrior:9032> Hroth <:mark_tank:9021>\n<:priest:9023> Mirabel <:mark_healer:9014>\n<:priest:9023> Selene <:mark_healer:9014>\n<:shaman:9029> Rokhan <:mark_healer:9014>\n<:hunter:9011> Wren",
+                "value": "<:paladin:9022> Aldric <:mark_tank:9021>\n<:paladin:9022> Cassian <:mark_healer:9014>\n<:priest:9023> Odelia <:mark_healer:9014>\n<:druid:9009> Yara <:mark_healer:9014>\n<:mage:9012> Mwwyndomwrah",
                 "inline": true
               },
               {
                 "name": "Group 2",
-                "value": "<:rogue:9024> Vex\n<:shaman:9029> Nerys\n<:hunter:9011> Rook\n<:rogue:9024> Sly\n<:warlock:9031> Krezzik",
+                "value": "<:rogue:9024> Vex\n<:warrior:9032> Bjorna\n<:warlock:9031> Velka\n<:priest:9023> Corvin\n<:warlock:9031> Krezzik",
                 "inline": true
               }
             ]
@@ -920,7 +920,7 @@
               {
                 "type": 2,
                 "style": 5,
-                "url": "https://readycheck.example/lineup?night=2d974b45-adeb-4907-a483-9ab4937bba70&raid=3e567737-b689-4774-a660-68751011a222",
+                "url": "https://readycheck.example/lineup?night=e63b6987-ddd8-4b42-951e-24ccbf33181a&raid=802c7218-bbae-4095-b5a6-d5e9895eefe8",
                 "label": "Full lineup"
               }
             ]
