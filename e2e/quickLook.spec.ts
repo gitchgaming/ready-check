@@ -101,6 +101,7 @@ test("a half-written note stays with its person, across ‹ ›, until it's save
   await expect(s.getByRole("textbox", { name: "Officer note" })).toHaveValue("Only for the first one");
   await s.getByRole("button", { name: "Save note" }).click();
   await expect(s.getByText("Note saved")).toBeVisible();
+  await expect(s.getByRole("button", { name: "Edit note" })).toBeFocused();
   expect((await quickOf(page, aKey)).note?.text).toBe("Only for the first one");
   expect((await quickOf(page, bKey)).note).toBeNull();
 });
@@ -127,6 +128,11 @@ test("a Saved with name opens that person, and a change elsewhere reaches the op
   const s = strip(page);
   await expect(s.getByText("With 9 others")).toBeVisible();
   await s.getByRole("button", { name: "Show everything" }).first().click();
+  if (SHOTS && !phone()) {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: `/tmp/quick-full-1440.png` });
+  }
   if (SHOTS) await page.screenshot({ path: `/tmp/quick-saves-${test.info().project.name}.png` });
   const other = s.getByRole("button", { name: /^Quick look at / }).first();
   const otherName = ((await other.getAttribute("aria-label")) ?? "").replace("Quick look at ", "");

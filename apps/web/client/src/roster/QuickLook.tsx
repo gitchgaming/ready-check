@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { secondaryClass } from "../App.js";
@@ -36,7 +36,7 @@ export type QuickData = {
   since: string;
   reviewBy: string | null;
   team: { id: string; name: string } | null;
-  guild: { id: string; name: string; timezone: string };
+  guild: { id: string; name: string; timezone: string; resetWeekday: number };
   me: boolean;
   character: { id: string; firstName: string; lastName: string; class: string; main: PlayerSpec | null; off: PlayerSpec | null } | null;
   alts: { id: string; firstName: string; lastName: string; class: string }[];
@@ -129,7 +129,6 @@ export function QuickLook({
         e.preventDefault();
         // A held key steps once, not 20 times a second (Engineering).
         if (e.repeat) return;
-        e.preventDefault();
         step(e.key === "ArrowRight" ? 1 : -1);
       } else if (e.key === "Escape" && (person || level !== "closed")) {
         e.preventDefault();
@@ -267,12 +266,13 @@ type BodyProps = {
 function Body({ personKey, data, level, phone, onEverything, open, drafts, shown, onPerson }: BodyProps) {
   if (level === "full")
     return (
-      <div className={`grid gap-3 px-4 pb-4 ${phone ? "grid-cols-1" : "grid-cols-2 xl:grid-cols-4"}`}>
+      <div className={`grid items-start gap-3 px-4 pb-4 ${phone ? "grid-cols-1" : "grid-cols-2 xl:grid-cols-4"}`}>
         <Who data={data} full open={open} />
         <Attendance data={data} full />
         <Saves data={data} full shown={shown} onPerson={onPerson} />
         {data.can.note && <Note key={data.teamMemberId ?? data.memberId} personKey={personKey} data={data} drafts={drafts} />}
-        <Nights data={data} />
+        {/* From xl an officer's Coming nights take three columns, tiled, beside Place history: no empty half (UX). */}
+        <Nights data={data} wide={!!data.history && !phone} />
         {data.history && <History data={data} />}
       </div>
     );
@@ -282,7 +282,7 @@ function Body({ personKey, data, level, phone, onEverything, open, drafts, shown
         <Who data={data} />
         <Attendance data={data} />
         <Saves data={data} shown={shown} onPerson={onPerson} />
-        {data.can.note ? <NoteSummary data={data} draft={drafts.has(personKey)} /> : <NightsSummary data={data} />}
+        {data.can.note ? <NoteSummary data={data} draft={drafts.has(personKey) && drafts.get(personKey) !== (data.note?.text ?? "")} /> : <NightsSummary data={data} />}
       </div>
       <div className="flex items-center justify-between gap-2">
         <button type="button" data-strip-button="everything" onClick={onEverything} className={stripButton}>
@@ -315,7 +315,7 @@ function Who({ data, full = false, open = null }: { data: QuickData; full?: bool
             {name}
           </RankedName>
         </span>
-        {open}
+        {open && <span className="-my-2.5 shrink-0">{open}</span>}
       </span>
       {c && (
         <span className="text-[13px] leading-snug text-zinc-300">
@@ -364,10 +364,10 @@ const SQUARE: Record<string, string> = {
   EXCUSED: "bg-orange-500",
 };
 
-/** The Tuesday a night's lockout week starts on, in the guild's zone, as a date. */
-function weekOf(iso: string, zone: string): string {
+/** The day a night's lockout week starts on (the guild's reset weekday, 1 Monday to 7 Sunday), in its zone, as a date. */
+function weekOf(iso: string, zone: string, resetWeekday: number): string {
   const day = new Date(new Date(iso).toLocaleString("en-US", { timeZone: zone }));
-  day.setDate(day.getDate() - ((day.getDay() + 5) % 7));
+  day.setDate(day.getDate() - ((day.getDay() - (resetWeekday % 7) + 7) % 7));
   return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
 }
 
@@ -384,7 +384,7 @@ function Attendance({ data, full = false }: { data: QuickData; full?: boolean })
   const zone = data.guild.timezone;
   const held = a?.nights.filter((n) => n.kind === "MANDATORY").length ?? 0;
   const weeks = new Map<string, NonNullable<typeof a>["nights"]>();
-  for (const n of a?.nights ?? []) weeks.set(weekOf(n.startsAt, zone), [...(weeks.get(weekOf(n.startsAt, zone)) ?? []), n]);
+  for (const n of a?.nights ?? []) weeks.set(weekOf(n.startsAt, zone, data.guild.resetWeekday), [...(weeks.get(weekOf(n.startsAt, zone, data.guild.resetWeekday)) ?? []), n]);
   return (
     <section className={card}>
       <h3 className={cardHead}>{Q.attendance}</h3>
@@ -514,13 +514,13 @@ function SavedNames({ names, shown, onPerson }: { names: SavedWith[]; shown: Set
             </span>
           );
         return (
-          <button key={w.memberId} type="button" aria-label={Q.openPerson(full)} onClick={() => onPerson(w)} className={`min-h-6 underline-offset-2 hover:underline ${classText(w.class)}`}>
+          <button key={w.memberId} type="button" aria-label={Q.openPerson(full)} onClick={() => onPerson(w)} className={`min-h-6 underline-offset-2 hover:underline pointer-coarse:min-h-11 ${classText(w.class)}`}>
             {name}
           </button>
         );
       })}
       {hidden >= 1 && (
-        <button type="button" onClick={() => setAll(!all)} className="min-h-6 font-semibold text-indigo-300 hover:underline">
+        <button type="button" onClick={() => setAll(!all)} className="min-h-6 font-semibold text-indigo-300 hover:underline pointer-coarse:min-h-11">
           {all ? Q.fewerNames : Q.moreNames(hidden)}
         </button>
       )}
@@ -556,12 +556,12 @@ function NightsSummary({ data }: { data: QuickData }) {
   );
 }
 
-function Nights({ data }: { data: QuickData }) {
+function Nights({ data, wide = false }: { data: QuickData; wide?: boolean }) {
   return (
-    <section className={card}>
+    <section className={`${card} ${wide ? "xl:col-span-3" : ""}`}>
       <h3 className={cardHead}>{Q.nights}</h3>
       {data.nights.length === 0 && <p className="text-[13px] text-muted">{P.noNights}</p>}
-      <ul>
+      <ul className={wide ? "xl:grid xl:grid-cols-3 xl:gap-x-6 xl:[&>li]:border-t-0" : ""}>
         {data.nights.map((n) => (
           <MyNightRow key={n.id} night={n} zone={data.guild.timezone} />
         ))}
@@ -587,6 +587,14 @@ function Note({ personKey, data, drafts }: { personKey: string; data: QuickData;
     setEditingState(on);
   };
   const [answer, setAnswer] = useState<{ words: string; problem: boolean }>();
+  // After Save or Cancel, focus goes to Edit note, not the page (UX).
+  const edit = useRef<HTMLButtonElement>(null);
+  const [backToEdit, setBackToEdit] = useState(false);
+  useEffect(() => {
+    if (!backToEdit || editing) return;
+    edit.current?.focus();
+    setBackToEdit(false);
+  }, [backToEdit, editing]);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     const ref = data.teamMemberId ? { id: data.teamMemberId } : { member: data.memberId ?? "" };
@@ -595,6 +603,7 @@ function Note({ personKey, data, drafts }: { personKey: string; data: QuickData;
     drafts.delete(personKey);
     await client.invalidateQueries({ queryKey: ["guild", data.guild.id, "quick"] });
     setEditingState(false);
+    setBackToEdit(true);
     setAnswer({ words: draft.trim() ? P.noteSaved : P.noteCleared, problem: false });
   };
   return (
@@ -615,7 +624,7 @@ function Note({ personKey, data, drafts }: { personKey: string; data: QuickData;
             <button type="submit" className={secondaryClass}>
               {P.saveNote}
             </button>
-            <button type="button" className={secondaryClass} onClick={() => setEditing(false)}>
+            <button type="button" className={secondaryClass} onClick={() => (setEditing(false), setBackToEdit(true))}>
               {text.manage.cancel}
             </button>
           </div>
@@ -625,7 +634,7 @@ function Note({ personKey, data, drafts }: { personKey: string; data: QuickData;
         <>
           <p className={`text-[13px] whitespace-pre-wrap ${data.note ? "text-zinc-200" : "text-muted"}`}>{data.note?.text ?? P.noNote}</p>
           <div>
-            <button type="button" className={secondaryClass} onClick={() => (setEditing(true), setAnswer(undefined))}>
+            <button ref={edit} type="button" className={secondaryClass} onClick={() => (setEditing(true), setAnswer(undefined))}>
               {P.editNote}
             </button>
           </div>

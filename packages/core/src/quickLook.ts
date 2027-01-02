@@ -40,7 +40,8 @@ export interface QuickLook {
   /** Officers only: a Trial's review date. */
   reviewBy: Date | null;
   team: { id: string; name: string } | null;
-  guild: { id: string; name: string; timezone: string };
+  /** `resetWeekday` as Luxon numbers it (1 Monday to 7 Sunday), for grouping nights into lockout weeks. */
+  guild: { id: string; name: string; timezone: string; resetWeekday: number };
   /** It's the viewer themselves. */
   me: boolean;
   character: { id: string; firstName: string; lastName: string; class: WowClass; main: { spec: string; role: SpecRole } | null; off: { spec: string; role: SpecRole } | null } | null;
@@ -107,7 +108,7 @@ export async function quickLook(directory: MemberDirectory, actor: Actor, ref: P
     since: place?.addedAt ?? member.decidedAt ?? member.requestedAt,
     reviewBy: manage ? (place?.reviewBy ?? null) : null,
     team: place ? { id: place.team.id, name: place.team.name } : null,
-    guild: { id: guildId, name: guild.name, timezone: guild.timezone },
+    guild: { id: guildId, name: guild.name, timezone: guild.timezone, resetWeekday: guild.resetWeekday },
     me: actor.kind === "person" && actor.person.id === personId,
     character: character ? { id: character.id, firstName: character.firstName, lastName: character.lastName, class: character.class, main: spec("MAIN"), off: spec("OFF") } : null,
     alts: alts.map((a) => a.character),
