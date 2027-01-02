@@ -9,7 +9,8 @@ import { moveRaid } from "@ready-check/core/raidMoves.js";
 import { cancelNight, cancelRaid, restoreNight } from "@ready-check/core/raidNights.js";
 import { closeRaid, reopenRaid, setRaidResult } from "@ready-check/core/raidResults.js";
 import { setNightMark } from "@ready-check/core/nightMarks.js";
-import { lineupCards, lineupSheet, LineupRefused, raidSubs, SUB_GROUP, POST_BEFORE_MS, nightLineupSummary, publishedRaid, saveLineup, type LineupRaid, type SheetSpot } from "@ready-check/core/lineups.js";
+import { lineupCards, lineupSheet, LineupRefused, raidSubs, SUB_GROUP, POST_BEFORE_MS, nightLineupSummary, publishedRaid, saveLineup, undoLock, LOCK_UNDO_MS, LOCK_HOLD_MS, type LineupRaid, type SheetSpot } from "@ready-check/core/lineups.js";
+import { raidDue } from "@ready-check/core/lineupPosts.js";
 import { endPlace } from "@ready-check/core/teams.js";
 import type { Guild, GuildMember, Person, RaidNight, Team, TeamMember } from "@ready-check/core/generated/prisma/client.js";
 import { makeCharacter, makeForeverTeam, makeGuild, makeGuildMember, makeGuildRole, makePerson, makeRosterCharacter, makeSpec, makeTeamMember, resetForever } from "../../../../../test/forever.js";
@@ -794,8 +795,9 @@ describe("Final (the owner's locked in)", () => {
     const base = [spot(h1!.id, 0), spot(h1!.id, 3, 2, 1), spot(b.id, 2)];
     const marked = await save(base, { finalOn: [h1!.id] });
     expect(marked.final).toEqual([h1!.id]);
-    const audit = await prisma.auditLog.findFirstOrThrow({ where: { action: "lineup.final" } });
-    expect(audit.change).toMatchObject({ final: [h1!.id] });
+    // Locking in publishes it too (the owner, 2027-01-01).
+    const audit = await prisma.auditLog.findFirstOrThrow({ where: { action: "lineup.publish" } });
+    expect(audit.change).toMatchObject({ final: [h1!.id], published: [h1!.id] });
     const s = await sheet();
     expect(s.final).toEqual([h1!.id]);
     expect(Object.keys(s.finalBy)).toEqual([h1!.id]);
@@ -820,13 +822,130 @@ describe("Final (the owner's locked in)", () => {
     const m = await save([spot(h1!.id, 0)], { finalOn: [h1!.id] });
     const open = await save([spot(h1!.id, 1)], { version: m.version, finalOff: [h1!.id] });
     expect(open.final).toEqual([]);
-    expect((await prisma.auditLog.findMany({ where: { action: "lineup.final" }, orderBy: { at: "asc" } })).map((a) => a.change)).toEqual([
-      expect.objectContaining({ final: [h1!.id] }),
+    expect((await prisma.auditLog.findMany({ where: { action: { in: ["lineup.final", "lineup.publish"] } }, orderBy: { at: "asc" } })).map((a) => a.change)).toEqual([
+      expect.objectContaining({ final: [h1!.id], published: [h1!.id] }),
       expect.objectContaining({ allowChanges: [h1!.id] }),
     ]);
     // Twice is harmless: no second mark.
     const again = await save([spot(h1!.id, 1)], { version: open.version, finalOff: [h1!.id] });
     expect(again.final).toEqual([]);
+  });
+
+  it("publishes a raid as it's locked in, and locking again with nothing changed publishes nothing (the owner, 2027-01-01)", async () => {
+    const [h1, h2] = await hyjal();
+    const m = await save([spot(h1!.id, 0), spot(h2!.id, 1)], { finalOn: [h1!.id] });
+    expect(m).toMatchObject({ published: [h1!.id], final: [h1!.id], raidStatus: { [h1!.id]: "PUBLISHED", [h2!.id]: "NONE" } });
+    // Unlocked and edited: raiders keep what was published until it's locked in again.
+    const open = await save([spot(h1!.id, 0), spot(h1!.id, 2), spot(h2!.id, 1)], { version: m.version, finalOff: [h1!.id] });
+    expect(open.raidStatus[h1!.id]).toBe("CHANGED");
+    const relocked = await save([spot(h1!.id, 0), spot(h1!.id, 2), spot(h2!.id, 1)], { version: open.version, finalOn: [h1!.id] });
+    expect(relocked.published).toEqual([h1!.id]);
+    expect(relocked.raidStatus[h1!.id]).toBe("PUBLISHED");
+    const unlocked = await save([spot(h1!.id, 0), spot(h1!.id, 2), spot(h2!.id, 1)], { version: relocked.version, finalOff: [h1!.id] });
+    const same = await save([spot(h1!.id, 0), spot(h1!.id, 2), spot(h2!.id, 1)], { version: unlocked.version, finalOn: [h1!.id] });
+    expect(same.published).toEqual([]);
+    expect(same.final).toEqual([h1!.id]);
+  });
+
+  it("undoes a lock-in: raiders see what they saw before, or nothing, and the raid is unlocked (UX)", async () => {
+    const [h1] = await hyjal();
+    const undo = (version: number) => undoLock(directory, as(officer), { raidNightId: wed.id, raidId: h1!.id, version });
+    // Never published: Undo takes it back off for raiders.
+    const m = await save([spot(h1!.id, 0)], { finalOn: [h1!.id] });
+    const back = await undo(m.version);
+    expect(back).toMatchObject({ final: [], raidStatus: { [h1!.id]: "NONE" } });
+    expect((await sheet()).spots).toHaveLength(1);
+    expect(await prisma.lineupSpot.count({ where: { raidNightId: wed.id, published: true } })).toBe(0);
+    // Published before: Undo puts that version back, with its publish time.
+    const first = await save([spot(h1!.id, 0)], { version: back.version, finalOn: [h1!.id] });
+    const firstAt = ((await prisma.nightLineup.findFirstOrThrow({ where: { raidNightId: wed.id } })).raidPublished as Record<string, unknown>)[h1!.id];
+    const open = await save([spot(h1!.id, 0)], { version: first.version, finalOff: [h1!.id] });
+    vi.setSystemTime(new Date(NOW.getTime() + 60_000));
+    const second = await save([spot(h1!.id, 0), spot(h1!.id, 1)], { version: open.version, finalOn: [h1!.id] });
+    const restored = await undo(second.version);
+    expect(restored).toMatchObject({ final: [], raidStatus: { [h1!.id]: "CHANGED" } });
+    const pub = await prisma.lineupSpot.findMany({ where: { raidNightId: wed.id, published: true } });
+    expect(pub.map((x) => x.personId)).toEqual([raiders[0]!.person.id]);
+    expect(((await prisma.nightLineup.findFirstOrThrow({ where: { raidNightId: wed.id } })).raidPublished as Record<string, unknown>)[h1!.id]).toEqual(firstAt);
+    expect(await prisma.auditLog.count({ where: { action: "lineup.undoLock" } })).toBe(2);
+    // Only once, and only while it's fresh.
+    expect(await refused(undo(restored.version))).toBe("undo_gone");
+    const third = await save([spot(h1!.id, 0), spot(h1!.id, 1)], { version: restored.version, finalOn: [h1!.id] });
+    vi.setSystemTime(new Date(NOW.getTime() + 60_000 + LOCK_UNDO_MS + 1));
+    expect(await refused(undo(third.version))).toBe("undo_gone");
+  });
+
+  it("refuses Undo once the raid was unlocked or published again since", async () => {
+    const [h1] = await hyjal();
+    const m = await save([spot(h1!.id, 0)], { finalOn: [h1!.id] });
+    const open = await save([spot(h1!.id, 0)], { version: m.version, finalOff: [h1!.id] });
+    expect(await refused(undoLock(directory, as(officer), { raidNightId: wed.id, raidId: h1!.id, version: open.version }))).toBe("undo_gone");
+    const locked = await save([spot(h1!.id, 1)], { version: open.version, finalOn: [h1!.id] });
+    const forced = await save([spot(h1!.id, 1)], { version: locked.version, publishRaids: [h1!.id] });
+    expect(await refused(undoLock(directory, as(officer), { raidNightId: wed.id, raidId: h1!.id, version: forced.version }))).toBe("undo_gone");
+    expect(await refused(undoLock(directory, as(officer), { raidNightId: wed.id, raidId: h1!.id, version: 0 }))).toBe("stale");
+    expect(await refused(undoLock(directory, as(raiders[0]!.person), { raidNightId: wed.id, raidId: h1!.id, version: forced.version }))).toBe("access");
+  });
+
+  it("refuses Undo on a cancelled night, as saving is (engineering review)", async () => {
+    const [h1] = await hyjal();
+    const m = await save([spot(h1!.id, 0)], { finalOn: [h1!.id] });
+    await prisma.raidNight.update({ where: { id: wed.id }, data: { cancelledAt: NOW } });
+    expect(await refused(undoLock(directory, as(officer), { raidNightId: wed.id, raidId: h1!.id, version: m.version }))).toBe("cancelled");
+  });
+
+  it("refuses Undo after an unlock and a lock-in with nothing changed (Security review 7)", async () => {
+    const [h1] = await hyjal();
+    const m = await save([spot(h1!.id, 0)], { finalOn: [h1!.id] });
+    const open = await save([spot(h1!.id, 0)], { version: m.version, finalOff: [h1!.id] });
+    const same = await save([spot(h1!.id, 0)], { version: open.version, finalOn: [h1!.id] });
+    expect(same.published).toEqual([]);
+    expect(await refused(undoLock(directory, as(officer), { raidNightId: wed.id, raidId: h1!.id, version: same.version }))).toBe("undo_gone");
+  });
+
+  it("refuses an Undo that would put someone in two raids of one card for raiders (Security review 7)", async () => {
+    const [h1, h2] = await hyjal();
+    const m = await save([spot(h1!.id, 0), spot(h2!.id, 1)], { finalOn: [h1!.id, h2!.id] });
+    const open = await save([spot(h1!.id, 0), spot(h2!.id, 1)], { version: m.version, finalOff: [h1!.id, h2!.id] });
+    // They trade raids, and both are locked in together.
+    const traded = await save([spot(h1!.id, 1), spot(h2!.id, 0)], { version: open.version, finalOn: [h1!.id, h2!.id] });
+    expect(traded.published.sort()).toEqual([h1!.id, h2!.id].sort());
+    const err = await undoLock(directory, as(officer), { raidNightId: wed.id, raidId: h1!.id, version: traded.version }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(LineupRefused);
+    expect((err as LineupRefused).code).toBe("undo_clash");
+    expect((err as LineupRefused).detail.raidIds).toEqual([h2!.id]);
+    // Nothing changed for raiders.
+    expect((await prisma.lineupSpot.findMany({ where: { raidNightId: wed.id, published: true, raidId: h1!.id } })).map((x) => x.personId)).toEqual([raiders[1]!.person.id]);
+  });
+
+  it("forgets a raid was posted when Undo hides it again, and moves the published version (Security review 7)", async () => {
+    const [h1] = await hyjal();
+    const m = await save([spot(h1!.id, 0)], { finalOn: [h1!.id] });
+    await prisma.nightLineup.update({ where: { raidNightId: wed.id }, data: { postRaidIds: [h1!.id], postedRaidIds: [h1!.id] } });
+    const before = await prisma.nightLineup.findFirstOrThrow({ where: { raidNightId: wed.id } });
+    const back = await undoLock(directory, as(officer), { raidNightId: wed.id, raidId: h1!.id, version: m.version });
+    const after = await prisma.nightLineup.findFirstOrThrow({ where: { raidNightId: wed.id } });
+    expect([after.postRaidIds, after.postedRaidIds]).toEqual([[], []]);
+    expect(after.publishedVersion).toBe(back.version);
+    expect(after.publishedVersion).not.toBe(before.publishedVersion);
+    // Locked in again two days early: it waits for the 24 hours.
+    await save([spot(h1!.id, 0)], { version: back.version, finalOn: [h1!.id] });
+    const l = await prisma.nightLineup.findFirstOrThrow({ where: { raidNightId: wed.id } });
+    expect(raidDue(l, h1!.id, wed.startsAt, new Date(wed.startsAt.getTime() - 2 * 24 * 3600_000))).toBe(false);
+  });
+
+  it("holds a raid just locked in off Discord for a minute, so an Undo never posts (UX)", async () => {
+    const [h1] = await hyjal();
+    await save([spot(h1!.id, 0)], { finalOn: [h1!.id] });
+    const l = await prisma.nightLineup.findFirstOrThrow({ where: { raidNightId: wed.id } });
+    const inside = new Date(wed.startsAt.getTime() - 3600_000);
+    // At the 24 hours, a minute after the lock: due.
+    const late = { ...l, lockUndo: { [h1!.id]: { at: new Date(inside.getTime() - LOCK_HOLD_MS - 1).toISOString(), byId: null, before: null } } };
+    expect(raidDue(late, h1!.id, wed.startsAt, inside)).toBe(true);
+    const fresh = { ...l, lockUndo: { [h1!.id]: { at: new Date(inside.getTime() - 1000).toISOString(), byId: null, before: null } } };
+    expect(raidDue(fresh, h1!.id, wed.startsAt, inside)).toBe(false);
+    // Posting it now doesn't wait.
+    expect(raidDue({ ...fresh, postRaidIds: [h1!.id] }, h1!.id, wed.startsAt, inside)).toBe(true);
   });
 
   it("keeps a call-out in a final raid as a gap, never blocking saves of the others", async () => {
