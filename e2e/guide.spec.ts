@@ -56,3 +56,10 @@ for (const width of [360, 390]) {
     }
   });
 }
+
+test("signed out, the guide follows the switches, here with several teams and alts on (QA)", async ({ page }) => {
+  await page.goto("/guide/roster");
+  await expect(page.getByText(/^Roster shows one team at a time: /)).toBeVisible();
+  await page.goto("/guide/words-we-use");
+  await expect(page.getByText("The character someone raids on a team. Others are alts.", { exact: true })).toBeVisible();
+});

@@ -11,7 +11,7 @@ export type ClosedWhy = "raiders_off" | "waiting" | "not_member" | "no_server";
 export type Features = { multipleGuilds: boolean; multipleTeams: boolean; alts: boolean; raidersOnSite: boolean };
 
 let shown: Features = { multipleGuilds: false, multipleTeams: false, alts: false, raidersOnSite: false };
-/** The switches from the last open session: pages hide what's switched off. */
+/** The switches from the last session answer: pages hide what's switched off. */
 export const siteFeatures = (): Features => shown;
 
 /** The setup banner's guild and next required wizard step (null guild: the owner's server has none yet). */
@@ -67,8 +67,9 @@ export async function fetchSession(): Promise<SessionState> {
     canViewAs?: boolean;
     why?: ClosedWhy;
   };
+  // Every answer names the switches, signed out too (the public guide follows them).
+  if (body.features) shown = { multipleGuilds: body.features?.multipleGuilds === true, multipleTeams: body.features?.multipleTeams === true, alts: body.features?.alts === true, raidersOnSite: body.features?.raidersOnSite === true };
   if (!body.signedIn || !body.person) return { status: "signedOut", ended: body.ended === true };
-  if (body.access === "open") shown = { multipleGuilds: body.features?.multipleGuilds === true, multipleTeams: body.features?.multipleTeams === true, alts: body.features?.alts === true, raidersOnSite: body.features?.raidersOnSite === true };
   const viewAs: ViewAsState = { viewing: body.viewing ?? null, canViewAs: body.canViewAs === true, me: body.me ?? body.person };
   if (body.access === "open") return { status: "open", person: body.person, pages: body.pages ?? ["home"], waiting: body.waiting ?? 0, pill: body.pill ?? null, setup: body.setup ?? null, viewAs };
   return {

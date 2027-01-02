@@ -213,12 +213,21 @@ async function claimGuildIds(tx: Tx, personId: string): Promise<string[]> {
  * Claims the character's key in the guild, replacing any claim it held
  * there. A clash returns false without breaking the transaction (ON CONFLICT
  * DO NOTHING, so a racing insert is waited for, then counted as a clash).
+ * While a request from the Archive waits, a claim it replaces keeps the name
+ * it had in the Archive (`keptNameKey`), so a request that ends puts it back
+ * (releaseNamesSinceArchive; QA: a rename, then a decline, lost it).
  */
 async function claim(tx: Tx, guildId: string, characterId: string, nameKey: string): Promise<boolean> {
+  const before = await tx.characterNameClaim.findUnique({ where: { guildId_characterId: { guildId, characterId } }, select: { nameKey: true, keptNameKey: true } });
+  const fromArchive =
+    (await tx.guildMember.count({ where: { guildId, archivedAt: { not: null }, person: { characters: { some: { id: characterId } } } } })) > 0;
+  // "" marks a character that had no name here in the Archive, so an ended request takes its claim away (Security).
+  const carried = fromArchive ? (before ? (before.keptNameKey ?? before.nameKey) : "") : null;
+  const kept = carried === nameKey ? null : carried;
   await tx.characterNameClaim.deleteMany({ where: { guildId, characterId } });
   const rows = await tx.$queryRaw<{ id: string }[]>`
-    INSERT INTO "CharacterNameClaim" ("id", "guildId", "characterId", "nameKey")
-    VALUES (${randomUUID()}::uuid, ${guildId}::uuid, ${characterId}::uuid, ${nameKey})
+    INSERT INTO "CharacterNameClaim" ("id", "guildId", "characterId", "nameKey", "keptNameKey")
+    VALUES (${randomUUID()}::uuid, ${guildId}::uuid, ${characterId}::uuid, ${nameKey}, ${kept})
     ON CONFLICT DO NOTHING
     RETURNING "id"`;
   return rows.length === 1;
@@ -261,6 +270,25 @@ export async function releaseNamesInGuild(tx: Tx, personId: string, guildId: str
 export async function releaseNamesSinceArchive(tx: Tx, personId: string, guildId: string, archivedAt: Date): Promise<void> {
   await lockPersonCharacters(tx, personId);
   await tx.characterNameClaim.deleteMany({ where: { guildId, character: { personId, createdAt: { gt: archivedAt } } } });
+  // A character renamed since gets back the name it had in the Archive, if
+  // it's still free here; if someone took it while the request waited, or it
+  // had none ("", Security), the claim goes, as they may not take a new name
+  // from the guild. All of theirs go first, then each kept name comes back, so
+  // two of their own characters that swapped names both get theirs back.
+  const renamed = await tx.characterNameClaim.findMany({ where: { guildId, character: { personId }, keptNameKey: { not: null } }, select: { characterId: true, keptNameKey: true } });
+  await tx.characterNameClaim.deleteMany({ where: { guildId, character: { personId }, keptNameKey: { not: null } } });
+  for (const c of renamed) {
+    if (!c.keptNameKey) continue;
+    await tx.$executeRaw`
+      INSERT INTO "CharacterNameClaim" ("id", "guildId", "characterId", "nameKey")
+      VALUES (${randomUUID()}::uuid, ${guildId}::uuid, ${c.characterId}::uuid, ${c.keptNameKey})
+      ON CONFLICT DO NOTHING`;
+  }
+}
+
+/** Approved: the names they had in the Archive are no longer theirs to go back to. */
+export async function forgetKeptNames(tx: Tx, personId: string, guildId: string): Promise<void> {
+  await tx.characterNameClaim.updateMany({ where: { guildId, character: { personId }, keptNameKey: { not: null } }, data: { keptNameKey: null } });
 }
 
 /** The teams whose active rosters hold the character. */

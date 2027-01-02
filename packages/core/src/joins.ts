@@ -6,6 +6,7 @@ import { AlreadyOnTeam, cleanReason, InvalidPlaceType, InvalidReason, InvalidRos
 import { cleanParagraph } from "./guilds.js";
 import {
   claimNamesInGuild,
+  forgetKeptNames,
   createCharacterInTx,
   lockPersonCharacters,
   prepareCharacter,
@@ -676,6 +677,7 @@ export async function approveRequest(directory: MemberDirectory, actor: Actor, i
         where: { id: row.id },
         data: { status: "APPROVED", decidedById: by, decidedAt: now, decidedType: type, decidedTeamId: teamId ?? null, outcomeUnseen: true, archivedAt: null, archivedById: null, version: { increment: 1 } },
       });
+      if (row.archivedAt) await forgetKeptNames(tx, row.personId, row.guildId);
       if (teamId) {
         const characters = await tx.character.findMany({
           where: { personId: row.personId, removedAt: null },

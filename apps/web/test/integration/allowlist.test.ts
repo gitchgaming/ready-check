@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { Guild, Person } from "@ready-check/core/generated/prisma/client.js";
 import { prisma } from "@ready-check/core/db.js";
 import { createSession } from "@ready-check/core/sessions.js";
+import { features } from "@ready-check/core/features.js";
 import { createSite } from "../../src/app.js";
 import { makeGuild, makeGuildMember, makeGuildRole, makePerson, resetForever } from "../../../../test/forever.js";
 import { FakeSiteDirectory } from "../siteDirectory.js";
@@ -75,14 +76,14 @@ const byId = <T extends { id: string }>(xs: T[]) => [...xs].sort((a, b) => a.id.
 
 describe("GET /api/session", () => {
   it("says signed out with no cookie", async () => {
-    expect((await get(site(), "/api/session")).body).toEqual({ signedIn: false });
+    expect((await get(site(), "/api/session")).body).toEqual({ signedIn: false, features: features() });
   });
 
   it("says the session ended for a cookie with no session, and clears it", async () => {
     const cookie = await cookieFor(people.officer);
     await prisma.session.deleteMany();
     const { res, body } = await get(site(), "/api/session", cookie);
-    expect(body).toEqual({ signedIn: false, ended: true });
+    expect(body).toEqual({ signedIn: false, ended: true, features: features() });
     const cleared = res.headers.getSetCookie().find((c) => c.startsWith("__Host-rc_session="));
     expect(cleared).toMatch(/Max-Age=0/i);
   });

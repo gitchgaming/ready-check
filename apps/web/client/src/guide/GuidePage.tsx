@@ -3,7 +3,9 @@ import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode }
 import { BetaTag, BrandCheck, secondaryClass } from "../App.js";
 import { Dialog } from "../components/Dialog.js";
 import { text } from "../text.js";
-import { GUIDE_ARTICLES, type Article, type Block, type GuideRole } from "./content.js";
+import { useQuery } from "@tanstack/react-query";
+import { fetchSession, siteFeatures } from "../session.js";
+import { bodyOf, GUIDE_ARTICLES, type Article, type Block, type GuideRole, type GuideSwitches } from "./content.js";
 import { SHOTS } from "./shots.js";
 
 // The user guide (the design canvas's guide boards): a public front page,
@@ -97,12 +99,38 @@ function wordsOf(blocks: Block[]): string {
 
 // ------------------------------------------------------------------ search
 
-const INDEX = GUIDE_ARTICLES.map((a) => ({ article: a, title: a.title.toLowerCase(), all: `${a.title} ${a.summary} ${wordsOf(a.body)}`.toLowerCase() }));
+/**
+ * The deployment's switches, from the session's answer (signed out too), so the
+ * guide never mentions several teams or alts where they're off. Off until it answers.
+ */
+function useGuideSwitches(): GuideSwitches {
+  const got = useQuery({
+    queryKey: ["guide", "switches"],
+    queryFn: async () => {
+      await fetchSession();
+      const f = siteFeatures();
+      return { multipleTeams: f.multipleTeams, alts: f.alts };
+    },
+    staleTime: Infinity,
+  });
+  return got.data ?? { multipleTeams: false, alts: false };
+}
 
-function search(query: string): Article[] {
+const indexes = new Map<string, { article: Article; title: string; all: string }[]>();
+function indexFor(f: GuideSwitches) {
+  const key = `${f.multipleTeams}/${f.alts}`;
+  let index = indexes.get(key);
+  if (!index) {
+    index = GUIDE_ARTICLES.map((a) => ({ article: a, title: a.title.toLowerCase(), all: `${a.title} ${a.summary} ${wordsOf(bodyOf(a, f))}`.toLowerCase() }));
+    indexes.set(key, index);
+  }
+  return index;
+}
+
+function search(query: string, f: GuideSwitches): Article[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) return [];
-  return INDEX.filter((e) => words.every((w) => e.all.includes(w)))
+  return indexFor(f).filter((e) => words.every((w) => e.all.includes(w)))
     .map((e) => ({ e, score: words.filter((w) => e.title.includes(w)).length }))
     .sort((a, b) => b.score - a.score)
     .slice(0, 8)
@@ -114,7 +142,8 @@ function Search({ large = false, onPick }: { large?: boolean; onPick?: () => voi
   const [query, setQuery] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const resultsId = useId();
-  const results = useMemo(() => search(query), [query]);
+  const switches = useGuideSwitches();
+  const results = useMemo(() => search(query, switches), [query, switches]);
   useEffect(() => {
     if (!large) return;
     const onKey = (e: KeyboardEvent) => {
@@ -431,6 +460,7 @@ export function GuideArticlePage() {
   const [role, setRole] = useStored<GuideRole>(ROLE_KEY, ROLES);
   const [door, setDoor] = useStored<Door>(DOOR_KEY, ["discord", "site"]);
   const [menuOpen, setMenuOpen] = useState(false);
+  const switches = useGuideSwitches();
   useEffect(() => {
     document.title = `${article?.title ?? G.title} · ${text.appName} ${G.crumb}`;
   }, [article]);
@@ -453,7 +483,8 @@ export function GuideArticlePage() {
   const at = sequence.indexOf(article);
   const previous = at > 0 ? sequence[at - 1] : undefined;
   const next = at < sequence.length - 1 ? sequence[at + 1] : undefined;
-  const headings = headingsOf(article.body);
+  const body = bodyOf(article, switches);
+  const headings = headingsOf(body);
   const related = (article.related ?? []).map(articleFor).filter((a): a is Article => !!a);
 
   return (
@@ -491,7 +522,7 @@ export function GuideArticlePage() {
                 <span>{G.minutes(article.minutes)}</span>
               </div>
             </header>
-            <Blocks blocks={article.body} door={door ?? "discord"} setDoor={setDoor} />
+            <Blocks blocks={body} door={door ?? "discord"} setDoor={setDoor} />
 
             {related.length > 0 && (
               <section aria-labelledby="guide-related" className="mt-4 flex flex-col gap-3 border-t border-line pt-6">
