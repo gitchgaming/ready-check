@@ -235,11 +235,18 @@ remove` does) and removes the nights an earlier scenario made (each carries a
 `scenario.night` audit row). Then it seeds the pool above without the 6 who
 ask, so nothing posts in the officer channel, and makes its own one-off night
 with three titled raids (Main group: Hyjal Summit, Team A and Team B: Barrow
-Deeps) on the team the seed filled, moving a day at a time past the team's own
-nights. Call-outs, sign-ups, bringing in and lineups go through core's own
-functions; only a night that has already started is written as if added the
-day before. The guild, its teams, settings, weekly nights and real people stay
-as they are. `name: Clear` takes the scenario away without loading another.
+Deeps) on the team the seed filled. Past the team's own nights, a coming night
+moves a day at a time and one under way moves earlier by quarter hours; if
+none is free, it clears what it made and loads nothing. Call-outs, sign-ups,
+bringing in and lineups go through core's own functions, with ghosts only;
+only a night that has already started is written as if added the day before,
+with its call-outs dated before the start. Clear removes the scenario's own
+raids wherever they are now and raids added straight to its nights; a raid
+moved onto one from the team's own nights stays, with No night yet. The
+guild, its settings, weekly nights, other raids and real people stay as they
+are (with several teams on, a team the seed made that only ever held ghosts
+goes, as with `/ghosts remove`). `name: Clear` takes the scenario away without
+loading another.
 The reply names the night and links to its Lineup and Night pages.
 
 To try both sides of a workflow from one Discord account (officers of a

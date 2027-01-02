@@ -27,9 +27,8 @@ import {
 } from "@ready-check/core/ghosts.js";
 import { RoleNotMappable } from "@ready-check/core/guildRoles.js";
 import { SeedNameTaken, SeedRunning, seedGuild, type SeedResult } from "@ready-check/core/seed.js";
-import { clearScenario, loadScenario, SCENARIOS, SCENARIO_NAMES, isScenario, type ScenarioResult } from "@ready-check/core/scenarios.js";
+import { clearScenario, loadScenario, ScenarioBlocked, SCENARIOS, SCENARIO_NAMES, isScenario, type ScenarioResult } from "@ready-check/core/scenarios.js";
 import { raidTime } from "@ready-check/core/time.js";
-import { RaidRefused } from "@ready-check/core/raidNights.js";
 import { memberDirectory } from "../lib/memberDirectory.js";
 import { frontPage } from "./site.js";
 import { realPersonFor } from "../lib/people.js";
@@ -100,7 +99,7 @@ export const data = new SlashCommandBuilder()
   .addSubcommand((sub) =>
     sub
       .setName("scenario")
-      .setDescription("Clear the last test scenario and set this guild up for another, with ghosts")
+      .setDescription("Replace every ghost here with a fresh test setup")
       .addStringOption((o) =>
         o
           .setName("name")
@@ -159,21 +158,23 @@ export function seedReply(result: SeedResult, officerChannelId: string | null): 
 /** What /ghosts scenario did: the scenario, its night and where to start. */
 export function scenarioReply(result: ScenarioResult, site = frontPage()): string {
   const scenario = SCENARIOS[result.scenario];
-  const kind = result.night.kind === "MANDATORY" ? "Raid night" : "Optional night";
-  const links = site
-    ? `\n[Open the lineup](${site}lineup?night=${result.night.id}) · [Open the night](${site}night?id=${result.night.id})`
-    : "";
-  const before = result.cleared.nights || result.cleared.ghosts ? `-# Cleared the last one first: ${result.cleared.nights} night${result.cleared.nights === 1 ? "" : "s"}, ${result.cleared.ghosts} ghosts.\n` : "";
+  const kind = result.night.kind === "MANDATORY" ? "Mandatory night" : "Optional night";
+  const lineup = `[Open the lineup](${site}lineup?night=${result.night.id})`;
+  const night = `[Open the night](${site}night?id=${result.night.id})`;
+  // A night under way is tested on its Night page first.
+  const started = result.night.startsAt.getTime() <= Date.now();
+  const links = site ? `\n${started ? `${night} · ${lineup}` : `${lineup} · ${night}`}` : "";
+  const before = result.cleared.nights || result.cleared.ghosts ? `-# First removed the last setup: ${result.cleared.nights} scenario night${result.cleared.nights === 1 ? "" : "s"} and all ${result.cleared.ghosts} ghosts.\n` : "";
   return (
     `${before}👻 **${scenario.title}** is ready in **${escapeName(result.guildName)}**, on **${escapeName(result.teamName)}**, with ${result.ghosts} ghosts.\n` +
     `${scenario.summary}\n${kind}: ${raidTime(result.night.startsAt)}${links}\n` +
-    "-# `/ghosts scenario` again gives a fresh one. Clear takes it away and leaves your own setup as it was."
+    "-# `/ghosts scenario` again gives a fresh one, and Clear takes it away. Your team, nights and settings aren't changed."
   );
 }
 
 function clearReply(cleared: { nights: number; ghosts: number }): string {
   if (!cleared.nights && !cleared.ghosts) return "Nothing to clear: no scenario nights or ghosts here.";
-  return `Cleared ${cleared.nights} scenario night${cleared.nights === 1 ? "" : "s"} and ${cleared.ghosts} ghosts. Your own setup is as it was.`;
+  return `Removed ${cleared.nights} scenario night${cleared.nights === 1 ? "" : "s"} and all ${cleared.ghosts} ghosts. Your team, nights and settings weren't changed.`;
 }
 
 /** Why /ghosts add has no team to use. */
@@ -377,6 +378,6 @@ function errorReply(err: unknown): string | undefined {
   if (err instanceof SeedRunning) return err.message;
   if (err instanceof SeedNameTaken) return err.message;
   if (err instanceof RangeError) return err.message;
-  if (err instanceof RaidRefused && err.code === "overlap") return "Your team has nights at every time this scenario tried over the next week. Move one of them, or clear the scenario, then try again.";
+  if (err instanceof ScenarioBlocked) return err.message;
   return undefined;
 }

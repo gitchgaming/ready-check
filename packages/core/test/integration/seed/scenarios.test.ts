@@ -7,10 +7,13 @@ import type { Actor } from "@ready-check/core/accessControl.js";
 import { setFeatures } from "@ready-check/core/features.js";
 import { GhostsNotAllowed } from "@ready-check/core/ghosts.js";
 import { resetJoinAttempts } from "@ready-check/core/joins.js";
-import { clearScenario, loadScenario, SCENARIO_NAMES } from "@ready-check/core/scenarios.js";
-import { addOneOffNight } from "@ready-check/core/raidNights.js";
+import { clearScenario, loadScenario, ScenarioBlocked, SCENARIO_NAMES } from "@ready-check/core/scenarios.js";
+import { DateTime } from "luxon";
+import { addOneOffNight, addOneOffRaid } from "@ready-check/core/raidNights.js";
+import { setRaidResult } from "@ready-check/core/raidResults.js";
+import { moveRaid } from "@ready-check/core/raidMoves.js";
 import type { Guild, Person, Team } from "@ready-check/core/generated/prisma/client.js";
-import { makeForeverTeam, makeGuild, makeGuildRole, makePerson, resetForever } from "../../../../../test/forever.js";
+import { makeCharacter, makeForeverTeam, makeGuild, makeGuildMember, makeGuildRole, makePerson, makeRosterCharacter, makeTeamMember, resetForever } from "../../../../../test/forever.js";
 import { FakeDirectory } from "../access/directory.js";
 
 const STAGING = { GHOSTS_ENABLED: "1", RAILWAY_ENVIRONMENT_NAME: "staging" };
@@ -131,6 +134,66 @@ describe("loading a scenario", () => {
     expect((await prisma.team.findUniqueOrThrow({ where: { id: team.id } })).removedAt).toBeNull();
     // And a load after a clear still works.
     await load("lineup-half-done");
+  });
+
+  it("loads nothing when the team's own nights take every time it tries, and leaves no ghosts behind", async () => {
+    await load("lineup-new");
+    await clearScenario(directory, as(officer), { guildId: guild.id }, STAGING, NO_LOCK);
+    const tomorrow = DateTime.now().setZone(guild.timezone).plus({ days: 1 });
+    for (let d = 0; d < 7; d++) {
+      const date = tomorrow.plus({ days: d }).toISODate()!;
+      await addOneOffNight(directory, as(officer), { teamId: team.id, date, hour: 19, minute: 0, lengthMinutes: 240 });
+    }
+    await expect(load("lineup-half-done")).rejects.toBeInstanceOf(ScenarioBlocked);
+    expect(await prisma.guildMember.count({ where: { guildId: guild.id, person: { isTest: true, forgottenAt: null } } })).toBe(0);
+    const made = await prisma.auditLog.findMany({ where: { guildId: guild.id, action: "scenario.night" }, select: { targetIds: true } });
+    expect(await prisma.raidNight.count({ where: { id: { in: made.map((a) => a.targetIds[0]!) }, removedAt: null } })).toBe(0);
+  });
+
+  it("Clear takes the scenario's raid off the team's own night a result moved it to", async () => {
+    // The team's own Mandatory night tomorrow evening: in this lockout unless the reset falls between.
+    const tomorrow = DateTime.now().setZone(guild.timezone).plus({ days: 1 }).toISODate()!;
+    const own = await addOneOffNight(directory, as(officer), { teamId: team.id, date: tomorrow, hour: 19, minute: 0 });
+    const result = await load("night-started");
+    const [, teamA] = await raidsOf(result.night.id);
+    const moved = await setRaidResult(directory, as(officer), { raidId: teamA!.id, raidNightId: result.night.id, bossesDown: 3 });
+    // Across a reset nothing moves; put it there as the result would have.
+    if (moved.movedTo !== own.id) await prisma.raid.update({ where: { id: teamA!.id }, data: { raidNightId: own.id, weekStart: own.weekStart } });
+    await clearScenario(directory, as(officer), { guildId: guild.id }, STAGING, NO_LOCK);
+    expect((await prisma.raid.findUniqueOrThrow({ where: { id: teamA!.id } })).removedAt).not.toBeNull();
+    expect((await prisma.raidNight.findUniqueOrThrow({ where: { id: own.id } })).removedAt).toBeNull();
+  });
+
+  it("Clear leaves a raid of the team's own that was moved onto the scenario's night, with No night yet", async () => {
+    const own = await addOneOffNight(directory, as(officer), { teamId: team.id, date: nextWeek(), hour: 19, minute: 0 });
+    const raid = await addOneOffRaid(directory, as(officer), { raidNightId: own.id, instance: "ONY" });
+    const result = await load("lineup-new");
+    // Only within its lockout: move it onto the scenario's night when that's the same week.
+    const night = await prisma.raidNight.findUniqueOrThrow({ where: { id: result.night.id } });
+    if (night.weekStart.getTime() !== own.weekStart.getTime()) {
+      await prisma.raid.update({ where: { id: raid.id }, data: { raidNightId: night.id, weekStart: night.weekStart } });
+    } else {
+      await moveRaid(directory, as(officer), { raidId: raid.id, toNightId: night.id });
+    }
+    await clearScenario(directory, as(officer), { guildId: guild.id }, STAGING, NO_LOCK);
+    expect((await prisma.raid.findUniqueOrThrow({ where: { id: raid.id } })).removedAt).toBeNull();
+  });
+
+  it("places only ghosts, never a real Raider on the team", async () => {
+    const real = await makePerson({ discordId: "920000000000000011", displayName: "real" });
+    await makeGuildMember(guild, real);
+    const place = await makeTeamMember(team, real, officer, { addedAt: new Date(Date.now() - 40 * 24 * 60 * 60_000) });
+    await makeRosterCharacter(place, await makeCharacter(real, { firstName: "Realtank", lastName: "Person" }));
+    const result = await load("night-started");
+    expect(await prisma.lineupSpot.count({ where: { raidNightId: result.night.id, personId: real.id } })).toBe(0);
+    expect(await prisma.callOut.count({ where: { raidNightId: result.night.id, personId: real.id } })).toBe(0);
+  });
+
+  it("dates the call-outs of a night under way before its start", async () => {
+    const result = await load("night-started");
+    const outs = await prisma.callOut.findMany({ where: { raidNightId: result.night.id, endedAt: null } });
+    expect(outs).toHaveLength(3);
+    expect(outs.every((o) => o.createdAt < result.night.startsAt)).toBe(true);
   });
 
   it("is refused outside staging", async () => {

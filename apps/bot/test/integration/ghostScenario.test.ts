@@ -70,7 +70,7 @@ describe("/ghosts scenario", () => {
     const i = await scenario("night-started");
     const text = replyText(i);
     expect(text).toContain("👻 **Raid night under way** is ready in **Ascend**");
-    expect(text).toMatch(/Raid night: <t:\d+:F>/);
+    expect(text).toMatch(/Mandatory night: <t:\d+:F>/);
     expect(officers.sent).toHaveLength(0);
     expect(dmsOf(client as never).size).toBe(0);
     expect((i as unknown as { deferred: boolean }).deferred).toBe(true);
@@ -79,7 +79,7 @@ describe("/ghosts scenario", () => {
   it("Clear takes the scenario away", async () => {
     await scenario("lineup-new");
     const i = await scenario("clear");
-    expect(replyText(i)).toMatch(/^Cleared 1 scenario night and \d+ ghosts\. Your own setup is as it was\.$/);
+    expect(replyText(i)).toMatch(/^Removed 1 scenario night and all \d+ ghosts\. Your team, nights and settings weren't changed\.$/);
     expect(await prisma.raidNight.count({ where: { guildId: guild.id, removedAt: null } })).toBe(0);
     expect(replyText(await scenario("clear"))).toBe("Nothing to clear: no scenario nights or ghosts here.");
   });
@@ -90,16 +90,21 @@ describe("scenarioReply", () => {
     scenario: "lineup-new" as const,
     guildName: "A_b",
     teamName: "Main Raid",
-    night: { id: "00000000-0000-4000-8000-000000000001", kind: "MANDATORY" as const, startsAt: new Date("2027-01-03T02:00:00Z") },
+    night: { id: "00000000-0000-4000-8000-000000000001", kind: "MANDATORY" as const, startsAt: new Date(Date.now() + 86_400_000) },
     ghosts: 55,
     cleared: { nights: 1, ghosts: 55 },
   };
   it("links the lineup and the night when the site is set up", () => {
     const text = scenarioReply(result, "https://rc.example/");
-    expect(text).toContain("-# Cleared the last one first: 1 night, 55 ghosts.");
+    expect(text).toContain("-# First removed the last setup: 1 scenario night and all 55 ghosts.");
+    expect(text.indexOf("Open the lineup")).toBeLessThan(text.indexOf("Open the night"));
     expect(text).toContain("**A\\_b**");
     expect(text).toContain("[Open the lineup](https://rc.example/lineup?night=00000000-0000-4000-8000-000000000001)");
     expect(text).toContain("[Open the night](https://rc.example/night?id=00000000-0000-4000-8000-000000000001)");
+  });
+  it("puts the night first for a night under way", () => {
+    const text = scenarioReply({ ...result, night: { ...result.night, startsAt: new Date(Date.now() - 45 * 60_000) } }, "https://rc.example/");
+    expect(text.indexOf("Open the night")).toBeLessThan(text.indexOf("Open the lineup"));
   });
   it("leaves the links out without one", () => {
     expect(scenarioReply(result, undefined)).not.toContain("Open the lineup");

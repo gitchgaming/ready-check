@@ -21,28 +21,39 @@ import type { SpecRole } from "./generated/prisma/client.js";
 // locking lineups. Only a night that has already started is written with a
 // past "now", as no door makes one. Every night a scenario makes carries a
 // `scenario.night` audit row, which is how the next load or a clear finds it.
-// It never touches anything but ghosts and its own nights: the guild, its
-// team, its settings and its weekly nights stay as the owner set them.
+// It never touches anything but ghosts and its own nights and raids: the
+// guild, its settings, its weekly nights and its other raids stay as the owner
+// set them, and only ghosts are placed in its lineups. One exception, as with
+// `/ghosts remove`: with several teams on, a team the seed made that only ever
+// held ghosts goes with them, and whatever was on it.
 // Ghosts only, so staging only (ghostsAllowed), and officers only.
 
 export const SCENARIOS = {
   "lineup-new": {
     title: "Lineup to build",
-    summary: "A raid night tomorrow with three raids and nobody placed: 3 called out, 3 Freelancers on the bench, 1 brought in.",
+    summary: "A Mandatory night with three raids and nobody placed: 3 raiders called out, and 3 Freelancers signed up, 1 of them brought in.",
   },
   "lineup-half-done": {
     title: "Lineup half done",
-    summary: "The same night, part built: Hyjal locked in, Barrow Team A published then changed, Team B a draft of 6, and someone called out since the lock.",
+    summary: "The same night, part built: Main group (Hyjal) locked in, Team A published then changed, Team B a draft of 6, and someone in Main group called out since the lock.",
   },
   "night-started": {
     title: "Raid night under way",
-    summary: "A raid night that began 45 minutes ago: Hyjal and Team A locked in before the start (with subs and a brought-in Freelancer), Team B with no lineup, 2 called out before and 1 after the lock. No marks yet.",
+    summary: "A Mandatory night under way: Main group (Hyjal) and Team A locked in before the start (Team A with 2 subs and a brought-in Freelancer), Team B with no lineup, 2 called out before the start and 1 from Main group after it. Nobody marked yet.",
   },
   "optional-started": {
     title: "Optional night under way",
-    summary: "An Optional night that began 30 minutes ago: 30 signed up, Hyjal and Team A locked in (26 spots), 4 Freelancers signed up with no spot.",
+    summary: "An Optional night under way: 30 signed up, Main group (Hyjal) and Team A locked in (26 spots), and 4 Freelancers signed up with no spot.",
   },
 } as const;
+
+/** The team's own nights take every time the scenario tried: nothing was loaded (what it had made is cleared again). */
+export class ScenarioBlocked extends Error {
+  constructor() {
+    super("Your team's own nights are in the way, so nothing was loaded. Move one, then try again.");
+    this.name = "ScenarioBlocked";
+  }
+}
 
 export type ScenarioName = keyof typeof SCENARIOS;
 export const SCENARIO_NAMES = Object.keys(SCENARIOS) as ScenarioName[];
@@ -98,18 +109,31 @@ export async function clearScenario(
 ): Promise<ClearResult> {
   guard(actor, env, lockPath);
   await authorize(directory, actor, "ghosts.manage", { guildId: input.guildId });
+  // Each scenario.night row names its night first, then the raids it made.
   const made = await prisma.auditLog.findMany({ where: { guildId: input.guildId, action: "scenario.night" }, select: { targetIds: true } });
+  const madeRaids = made.flatMap((a) => a.targetIds.slice(1));
   const nights = await prisma.raidNight.findMany({
-    where: { id: { in: made.flatMap((a) => a.targetIds) }, guildId: input.guildId, removedAt: null },
+    where: { id: { in: made.map((a) => a.targetIds[0]!).filter(Boolean) }, guildId: input.guildId, removedAt: null },
     select: { id: true, teamId: true, weekStart: true },
   });
-  for (const night of nights) {
-    await withAudit(actor, { action: "scenario.clear", guildId: input.guildId, teamId: night.teamId, targetIds: [night.id] }, async (tx) => {
-      const team = await lockTeamForRaids(tx, night.teamId);
+  // The scenario's own raids wherever they are now (a result may have moved one to a night of the team's).
+  const strays = await prisma.raid.findMany({ where: { id: { in: madeRaids }, guildId: input.guildId, removedAt: null }, select: { id: true, teamId: true, weekStart: true } });
+  const teams = new Set([...nights.map((n) => n.teamId), ...strays.map((r) => r.teamId)]);
+  for (const teamId of teams) {
+    const mine = nights.filter((n) => n.teamId === teamId);
+    await withAudit(actor, { action: "scenario.clear", guildId: input.guildId, teamId, targetIds: mine.map((n) => n.id) }, async (tx) => {
+      const team = await lockTeamForRaids(tx, teamId);
       const now = new Date();
-      await tx.raid.updateMany({ where: { raidNightId: night.id, removedAt: null }, data: { removedAt: now, removedReason: "REMOVED", version: { increment: 1 } } });
-      await tx.raidNight.update({ where: { id: night.id }, data: { removedAt: now, removedReason: "REMOVED", version: { increment: 1 } } });
-      await numberLockouts(tx, team, [night.weekStart]);
+      const gone = { removedAt: now, removedReason: "REMOVED" as const, version: { increment: 1 } };
+      // Its own raids, and raids a tester added straight to its nights (their
+      // raid.add row names the night). Anything moved onto them from the team's
+      // own nights stays, with No night yet, as removing a one-off night leaves it.
+      const added = await tx.auditLog.findMany({ where: { guildId: input.guildId, action: "raid.add", targetIds: { hasSome: mine.map((n) => n.id) } }, select: { targetIds: true } });
+      const addedHere = added.map((a) => a.targetIds[0]!).filter(Boolean);
+      await tx.raid.updateMany({ where: { teamId, removedAt: null, id: { in: [...madeRaids, ...addedHere] } }, data: gone });
+      for (const n of mine) await tx.raidNight.update({ where: { id: n.id }, data: gone });
+      const weeks = [...mine.map((n) => n.weekStart), ...strays.filter((r) => r.teamId === teamId).map((r) => r.weekStart)];
+      await numberLockouts(tx, team, weeks, now);
     });
   }
   const ghosts = await removeGhosts(directory, actor, { guildId: input.guildId }, env, lockPath);
@@ -139,7 +163,14 @@ export async function loadScenario(
   });
   const team = teams.reduce((best, t) => (t._count.members > best._count.members ? t : best), teams[0]!);
   const s = new Builder(directory, actor, guild.id, team.id, guild.timezone, now);
-  const night = await SETUPS[input.scenario](s);
+  let night: ScenarioNight;
+  try {
+    night = await SETUPS[input.scenario](s);
+  } catch (err) {
+    // Leave nothing half loaded: the ghosts and any night it made go again.
+    if (err instanceof ScenarioBlocked) await clearScenario(directory, actor, { guildId: guild.id }, env, lockPath);
+    throw err;
+  }
   const ghosts = await prisma.guildMember.count({ where: { guildId: guild.id, status: "APPROVED", person: { isTest: true, forgottenAt: null } } });
   return { scenario: input.scenario, guildName: guild.name, teamName: team.name, night, ghosts, cleared };
 }
@@ -162,7 +193,7 @@ const SETUPS: Record<ScenarioName, (s: Builder) => Promise<ScenarioNight>> = {
     await s.bringIn(night, free.slice(0, 1));
     const sheet = await s.sheet(night);
     const [hyjal, teamA, teamB] = byTitle(sheet, "Main group", "Team A", "Team B");
-    const pool = new Pool(sheet.people);
+    const pool = new Pool(sheet.people, await s.ghostKeys());
     const hyjalSpots = pool.fill(hyjal!, { TANK: 2, HEALER: 5, DAMAGE: 13 });
     const teamASpots = [...pool.fill(teamA!, { TANK: 1, HEALER: 2, DAMAGE: 7 }), ...pool.subs(teamA!, 2)];
     // Hyjal locked in (which publishes it), Team A published as it is.
@@ -184,7 +215,7 @@ const SETUPS: Record<ScenarioName, (s: Builder) => Promise<ScenarioNight>> = {
     await s.bringIn(night, free.slice(0, 1));
     const sheet = await s.sheet(night, before);
     const [hyjal, teamA] = byTitle(sheet, "Main group", "Team A");
-    const pool = new Pool(sheet.people);
+    const pool = new Pool(sheet.people, await s.ghostKeys());
     // The brought-in Freelancer plays in Team A.
     const brought = sheet.people.find((p) => p.type === "FREE_LANCER" && p.state === "IN");
     if (brought) pool.reserve(brought.key);
@@ -193,8 +224,8 @@ const SETUPS: Record<ScenarioName, (s: Builder) => Promise<ScenarioNight>> = {
     if (brought) teamASpots.push(spot(teamA!, 2, 5, brought.key));
     await s.save(night, sheet, [...hyjalSpots, ...teamASpots], { finalOn: [hyjal!.id, teamA!.id] }, before);
     // Two called out before it began, who are in no raid, and one from Hyjal after the lock.
-    await s.callOutKeys(night, pool.take(["DAMAGE", "HEALER"]));
-    await s.callOutKeys(night, [hyjalSpots.find((x) => x.group === 3)!.key]);
+    await s.callOutKeys(night, pool.take(["DAMAGE", "HEALER"]), new Date(startsAt.getTime() - 3 * 60 * MINUTE));
+    await s.callOutKeys(night, [hyjalSpots.find((x) => x.group === 3)!.key], new Date(startsAt.getTime() - 60 * MINUTE));
     return night;
   },
 
@@ -206,7 +237,7 @@ const SETUPS: Record<ScenarioName, (s: Builder) => Promise<ScenarioNight>> = {
     await s.signUpFreelancers(night, 4);
     const sheet = await s.sheet(night, before);
     const [hyjal, teamA] = byTitle(sheet, "Main group", "Team A");
-    const pool = new Pool(sheet.people.filter((p) => p.state === "IN"));
+    const pool = new Pool(sheet.people, await s.ghostKeys());
     const hyjalSpots = pool.fill(hyjal!, { TANK: 2, HEALER: 4, DAMAGE: 12 });
     const teamASpots = pool.fill(teamA!, { TANK: 1, HEALER: 2, DAMAGE: 5 });
     await s.save(night, sheet, [...hyjalSpots, ...teamASpots], { finalOn: [hyjal!.id, teamA!.id] }, before);
@@ -227,8 +258,9 @@ const spot = (raid: LineupRaid, group: number, slot: number, key: string): Sheet
 /** People not yet placed, taken by role in the sheet's order. */
 class Pool {
   private left: LineupPerson[];
-  constructor(people: readonly LineupPerson[]) {
-    this.left = people.filter((p) => p.state === "IN" && p.type !== "FREE_LANCER");
+  /** Only ghosts (`ghostKeys`, their memberships): a real person on the team is never placed. */
+  constructor(people: readonly LineupPerson[], ghostKeys: ReadonlySet<string>) {
+    this.left = people.filter((p) => p.state === "IN" && p.type !== "FREE_LANCER" && ghostKeys.has(p.key));
   }
 
   reserve(key: string): void {
@@ -296,9 +328,12 @@ class Builder {
    */
   async night(kind: "MANDATORY" | "OFF_NIGHT", startsAt: Date, raids = RAIDS): Promise<ScenarioNight> {
     const past = startsAt.getTime() <= this.now.getTime();
+    // A coming night moves a day at a time; one under way moves earlier by quarter hours, so it's still under way.
     for (let tries = 0; tries < 7; tries++) {
-      const at = new Date(startsAt.getTime() + (past ? -tries : tries) * DAY);
-      const local = DateTime.fromJSDate(at).setZone(this.timezone);
+      const local = past
+        ? DateTime.fromMillis(startsAt.getTime() - tries * 15 * MINUTE).setZone(this.timezone)
+        : DateTime.fromJSDate(startsAt).setZone(this.timezone).plus({ days: tries });
+      const at = local.toJSDate();
       const wanted = cleanNewNight({ kind, date: local.toISODate(), hour: local.hour, minute: local.minute, lengthMinutes: 180 });
       const addedAt = past ? new Date(at.getTime() - DAY) : this.now;
       try {
@@ -313,7 +348,7 @@ class Builder {
               const raid = await tx.raid.create({ data: { guildId: team.guildId, teamId: team.id, raidNightId: row.id, instance: r.instance, size: instanceSize(r.instance), title: r.title, weekStart: row.weekStart } });
               raidIds.push(raid.id);
             }
-            await numberLockouts(tx, team, [row.weekStart], addedAt);
+            await numberLockouts(tx, team, [row.weekStart], this.now);
             return { id: row.id, kind: row.kind, startsAt: row.startsAt, raidIds };
           },
         ).then(({ id, kind: k, startsAt: s }) => ({ id, kind: k, startsAt: s }));
@@ -322,7 +357,13 @@ class Builder {
         throw err;
       }
     }
-    throw new RaidRefused("overlap");
+    throw new ScenarioBlocked();
+  }
+
+  /** The memberships of the guild's live ghosts. */
+  async ghostKeys(): Promise<Set<string>> {
+    const rows = await prisma.guildMember.findMany({ where: { guildId: this.guildId, person: { isTest: true, forgottenAt: null } }, select: { id: true } });
+    return new Set(rows.map((r) => r.id));
   }
 
   sheet(night: ScenarioNight, at = this.now): Promise<Sheet> {
@@ -354,17 +395,21 @@ class Builder {
     for (const p of places.slice(-n)) await this.out(night, p.id);
   }
 
-  /** These people (by membership) call out. */
-  async callOutKeys(night: ScenarioNight, memberIds: string[]): Promise<void> {
+  /** These people (by membership) call out; `at` backdates the call-out on a night under way. */
+  async callOutKeys(night: ScenarioNight, memberIds: string[], at?: Date): Promise<void> {
     const places = await this.places();
     for (const id of memberIds) {
       const place = places.find((p) => p.memberId === id);
-      if (place) await this.out(night, place.id);
+      if (!place) throw new Error("A scenario call-out named someone who isn't a ghost on the team.");
+      await this.out(night, place.id, at);
     }
   }
 
-  private async out(night: ScenarioNight, teamMemberId: string): Promise<void> {
+  private async out(night: ScenarioNight, teamMemberId: string, at?: Date): Promise<void> {
     await setAttendanceFor(this.directory, this.actor, { raidNightId: night.id, teamMemberId, out: true }).catch(ignoreNothing);
+    // Made after the start (no door calls out before it in the past), so stamped
+    // as the scenario says it happened. Ghosts' rows only, on a scenario night.
+    if (at) await prisma.callOut.updateMany({ where: { raidNightId: night.id, teamMemberId, endedAt: null }, data: { createdAt: at } });
   }
 
   /** The first `n` of the team's ghosts sign up (an Optional night). */
