@@ -641,7 +641,7 @@ function Shell({
       </header>
       <div className="flex grow">
         {menu && (
-          <nav aria-label={text.menu.label} className="hidden w-62 shrink-0 border-r border-line p-4 lg:block">
+          <nav data-side-menu aria-label={text.menu.label} className="hidden w-62 shrink-0 border-r border-line p-4 lg:block">
             <ul className="flex flex-col gap-1">
               {SIDE_ORDER.filter((p) => pages.includes(p)).map((page) => {
                 const current = sectionOf(path) === page;
@@ -718,7 +718,7 @@ function TabBar({ pages, path, waiting }: { pages: MenuPage[]; path: string; wai
     );
   };
   return (
-    <nav aria-label={text.menu.label} className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-bar pb-[env(safe-area-inset-bottom)] lg:hidden">
+    <nav data-tab-bar aria-label={text.menu.label} className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-bar pb-[env(safe-area-inset-bottom)] lg:hidden">
       {more && (
         <div className="absolute inset-x-0 bottom-full border-t border-line bg-surface p-4 shadow-xl" id="more-sheet">
           <ul className="flex flex-col gap-1">

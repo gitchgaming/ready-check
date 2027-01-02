@@ -124,9 +124,11 @@ export async function pickTile(page: Page, name: string) {
 /** Opens the first player on the roster as shown, and gives their name. */
 export async function openPlayer(page: Page, group: "Tanks" | "Healers" | "Damage" = "Damage") {
   const list = rosterPanel(page, group);
-  const row = list.getByRole("link").first();
+  const row = list.locator("[data-quick] > button").first();
   const name = (await row.locator("span.font-semibold").first().textContent())!;
+  // A card opens the quick look; its Open page → goes to the player page.
   await row.click();
+  await page.getByRole("region", { name: "Quick look" }).getByRole("link", { name: "Open page →" }).click();
   await expect(page.getByRole("heading", { name, level: 2 })).toBeVisible();
   return name;
 }
