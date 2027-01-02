@@ -57,7 +57,14 @@ const states = (guild: string): State[] => [
   { name: "leader wizard, done", who: "leader", path: `/setup?guild=${guild}&step=done`, ready: "Guild Leader roles" },
   // E6.1: the roster page, on the seed's full Main Raid and its Trials.
   { name: "roster, signed out", path: "/roster", ready: "Sign in with Discord" },
-  { name: "officer roster, Main Raid", who: "officer", path: "/roster", ready: "Trial reviews" },
+  {
+    name: "officer roster, Main Raid",
+    who: "officer",
+    path: "/roster",
+    ready: "Add player",
+    // With a mouse, Group by's switch keeps the night page's 36 px (UX); on touch it's 44.
+    smallTargetsFine: true,
+  },
   // The spec's player page (a gone place, without an id), My character and Settings.
   { name: "officer player, gone", who: "officer", path: "/player", ready: "That player isn't on this roster any more." },
   { name: "officer my character", who: "officer", path: "/me", ready: "Your nights" },
@@ -142,7 +149,8 @@ const states = (guild: string): State[] => [
       await expect(page.getByRole("heading", { name: "Who's coming" })).toBeVisible();
       for (let i = 0; i < 3; i++) {
         await page.locator("section[data-role]").getByRole("group", { name: /'s attendance$/ }).filter({ has: page.getByRole("radio", { name: "In", checked: true }) }).first().getByRole("radio", { name: "Out" }).click();
-        await expect(page.getByRole("region", { name: /^Called out/ }).getByRole("button")).toHaveCount(i + 1);
+        // The count, as the names may not fit beside it at 1280 px ("Show 2" then opens them).
+        await expect(page.getByRole("heading", { name: `Called out ${i + 1}`, exact: true })).toBeVisible();
       }
     },
   },

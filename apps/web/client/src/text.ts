@@ -512,20 +512,37 @@ export const text = {
       healers: (n: number) => (n === 1 ? "Healer" : "Healers"),
       damage: (_n: number) => "Damage",
     },
-    /** The roster panel's heading where only the team's own are listed: "Trials on Main Raid". The rest list Freelancers too. */
-    panelTitle: (label: string, team: string) => `${label} on ${team}`,
-    jumpLabel: "Jump to a role",
-    trialReviews: "Trial reviews",
-    trialReviewsNote: "Soonest first. Pick someone to keep, promote or let go.",
+    /** A class panel's title and the filter line's words: "Druids". */
+    classPlural: (cls: string) => `${cls}s`,
+    /** The page's region, for screen readers: "Main Raid roster". */
+    regionLabel: (team: string) => `${team} roster`,
+    /** A panel's name for screen readers: "Healers, 11". */
+    sectionLabel: (title: string, n: number) => `${title}, ${n}`,
+    /** Phones, under the title: "Main Raid · by role". */
+    teamBy: (team: string, grouping: string) => `${team} · by ${String(grouping).toLowerCase()}`,
+    /** With a filter on: "4 of 55". */
+    ofTotal: (n: number, of: number) => `${n} of ${of}`,
+    /** Read out as the filters or the search change. */
+    matchCount: (n: number, of: number) => `${n} of ${of} shown`,
+    clear: "Clear",
+    filter: "Filter",
+    filterCount: (n: number) => `Filter ${n}`,
+    /** Phones: "View and filter", sliding up from Filter (owner, 2027-01-01). */
+    drawer: {
+      title: "View and filter",
+      close: "Close",
+      rank: "Rank",
+      role: "Role",
+      classes: "Class",
+      show: (n: number) => `Show ${n}`,
+      showAll: (n: number) => `Show all ${n}`,
+    },
     waitingCard: (n: number) => `${n} waiting to join`,
-    waitingVia: "Asked through /join",
     altsLabel: "Alt:",
     tile: (n: number, label: string) => `${n} ${label}`,
-    search: "Search by name",
+    search: "Find someone by name",
     // Class quick filters (owner, 2026-12-30): one class at a time, with the tiles and the search.
     classes: { label: "Class", short: "CLASS", all: "All classes" },
-    withClass: (label: string, cls: string) => (label === "Everyone" ? `${cls}s` : `${label}, ${cls}s`),
-    pickSomeone: "pick someone to change their place",
     noMatch: "No one matches.",
     reviewOn: (date: string) => `Review ${date}`,
     roleGroup: { TANK: "Tanks", HEALER: "Healers", DAMAGE: "Damage" } as const,
@@ -1284,7 +1301,20 @@ export const text = {
   night: {
     eyebrow: (team: string) => `Night · ${team}`,
     back: "Back to schedule",
-    backLink: "← Back to schedule",
+    backLink: "← Schedule",
+    /** The top line's kind and when: "Mandatory · in 5 days". */
+    kindWhen: (kind: string, when: string | null) => (when ? `${kind} · ${when}` : kind),
+    /** A class's panel heading when grouped by class. */
+    classGroup: { DRUID: "Druids", HUNTER: "Hunters", MAGE: "Mages", PALADIN: "Paladins", PRIEST: "Priests", ROGUE: "Rogues", SHAMAN: "Shamans", WARLOCK: "Warlocks", WARRIOR: "Warriors" } as Record<string, string>,
+    noClass: "No class",
+    /** Called out's one line: as many first names as fit, then this, which opens them all. */
+    moreOut: (n: number) => `+${n} more`,
+    /** Where no name fits beside Called out: the button opens them all. */
+    showOut: (n: number) => `Show ${n}`,
+    allOut: "Everyone who called out",
+    showRow: (name: string) => `${name}: show their row`,
+    /** The phone's folded raids: "3 raids", then their names. */
+    raidsFolded: (n: number) => `${n} raid${n === 1 ? "" : "s"}`,
     left: "Left since",
     gone: "That night isn't there any more.",
     noAccess: "Only people in the guild can see this night.",
@@ -1300,9 +1330,10 @@ export const text = {
     whoOff: "Who signed up",
     roles: (tanks: number, healers: number, damage: number) =>
       `${tanks} Tank${tanks === 1 ? "" : "s"} · ${healers} Healer${healers === 1 ? "" : "s"} · ${damage} Damage`,
-    ofThoseIn: (roles: string) => `Of those in: ${roles}.`,
     /** Under the bar while fewer are in than the target (40 on a raid night): "2 short of 40." */
     short: (missing: number, size: number) => `${missing} short of ${size}.`,
+    /** An Optional night: "2 short", as "8/10" beside it already says of what (UX). */
+    shortOff: (missing: number) => `${missing} short`,
     countIn: (n: number) => `${n} in`,
     /** A role's heading on a raid night: "7 in · 1 out", or "7 in" with nobody out. */
     countInOut: (n: number, out: number) => (out === 0 ? `${n} in` : `${n} in · ${out} out`),
@@ -1326,18 +1357,25 @@ export const text = {
     showAllRaids: (n: number) => `Show all ${n} raids`,
     showFewerRaids: "Show fewer",
     search: "Find someone by name",
+    searchShort: "Find someone",
     searchKey: "/",
     clearSearch: "Clear search",
     matches: (n: number, of: number) => `${n} of ${of} match`,
     noMatch: "No match",
     calledOutTitle: "Called out",
     notSignedUpTitle: "Not signed up",
-    outByYou: "Out · by you",
+    signedUpTitle: "Signed up",
+    nobodyUpYet: "Nobody has signed up yet.",
+    /** Phones, on an Optional night: the tabs, "Signed up 8/10" and "Not signed up 52". */
+    upTabs: "Who's signed up",
+    /** Phones: the button that holds Group by. */
+    view: "View",
     outShort: "Out",
-    nobodyOut: "Nobody has called out.",
+    byYou: "by you",
     bench: {
       title: "Bench",
       section: (role: string, n: number) => `Bench: ${role}, ${n}`,
+      label: (n: number) => `Bench, ${n}`,
       bringIn: "Bring in",
       bringInName: (name: string) => `Bring in ${name}`,
       broughtInName: (name: string) => `Brought in ${name}`,
@@ -1442,6 +1480,11 @@ export const text = {
     classes: {
       DRUID: "Druid", HUNTER: "Hunter", MAGE: "Mage", PALADIN: "Paladin", PRIEST: "Priest", ROGUE: "Rogue", SHAMAN: "Shaman", WARLOCK: "Warlock", WARRIOR: "Warrior",
     } as Record<string, string>,
+  },
+  // Roster panels (components/RosterPanels.tsx): the Night page's Group by, and the Roster page's to come.
+  rosterPanels: {
+    groupBy: "Group by",
+    grouping: { role: "Role", class: "Class", rank: "Rank" },
   },
   // The attendance card, on the player page (officers) and My character (their own).
   attendance: {
@@ -2067,6 +2110,8 @@ export const text = {
       toFill: (n: number) => `${n} spot${n === 1 ? "" : "s"} to fill`,
       unpublished: (raids: string) => `Raiders can't see a lineup for ${raids} on this night yet. Open the lineup and publish to show it.`,
       state: { NEW: "Not started", DRAFT: "Draft, not published", PUBLISHED: "Published", PUBLISHED_DRAFT: "Published · newer draft" },
+      /** Beside Open lineup: "Lineup not started". */
+      stateLine: (state: string) => `Lineup ${String(state).charAt(0).toLowerCase()}${String(state).slice(1)}`,
       yours: "Your lineup",
       placed: (raid: string, group: number, os: string | null) => `${raid}: group ${group}${os ? ` · plays ${os}` : ""}`,
       sub: (raid: string) => `${raid}: sub`,

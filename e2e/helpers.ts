@@ -91,9 +91,39 @@ export async function openRequest(page: Page, index = 0) {
 /** A roster tile, by its word ("Trials"), with its count in its name ("5 Trials"). */
 export const tile = (page: Page, word: string) => page.getByRole("group", { name: "Show" }).getByRole("button", { name: new RegExp(`^\\d+ ?${word.replace(/s$/, "")}s?$`) });
 
+/** The Roster page showing a team ("Main Raid roster"). */
+export const rosterOf = (page: Page, team: string) => page.getByRole("region", { name: `${team} roster`, exact: true });
+
+/** The Roster's panel for a group ("Damage, 27"). */
+export const rosterPanel = (page: Page, group: string) => page.getByRole("region", { name: new RegExp(`^${group}, \\d+$`) });
+
+/** The Roster's filters: on the page on a computer, in View and filter on a phone, which this opens. */
+export async function openFilters(page: Page) {
+  const filter = page.getByRole("button", { name: /^Filter( \d+)?$/ });
+  const show = page.getByRole("group", { name: "Show" });
+  await expect(filter.or(show).first()).toBeVisible();
+  if (!(await show.isVisible())) await filter.click();
+  await expect(show).toBeVisible();
+}
+
+/** Picks a team on the Roster (in View and filter on a phone), and waits for its roster. */
+export async function pickTeam(page: Page, label: string) {
+  await openFilters(page);
+  await page.getByLabel("Team").selectOption({ label });
+  await expect(rosterOf(page, label.replace(/ \(\d+\)$/, ""))).toBeVisible();
+}
+
+/** Presses a Roster tile (in View and filter on a phone, which it then closes to show the people). */
+export async function pickTile(page: Page, name: string) {
+  await openFilters(page);
+  await tile(page, name).click();
+  const show = page.getByRole("dialog", { name: "View and filter" }).getByRole("button", { name: /^Show / });
+  if (await show.isVisible()) await show.click();
+}
+
 /** Opens the first player on the roster as shown, and gives their name. */
 export async function openPlayer(page: Page, group: "Tanks" | "Healers" | "Damage" = "Damage") {
-  const list = page.getByRole("list", { name: new RegExp(`^${group} · `) });
+  const list = rosterPanel(page, group);
   const row = list.getByRole("link").first();
   const name = (await row.locator("span.font-semibold").first().textContent())!;
   await row.click();

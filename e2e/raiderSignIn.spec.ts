@@ -84,8 +84,8 @@ test("a raider sees themselves in their role section on a night, marked You, and
     // which counts them out, and show in Called out too. No toast.
     await member.page.getByRole("group", { name: "Your attendance" }).getByRole("radio", { name: "Out" }).click();
     const out = member.page.getByRole("region", { name: /^Called out/ });
-    await expect(out.getByText(name)).toBeVisible();
-    await expect(out.getByText("You", { exact: true })).toBeVisible();
+    // One line of first names (layout B), each naming them in full for a screen reader.
+    await expect(out.getByRole("button", { name: `${name}: show their row` })).toBeVisible();
     await expect(mine).toHaveCount(1);
     await expect(mine.getByText(/ in · 1 out$/)).toBeVisible();
     await expect(mine.getByText("Out", { exact: true })).toBeVisible();

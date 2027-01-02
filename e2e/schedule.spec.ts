@@ -84,9 +84,8 @@ test("an officer adds a raid night and an Optional one, then opens the night", a
 
   // The raid night's page: one list, by role, with a switch on each row.
   await night.getByRole("link", { name: /^Wednesday/ }).click();
-  await expect(page.getByText("Night · ", { exact: false })).toBeVisible();
+  await expect(page.getByText("Mandatory · in ", { exact: false })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Who's coming" })).toBeVisible();
-  await expect(page.getByText("Everyone is in unless they call out.")).toBeVisible();
   await expect(page.getByRole("region", { name: "Raids this night" })).toBeVisible();
   const first = page.getByRole("group", { name: /'s attendance$/ }).first();
   await first.getByRole("radio", { name: "Out" }).click();
@@ -132,12 +131,19 @@ test("an officer adds a raid night and an Optional one, then opens the night", a
   await shots(page, "edit");
   await edit.getByRole("button", { name: "Save" }).click();
   await expect(page.getByRole("heading", { name: /9:00 PM–12:00 AM/ })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Who signed up" })).toBeVisible();
-  // Out of its raids' sizes, as on the Schedule page.
-  await expect(page.getByText(/^0\/\d+$/)).toBeVisible();
-  // An Optional night leads with who signed up; Not signed up comes after the roles, its names readable.
+  // Out of its raids' sizes, as on the Schedule page (in the tab on a phone).
+  if (test.info().project.name === "phone") await expect(page.getByRole("tab", { name: /^Signed up 0\/\d+$/ })).toBeVisible();
+  else {
+    await expect(page.getByRole("heading", { name: "Who signed up" })).toBeVisible();
+    await expect(page.getByText(/^0\/\d+$/)).toBeVisible();
+  }
+  // An Optional night: Signed up, then Not signed up, each a box; on a phone they're tabs, opening on Not signed up while nobody has.
   const top = async (l: import("@playwright/test").Locator) => (await l.boundingBox())!.y;
-  expect(await top(page.getByRole("heading", { name: /^Not signed up/ }))).toBeGreaterThan(await top(page.locator("section[data-role]").last()));
+  if (test.info().project.name === "phone") await expect(page.getByRole("tab", { name: /^Not signed up/ })).toHaveAttribute("aria-selected", "true");
+  else {
+    await expect(page.getByRole("region", { name: "Signed up", exact: true })).toContainText("Nobody has signed up yet.");
+    expect(await top(page.getByRole("heading", { name: /^Not signed up/ }))).toBeGreaterThan(await top(page.getByRole("heading", { name: "Signed up", exact: true })));
+  }
   const names = page.getByRole("region", { name: /^Not signed up/ }).locator("span.truncate[title].font-semibold");
   for (const width of await names.evaluateAll((all) => all.slice(0, 10).map((el) => (el as unknown as { clientWidth: number }).clientWidth))) expect(width).toBeGreaterThan(60);
   await shots(page, "night-optional");
@@ -215,7 +221,7 @@ test("a lockout under way: results move raids on, and a cancelled night's raids 
   await page.getByRole("button", { name: "Take attendance" }).click();
   if (process.env.SCHEDULE_SHOTS) await page.screenshot({ path: `/tmp/schedule-attendance-${test.info().project.name}.png` });
   await attendance.getByRole("button", { name: "Done" }).click();
-  await page.getByRole("link", { name: "← Back to schedule" }).click();
+  await page.getByRole("link", { name: "← Schedule" }).click();
 
   // The lockout says where it all is.
   const coming = lockout.getByRole("article").filter({ hasText: "Barrow Deeps 1" });
@@ -301,7 +307,7 @@ test("a lockout under way: results move raids on, and a cancelled night's raids 
   await expect(page.getByRole("region", { name: "Results" }).getByRole("combobox")).toHaveCount(0);
 
   // Their own card names them in full on a coming night, beside In / Out or above it.
-  await page.getByRole("link", { name: "← Back to schedule" }).click();
+  await page.getByRole("link", { name: "← Schedule" }).click();
   await lockout.getByRole("link", { name: /(PM|AM)/ }).last().click();
   const mine = page.getByText(/ · You$/);
   await expect(mine).toBeVisible();
@@ -442,7 +448,7 @@ test("past lockouts, and moving a raid's usual night", async ({ page, request, b
   await last.getByRole("link", { name: /^Results for / }).first().click();
   await page.getByRole("combobox", { name: "Bosses down in Hyjal Summit 1 (20)" }).selectOption("13");
   await expect(page.getByRole("region", { name: "Results" }).getByText("Cleared")).toBeVisible();
-  await page.getByRole("link", { name: "← Back to schedule" }).click();
+  await page.getByRole("link", { name: "← Schedule" }).click();
   await expect(last.getByText("2 nights · 1/5 cleared")).toBeVisible();
   await shots(page, "past");
 
