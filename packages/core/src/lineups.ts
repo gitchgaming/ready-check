@@ -882,6 +882,8 @@ export async function undoLock(directory: MemberDirectory, actor: Actor, input: 
     await tx.$queryRaw`SELECT "id" FROM "NightLineup" WHERE "raidNightId" = ${id}::uuid FOR UPDATE`;
     const night = await loadNight(tx, id);
     if (!night || night.removedAt || !night.lineup) throw new LineupRefused("not_found");
+    // A cancelled night's lineup can't change, as saveLineup says (engineering review).
+    if (night.cancelledAt) throw new LineupRefused("cancelled");
     const lineup = night.lineup;
     if (lineup.version !== input.version) {
       throw new LineupRefused("stale", { savedBy: await nameOf(team.guildId, lineup.savedById, tx), savedAt: lineup.savedAt, version: lineup.version });
