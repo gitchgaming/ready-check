@@ -875,12 +875,6 @@ export async function saveLineup(
 }
 
 /**
- * Undoes a lock-in (lineup.manage), for LOCK_UNDO_MS after it: raiders see
- * again what they saw before it, nothing if it had never been published, and
- * the raid is unlocked with its draft as it is (UX). Refused as `undo_gone`
- * once that time is up, or once the raid was unlocked or published again.
- */
-/**
  * The published spots (subs left out) to keep as NightLineup.startSpots, read before a change to them
  * after the night began, when none are kept yet: so whose no-show counts never moves with a later
  * publish or Undo (countedNoShows.ts). Undefined when there's nothing to save.
@@ -890,6 +884,12 @@ async function startSpotsToSave(tx: Tx, night: { id: string; startsAt: Date }, l
   return tx.lineupSpot.findMany({ where: { raidNightId: night.id, published: true, group: { not: SUB_GROUP } }, select: { raidId: true, personId: true }, orderBy: [{ raidId: "asc" }, { personId: "asc" }] });
 }
 
+/**
+ * Undoes a lock-in (lineup.manage), for LOCK_UNDO_MS after it: raiders see
+ * again what they saw before it, nothing if it had never been published, and
+ * the raid is unlocked with its draft as it is (UX). Refused as `undo_gone`
+ * once that time is up, or once the raid was unlocked or published again.
+ */
 export async function undoLock(directory: MemberDirectory, actor: Actor, input: { raidNightId: unknown; raidId: unknown; version: unknown }, now = new Date()): Promise<SaveResult> {
   const id = asUuid(input.raidNightId);
   const raidId = asUuid(input.raidId);
