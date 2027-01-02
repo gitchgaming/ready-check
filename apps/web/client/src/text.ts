@@ -1908,6 +1908,7 @@ export const text = {
     benchWord: "Bench",
     placeDot: "· ",
     elsewhere: (where: string) => `Elsewhere tonight: ${where}.`,
+    alsoIn: (where: string) => `also ${where}`,
     attHeading: (held: number) => `Last 4 lockout weeks · ${held} raid night${held === 1 ? "" : "s"}`,
     attNoNights: "No raid nights held in the last 4 lockout weeks yet.",
     attShort: {

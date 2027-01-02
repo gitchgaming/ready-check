@@ -759,9 +759,10 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
       <Link ref={backRef} to={PAGES.night} search={{ id: data.night.id }} aria-label={T.backLabel} className="inline-flex min-h-6 shrink-0 items-center text-sm text-indigo-300 hover:underline">
         {T.backShort}
       </Link>
-      <h2 className="min-w-0 truncate text-[19px] font-bold">{title}</h2>
-      <span className="shrink-0 text-xs font-semibold tracking-[0.06em] text-indigo-300 uppercase">{data.teamName}</span>
-      <span className="min-w-0 truncate text-[13px] text-muted" title={T.supply(sup)}>
+      {/* Where room is short, whole items go, never cut: the count first, then the team (the top bar has it); the time always shows (UX). */}
+      <h2 className="shrink-0 text-[19px] font-bold whitespace-nowrap" title={title}>{title}</h2>
+      <span className="shrink-0 text-xs font-semibold tracking-[0.06em] whitespace-nowrap text-indigo-300 uppercase max-[1179px]:hidden">{data.teamName}</span>
+      <span className="min-w-0 shrink-0 text-[13px] whitespace-nowrap text-muted max-[1279px]:hidden" title={T.supply(sup)}>
         {headWords}
       </span>
       <div className="ml-auto flex shrink-0 items-center gap-2">
@@ -815,7 +816,7 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
 
   return (
     <HighlightContext.Provider value={highlight}>
-    <div className={`flex flex-col gap-3 ${desktop ? "-mb-10 h-[calc(100dvh-7.5rem)] min-h-[560px]" : "pb-[calc(5.5rem+env(safe-area-inset-bottom))]"} ${classColors ? "class-plates" : ""} ${light ? "focusing" : ""}`}>
+    <div className={`flex flex-col gap-3 ${desktop ? "-mt-7 -mb-10 h-[calc(100dvh-5.75rem)] min-h-[560px]" : "pb-[calc(5.5rem+env(safe-area-inset-bottom))]"} ${classColors ? "class-plates" : ""} ${light ? "focusing" : ""}`}>
       <p className="sr-only" role="status" aria-live="polite">
         {announce}
       </p>
@@ -1359,6 +1360,12 @@ function SelectionBox({ data, sheet, card, person, pick, setPick, apply, ctx, wh
   const spot = at ? spotAt(sheet, at) : undefined;
   const raid = spot ? data.raids.find((r) => r.id === spot.raidId) : undefined;
   const others = elsewhere(sheet, data.raids, data.cards, person.key, card);
+  // Short, for the card's one line: "also Onyxia, Hyjal 2" (UX); the full words are its tooltip.
+  const alsoShort = orderedCards(data.cards, sheet.order).filter((c) => c.key !== card.key).flatMap((c) => {
+    const s = spotOn(sheet, c, person.key);
+    const r = s && data.raids.find((x) => x.id === s.raidId);
+    return r ? [c.raidIds.length > 1 ? shortRaid(r.name, c.short) : c.short] : [];
+  });
   // Saved to another copy of the raid they're in: the full line the plate shortens.
   const keptOut = raid ? savedElsewhere(person, raid) : undefined;
   const a = person.attendance;
@@ -1373,10 +1380,10 @@ function SelectionBox({ data, sheet, card, person, pick, setPick, apply, ctx, wh
         <strong className={`min-w-[5rem] shrink truncate @[420px]:max-w-[50%] @[420px]:shrink-0 ${classText(person.wowClass)}`} data-selection-name>
           {person.name ?? T.noName}
         </strong>
-        <span className="order-last min-w-0 basis-full truncate text-zinc-300 @[420px]:order-none @[420px]:shrink-[3] @[420px]:basis-auto" data-selection-where>
+        <span className="order-last min-w-0 basis-full truncate text-zinc-300 @[420px]:order-none @[420px]:shrink-[3] @[420px]:basis-auto" title={[spot && raid ? T.where(raid.name, spot.group) : T.benchWord, others.length ? T.elsewhere(listNames(others)) : "", keptOut ? T.savedTo(keptOut.raidName) : ""].filter(Boolean).join(" ")} data-selection-where>
           {spot && raid ? T.where(raid.name, spot.group) : T.benchWord}
-          {others.length ? `. ${T.elsewhere(listNames(others))}` : ""}
-          {keptOut && <span className="text-red-300" title={T.savedTo(keptOut.raidName)}>{`. ${T.savedTo(keptOut.raidName)}`}</span>}
+          {alsoShort.length ? ` · ${T.alsoIn(alsoShort.join(", "))}` : ""}
+          {keptOut && <span className="text-red-300">{`. ${T.savedTo(keptOut.raidName)}`}</span>}
         </span>
         <span className="ml-auto flex shrink-0 items-center gap-1.5">
           {spot && (
@@ -1610,17 +1617,22 @@ function SubsStrip(props: Shared & { raid: LineupRaid; clash: Set<string> }) {
   const subs = subsOf(sheet, raid.id);
   const next = nextSubSlot(sheet, raid.id);
   return (
-    <div role="group" aria-label={T.subsStrip(raid.name, subs.length)} className="flex flex-col gap-[3px] border-t border-line pt-2" data-subs={raid.id}>
-      <div className="flex items-baseline justify-between gap-2">
-        <h4 className="text-[10px] font-semibold tracking-[0.06em] text-zinc-400 uppercase">{subs.length ? `${T.subs} · ${subs.length}` : T.subs}</h4>
-        <span className="text-[11px] text-muted">{T.subsNote}</span>
-      </div>
-      <div className="grid gap-1.5 [grid-template-columns:repeat(auto-fill,minmax(180px,1fr))]">
-        {subs.map((s) => (
-          <Slot key={s.slot} {...props} at={{ raidId: raid.id, group: SUB_GROUP, slot: s.slot }} raid={raid} clash={props.clash} />
-        ))}
-      </div>
-      {next !== undefined && <Slot {...props} at={{ raidId: raid.id, group: SUB_GROUP, slot: next }} raid={raid} clash={props.clash} />}
+    // One line that wraps (layout B): the label, the subs, then the next one's box; what subs don't count is the label's tooltip.
+    <div role="group" aria-label={T.subsStrip(raid.name, subs.length)} className="flex flex-wrap items-center gap-1.5 border-t border-line pt-2" data-subs={raid.id}>
+      <h4 className="mr-1 shrink-0 text-[10px] font-semibold tracking-[0.06em] text-zinc-400 uppercase" title={T.subsNote}>
+        {subs.length ? `${T.subs} · ${subs.length}` : T.subs}
+        <span className="sr-only">{`, ${T.subsNote}`}</span>
+      </h4>
+      {subs.map((s) => (
+        <div key={s.slot} className="w-[190px] min-w-0">
+          <Slot {...props} at={{ raidId: raid.id, group: SUB_GROUP, slot: s.slot }} raid={raid} clash={props.clash} />
+        </div>
+      ))}
+      {next !== undefined && (
+        <div className={subs.length ? "w-[190px] min-w-0" : "min-w-0 flex-1"}>
+          <Slot {...props} at={{ raidId: raid.id, group: SUB_GROUP, slot: next }} raid={raid} clash={props.clash} />
+        </div>
+      )}
     </div>
   );
 }

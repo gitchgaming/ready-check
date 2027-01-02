@@ -33,7 +33,10 @@ async function bigNight(page: Page, guildId: string): Promise<string> {
   fill(ony.id, 0, 38);
   fill(h1!.id, 0, 18);
   fill(h2!.id, 18, 12);
-  sheet.raids.filter((r) => r.instance === "BARROW").forEach((b, i) => fill(b.id, i * 9, 9));
+  const barrows = sheet.raids.filter((r) => r.instance === "BARROW");
+  barrows.forEach((b, i) => fill(b.id, i * 9, 9));
+  // Three subs on Barrow 1.
+  sheet.people.slice(36, 39).forEach((p, i) => spots.push({ raidId: barrows[0]!.id, group: 0, slot: i + 1, key: p.key, spec: "MAIN" }));
   expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: 0, order: sheet.raids.map((r) => r.id), spots })).toBe(200);
   return night;
 }
@@ -71,6 +74,10 @@ for (const size of [
     const status = await box(page, "[data-status-lines]");
     expect(status.x + status.width).toBeGreaterThan(bar.x + bar.width - 4);
     await expect(page.getByRole("link", { name: "Back to the night" })).toBeVisible();
+    // The night's title is never cut; whole items go first (UX).
+    const h2 = page.locator("[data-title-bar] h2");
+    expect(await h2.evaluate((el) => (el as unknown as { scrollWidth: number; clientWidth: number }).scrollWidth <= (el as unknown as { clientWidth: number }).clientWidth)).toBe(true);
+    await expect(h2).toContainText("PM");
 
     // The raid row: Change order right beside the last raid tab; the view buttons at the far right, never under the tabs.
     const tabs = page.getByRole("group", { name: /raids on this night|Raids/i }).first();
@@ -110,12 +117,22 @@ for (const size of [
     expect(hCols).toBe(width(4) <= area.width ? 4 : 2);
     expect(Math.round((await hyjal.boundingBox())!.width)).toBe(width(hCols));
     await shot(page, `${n}-hyjal`);
+    // A long Bench with someone picked: the Bench stays put.
+    await page.locator("[data-bench-row]").first().click();
+    await expect(page.locator("[data-selection]")).toBeVisible();
+    expect((await box(page, "[data-bench-drop]")).y).toBe(bench.y);
+    await shot(page, `${n}-hyjal-bench-picked`);
+    await page.locator("[data-selection]").getByRole("button", { name: "Done" }).click();
 
     // Barrow (10): 2 columns, the same width as every other card's, never stretched.
     await page.getByRole("button", { name: /^Barrow Deeps/ }).click();
     const barrows = page.locator("[data-raid-card]");
     await expect(barrows).toHaveCount(4);
     for (let i = 0; i < 4; i++) expect(Math.round((await barrows.nth(i).boundingBox())!.width)).toBe(width(2));
+    // Subs on one line: the label, the three subs and the next box share a row where they fit.
+    const subs = page.locator("[data-subs]").first();
+    await expect(subs.getByRole("heading")).toHaveAttribute("title", "not in counts, tokens or buffs");
+    expect((await subs.boundingBox())!.height).toBeLessThanOrEqual(90);
     await shot(page, `${n}-barrow-nobody-picked`);
 
     // Picking someone placed: the Bench doesn't move, and the name always shows (QA: 0 px at 1100 and 1280).
@@ -125,6 +142,9 @@ for (const size of [
     const name = await box(page, "[data-selection-name]");
     expect(name.width).toBeGreaterThan(60);
     await expect(page.locator("[data-selection]").getByRole("button", { name: /^Take out of/ })).toBeVisible();
+    // Barrow 4's people are in Onyxia too: said short, the whole place on hover.
+    await expect(page.locator("[data-selection-where]")).toContainText("also Onyxia");
+    await expect(page.locator("[data-selection-where]")).toHaveAttribute("title", /Elsewhere tonight: Onyxia's Lair, group \d/);
     await shot(page, `${n}-barrow-picked-placed`);
 
     // Someone on the Bench (the longest name there).
@@ -139,7 +159,7 @@ test("the player card keeps a long name on a narrow Bench column, with where the
   const night = await bigNight(page, guildIds.main);
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(`/lineup?night=${night}`);
-  await page.getByRole("button", { name: /^Barrow Deeps/ }).click();
+  await page.getByRole("button", { name: /^Hyjal Summit/ }).click();
   // Someone on the Bench: no Take out.
   const row = page.locator("[data-bench-row]").first();
   await row.click();
@@ -149,5 +169,5 @@ test("the player card keeps a long name on a narrow Bench column, with where the
   const where = await box(page, "[data-selection-where]");
   expect(name.width).toBeGreaterThan(60);
   expect(where.y).toBeGreaterThan(name.y + 4);
-  await shot(page, "1280-barrow-picked-bench");
+  await shot(page, "1280-hyjal-picked-bench");
 });
