@@ -563,16 +563,28 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
     });
   };
 
-  /** Undo a lock-in: raiders see what they saw before it, and the raid is unlocked with its draft as it is (UX). */
-  /** Back to the raid's lock, where Undo's press came from, rather than the page's body (QA). */
+  /** Back to the raid's lock, where Undo's press came from, rather than the page's body (QA). The redraws after an
+   * Undo can replace the lock's button, so for a moment after each one focus that lands on the body goes back to it. */
+  const focusLock = useRef<{ raidId: string; until: number } | null>(null);
+  const putFocus = () => {
+    const want = focusLock.current;
+    if (!want || Date.now() > want.until) return void (focusLock.current = null);
+    if (document.activeElement && document.activeElement !== document.body) return;
+    // The one on screen: a phone may hold another copy out of sight.
+    const locks: HTMLElement[] = Array.from(document.querySelectorAll(`[data-lock-raid="${CSS.escape(want.raidId)}"]`));
+    locks.find((el) => el.getClientRects().length > 0)?.focus();
+  };
+  useEffect(() => {
+    requestAnimationFrame(putFocus);
+  });
   function lockFocus(raidId: string) {
-    requestAnimationFrame(() => {
-      // The one on screen: a phone may hold another copy out of sight.
-      const locks: HTMLElement[] = Array.from(document.querySelectorAll(`[data-lock-raid="${CSS.escape(raidId)}"]`));
-      locks.find((el) => el.getClientRects().length > 0)?.focus();
-    });
+    if (document.activeElement && document.activeElement !== document.body && !document.activeElement.closest("[data-banner]")) return;
+    focusLock.current = { raidId, until: Date.now() + 1500 };
+    (document.activeElement as HTMLElement | null)?.blur();
+    requestAnimationFrame(putFocus);
   }
 
+  /** Undo a lock-in: raiders see what they saw before it, and the raid is unlocked with its draft as it is (UX). */
   async function undoLock(raidId: string) {
     setSaving("raid");
     const answer = await undoLockSheet(data.night.id, data.guildId, { version, raidId });
