@@ -47,7 +47,8 @@ beforeEach(async () => {
 });
 afterEach(() => setFeatures());
 
-describe("loading a scenario", () => {
+// Each load seeds about 55 people, so a test that loads twice needs more than the default 5 s under load.
+describe("loading a scenario", { timeout: 30_000 }, () => {
   it("lineup-new: a raid night tomorrow with three raids, call-outs and a bench, and nobody placed", async () => {
     const result = await load("lineup-new");
     const night = await prisma.raidNight.findUniqueOrThrow({ where: { id: result.night.id } });

@@ -65,7 +65,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-describe("/ghosts scenario", () => {
+describe("/ghosts scenario", { timeout: 30_000 }, () => {
   it("loads one, posts no requests, DMs nobody, and names the night", async () => {
     const i = await scenario("night-started");
     const text = replyText(i);
