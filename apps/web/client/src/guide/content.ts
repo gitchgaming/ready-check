@@ -432,14 +432,14 @@ export const GUIDE_SECTIONS: Section[] = [
       {
         slug: "roster",
         title: "The roster",
-        summary: "Everyone on a team, by role, with filters.",
+        summary: "Everyone on a team, by role, class or rank, with filters.",
         roles: ["officer", "leader"],
         minutes: 2,
         body: [
           p("**Roster** shows one team at a time: its Raiders and Trials, then the guild's Freelancers, each with their class, specs and rank. It's laid out like a raid night's page."),
           shot("site-roster", "The Roster page."),
           list(
-            "**Group by** shows them by Role (Tanks, Healers and Damage side by side), by Class, or by Rank (Officers, Raiders, Trials and Freelancers). It remembers your choice on this device.",
+            "**Group by** shows them by Role (Tanks, Healers and Damage side by side), by Class, or by Rank (Guild Leader, Officers, Raiders, Trials and Freelancers). It remembers your choice on this device.",
             "The tiles at the top filter by rank or role, with how many are in each. Press the one that's on again to show everyone.",
             "The class pills and the search box narrow it further.",
             "A Trial shows their review date. One that's due is edged in amber. By Rank, Trials are listed soonest review first.",
