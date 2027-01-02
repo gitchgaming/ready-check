@@ -78,10 +78,31 @@ beforeEach(async () => {
 afterEach(() => vi.useRealTimers());
 
 describe("Who was in", () => {
-  it("needs the night's result first", async () => {
-    expect(await refused(who(h1))).toBe("no_result");
+  // UX's started-night page: people are marked, moved and filled before any bosses are in.
+  it("can be read and set before the night's result, and filling the bosses in later saves who's in then", async () => {
+    vi.setSystemTime(BEFORE);
+    expect(await refused(who(h1))).toBe("not_started");
+    vi.setSystemTime(AFTER);
+    expect(await who(h1)).toMatchObject({ kill: false, edited: false });
+    await setWho(h1, [0, 1, 7]);
+    expect(await savedNames(h1)).toEqual([]);
+    // A blank result keeps the list an officer set.
     await result(h1, 5);
-    expect((await who(h1)).kill).toBe(true);
+    await result(h1, null);
+    expect((await who(h1)).edited).toBe(true);
+    await result(h1, 5);
+    expect(await savedNames(h1)).toEqual(["Aldo", "Brumm", "Hilda"]);
+  });
+
+  it("never saves a no-show or someone excused, even on a list changed by hand before", async () => {
+    await result(h1, 5);
+    await setWho(h1, [0, 1, 2]);
+    await prisma.nightMark.create({ data: { guildId: guild.id, teamId: team.id, raidNightId: wed.id, teamMemberId: people[0]!.place.id, personId: people[0]!.person.id, mark: "NO_SHOW" } });
+    await prisma.nightMark.create({ data: { guildId: guild.id, teamId: team.id, raidNightId: wed.id, teamMemberId: people[1]!.place.id, personId: people[1]!.person.id, mark: "EXCUSED" } });
+    expect(await savedNames(h1)).toEqual(["Cedra"]);
+    // Back to Was there saves them again.
+    await prisma.nightMark.deleteMany({ where: { raidNightId: wed.id } });
+    expect(await savedNames(h1)).toEqual(["Aldo", "Brumm", "Cedra"]);
   });
 
   it("starts as the lineup, ticked, with the subs unticked, and saves the lineup", async () => {

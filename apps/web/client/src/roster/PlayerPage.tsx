@@ -210,6 +210,7 @@ function FreelancerCard({ data, onAdded }: { data: PlayerData; onAdded: (placeId
 const SIGN_UP_SQUARE: Record<SignUpsData["nights"][number]["state"], string> = {
   THERE: "border-[#1d3d27] bg-[#0f2e1a] text-green-300",
   NO_SHOW: "border-red-500 bg-[#3a1012] text-red-200",
+  EXCUSED: "border-line-strong bg-zinc-800 text-zinc-300",
   BENCH: "border-[#0c4a6e] bg-[#0b2233] text-sky-300",
 };
 

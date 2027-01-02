@@ -28,7 +28,7 @@ export async function keepRunInTx(tx: Tx, raid: Raid & { night: RaidNight }, now
 export async function putOnNightInTx(tx: Tx, raid: PlacedRaid, nightId: string, auto: boolean, now: Date): Promise<Raid> {
   await keepRunInTx(tx, raid, now);
   // Back on a night nobody filled in: it's simply on that night again, so the blank row goes.
-  await tx.raidRun.deleteMany({ where: { raidId: raid.id, raidNightId: nightId, bossesDown: null } });
+  await tx.raidRun.deleteMany({ where: { raidId: raid.id, raidNightId: nightId, bossesDown: null, whoSetAt: null } });
   return tx.raid.update({ where: { id: raid.id }, data: { raidNightId: nightId, autoMoved: auto, version: { increment: 1 } } });
 }
 

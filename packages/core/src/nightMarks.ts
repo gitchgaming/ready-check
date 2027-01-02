@@ -6,7 +6,7 @@ import { audited, NothingToChange } from "./teams.js";
 import { HOLDS_INCLUDE, nightHolds } from "./raidState.js";
 import { lockTeamShare, weekStartOf } from "./raidNights.js";
 import { coveredStart, freelancerCheck } from "./nightRoster.js";
-import { countedSignUpNoShows } from "./countedNoShows.js";
+import { countedSignUpNoShows, inStartLineup } from "./countedNoShows.js";
 import { DateTime } from "luxon";
 import type { Guild, NightKind, NightMarkKind } from "./generated/prisma/client.js";
 
@@ -38,7 +38,7 @@ export const MARKS: readonly Mark[] = ["THERE", "NO_SHOW", "EXCUSED"];
 export const MARK_REFUSALS = {
   not_found: "That raid night doesn't exist any more.",
   not_started: "That night hasn't started yet, so there's nothing to mark.",
-  only_no_show: "Someone who signed up is either there or a no-show.",
+  not_in_lineup: "Only someone in the published lineup can be excused from a raid they signed up for.",
   not_signed_up: "They weren't signed up for that night, so there's nothing to mark.",
   on_bench: "They were on the bench that night, so there's nothing to mark.",
   not_freelancer: "They were on the team that night. Mark their own row.",
@@ -114,7 +114,8 @@ export async function setNightMark(directory: MemberDirectory, actor: Actor, inp
       const up = await tx.signUp.findFirst({ where: { raidNightId: id, personId, endedAt: null }, select: { broughtInAt: true } });
       if (!up) throw new MarkRefused("not_signed_up");
       if (night.kind === "MANDATORY" && !up.broughtInAt) throw new MarkRefused("on_bench");
-      if (mark === "EXCUSED") throw new MarkRefused("only_no_show");
+      // Excused only for someone in the lineup as it stood at the start (owner, 2027-01-02).
+      if (mark === "EXCUSED" && !(await inStartLineup(tx, id, personId))) throw new MarkRefused("not_in_lineup");
     } else {
       if (!(await coveredStart(tx, rowId, night.startsAt))) throw new MarkRefused("joined_since");
       const out = await tx.callOut.findFirst({ where: { raidNightId: id, teamMemberId: rowId, endedAt: null }, select: { id: true } });
@@ -234,7 +235,7 @@ export async function attendanceCard(teamMemberId: string, now = new Date()): Pr
   };
 }
 
-export type SignUpState = "THERE" | "NO_SHOW" | "BENCH";
+export type SignUpState = "THERE" | "NO_SHOW" | "EXCUSED" | "BENCH";
 
 /** Someone's sign-ups over the last four lockout weeks, with no percentage: only a no-show from the lineup counts for attendance. */
 export interface SignUpCard {
@@ -261,14 +262,15 @@ export async function signUpCard(guild: Guild, personId: string, now = new Date(
   });
   const free = await freelancerCheck(prisma, guild.id, [personId]);
   const held = rows.filter(({ night }) => nightHolds(night) && (night.kind === "OFF_NIGHT" || free(personId, night.startsAt)));
-  const marks = await prisma.nightMark.findMany({ where: { personId, mark: "NO_SHOW", raidNightId: { in: held.map((h) => h.night.id) } }, select: { raidNightId: true } });
-  const missed = new Set(marks.map((m) => m.raidNightId));
+  const marks = await prisma.nightMark.findMany({ where: { personId, raidNightId: { in: held.map((h) => h.night.id) } }, select: { raidNightId: true, mark: true } });
+  const missed = new Set(marks.filter((m) => m.mark === "NO_SHOW").map((m) => m.raidNightId));
+  const excused = new Set(marks.filter((m) => m.mark === "EXCUSED").map((m) => m.raidNightId));
   const counted = new Set((await countedSignUpNoShows({ guildId: guild.id, personIds: [personId], from, now })).map((n) => n.raidNightId));
   const nights = held.map(({ night, broughtInAt }) => ({
     id: night.id,
     startsAt: night.startsAt,
     kind: night.kind,
-    state: missed.has(night.id) ? ("NO_SHOW" as const) : night.kind === "MANDATORY" && !broughtInAt ? ("BENCH" as const) : ("THERE" as const),
+    state: missed.has(night.id) ? ("NO_SHOW" as const) : excused.has(night.id) ? ("EXCUSED" as const) : night.kind === "MANDATORY" && !broughtInAt ? ("BENCH" as const) : ("THERE" as const),
     counted: missed.has(night.id) && counted.has(night.id),
   }));
   return { nights, signedUp: nights.length, noShows: nights.filter((n) => n.counted).length };

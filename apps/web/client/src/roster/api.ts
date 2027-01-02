@@ -114,7 +114,7 @@ export const removeMember = (guildId: string, personId: string, body: { version:
 export type PlayerSpec = { spec: string; role: SpecRole };
 /** What they signed up for over the last four lockout weeks (officers only). Never attendance. */
 /** `counted`: a no-show that counts for attendance (they were in the lineup); `noShows` counts only those. */
-export type SignUpsData = { nights: { id: string; startsAt: string; state: "THERE" | "NO_SHOW" | "BENCH"; counted: boolean }[]; signedUp: number; noShows: number };
+export type SignUpsData = { nights: { id: string; startsAt: string; state: "THERE" | "NO_SHOW" | "EXCUSED" | "BENCH"; counted: boolean }[]; signedUp: number; noShows: number };
 export type PlayerData = {
   /** Null for a Freelancer. */
   teamMemberId: string | null;
