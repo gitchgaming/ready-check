@@ -602,7 +602,7 @@ Vite 8 with Tailwind 4, in the bot's own process.
   lockouts before this one that had a night, 4 at a time back to the team's
   first; results there can still be corrected. A started night counts and lists
   who was on the team when it began (`countedPlaces` with a moment,
-  `countedAt`), those gone since marked Left since; no-shows go to officers only.
+  `countedAt`), those gone since marked Left since; no-shows go to whoever sees the night.
   **On Discord**: the post marks a raid moved from an earlier night ("↪ Hyjal
   Summit 2 (20) · cont'd from Wed · 12/13 bosses"; "moved from" with none down; owner, 2026-12-31), says "last before
   reset" and names what's cleared elsewhere this lockout. `/results`

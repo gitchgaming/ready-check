@@ -94,7 +94,7 @@ export function WhoWasInDialog({ raidId, raidNightId, raidName, onClose, onSaved
       setError(W.refused.saved_elsewhere);
       return load(ticked);
     }
-    setError(code === "no_result" ? W.refused.no_result : code === "not_member" ? W.refused.not_member : W.refused.other);
+    setError(code === "no_result" || code === "not_member" || code === "raid_cancelled" || code === "night_cancelled" ? W.refused[code] : W.refused.other);
   };
   if (who === null || who === "failed")
     return (

@@ -1094,6 +1094,8 @@ export const text = {
       refused: {
         saved_elsewhere: "Someone you ticked is saved to another copy of this raid, so they can't have been in it. They're marked below.",
         no_result: "Fill in the raid's bosses for that night first.",
+        raid_cancelled: "That raid was cancelled, so nobody was in it.",
+        night_cancelled: "That night was cancelled, so nobody was in its raids.",
         not_member: "Someone on the list isn't in the guild any more. Close this and open it again.",
         other: "That couldn't be saved. Try again.",
       },

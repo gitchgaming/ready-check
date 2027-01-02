@@ -15,7 +15,7 @@ export type MyTeam = {
   type: "RAIDER" | "TRIAL" | "FREE_LANCER";
   lead: "GUILD_LEADER" | "OFFICER" | null;
   nights: PageNight[];
-  /** Officers only: their own attendance card. */
+  /** Their own attendance card. */
   attendance?: AttendanceData;
 };
 export type MeData = { characters: MyCharacter[]; specs: Record<string, Spec[]>; teams: MyTeam[] };

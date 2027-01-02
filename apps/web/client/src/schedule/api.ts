@@ -101,7 +101,7 @@ export type NightData = {
   /** You, when you're a Freelancer who hasn't signed up for a Mandatory night (so you're not in `people`). */
   notUp: { name: string | null; wowClass: string | null } | null;
   can: { manage: boolean; attendance: boolean; removeOffNight: boolean };
-  /** Officers only, once a night has started: attendance marks, by `rowKey`. */
+  /** Once a night has started: attendance marks, by `rowKey`. The guild sees them; only officers set them. */
   marks?: Record<string, "NO_SHOW" | "EXCUSED">;
   instances: { code: string; name: string; size: number }[];
   /** The night's lineup: officers get the draft's state; everyone what's published and their own place in it. */
