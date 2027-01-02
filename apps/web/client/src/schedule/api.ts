@@ -101,7 +101,7 @@ export type NightData = {
   /** You, when you're a Freelancer who hasn't signed up for a Mandatory night (so you're not in `people`). */
   notUp: { name: string | null; wowClass: string | null } | null;
   can: { manage: boolean; attendance: boolean; removeOffNight: boolean };
-  /** Officers only, once a night has started: attendance marks, by `rowKey`. */
+  /** Once a night has started: attendance marks, by `rowKey`. The guild sees them; only officers set them. */
   marks?: Record<string, "NO_SHOW" | "EXCUSED">;
   instances: { code: string; name: string; size: number }[];
   /** The night's lineup: officers get the draft's state; everyone what's published and their own place in it. */
@@ -273,3 +273,34 @@ export function fromNow(iso: string): string {
   if (Math.abs(minutes) < 24 * 60) return words.format(Math.round(minutes / 60), "hour");
   return words.format(Math.round(minutes / (24 * 60)), "day");
 }
+
+/** A started night's Who was in, every raid at once (core's nightWho.ts). */
+export type NightWhoRaid = {
+  raidId: string;
+  name: string;
+  instance: string;
+  size: number;
+  kill: boolean;
+  edited: boolean;
+  lineup: boolean;
+  shown: boolean;
+  /** By guild membership, in the list's order. */
+  in: string[];
+  /** Officers only. */
+  subs: string[];
+};
+export type NightWhoPerson = {
+  key: string;
+  teamMemberId: string | null;
+  name: string | null;
+  wowClass: string | null;
+  spec: string | null;
+  /** Officers only. */
+  excusable?: boolean;
+  saves?: { raidId: string; raidName: string; instance: string }[];
+};
+export type NightWho = { raidNightId: string; started: boolean; canChange: boolean; raids: NightWhoRaid[]; people: Record<string, NightWhoPerson> };
+export const getNightWho = (nightId: string) => fetchApiOrMissing<NightWho>(`/api/raid-nights/${nightId}/who`);
+export const nightWhoCall = (nightId: string, key: string, from: string | null, to: string | null): Promise<ChangeResult<NightWho>> =>
+  sendApi("PUT", `/api/raid-nights/${nightId}/who/${key}`, { from, to });
+export const fillRaidCall = (nightId: string, raidId: string): Promise<ChangeResult<NightWho>> => sendApi("POST", `/api/raid-nights/${nightId}/raids/${raidId}/fill`);

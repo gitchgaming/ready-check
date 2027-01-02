@@ -2,10 +2,11 @@
 // officer changes it, subs unticked), the saves a kill makes, per character
 // and across the guild's teams, and the refusal for someone saved to another
 // copy of the same raid.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { setFeatures } from "@ready-check/core/features.js";
 import { prisma } from "@ready-check/core/db.js";
 import { AccessDenied, type Actor } from "@ready-check/core/accessControl.js";
-import { addWeeklyNight, addWeeklyRaid } from "@ready-check/core/raidNights.js";
+import { addWeeklyNight, addWeeklyRaid, cancelNight, cancelRaid } from "@ready-check/core/raidNights.js";
 import { setRaidResult } from "@ready-check/core/raidResults.js";
 import { lineupSheet, LineupRefused, saveLineup, SUB_GROUP, type SheetSpot } from "@ready-check/core/lineups.js";
 import { killRuns, lockoutSaves, savesOf, SaveRefused, setWhoWasIn, whoWasIn } from "@ready-check/core/raidSaves.js";
@@ -78,10 +79,31 @@ beforeEach(async () => {
 afterEach(() => vi.useRealTimers());
 
 describe("Who was in", () => {
-  it("needs the night's result first", async () => {
-    expect(await refused(who(h1))).toBe("no_result");
+  // UX's started-night page: people are marked, moved and filled before any bosses are in.
+  it("can be read and set before the night's result, and filling the bosses in later saves who's in then", async () => {
+    vi.setSystemTime(BEFORE);
+    expect(await refused(who(h1))).toBe("not_started");
+    vi.setSystemTime(AFTER);
+    expect(await who(h1)).toMatchObject({ kill: false, edited: false });
+    await setWho(h1, [0, 1, 7]);
+    expect(await savedNames(h1)).toEqual([]);
+    // A blank result keeps the list an officer set.
     await result(h1, 5);
-    expect((await who(h1)).kill).toBe(true);
+    await result(h1, null);
+    expect((await who(h1)).edited).toBe(true);
+    await result(h1, 5);
+    expect(await savedNames(h1)).toEqual(["Aldo", "Brumm", "Hilda"]);
+  });
+
+  it("never saves a no-show or someone excused, even on a list changed by hand before", async () => {
+    await result(h1, 5);
+    await setWho(h1, [0, 1, 2]);
+    await prisma.nightMark.create({ data: { guildId: guild.id, teamId: team.id, raidNightId: wed.id, teamMemberId: people[0]!.place.id, personId: people[0]!.person.id, mark: "NO_SHOW" } });
+    await prisma.nightMark.create({ data: { guildId: guild.id, teamId: team.id, raidNightId: wed.id, teamMemberId: people[1]!.place.id, personId: people[1]!.person.id, mark: "EXCUSED" } });
+    expect(await savedNames(h1)).toEqual(["Cedra"]);
+    // Back to Was there saves them again.
+    await prisma.nightMark.deleteMany({ where: { raidNightId: wed.id } });
+    expect(await savedNames(h1)).toEqual(["Aldo", "Brumm", "Cedra"]);
   });
 
   it("starts as the lineup, ticked, with the subs unticked, and saves the lineup", async () => {
@@ -134,12 +156,54 @@ describe("Who was in", () => {
     expect(await setWho(h1, [0, 1, 2, 6]).then(() => "passed")).toBe("passed");
   });
 
-  it("is for officers only", async () => {
+  // The owner, 2027-01-02: attendance is the guild's to see. Only officers change the list.
+  it("is set by officers only, and read by the guild where raiders may sign in, from the published lineup with no one to add", async () => {
     await result(h1, 5);
-    expect(await refused(who(h1).then(() => whoWasIn(directory, as(people[0]!.person), { raidId: h1, raidNightId: wed.id })))).toBe("access");
-    expect(await refused(setWho(h1, [0], people[0]!.person))).toBe("access");
+    const rae = people[7]!.person;
+    expect(await refused(whoWasIn(directory, as(rae), { raidId: h1, raidNightId: wed.id }))).toBe("access");
+    await prisma.guild.update({ where: { id: guild.id }, data: { raidersSignIn: true } });
+    setFeatures({ raidersOnSite: true });
+    onTestFinished(() => setFeatures());
+    const read = await whoWasIn(directory, as(rae), { raidId: h1, raidNightId: wed.id });
+    expect(read.people.map((p) => [p.name, p.in])).toEqual((await who(h1)).people.map((p) => [p.name, p.in]));
+    expect(read.others).toEqual([]);
+    expect(await refused(setWho(h1, [0], rae))).toBe("access");
+    // A draft lineup is officers' only: unpublished, a raider reads nobody from it.
+    await prisma.lineupSpot.deleteMany({ where: { raidNightId: wed.id, raidId: h1, published: true } });
+    expect((await who(h1)).people.length).toBe(4);
+    expect((await whoWasIn(directory, as(rae), { raidId: h1, raidNightId: wed.id })).people).toEqual([]);
     expect(await refused(whoWasIn(directory, { kind: "agent", officer }, { raidId: h1, raidNightId: wed.id }))).toBe("passed");
     expect(await refused(whoWasIn(directory, as(officer), { raidId: "nope", raidNightId: wed.id }))).toBe("not_found");
+  });
+
+  // Security: where else someone is saved reads drafts too, so a raider never gets it.
+  it("tells a raider nothing of where someone is saved, as that can come from a draft lineup", async () => {
+    // Hyjal 1 killed a boss with only its draft (Aldo in it); Aldo is also in Hyjal 2's published lineup.
+    await prisma.lineupSpot.deleteMany({ where: { raidNightId: wed.id, raidId: h1, published: true } });
+    await prisma.lineupSpot.create({ data: { guildId: guild.id, teamId: team.id, raidNightId: wed.id, raidId: h2, personId: people[0]!.person.id, group: 1, slot: 3, spec: "MAIN", published: true } });
+    await result(h1, 5);
+    const officers = await whoWasIn(directory, as(officer), { raidId: h2, raidNightId: wed.id });
+    expect(officers.people.find((p) => p.name === "Aldo Vale")).toMatchObject({ savedTo: "Hyjal Summit 1" });
+    await prisma.guild.update({ where: { id: guild.id }, data: { raidersSignIn: true } });
+    setFeatures({ raidersOnSite: true });
+    onTestFinished(() => setFeatures());
+    const raider = await whoWasIn(directory, as(people[7]!.person), { raidId: h2, raidNightId: wed.id });
+    expect(raider.people.find((p) => p.name === "Aldo Vale")).toBeDefined();
+    expect(raider.people.map((p) => p.savedTo)).toEqual(raider.people.map(() => null));
+    expect(JSON.stringify(raider)).not.toContain("Hyjal Summit 1");
+  });
+
+  // Security: as setRaidResult, a list on a cancelled raid or night would make a run that counts the night as held.
+  it("refuses a list for a cancelled raid, or a raid on a cancelled night", async () => {
+    vi.setSystemTime(BEFORE);
+    await cancelRaid(directory, as(officer), h1);
+    vi.setSystemTime(AFTER);
+    expect(await refused(setWho(h1, [0]))).toBe("raid_cancelled");
+    vi.setSystemTime(BEFORE);
+    await cancelNight(directory, as(officer), wed.id);
+    vi.setSystemTime(AFTER);
+    expect(await refused(setWho(h2, [4]))).toBe("night_cancelled");
+    expect(await prisma.raidRun.count({ where: { raidNightId: wed.id } })).toBe(0);
   });
 
   it("refuses someone outside the guild, and a list that can't be read", async () => {

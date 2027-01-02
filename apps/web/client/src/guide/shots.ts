@@ -21,10 +21,10 @@ export const SHOTS: Record<string, { w: number; h: number; phone?: { w: number; 
   },
   "discord-help": {
     "w": 640,
-    "h": 404,
+    "h": 424,
     "phone": {
       "w": 380,
-      "h": 566
+      "h": 648
     }
   },
   "discord-join-post": {
@@ -48,7 +48,7 @@ export const SHOTS: Record<string, { w: number; h: number; phone?: { w: number; 
     "h": 373,
     "phone": {
       "w": 380,
-      "h": 472
+      "h": 452
     }
   },
   "discord-my-attendance": {

@@ -6,6 +6,7 @@ import { audited, NothingToChange } from "./teams.js";
 import { HOLDS_INCLUDE, nightHolds } from "./raidState.js";
 import { lockTeamShare, weekStartOf } from "./raidNights.js";
 import { coveredStart, freelancerCheck } from "./nightRoster.js";
+import { countedSignUpNoShows, inStartLineup } from "./countedNoShows.js";
 import { DateTime } from "luxon";
 import type { Guild, NightKind, NightMarkKind } from "./generated/prisma/client.js";
 
@@ -14,19 +15,22 @@ import type { Guild, NightKind, NightMarkKind } from "./generated/prisma/client.
 // called out): No-show, or Excused (told an officer late; counts like a
 // call-out). Was there is the default and stores nothing, so a normal night
 // needs no taps. Each mark is one audited change; its Undo sets the mark it
-// names. Officers only: nothing here is ever sent to a Raider, even about
-// themselves. Forget me deletes them.
+// names. Only officers set them; they're the guild's to see (the owner,
+// 2027-01-02), and who set one (markedById) never leaves core. Forget me
+// deletes them.
 //
-// Someone who signed up can be marked No-show too, never Excused: anyone on
-// an Optional night, and on a Mandatory one a Freelancer an officer brought
-// in. That mark has no place, so it never counts for attendance; it shows on
-// the person (signUpCard).
+// Someone who signed up can be marked too: anyone on an Optional night, and
+// on a Mandatory one a Freelancer an officer brought in; Excused only if they
+// were in the published lineup at the start (inStartLineup). That mark has no place. It counts for attendance only when they were put
+// in the lineup that night (countedNoShows.ts, owner 2027-01-01); it shows on
+// the person (signUpCard) either way.
 //
 // The attendance card (the design spec's My character and player pages)
 // sums a place's last four lockout weeks and its whole time on the team.
 // Each night held (mandatory, not cancelled, started, and with a raid that
 // was on or ran that night) shows one state, in this order: no-show, excused, called out,
-// there. Sat out needs published lineups, so it waits for the lineup
+// there. An Optional night of the team shows only as a counted no-show
+// (countedNoShows.ts): coming to one never makes up for a missed raid night. Sat out needs published lineups, so it waits for the lineup
 // builder rather than showing a zero.
 
 export type Mark = "THERE" | NightMarkKind;
@@ -35,7 +39,7 @@ export const MARKS: readonly Mark[] = ["THERE", "NO_SHOW", "EXCUSED"];
 export const MARK_REFUSALS = {
   not_found: "That raid night doesn't exist any more.",
   not_started: "That night hasn't started yet, so there's nothing to mark.",
-  only_no_show: "Someone who signed up is either there or a no-show.",
+  not_in_lineup: "Only someone in the published lineup can be excused from a raid they signed up for.",
   not_signed_up: "They weren't signed up for that night, so there's nothing to mark.",
   on_bench: "They were on the bench that night, so there's nothing to mark.",
   not_freelancer: "They were on the team that night. Mark their own row.",
@@ -111,7 +115,8 @@ export async function setNightMark(directory: MemberDirectory, actor: Actor, inp
       const up = await tx.signUp.findFirst({ where: { raidNightId: id, personId, endedAt: null }, select: { broughtInAt: true } });
       if (!up) throw new MarkRefused("not_signed_up");
       if (night.kind === "MANDATORY" && !up.broughtInAt) throw new MarkRefused("on_bench");
-      if (mark === "EXCUSED") throw new MarkRefused("only_no_show");
+      // Excused only for someone in the lineup as it stood at the start (owner, 2027-01-02).
+      if (mark === "EXCUSED" && !(await inStartLineup(tx, id, personId))) throw new MarkRefused("not_in_lineup");
     } else {
       if (!(await coveredStart(tx, rowId, night.startsAt))) throw new MarkRefused("joined_since");
       const out = await tx.callOut.findFirst({ where: { raidNightId: id, teamMemberId: rowId, endedAt: null }, select: { id: true } });
@@ -142,7 +147,7 @@ export type NightState = "THERE" | "CALLED_OUT" | "NO_SHOW" | "EXCUSED";
 
 export interface AttendanceCard {
   /** The last four lockout weeks' raid nights held, oldest first. */
-  nights: { id: string; startsAt: Date; state: NightState }[];
+  nights: { id: string; startsAt: Date; kind: NightKind; state: NightState }[];
   there: number;
   calledOut: number;
   noShows: number;
@@ -161,7 +166,8 @@ const pct = (there: number, of: number) => (of === 0 ? null : Math.round((there 
 const CARD_CHAIN_MAX = 20;
 
 /**
- * A place's attendance card. Callers check attendance.manage on its team first: it's officers only.
+ * A place's attendance card: the guild's to see (the owner, 2027-01-02). The player page reads it for officers and
+ * My character for the person themselves.
  * A place that Reinstate started carries on from the one the archive ended
  * (continuesId, archive.ts): the card reads each of them over its own time on
  * the team, so the nights they were away count neither as there nor missed.
@@ -192,7 +198,7 @@ export async function attendanceCard(teamMemberId: string, now = new Date()): Pr
       kind: "MANDATORY",
       OR: spans.map((s) => ({ startsAt: { gte: s.from, lte: s.until } })),
     },
-    select: { id: true, startsAt: true, weekStart: true, ...HOLDS_INCLUDE },
+    select: { id: true, startsAt: true, weekStart: true, kind: true, ...HOLDS_INCLUDE },
     orderBy: [{ startsAt: "asc" }, { id: "asc" }],
   });
   // Reads the runs too: a night whose raids all moved on afterwards was still held.
@@ -208,10 +214,18 @@ export async function attendanceCard(teamMemberId: string, now = new Date()): Pr
   const out = new Set(outs.filter((o) => placeOn.get(o.raidNightId) === o.teamMemberId).map((o) => o.raidNightId));
   const mark = new Map(marks.filter((m) => placeOn.get(m.raidNightId) === m.teamMemberId).map((m) => [m.raidNightId, m.mark]));
   const stateOf = (nightId: string): NightState => mark.get(nightId) ?? (out.has(nightId) ? "CALLED_OUT" : "THERE");
+  // The team's Optional nights add only their counted no-shows, each in a stretch on the team.
+  const optional = (await countedSignUpNoShows({ teamId: place.teamId, personIds: [place.personId], now })).filter(
+    (n) => n.kind === "OFF_NIGHT" && spans.some((s) => n.startsAt >= s.from && n.startsAt <= s.until),
+  );
+  const all = [
+    ...held.map((n) => ({ id: n.id, startsAt: n.startsAt, weekStart: n.weekStart, kind: n.kind, state: stateOf(n.id) })),
+    ...optional.map((n) => ({ id: n.raidNightId, startsAt: n.startsAt, weekStart: n.weekStart, kind: n.kind, state: "NO_SHOW" as const })),
+  ].sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime() || a.id.localeCompare(b.id));
   const from = DateTime.fromJSDate(weekStartOf(place.team.guild, now)).minus({ weeks: CARD_WEEKS - 1 }).toJSDate();
-  const nights = held.filter((n) => n.weekStart >= from).map((n) => ({ id: n.id, startsAt: n.startsAt, state: stateOf(n.id) }));
+  const nights = all.filter((n) => n.weekStart >= from).map(({ id, startsAt, kind, state }) => ({ id, startsAt, kind, state }));
   const count = (s: NightState) => nights.filter((n) => n.state === s).length;
-  const thereSince = held.filter((n) => stateOf(n.id) === "THERE").length;
+  const thereSince = all.filter((n) => n.state === "THERE").length;
   return {
     nights,
     there: count("THERE"),
@@ -219,23 +233,27 @@ export async function attendanceCard(teamMemberId: string, now = new Date()): Pr
     noShows: count("NO_SHOW"),
     excused: count("EXCUSED"),
     showedUp: pct(count("THERE"), nights.length),
-    since: { from: spans[spans.length - 1]!.from, nights: held.length, showedUp: pct(thereSince, held.length) },
+    since: { from: spans[spans.length - 1]!.from, nights: all.length, showedUp: pct(thereSince, all.length) },
   };
 }
 
-export type SignUpState = "THERE" | "NO_SHOW" | "BENCH";
+export type SignUpState = "THERE" | "NO_SHOW" | "EXCUSED" | "BENCH";
 
-/** Someone's sign-ups over the last four lockout weeks. Never attendance, so there's no percentage. */
+/** Someone's sign-ups over the last four lockout weeks, with no percentage: only a no-show from the lineup counts for attendance. */
 export interface SignUpCard {
-  /** Nights held that they signed up for, oldest first. */
-  nights: { id: string; startsAt: Date; kind: NightKind; state: SignUpState }[];
+  /**
+   * Nights held that they signed up for, oldest first. `counted` is whether a
+   * no-show counts for attendance: they were put in the lineup (countedNoShows.ts).
+   */
+  nights: { id: string; startsAt: Date; kind: NightKind; state: SignUpState; counted: boolean }[];
   signedUp: number;
+  /** Counted no-shows only. */
   noShows: number;
 }
 
 /**
  * A person's sign-ups in a guild: Optional nights, and Mandatory ones while
- * they were a Freelancer. Callers check attendance.manage first: officers only.
+ * they were a Freelancer. The player page reads it, for officers.
  */
 export async function signUpCard(guild: Guild, personId: string, now = new Date()): Promise<SignUpCard> {
   const from = DateTime.fromJSDate(weekStartOf(guild, now)).minus({ weeks: CARD_WEEKS - 1 }).toJSDate();
@@ -246,13 +264,16 @@ export async function signUpCard(guild: Guild, personId: string, now = new Date(
   });
   const free = await freelancerCheck(prisma, guild.id, [personId]);
   const held = rows.filter(({ night }) => nightHolds(night) && (night.kind === "OFF_NIGHT" || free(personId, night.startsAt)));
-  const marks = await prisma.nightMark.findMany({ where: { personId, mark: "NO_SHOW", raidNightId: { in: held.map((h) => h.night.id) } }, select: { raidNightId: true } });
-  const missed = new Set(marks.map((m) => m.raidNightId));
+  const marks = await prisma.nightMark.findMany({ where: { personId, raidNightId: { in: held.map((h) => h.night.id) } }, select: { raidNightId: true, mark: true } });
+  const missed = new Set(marks.filter((m) => m.mark === "NO_SHOW").map((m) => m.raidNightId));
+  const excused = new Set(marks.filter((m) => m.mark === "EXCUSED").map((m) => m.raidNightId));
+  const counted = new Set((await countedSignUpNoShows({ guildId: guild.id, personIds: [personId], from, now })).map((n) => n.raidNightId));
   const nights = held.map(({ night, broughtInAt }) => ({
     id: night.id,
     startsAt: night.startsAt,
     kind: night.kind,
-    state: missed.has(night.id) ? ("NO_SHOW" as const) : night.kind === "MANDATORY" && !broughtInAt ? ("BENCH" as const) : ("THERE" as const),
+    state: missed.has(night.id) ? ("NO_SHOW" as const) : excused.has(night.id) ? ("EXCUSED" as const) : night.kind === "MANDATORY" && !broughtInAt ? ("BENCH" as const) : ("THERE" as const),
+    counted: missed.has(night.id) && counted.has(night.id),
   }));
-  return { nights, signedUp: nights.length, noShows: nights.filter((n) => n.state === "NO_SHOW").length };
+  return { nights, signedUp: nights.length, noShows: nights.filter((n) => n.counted).length };
 }

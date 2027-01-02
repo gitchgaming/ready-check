@@ -30,8 +30,8 @@ it("uses placeGhostInTx only in teams.ts and ghosts.ts", () => {
   expect(users("placeGhostInTx")).toEqual(["packages/core/src/ghosts.ts", "packages/core/src/teams.ts"]);
 });
 
-it("uses writeAudit only in audit.ts and characters.ts", () => {
-  expect(users("writeAudit")).toEqual(["packages/core/src/audit.ts", "packages/core/src/characters.ts"]);
+it("uses writeAudit only in audit.ts, characters.ts and nightWho.ts (a call-out ended by Filled, PR 136)", () => {
+  expect(users("writeAudit")).toEqual(["packages/core/src/audit.ts", "packages/core/src/characters.ts", "packages/core/src/nightWho.ts"]);
 });
 
 it("uses placeInTx only in teams.ts, joins.ts (E4's approve) and seed.ts (E5)", () => {

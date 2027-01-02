@@ -35,7 +35,7 @@ export interface PageNight {
   raids: PageRaid[];
   /** Raid nights: who's in (Freelancers brought in too) and out, and who's on the bench. Off-night raids: who signed up. */
   counts: { in: number; out: number; bench: number; signedUp: number };
-  /** Officers only (attendance.manage), on a night that has started: how many were marked No-show. */
+  /** On a night that has started: how many were marked No-show. The guild's to see (the owner, 2027-01-02), like the marks. */
   noShows?: number;
   /** The viewer's own state, when they're a Raider or Trial on the team, or a Freelancer. */
   mine: MyState | null;
@@ -215,7 +215,8 @@ async function readWeeks(directory: MemberDirectory, actor: Actor, team: Team & 
     countedPlaces(teamId, team.guildId),
     countedAt(teamId),
     readLockouts(teamId, team.guild, weekStarts, now),
-    checkAccess(directory, actor, "attendance.manage", { teamId }),
+    // Attendance is the guild's to see (the owner, 2027-01-02): whoever may read the schedule reads its no-shows.
+    checkAccess(directory, actor, "night.view", { teamId }),
   ]);
   const counted = new Map(people.map((p) => [p.teamMemberId, p.personId]));
   const free = await freelancerCheck(prisma, team.guildId, nights.flatMap((n) => n.signUps.map((u) => u.personId)));
@@ -321,7 +322,10 @@ export interface NightPage {
   /** The viewer's own name and class, when they're a Freelancer who hasn't signed up on a Mandatory night (so isn't in `people`). */
   notUp: { name: string | null; wowClass: string | null } | null;
   can: { manage: boolean; attendance: boolean; removeOffNight: boolean };
-  /** Officers only (attendance.manage), once a night has started: attendance marks, by place or, for a Freelancer, membership. Never sent to a Raider. */
+  /**
+   * Once a night has started: attendance marks, by place or, for a Freelancer, membership. The guild's to see (the
+   * owner, 2027-01-02); only officers set them, and who set one never leaves core.
+   */
   marks?: Record<string, "NO_SHOW" | "EXCUSED">;
 }
 
@@ -431,7 +435,8 @@ export async function nightPage(directory: MemberDirectory, actor: Actor, input:
     notUp: self ? { name: self.name, wowClass: self.wowClass } : null,
     instances: INSTANCES,
     can: { manage, attendance, removeOffNight: manage && removeOffNight },
-    ...(attendance && started ? { marks: await marksFor(id, [...people.map((p) => ({ id: p.teamMemberId, personId: p.personId })), ...freelancers.map((p) => ({ id: p.memberId, personId: p.personId }))]) } : {}),
+    // Read behind night.view, like the page: marks are the guild's to see, set only where `can.attendance`.
+    ...(started ? { marks: await marksFor(id, [...people.map((p) => ({ id: p.teamMemberId, personId: p.personId })), ...freelancers.map((p) => ({ id: p.memberId, personId: p.personId }))]) } : {}),
   };
 }
 

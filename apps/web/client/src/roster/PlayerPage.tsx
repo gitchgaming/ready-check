@@ -1,6 +1,6 @@
 import { classText } from "../components/classColors.js";
 import { RankPill, rankOf } from "../components/RankBadge.js";
-import { AttendanceCard } from "../components/AttendanceCard.js";
+import { AttendanceCard, NightDate } from "../components/AttendanceCard.js";
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -210,10 +210,15 @@ function FreelancerCard({ data, onAdded }: { data: PlayerData; onAdded: (placeId
 const SIGN_UP_SQUARE: Record<SignUpsData["nights"][number]["state"], string> = {
   THERE: "border-[#1d3d27] bg-[#0f2e1a] text-green-300",
   NO_SHOW: "border-red-500 bg-[#3a1012] text-red-200",
+  EXCUSED: "border-line-strong bg-zinc-800 text-zinc-300",
   BENCH: "border-[#0c4a6e] bg-[#0b2233] text-sky-300",
 };
 
-/** What they signed up for over the last four lockout weeks, with their no-shows. Never attendance, so there's no percentage. */
+/** A no-show that doesn't count: they weren't in the lineup. Grey, and its words say why. */
+const UNCOUNTED_SQUARE = "border-line-strong bg-zinc-800 text-zinc-300";
+const uncounted = (n: SignUpsData["nights"][number]) => n.state === "NO_SHOW" && !n.counted;
+
+/** What they signed up for over the last four lockout weeks, with the no-shows that count (in the lineup). No percentage. */
 function SignUpsCard({ data, zone }: { data: SignUpsData; zone: string }) {
   const id = useId();
   const tiles = [
@@ -242,12 +247,10 @@ function SignUpsCard({ data, zone }: { data: SignUpsData; zone: string }) {
           </dl>
           <ol aria-label={P.signUps} className="grid grid-cols-8 gap-1">
             {data.nights.map((n) => (
-              <li key={n.id} aria-label={text.attendance.square(shortDate(n.startsAt, zone), P.signUpStates[n.state] ?? n.state)} className={`flex flex-col items-center gap-[3px] rounded-lg border py-1.5 ${SIGN_UP_SQUARE[n.state]}`}>
-                <span aria-hidden="true" className="text-[11px] text-muted">
-                  {shortDate(n.startsAt, zone)}
-                </span>
+              <li key={n.id} aria-label={text.attendance.square(shortDate(n.startsAt, zone), uncounted(n) ? P.noShowUncounted : (P.signUpStates[n.state] ?? n.state))} className={`flex flex-col items-center gap-[3px] rounded-lg border py-1.5 ${uncounted(n) ? UNCOUNTED_SQUARE : SIGN_UP_SQUARE[n.state]}`}>
+                <NightDate iso={n.startsAt} zone={zone} />
                 <span aria-hidden="true" className="text-[11px] font-bold">
-                  {P.signUpShort[n.state]}
+                  {uncounted(n) ? P.noShowUncountedShort : P.signUpShort[n.state]}
                 </span>
               </li>
             ))}

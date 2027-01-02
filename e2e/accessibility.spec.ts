@@ -4,7 +4,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { PAGES } from "../apps/web/client/src/pages.js";
-import { PEOPLE, ROLE_NAME, SERVER, apiGet, discord, requestItems, reset, signInAs, type Who } from "./helpers.js";
+import { bossPicker, PEOPLE, ROLE_NAME, SERVER, apiGet, discord, requestItems, reset, signInAs, type Who } from "./helpers.js";
 
 /** A Mandatory night in three days with Onyxia, two Hyjals and a Barrow, made as the officer on this page; its sheet's raids, people and id. */
 async function lineupNight(page: Page, guildId: string) {
@@ -73,7 +73,7 @@ const states = (guild: string): State[] => [
   // E6.3: the requests page, its queue and both panels.
   { name: "officer schedule", who: "officer", path: "/schedule", ready: "Add raid" },
   { name: "officer night, gone", who: "officer", path: "/night", ready: "That night isn't there any more." },
-  { name: "officer schedule, calendar", who: "officer", path: "/schedule?view=calendar", ready: "Optional: sign up, never counts" },
+  { name: "officer schedule, calendar", who: "officer", path: "/schedule?view=calendar", ready: "Optional: sign up; only a no-show from the lineup counts" },
   { name: "officer schedule, weekly", who: "officer", path: "/schedule?tab=weekly", ready: "+ Add a raid night" },
   { name: "requests, signed out", path: "/requests", ready: "Sign in with Discord" },
   { name: "officer requests", who: "officer", path: "/requests", ready: "6 people are waiting, oldest first." },
@@ -187,7 +187,7 @@ const states = (guild: string): State[] => [
     before: async ({ request, baseURL }) => void (await discord(request, baseURL, { op: "lockoutUnderWay" })),
     after: async (page) => {
       await page.getByRole("link", { name: /^Results for / }).click();
-      await page.getByRole("combobox", { name: "Bosses down in Hyjal Summit 2 (20)" }).selectOption("12");
+      await (await bossPicker(page, "Hyjal Summit 2 (20)")).selectOption("12");
       await expect(page.getByText(/^Not finished · to /)).toBeVisible();
     },
   },

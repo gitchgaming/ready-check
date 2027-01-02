@@ -14,6 +14,7 @@ import { SEED_PLAN } from "@ready-check/core/seedPool.js";
 import { addToTeam, removeTeam } from "@ready-check/core/teams.js";
 import { addWeeklyNight, addWeeklyRaid, syncTeam } from "@ready-check/core/raidNights.js";
 import { DateTime } from "luxon";
+import { lineupSheet, saveLineup, SUB_GROUP } from "@ready-check/core/lineups.js";
 import { declineRequest, requestToJoin, withdrawRequest } from "@ready-check/core/joins.js";
 import { ALLOWED_SERVER_IDS, GUILD, PEOPLE, ROLE, SERVER, seedDiscordId, type Who } from "./world.js";
 
@@ -150,4 +151,35 @@ export async function lockoutUnderWay(directory: MemberDirectory): Promise<void>
     for (const instance of raids) await addWeeklyRaid(directory, actor, { teamNightId: night.id, instance });
   }
   await syncTeam(team.id, now.minus({ days: 16 }).toJSDate());
+}
+
+/**
+ * The lockout under way, and an Optional night two days ago with one Barrow Deeps, which 12 of Main Raid signed up
+ * for (the started-night page's Optional pictures).
+ */
+export async function optionalUnderWay(directory: MemberDirectory): Promise<void> {
+  await lockoutUnderWay(directory);
+  const leader = await prisma.person.findUniqueOrThrow({ where: { discordId: PEOPLE.leader.discordId } });
+  const actor = { kind: "person" as const, person: { id: leader.id, discordId: leader.discordId } };
+  const team = await prisma.team.findFirstOrThrow({ where: { name: "Main Raid", removedAt: null, guild: { serverId: SERVER.main } }, include: { guild: true } });
+  const now = DateTime.now().setZone(team.guild.timezone);
+  const day = now.minus({ days: 2 });
+  const weekly = await addWeeklyNight(directory, actor, { teamId: team.id, weekday: day.weekday, hour: 19, minute: 0 });
+  await addWeeklyRaid(directory, actor, { teamNightId: weekly.id, instance: "BARROW" });
+  await syncTeam(team.id, now.minus({ days: 16 }).toJSDate());
+  const night = await prisma.raidNight.findFirstOrThrow({ where: { teamNightId: weekly.id, startsAt: { lte: now.toJSDate(), gte: now.minus({ days: 3 }).toJSDate() } } });
+  await prisma.raidNight.update({ where: { id: night.id }, data: { kind: "OFF_NIGHT" } });
+  const places = await prisma.teamMember.findMany({ where: { teamId: team.id, endedAt: null }, orderBy: { id: "asc" }, take: 12, select: { personId: true } });
+  await prisma.signUp.createMany({ data: places.map((p) => ({ guildId: team.guildId, teamId: team.id, raidNightId: night.id, personId: p.personId, createdAt: now.minus({ days: 3 }).toJSDate() })) });
+  // Published the day before: nine of them in the lineup and one sub, so a no-show or excused among them counts.
+  const before = new Date(night.startsAt.getTime() - 24 * 3600_000);
+  const sheet = await lineupSheet(directory, actor, { raidNightId: night.id }, before);
+  const raidId = sheet.raids[0]!.id;
+  const members = await prisma.guildMember.findMany({ where: { guildId: team.guildId, personId: { in: places.map((p) => p.personId) } }, select: { id: true, personId: true } });
+  const keyOf = (personId: string) => members.find((m) => m.personId === personId)!.id;
+  const spots = [
+    ...places.slice(0, 9).map((p, i) => ({ raidId, group: 1 + Math.floor(i / 5), slot: (i % 5) + 1, key: keyOf(p.personId), spec: "MAIN" })),
+    { raidId, group: SUB_GROUP, slot: 1, key: keyOf(places[9]!.personId), spec: "MAIN" },
+  ];
+  await saveLineup(directory, actor, { raidNightId: night.id, version: sheet.version, order: [raidId], spots, publishRaids: [raidId] }, before);
 }

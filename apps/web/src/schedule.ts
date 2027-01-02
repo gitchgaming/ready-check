@@ -18,6 +18,7 @@ import {
 import { moveRaid, moveRaidToNewNight } from "@ready-check/core/raidMoves.js";
 import { closeRaid, reopenRaid, setRaidResult } from "@ready-check/core/raidResults.js";
 import { SaveRefused, setWhoWasIn, whoWasIn } from "@ready-check/core/raidSaves.js";
+import { changeNightWho, fillRaidFromNight, nightWho } from "@ready-check/core/nightWho.js";
 import { AttendanceRefused, setAttendance, setAttendanceFor, setBroughtIn, setSignUp, setSignUpFor } from "@ready-check/core/callOuts.js";
 import { NightNotFound } from "@ready-check/core/nightRoster.js";
 import { MarkRefused, setNightMark } from "@ready-check/core/nightMarks.js";
@@ -227,7 +228,25 @@ export function scheduleRoutes(app: Hono): void {
     return ok(c);
   }), { target: targets.raid });
 
-  // Who was in a raid on one of its nights (?night=), once its result is in: the lineup until an officer changes it.
+  // A started night's Who was in, every raid at once (the guild's to see), and one person's change (officers).
+  guardedRoute(app, "GET", "/api/raid-nights/:raidNightId/who", run(async (c) => {
+    const { directory, actor } = ctx(c);
+    return c.json(await nightWho(directory, actor, { raidNightId: idParam(c, "raidNightId") }));
+  }), { target: targets.night });
+
+  // `from` and `to` are raid ids or null: out of one, into another, or a move. What the page showed must still stand.
+  guardedRoute(app, "PUT", "/api/raid-nights/:raidNightId/who/:memberId", withBody(async (c, b) => {
+    const { directory, actor } = ctx(c);
+    return c.json(await changeNightWho(directory, actor, { raidNightId: idParam(c, "raidNightId"), key: idParam(c, "memberId"), from: b.from ?? null, to: b.to ?? null }));
+  }), { target: targets.member });
+
+  // "Add everyone who was in": a raid with no lineup that night takes everyone there who isn't in another raid.
+  guardedRoute(app, "POST", "/api/raid-nights/:raidNightId/raids/:raidId/fill", run(async (c) => {
+    const { directory, actor } = ctx(c);
+    return c.json(await fillRaidFromNight(directory, actor, { raidNightId: idParam(c, "raidNightId"), raidId: idParam(c, "raidId") }));
+  }), { target: targets.night });
+
+  // Who was in a raid on one of its nights (?night=), once it started: the lineup until an officer changes it. The guild sees it too; only officers change it.
   guardedRoute(app, "GET", "/api/dated-raids/:raidId/who", run(async (c) => {
     const { directory, actor } = ctx(c);
     return c.json(await whoWasIn(directory, actor, { raidId: idParam(c, "raidId"), raidNightId: c.req.query("night") }));

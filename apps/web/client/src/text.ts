@@ -125,13 +125,13 @@ export const text = {
   // The public privacy page. Only what Ready Check does today.
   privacy: {
     title: "Privacy",
-    updated: "Last updated 1 January 2027",
+    updated: "Last updated 2 January 2027",
     intro: "Ready Check keeps a guild's raid roster, sign-ups and attendance for its officers. This is what it keeps about you, who sees it and for how long.",
     glanceHeading: "At a glance",
     glance: [
       "It knows you by your Discord account. It never sees your email, password, friends or messages.",
       "Today there are no ads, no analytics and no tracking cookies, and nothing is sold.",
-      "Your guild's officers see what's kept about you in their guild. Raiders never see officers' notes or attendance marks.",
+      "Your guild's officers see what's kept about you in their guild. Attendance is the guild's to see, but raiders never see officers' notes.",
       "What's kept stays until it's removed, and encrypted backups keep a copy for up to 12 months.",
     ],
     sections: [
@@ -159,7 +159,7 @@ export const text = {
           "Your place: which team you're on as a Raider or Trial, or that you're a Freelancer, and a Trial's review date.",
           "Marks after a raid night, such as a no-show or excused.",
           "Whether they brought you in from the bench, and the lineups they build.",
-          "Who was in each raid on a night it killed a boss, by character, so the lineup can show who's already saved to it until the weekly reset.",
+          "Who was in each raid on a night, by character, so the lineup can show who's already saved to it until the weekly reset.",
           "Notes about a character, which only that guild's officers see.",
           "If they remove you from the guild, their reason and your place in the Archive: the teams you were on and your characters' names as they were then (so nobody else in the guild can take them). An officer can bring you back, and you can ask to join again.",
         ],
@@ -172,9 +172,9 @@ export const text = {
         heading: "Who sees it",
         points: [
           "Your guild's officers and guild leaders see everything above for their guild, and nothing about you in other guilds.",
-          "Raiders never see officers' notes, join requests, decline reasons, attendance marks or who was in each raid.",
+          "Raiders never see officers' notes, join requests, decline reasons or a Trial's review date, nor who set an attendance mark.",
           "Anyone who can read the schedule channel sees who signed up for or called out of a raid night, and the posted lineup, by character name and class.",
-          "Each guild chooses whether its raiders can sign in to the website. Where they can, everyone in the guild sees its rosters, raid nights and sign-ups by character name, class and spec, and changes only their own.",
+          "Each guild chooses whether its raiders can sign in to the website. Where they can, everyone in the guild sees its rosters, raid nights, sign-ups and attendance (each raid night's marks, such as a no-show or excused, who was in each raid, and their own attendance record) by character name, class and spec, and changes only their own.",
           "Officers see your Discord name on your join request, on your player page, in the Archive and when they search the roster. Everyone else sees your character's name.",
           "Nobody else. Ready Check doesn't share or sell what it keeps.",
         ],
@@ -184,7 +184,7 @@ export const text = {
         points: [
           "You never need to sign in: everything a raider does works in Discord.",
           "Signing in sets one cookie that keeps you signed in. It lasts 30 days from when you last used the site, and 90 days at most. Signing out deletes it. A second cookie lasts only the few minutes it takes to sign in.",
-          "Your browser also remembers a few choices on this device, which are never sent to Ready Check: whether lineups show class colors, which parts of a night's page you folded, and which guide you last read (raider, Freelancer, officer or guild leader, for Discord or the website). A lineup you haven't saved is kept until you close the tab.",
+          "Your browser also remembers a few choices on this device, which are never sent to Ready Check: whether lineups show class colors, how you group people on a night's page and the Roster, which parts of a page you folded, and which guide you last read (raider, Freelancer, officer or guild leader, for Discord or the website). A lineup you haven't saved is kept until you close the tab.",
           "Your IP address is used for a moment, in memory, to limit how fast requests come in. It isn't saved, and nothing records the pages you visit.",
           "Everything the website uses, fonts included, comes from Ready Check itself, so no other company learns you visited.",
         ],
@@ -1010,11 +1010,11 @@ export const text = {
     noTeams: "This guild has no teams yet. Add one in Setup.",
     noAccess: "Only officers, and the team's own raiders, can see its schedule.",
     teamGone: "That team isn't there any more.",
-    intro: (zoneLong: string, zone: string) => `Mandatory nights count for attendance. Optional ones never do. Times are ${zoneLong} (${zone}).`,
+    intro: (zoneLong: string, zone: string) => `Times are ${zoneLong} (${zone}).`,
     addRaid: "Add raid",
     tabs: { label: "Schedule views", coming: "Coming weeks", weekly: "Weekly", past: "Past" },
     views: { label: "Show as", list: "List", calendar: "Calendar" },
-    legend: { label: "Key", raidNight: "Mandatory: everyone is in unless they call out", offNight: "Optional: sign up, never counts" },
+    legend: { label: "Key", raidNight: "Mandatory: everyone is in unless they call out", offNight: "Optional: sign up; only a no-show from the lineup counts" },
     calendar: {
       addOn: (day: string) => `Add raid on ${day}`,
       addOnThisDay: "+ Add raid on this day",
@@ -1111,6 +1111,8 @@ export const text = {
       refused: {
         saved_elsewhere: "Someone you ticked is saved to another copy of this raid, so they can't have been in it. They're marked below.",
         no_result: "Fill in the raid's bosses for that night first.",
+        raid_cancelled: "That raid was cancelled, so nobody was in it.",
+        night_cancelled: "That night was cancelled, so nobody was in its raids.",
         not_member: "Someone on the list isn't in the guild any more. Close this and open it again.",
         other: "That couldn't be saved. Try again.",
       },
@@ -1184,7 +1186,7 @@ export const text = {
       mandatoryCounts: "Counts for attendance",
       offNight: "Optional",
       offNightWhat: "Raiders sign up.",
-      offNightCounts: "Never counts for attendance",
+      offNightCounts: "Only a no-show from the lineup counts",
       continue: "Continue",
       back: "Back",
       cancel: "Cancel",
@@ -1290,6 +1292,16 @@ export const text = {
           return "Couldn't reach Ready Check. Check your connection and try again.";
         case "bad_input":
           return "That didn't make sense. Check the date, time and raid.";
+        case "stale":
+          return "Someone changed that since. The page now shows who's in.";
+        case "saved_elsewhere":
+          return "They're saved to another copy of this raid this lockout, so they can't have been in this one.";
+        case "other_copy":
+          return "They're in another copy of this raid that night. Move them from there.";
+        case "too_many":
+          return "That's more people than one raid can have had.";
+        case "not_member":
+          return "They aren't in the guild any more.";
         default:
           return "That didn't work. Try again.";
       }
@@ -1344,7 +1356,7 @@ export const text = {
     soon: (when: string) => `${String(when).charAt(0).toUpperCase()}${String(when).slice(1)}.`,
     raidPlayers: (size: number) => `${size} players`,
     rule: "Everyone is in unless they call out.",
-    ruleOff: "Only those who sign up are in. It never counts for attendance.",
+    ruleOff: "Only those who sign up are in. A no-show counts for attendance if they were put in the lineup.",
     filters: { label: "Show", everyone: "Everyone", in: "In", out: "Called out", signedUp: "Signed up", notSignedUp: "Not signed up" },
     // Night page option D (owner and UX, 2026-12-30).
     raidCount: (n: number) => `${n} raid${n === 1 ? "" : "s"}`,
@@ -1431,11 +1443,71 @@ export const text = {
     },
     done: { saved: "Saved", cancelled: "Cancelled", restored: "Restored", removed: "Removed" },
     // Attendance (officers, once the night starts): marking the exceptions among those who were in.
+    // A night that has started (UX's started-night build spec; the owner 2027-01-01 and 2027-01-02): who was in each raid.
+    started: {
+      heading: "Who was there",
+      headingGuild: "Who was in each raid",
+      there: (n: number) => `${n} there`,
+      noShows: (n: number) => `${n} no-show${n === 1 ? "" : "s"}`,
+      excused: (n: number) => `${n} excused`,
+      calledOut: (n: number) => `${n} called out`,
+      grouping: { raid: "Raid", role: "Role", class: "Class" },
+      inRaid: (n: number, saved: boolean) => `${n} in · ${saved ? "saved" : "not saved"}`,
+      notFilled: "Not filled in yet.",
+      noLineup: "This raid had no lineup.",
+      fillMandatory: "Add everyone who was in",
+      fillOptional: "Add everyone who signed up",
+      filledAll: (raid: string) => `Added everyone there who wasn't in a raid to ${raid}.`,
+      sub: "Sub · didn't play",
+      notInRaid: "Not in a raid",
+      calledOutBox: "Called out",
+      noSpot: "Signed up, no spot",
+      noSpotHint: "Doesn't count for attendance",
+      nobodyHere: "Nobody here.",
+      markLabel: (name: string, raid: string | null, mark: string) => `${name}${raid ? `, ${raid}` : ""}: ${String(mark).toLowerCase()}`,
+      thatNight: "That night",
+      thisRaid: "This raid",
+      hints: { countsAgainst: "counts against them", likeCallOut: "like a call-out", doesntCount: "doesn't count" },
+      moveTo: (raid: string) => `Move to ${raid}`,
+      takeOut: "Take out of this raid",
+      filled: "Filled",
+      filledInto: (raid: string) => `Filled into ${raid}`,
+      filledLabel: (name: string) => `Filled: ${name}`,
+      inRaids: (raids: string) => `In ${raids}`,
+      add: "+ Add someone",
+      addTitle: (raid: string) => `Add someone to ${raid}`,
+      addSearch: "Find someone by name",
+      addButton: (name: string) => `Add ${name}`,
+      whereCalledOut: "Called out. Adding them marks them there.",
+      whereOther: (raid: string) => `In ${raid}. Move them from there.`,
+      whereSaved: (raid: string) => `Saved to ${raid}`,
+      whereSub: (raid: string) => `Sub in ${raid}`,
+      whereNone: "Not in a raid",
+      whereNoSignUp: "Didn't sign up",
+      nobodyToAdd: "Nobody else to add.",
+      moved: (name: string, raid: string) => `Moved ${name} to ${raid}.`,
+      tookOut: (name: string, raid: string) => `Took ${name} out of ${raid}.`,
+      added: (name: string, raid: string) => `${name} filled in ${raid}.`,
+      marked: (name: string, mark: "THERE" | "NO_SHOW" | "EXCUSED") => (mark === "THERE" ? `${name} was there.` : mark === "NO_SHOW" ? `${name} is a no-show for the night.` : `${name} is excused for the night.`),
+      stale: "Someone changed that since. The page now shows who's in.",
+      noRaidTab: "No raid",
+      and: (first: string, last: string) => `${first} and ${last}`,
+      view: "View",
+      mine: {
+        inRaids: (raids: string, saved: string | null) => `You were in ${raids}.${saved ? ` You're saved to ${saved}.` : ""}`,
+        savedBoth: "both",
+        savedAll: "all of them",
+        noRaid: "You weren't in a raid this night.",
+        calledOut: "You called out.",
+        noShow: "You're marked as a no-show for this night. If that's wrong, tell an officer.",
+        excused: (optional: boolean) => `You're excused for this night.${optional ? " It doesn't count for your attendance." : ""}`,
+      },
+    },
     after: {
       button: "Take attendance",
       title: "Attendance",
       intro: "Officers only · tap the exceptions",
-      introUp: "Officers only · Optional nights aren't counted",
+      introUp: "Officers only · a no-show counts if they were in the lineup",
       states: { THERE: "Was there", NO_SHOW: "No-show", EXCUSED: "Excused" },
       markLabel: (name: string) => `Attendance for ${name}`,
       summary: (there: number, noShows: number, excused: number | null) => [
@@ -1456,6 +1528,8 @@ export const text = {
             return "That night hasn't started yet, so there's nothing to mark.";
           case "not_signed_up":
             return "They're not signed up for that night any more.";
+          case "not_in_lineup":
+            return "Only someone in the published lineup can be excused from a raid they signed up for.";
           case "called_out":
             return "They called out of that night, so there's nothing to mark.";
           case "cancelled":
@@ -1482,14 +1556,14 @@ export const text = {
     groupBy: "Group by",
     grouping: { role: "Role", class: "Class", rank: "Rank" },
   },
-  // The attendance card (officers only), on the player page and My character.
+  // The attendance card, on the player page (officers) and My character (their own).
   attendance: {
     heading: "Attendance",
     headingFor: (team: string) => `Attendance on ${team}`,
-    officersOnly: "Officers only. Raiders never see this, even about themselves.",
     window: "Last 4 lockout weeks",
-    tag: "Officers only · last 4 lockout weeks",
-    legend: "✓ was there · CO called out · NS no-show · Ex excused (told an officer late).",
+    // The guild's to see (the owner, 2027-01-02), so no "Officers only" on it.
+    tag: "Last 4 lockout weeks",
+    legend: "✓ was there · CO called out · NS no-show (dashed: Optional night) · Ex excused",
     sinceLine: (line: string) => `Since joining: ${line}.`,
     wasThere: "Was there",
     of: (n: number, of: number) => `${n} of ${of}`,
@@ -1502,6 +1576,7 @@ export const text = {
     states: { THERE: "Was there", CALLED_OUT: "Called out", NO_SHOW: "No-show", EXCUSED: "Excused" } as Record<string, string>,
     short: { THERE: "✓", CALLED_OUT: "CO", NO_SHOW: "NS", EXCUSED: "Ex" } as Record<string, string>,
     square: (date: string, state: string) => `${date}: ${state}`,
+    optionalNoShow: "No-show on an Optional night, in the lineup",
     noNights: "No raid nights held in the last 4 lockout weeks.",
     since: (p: number | null, nights: number, date: string) =>
       p === null ? `no raid nights yet since ${date}` : `${p}% of ${nights} raid night${nights === 1 ? "" : "s"} since ${date}`,
@@ -1626,13 +1701,15 @@ export const text = {
     freelancerLine: "In the guild, on no team. They can sign up for any raid.",
     addTo: (team: string) => `Add to ${team}`,
     signUps: "Sign-ups",
-    signUpsTag: "Officers only · last 4 lockout weeks",
+    signUpsTag: "Last 4 lockout weeks",
     signedUp: "Signed up",
     noShows: "No-shows",
     noSignUps: "Nothing signed up for in the last 4 lockout weeks.",
-    signUpStates: { THERE: "Was there", NO_SHOW: "No-show", BENCH: "On the bench" } as Record<string, string>,
-    signUpShort: { THERE: "✓", NO_SHOW: "NS", BENCH: "B" } as Record<string, string>,
-    signUpLegend: "✓ was there · NS no-show · B stayed on the bench. Sign-ups never count for attendance.",
+    signUpStates: { THERE: "Was there", NO_SHOW: "No-show", EXCUSED: "Excused, doesn't count", BENCH: "On the bench" } as Record<string, string>,
+    signUpShort: { THERE: "✓", NO_SHOW: "NS", EXCUSED: "Ex", BENCH: "B" } as Record<string, string>,
+    signUpLegend: "✓ was there · NS no-show · – no-show, not in the lineup, doesn't count · Ex excused, doesn't count · B bench",
+    noShowUncounted: "No-show, not in the lineup, so it doesn't count",
+    noShowUncountedShort: "–",
     reviewBy: (date: string) => `Up for review on ${date}. Change it to Raider when they pass.`,
     noReview: "No review date.",
     since: (date: string) => `On the team since ${date}.`,

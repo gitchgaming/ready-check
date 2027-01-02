@@ -1245,7 +1245,9 @@ function SelectionBox({ data, sheet, card, person, pick, setPick, apply, ctx, wh
   const a = person.attendance;
   const day = (iso: string | null) => (iso ? shortDate(iso, data.timezone) : "");
   // Two lines, as tall as the raid cards (UX): who and where with Done, then attendance on one line; the full words are its tooltip.
-  const full = a.held === 0 ? T.attNoNights : [T.attHeading(a.held), `${T.satOut}: ${a.satOut === null ? T.attNotYet : a.satOut ? T.attLast(a.satOut, day(a.satOutLast)) : T.attNone}`, `${T.noShows}: ${a.noShows ? T.attNoShow(a.noShows, day(a.noShowLast)) : T.attNone}`, `${T.calledOutAtt}: ${a.calledOut ? T.attToldUs(a.calledOut) : T.attNone}`].join(". ");
+  // No Mandatory night held, but an Optional no-show counts: the counts still show.
+  const none = a.held === 0 && a.noShows === 0;
+  const full = none ? T.attNoNights : [T.attHeading(a.held), `${T.satOut}: ${a.satOut === null ? T.attNotYet : a.satOut ? T.attLast(a.satOut, day(a.satOutLast)) : T.attNone}`, `${T.noShows}: ${a.noShows ? T.attNoShow(a.noShows, day(a.noShowLast)) : T.attNone}`, `${T.calledOutAtt}: ${a.calledOut ? T.attToldUs(a.calledOut) : T.attNone}`].join(". ");
   return (
     <div className="flex w-[320px] shrink-0 flex-col justify-center gap-1 overflow-hidden rounded-xl min-[1440px]:w-[440px] border border-accent bg-surface px-3 py-2 text-[13px]" aria-live="polite" data-selection>
       <div className="flex min-w-0 items-center gap-1">
@@ -1268,7 +1270,7 @@ function SelectionBox({ data, sheet, card, person, pick, setPick, apply, ctx, wh
       </div>
       {/* Attendance always shows, with plain zeros on a clean record, so an empty box never looks like missing data (the owner). */}
       <p className="truncate text-xs text-zinc-300" title={full} aria-label={`${T.attLabel}: ${full}`} data-attendance>
-        {a.held === 0 ? (
+        {none ? (
           T.attNoNights
         ) : (
           <>
