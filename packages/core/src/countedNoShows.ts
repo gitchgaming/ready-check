@@ -20,7 +20,9 @@ import type { NightKind } from "./generated/prisma/client.js";
 //   first published after the start puts nobody in. Until then the published
 //   spots are still the start's.
 //
-// Not signing up never counts, nor does Excused (a sign-up can't be Excused).
+// Not signing up never counts, nor does Excused. A sign-up may be Excused only
+// when they were in that same lineup (`inStartLineup`; owner, 2027-01-02), and
+// an excused sign-up is left out of the attendance card.
 // This is only the rule: the attendance card, the sign-up card and the
 // lineup's Last 4 weeks line read it, and no screen decides it.
 
@@ -95,4 +97,36 @@ export async function countedSignUpNoShows(
     })
     .map((m) => ({ raidNightId: m.raidNightId, personId: m.personId, teamId: m.night.teamId, kind: m.night.kind, startsAt: m.night.startsAt, weekStart: m.night.weekStart }))
     .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime() || a.raidNightId.localeCompare(b.raidNightId));
+}
+
+/**
+ * Whether someone had a published spot, not a sub, in a raid that ran on a started night, as the
+ * lineup stood at its start: the same test `countedSignUpNoShows` applies. Only they may be Excused
+ * on a sign-up (owner, 2027-01-02), as only their no-show would count.
+ */
+export async function inStartLineup(db: Tx | typeof prisma, raidNightId: string, personId: string): Promise<boolean> {
+  return (await startLineupOf(db, raidNightId)).has(personId);
+}
+
+/** Everyone `inStartLineup` holds for a night, in one read. */
+export async function startLineupOf(db: Tx | typeof prisma, raidNightId: string): Promise<Set<string>> {
+  const night = await db.raidNight.findUnique({
+    where: { id: raidNightId },
+    select: {
+      id: true,
+      startsAt: true,
+      raids: { where: { removedAt: null }, select: { id: true, cancelledAt: true, closedAt: true, satOutNightId: true } },
+      runs: { select: { raidId: true } },
+      lineup: { select: { startSpots: true } },
+    },
+  });
+  if (!night) return new Set();
+  const ran = new Set([...night.raids.filter((r) => !raidOff(r, night)).map((r) => r.id), ...night.runs.map((r) => r.raidId)]);
+  const saved = night.lineup?.startSpots;
+  if (Array.isArray(saved))
+    return new Set(
+      (saved as { raidId?: unknown; personId?: unknown }[]).flatMap((s) => (typeof s.personId === "string" && typeof s.raidId === "string" && ran.has(s.raidId) ? [s.personId] : [])),
+    );
+  const spots = await db.lineupSpot.findMany({ where: { raidNightId, published: true, group: { not: SUB_GROUP } }, select: { raidId: true, personId: true } });
+  return new Set(spots.filter((s) => ran.has(s.raidId)).map((s) => s.personId));
 }

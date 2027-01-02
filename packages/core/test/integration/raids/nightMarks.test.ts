@@ -103,13 +103,16 @@ describe("Take attendance", () => {
     expect(await prisma.nightMark.count()).toBe(0);
   });
 
-  it("the night page sends marks to officers only, once the night has started", async () => {
+  // The owner, 2027-01-02: attendance is the guild's to see.
+  it("the night page sends marks once the night has started, to the guild as to officers, and who set them to nobody", async () => {
     expect((await nightPage(directory, as(officer), { raidNightId: nights[0]!.id })).marks).toBeUndefined();
     vi.setSystemTime(LATER);
     await setNightMark(directory, as(officer), { raidNightId: nights[0]!.id, teamMemberId: raePlace.id, mark: "NO_SHOW" });
     expect((await nightPage(directory, as(officer), { raidNightId: nights[0]!.id })).marks).toEqual({ [raePlace.id]: "NO_SHOW" });
     const raider = await nightPage(directory, as(rae), { raidNightId: nights[0]!.id });
-    expect("marks" in raider).toBe(false);
+    expect(raider.marks).toEqual({ [raePlace.id]: "NO_SHOW" });
+    expect(raider.can.attendance).toBe(false);
+    expect(JSON.stringify(raider)).not.toContain(officer.id);
   });
 });
 

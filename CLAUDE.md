@@ -602,7 +602,7 @@ Vite 8 with Tailwind 4, in the bot's own process.
   lockouts before this one that had a night, 4 at a time back to the team's
   first; results there can still be corrected. A started night counts and lists
   who was on the team when it began (`countedPlaces` with a moment,
-  `countedAt`), those gone since marked Left since; no-shows go to officers only.
+  `countedAt`), those gone since marked Left since; no-shows go to whoever sees the night.
   **On Discord**: the post marks a raid moved from an earlier night ("↪ Hyjal
   Summit 2 (20) · cont'd from Wed · 12/13 bosses"; "moved from" with none down; owner, 2026-12-31), says "last before
   reset" and names what's cleared elsewhere this lockout. `/results`
@@ -721,10 +721,13 @@ Vite 8 with Tailwind 4, in the bot's own process.
   No-show or Excused (counts like a call-out); Was there is no row, so a
   normal night needs no taps. One audited `attendance.mark` per tap
   (`change: {from, to}`), Undo sets the mark it names, a call-out deletes
-  the place's mark, and forgetting a ghost deletes theirs. The Night page's
-  `marks`, the player page's and My character's `attendance` are sent only
-  where `attendance.manage` passes, never to a Raider, even about themselves
-  (`raidersOnSite.test.ts` checks). The card covers the last 4 lockout weeks
+  the place's mark, and forgetting a ghost deletes theirs. Attendance is the
+  guild's to see (owner, 2027-01-02): the Night page's `marks`, the schedule's
+  `noShows`, My character's own `attendance` and a raid's Who was in (`GET
+  …/who`, `night.view`: the published lineup only, no one to add) go to
+  whoever may see the night; only officers set them (`attendance.manage`,
+  `raid.manage`), and `markedById` never leaves core. The player page, with
+  its note and review date, stays officers' (`raidersOnSite.test.ts` checks). The card covers the last 4 lockout weeks
   and the time since the place began: one state per raid night held
   (mandatory, uncancelled, with a live raid, started) in the order no-show,
   excused, called out, there; Showed up is there ÷ held. Sat out waits for
@@ -742,7 +745,7 @@ Vite 8 with Tailwind 4, in the bot's own process.
   nights only as counted no-shows (NS with a dashed edge), so coming to one never makes up
   for a missed raid night; the sign-up card counts only those
   (`counted` per night, the rest a grey "–"); the lineup's Last 4 weeks counts
-  place marks plus these. Still officers only.
+  place marks plus these.
 - **What raiders see** (piece 6). `night.view` (rule `officerOrSiteMember`)
   lets the guild's approved members, where raiders may sign in, and officers see its schedule and a night's
   roster (on the site): who's in by role, then class, by roster

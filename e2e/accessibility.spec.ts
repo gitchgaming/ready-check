@@ -4,7 +4,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { PAGES } from "../apps/web/client/src/pages.js";
-import { PEOPLE, ROLE_NAME, SERVER, apiGet, discord, requestItems, reset, signInAs, type Who } from "./helpers.js";
+import { bossPicker, PEOPLE, ROLE_NAME, SERVER, apiGet, discord, requestItems, reset, signInAs, type Who } from "./helpers.js";
 
 /** A Mandatory night in three days with Onyxia, two Hyjals and a Barrow, made as the officer on this page; its sheet's raids, people and id. */
 async function lineupNight(page: Page, guildId: string) {
@@ -187,7 +187,7 @@ const states = (guild: string): State[] => [
     before: async ({ request, baseURL }) => void (await discord(request, baseURL, { op: "lockoutUnderWay" })),
     after: async (page) => {
       await page.getByRole("link", { name: /^Results for / }).click();
-      await page.getByRole("combobox", { name: "Bosses down in Hyjal Summit 2 (20)" }).selectOption("12");
+      await (await bossPicker(page, "Hyjal Summit 2 (20)")).selectOption("12");
       await expect(page.getByText(/^Not finished · to /)).toBeVisible();
     },
   },

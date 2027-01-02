@@ -98,7 +98,7 @@ it("a Raider reads the results and changes nothing", async () => {
   expect(await prisma.raid.findMany({ orderBy: { id: "asc" } })).toEqual(before);
 });
 
-it("Past: pages back by lockout, and only officers hear about no-shows", async () => {
+it("Past: pages back by lockout, and the guild hears about no-shows", async () => {
   const teamId = (await prisma.raidNight.findUniqueOrThrow({ where: { id: past.id } })).teamId;
   const read = async (personId: string) => {
     const site = createSite({ directory: world.directory(), allowedServerIds: [...ALLOWED_SERVER_IDS], logError: () => {} });
@@ -108,7 +108,8 @@ it("Past: pages back by lockout, and only officers hear about no-shows", async (
   };
   const officers = await read(seeded.personIds.officer);
   expect(JSON.parse(officers)).toMatchObject({ weeks: [{ nights: [{ noShows: 0 }, { noShows: 0 }] }, {}], older: 0 });
-  expect(await read(raider)).not.toContain("noShows");
+  // The owner, 2027-01-02: attendance is the guild's to see, so a raider hears about no-shows too.
+  expect(JSON.parse(await read(raider))).toMatchObject({ weeks: [{ nights: [{ noShows: 0 }, { noShows: 0 }] }, {}], older: 0 });
   expect((await call("GET", `/api/teams/${teamId}/schedule`, undefined, raider))[0]).toBe(200);
 });
 

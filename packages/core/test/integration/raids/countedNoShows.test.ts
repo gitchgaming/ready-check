@@ -80,6 +80,33 @@ afterEach(() => {
   setFeatures();
 });
 
+// The owner, 2027-01-02: Excused on a sign-up, for someone in the published lineup only.
+describe("Excused on a sign-up", () => {
+  const excuse = (night: RaidNight, who: { memberId: string } | { teamMemberId: string }) => setNightMark(directory, as(officer), { raidNightId: night.id, ...who, mark: "EXCUSED" });
+  const code = (p: Promise<unknown>) => p.then(() => "passed", (e: { code?: string }) => e.code ?? "error");
+
+  it("is only for someone in the published lineup, isn't counted, and leaves the night off the attendance card", async () => {
+    await raeUp(thu);
+    await setSignUp(directory, as(finn), { raidNightId: thu.id, on: true });
+    await place(thu, rae);
+    await place(thu, finn, { group: SUB_GROUP, slot: 2 });
+    start(thu);
+    expect(await code(excuse(thu, { memberId: finnMember.id }))).toBe("not_in_lineup");
+    expect(await code(excuse(thu, { teamMemberId: raePlace.id }))).toBe("passed");
+    expect((await attendanceCard(raePlace.id))!.nights.map((n) => n.kind)).toEqual(["MANDATORY"]);
+    expect(await signUpCard(guild, rae.id)).toMatchObject({ signedUp: 1, noShows: 0, nights: [{ state: "EXCUSED", counted: false }] });
+    expect(await countedSignUpNoShows({ guildId: guild.id, personIds: [rae.id] })).toEqual([]);
+  });
+
+  it("is open to a Freelancer in the lineup who was brought in on a Mandatory night", async () => {
+    await setSignUp(directory, as(finn), { raidNightId: wed.id, on: true });
+    await setBroughtIn(directory, as(officer), { raidNightId: wed.id, memberId: finnMember.id, in: true });
+    await place(wed, finn);
+    start(wed);
+    expect(await code(excuse(wed, { memberId: finnMember.id }))).toBe("passed");
+  });
+});
+
 describe("a no-show on an Optional night", () => {
   it("counts on the attendance card when they were in the lineup, and lowers Showed up", async () => {
     await raeUp(thu);

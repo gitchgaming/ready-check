@@ -32,7 +32,8 @@ export function LineupButton({ data, fill = false, stateShown = true }: { data: 
 }
 
 /** Under the header: the amber line and the published line, each only when there's something to say. */
-export function LineupNotes({ data }: { data: NightData }) {
+/** `warningsOnly`: once the night has started its raids' panels show everyone, so only an officer's warnings stay (UX, PR 136). */
+export function LineupNotes({ data, warningsOnly = false }: { data: NightData; warningsOnly?: boolean }) {
   const l = data.lineup;
   if (!shows(data) || !l) return null;
   const officer = l.state !== null;
@@ -49,7 +50,7 @@ export function LineupNotes({ data }: { data: NightData }) {
           {warn.join(" · ")}
         </p>
       )}
-      {(mine.length > 0 || others.length > 0) && (
+      {!warningsOnly && (mine.length > 0 || others.length > 0) && (
         <div aria-label={T.heading} role="group" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
           {mine.length > 0 && (
             <span className="flex flex-wrap items-center gap-x-2 rounded-[10px] border border-[#3f7a4f] bg-[#14251a] px-2.5 py-0.5">

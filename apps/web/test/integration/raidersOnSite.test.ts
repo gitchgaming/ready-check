@@ -143,27 +143,34 @@ describe("an approved Raider, with the switch on", () => {
 });
 
 describe("Take attendance and the attendance card", () => {
-  it("are officers only: a Raider never gets a mark or a card, even about themselves", async () => {
-    // A raid night that started an hour ago, with a no-show mark on the raider.
+  // The owner, 2027-01-02: attendance is the guild's to see, so a Raider reads everyone's marks and their own card;
+  // only officers set them, and who set one never leaves the server.
+  it("a Raider sees the guild's marks and their own card, never who set a mark, and can't set one", async () => {
+    // A raid night that started an hour ago, with a no-show mark on the raider and an excused one on a teammate.
     const { addWeeklyNight, addWeeklyRaid } = await import("@ready-check/core/raidNights.js");
     const lead = await prisma.person.findFirstOrThrow({ where: { discordId: (await import("../../src/testing/world.js")).PEOPLE.officer.discordId } });
     const weekly = await addWeeklyNight(world.directory(), { kind: "person", person: lead }, { teamId: mainRaid, weekday: 3, hour: 19, minute: 0 });
     await addWeeklyRaid(world.directory(), { kind: "person", person: lead }, { teamNightId: weekly.id, instance: "ONY", size: 40 });
     const night = await prisma.raidNight.findFirstOrThrow({ where: { teamId: mainRaid, kind: "MANDATORY", removedAt: null, cancelledAt: null, raids: { some: { removedAt: null, cancelledAt: null } } }, orderBy: { startsAt: "asc" } });
     await prisma.raidNight.update({ where: { id: night.id }, data: { startsAt: new Date(Date.now() - 3_600_000) } });
-    await prisma.nightMark.create({ data: { guildId: seeded.guildIds.main, teamId: mainRaid, raidNightId: night.id, teamMemberId: raider.teamMemberId, personId: raider.personId, mark: "NO_SHOW" } });
+    const mate = await prisma.teamMember.findFirstOrThrow({ where: { teamId: mainRaid, endedAt: null, id: { not: raider.teamMemberId } } });
+    await prisma.nightMark.create({ data: { guildId: seeded.guildIds.main, teamId: mainRaid, raidNightId: night.id, teamMemberId: raider.teamMemberId, personId: raider.personId, mark: "NO_SHOW", markedById: lead.id } });
+    await prisma.nightMark.create({ data: { guildId: seeded.guildIds.main, teamId: mainRaid, raidNightId: night.id, teamMemberId: mate.id, personId: mate.personId, mark: "EXCUSED", markedById: lead.id } });
+    const page = (await (await get(`/api/raid-nights/${night.id}`)).json()) as { marks: Record<string, string>; can: { attendance: boolean } };
+    expect(page.marks).toEqual({ [raider.teamMemberId]: "NO_SHOW", [mate.id]: "EXCUSED" });
+    expect(page.can.attendance).toBe(false);
+    const me = (await (await get("/api/me")).json()) as { teams: { attendance?: { noShows: number } }[] };
+    expect(me.teams[0]!.attendance?.noShows).toBe(1);
     for (const path of ["/api/me", `/api/raid-nights/${night.id}`, "/api/home", `/api/teams/${mainRaid}/schedule`]) {
-      const res = await get(path);
-      expect(res.status, path).toBe(200);
-      const raw = await res.text();
-      expect(raw, path).not.toMatch(/"attendance":\{|"marks":/);
-      expect(raw, path).not.toContain("NO_SHOW");
+      const raw = await (await get(path)).text();
+      expect(raw, path).not.toMatch(/markedBy/);
+      expect(raw, path).not.toContain(lead.id);
     }
     expect((await send("PUT", `/api/raid-nights/${night.id}/marks/${raider.teamMemberId}`, { mark: "THERE" })).status).toBe(403);
-    const officer = await prisma.person.findFirstOrThrow({ where: { discordId: (await import("../../src/testing/world.js")).PEOPLE.officer.discordId } });
-    const page = (await (await get(`/api/raid-nights/${night.id}`, officer.id)).json()) as { marks: Record<string, string> };
-    expect(page.marks[raider.teamMemberId]).toBe("NO_SHOW");
-    const player = (await (await get(`/api/places/${raider.teamMemberId}/player`, officer.id)).json()) as { attendance: { noShows: number } };
+    expect((await send("PUT", `/api/raid-nights/${night.id}/marks/${mate.id}`, { mark: "NO_SHOW" })).status).toBe(403);
+    // The player page stays officers' (its note and review date): the guild's view of others waits for the Roster's quick look.
+    expect((await get(`/api/places/${mate.id}/player`)).status).toBe(403);
+    const player = (await (await get(`/api/places/${raider.teamMemberId}/player`, lead.id)).json()) as { attendance: { noShows: number } };
     expect(player.attendance.noShows).toBe(1);
   });
 });

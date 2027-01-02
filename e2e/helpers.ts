@@ -130,3 +130,15 @@ export async function openPlayer(page: Page, group: "Tanks" | "Healers" | "Damag
   await expect(page.getByRole("heading", { name, level: 2 })).toBeVisible();
   return name;
 }
+
+/**
+ * A started night's boss picker for a raid ("Hyjal Summit 2 (20)"). On a phone each raid is a tab, so its tab is
+ * opened first.
+ */
+export async function bossPicker(page: Page, raid: string) {
+  const name = raid.replace(/ \(\d+\)$/, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  await page.getByRole("heading", { name: /^Who was (there|in each raid)$/ }).waitFor();
+  const tab = page.getByRole("tab", { name: new RegExp(`^${name} \\d+$`) });
+  if ((await tab.count()) !== 0) await tab.click();
+  return page.getByRole("combobox", { name: `Bosses down in ${raid}` });
+}

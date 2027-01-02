@@ -37,9 +37,11 @@ export const rowsOf = (size: number, columns: number) => (size === 0 ? 1 : Math.
  * columns than people, so spare columns can go unused. Sizes count everyone in a section, in or out, so pressing
  * In / Out never resizes a panel.
  */
-export function shareColumns(sizes: number[], total: number): number[] {
-  const columns = sizes.map(() => 1);
-  for (let spare = total - sizes.length; spare > 0; spare--) {
+export function shareColumns(sizes: number[], total: number, least = 1): number[] {
+  // With room for `least` each, every section starts there (as many as it has people for).
+  const start = total >= sizes.length * least ? least : 1;
+  const columns = sizes.map((n) => Math.max(1, Math.min(start, n, MAX_PANEL_COLUMNS)));
+  for (let spare = total - columns.reduce((a, b) => a + b, 0); spare > 0; spare--) {
     let best = -1;
     for (let i = 0; i < sizes.length; i++) {
       if (columns[i]! >= Math.min(sizes[i]!, MAX_PANEL_COLUMNS)) continue;
