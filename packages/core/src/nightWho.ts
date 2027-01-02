@@ -1,0 +1,301 @@
+import { prisma } from "./db.js";
+import { authorize, checkAccess, type Actor, type MemberDirectory } from "./accessControl.js";
+import { audited, NothingToChange } from "./teams.js";
+import { raidNames } from "./raidInstances.js";
+import { raidOff } from "./raidState.js";
+import { countedPlaces } from "./nightRoster.js";
+import { lockNights, lockRaid, lockTeamForRaids, teamOf } from "./raidNights.js";
+import { startLineupOf } from "./countedNoShows.js";
+import { setAttendanceFor } from "./callOuts.js";
+import { defaultWho, killRuns, lineupPeople, loadRun, playedAs, SaveRefused, savedByPerson, subPeople, thereOn, WHO_MAX, writeListInTx } from "./raidSaves.js";
+import type { WowClass } from "./generated/prisma/client.js";
+
+// A started night's page (UX's started-night build spec, the owner 2027-01-01
+// and 2027-01-02): who was in each of its raids, in one read, and one person's
+// change at a time, so two officers never overwrite each other. Each raid's
+// list is its Who was in (raidSaves.ts): the lineup until an officer changes
+// it, then the stored rows. Attendance is the guild's to see, so whoever may
+// see the night reads the lists; raiders read them from the published lineup
+// only, and a raid with nothing published, no result and no list set by hand
+// shows nobody ("Not filled in yet"). Only officers (raid.manage) change them,
+// and only they get the subs, where else people are saved (which reads
+// drafts) and who may be excused.
+
+export interface NightWhoRaid {
+  raidId: string;
+  /** "Hyjal Summit 2". */
+  name: string;
+  instance: string;
+  size: number;
+  /** A boss died in it that night, so those in it are saved. */
+  kill: boolean;
+  /** An officer changed its list. */
+  edited: boolean;
+  /** It had a lineup that night (published, or for officers a draft). */
+  lineup: boolean;
+  /** Raiders: there's something to show (a published lineup, a result or a list set by hand). Always true for officers. */
+  shown: boolean;
+  /** Who was in it, by guild membership, in the list's order. */
+  in: string[];
+  /** Officers only: its subs that night who aren't in it. */
+  subs: string[];
+}
+
+export interface NightWhoPerson {
+  /** Their guild membership: what a change names. */
+  key: string;
+  /** Their place on the team that night; null for a Freelancer. */
+  teamMemberId: string | null;
+  name: string | null;
+  wowClass: WowClass | null;
+  spec: string | null;
+  /** Officers only: on a sign-up, whether they may be Excused (in the published lineup at the start; the owner, 2027-01-02). Always true for a place. */
+  excusable?: boolean;
+  /** Officers only: the raids they're saved to this lockout, by instance, from any night. */
+  saves?: { raidId: string; raidName: string; instance: string }[];
+}
+
+export interface NightWho {
+  raidNightId: string;
+  started: boolean;
+  canChange: boolean;
+  raids: NightWhoRaid[];
+  /** Everyone named in a list or who could be added (officers), by key. */
+  people: Record<string, NightWhoPerson>;
+}
+
+async function nightOf(raidNightId: string) {
+  const night = await prisma.raidNight.findUnique({
+    where: { id: raidNightId },
+    select: { id: true, guildId: true, teamId: true, weekStart: true, startsAt: true, kind: true, removedAt: true, cancelledAt: true },
+  });
+  if (!night || night.removedAt) throw new SaveRefused("not_found");
+  return night;
+}
+
+/** The raids on a night, or that ran on it and moved on, in the night's order. */
+async function raidsOf(raidNightId: string) {
+  const raids = await prisma.raid.findMany({
+    where: { removedAt: null, OR: [{ raidNightId }, { runs: { some: { raidNightId } } }] },
+    select: {
+      id: true,
+      instance: true,
+      size: true,
+      title: true,
+      number: true,
+      cancelledAt: true,
+      closedAt: true,
+      satOutNightId: true,
+      raidNightId: true,
+      runs: { where: { raidNightId }, select: { id: true } },
+    },
+  });
+  return raids.sort((a, b) => b.size - a.size || a.instance.localeCompare(b.instance) || (a.number ?? 0) - (b.number ?? 0) || a.id.localeCompare(b.id));
+}
+
+/** Who was in each raid of a started night (night.view; the guild's to see). */
+export async function nightWho(directory: MemberDirectory, actor: Actor, input: { raidNightId: unknown }): Promise<NightWho> {
+  const raidNightId = asId(input.raidNightId);
+  const teamId = await teamOf("raidNight", raidNightId).catch(() => {
+    throw new SaveRefused("not_found");
+  });
+  const manage = await checkAccess(directory, actor, "raid.manage", { teamId });
+  if (!manage) await authorize(directory, actor, "night.view", { teamId });
+  const night = await nightOf(raidNightId);
+  const started = night.startsAt <= new Date();
+  if (!started) return { raidNightId, started, canChange: false, raids: [], people: {} };
+  // A raid that ran on the night, or is on it and wasn't off (cancelled, closed before the start, or sat out).
+  const raids = (await raidsOf(raidNightId)).filter((r) => r.runs.length > 0 || (r.raidNightId === raidNightId && !r.cancelledAt && !raidOff(r, night)));
+  const names = new Map(raidNames(raids).map((r) => [r.raid.id, r.name]));
+  const out: NightWhoRaid[] = [];
+  const everyone = new Set<string>();
+  for (const r of raids) {
+    const { raid, run } = await loadRun(prisma, r.id, raidNightId).catch(() => ({ raid: null, run: null }));
+    if (!raid || !run) continue;
+    const lineup = await lineupPeople(prisma, raidNightId, r.id, !manage);
+    const shown = manage || lineup.length > 0 || run.whoSetAt !== null || run.bossesDown !== null;
+    const listed = run.whoSetAt ? run.players.map((p) => p.personId) : shown ? await defaultWhoFor(raidNightId, r.id, manage) : [];
+    const subs = manage ? (await subPeople(prisma, raidNightId, r.id)).filter((id) => !listed.includes(id)) : [];
+    for (const id of [...listed, ...subs]) everyone.add(id);
+    out.push({
+      raidId: r.id,
+      name: names.get(r.id) ?? r.instance,
+      instance: r.instance,
+      size: r.size,
+      kill: killRuns(raid.runs).some((k) => k.id === run.id),
+      edited: run.whoSetAt !== null,
+      lineup: lineup.length > 0,
+      shown,
+      in: listed,
+      subs,
+    });
+  }
+  // Officers can add anyone on the team that night, and the night's Freelancers.
+  const places = await countedPlaces(night.teamId, night.guildId, night.startsAt);
+  const placeOf = new Map(places.map((p) => [p.personId, p.teamMemberId]));
+  if (manage) {
+    for (const p of places) everyone.add(p.personId);
+    for (const id of (await thereOn(prisma, raidNightId)).freelancers) everyone.add(id);
+  }
+  const ids = [...everyone];
+  const [members, played, excusable, saves] = await Promise.all([
+    prisma.guildMember.findMany({ where: { guildId: night.guildId, personId: { in: ids } }, select: { id: true, personId: true } }),
+    playedAs(prisma, night.guildId, night.teamId, ids, night.startsAt),
+    manage ? startLineupOf(prisma, raidNightId) : Promise.resolve(new Set<string>()),
+    manage ? savedByPerson(prisma, night, ids) : Promise.resolve(new Map()),
+  ]);
+  const keyOf = new Map(members.map((m) => [m.personId, m.id]));
+  const people: Record<string, NightWhoPerson> = {};
+  for (const id of ids) {
+    const key = keyOf.get(id);
+    if (!key) continue;
+    const p = played.get(id);
+    const teamMemberId = placeOf.get(id) ?? null;
+    people[key] = {
+      key,
+      teamMemberId,
+      name: p?.name ?? null,
+      wowClass: p?.wowClass ?? null,
+      spec: p?.spec ?? null,
+      ...(manage
+        ? {
+            excusable: teamMemberId !== null || excusable.has(id),
+            saves: (saves.get(id) ?? []).map((s: { raidId: string; raidName: string; instance: string }) => ({ raidId: s.raidId, raidName: s.raidName, instance: s.instance })),
+          }
+        : {}),
+    };
+  }
+  const toKeys = (list: string[]) => list.flatMap((id) => (keyOf.has(id) ? [keyOf.get(id)!] : []));
+  return { raidNightId, started, canChange: manage, raids: out.map((r) => ({ ...r, in: toKeys(r.in), subs: toKeys(r.subs) })), people };
+}
+
+/** The lineup less anyone who wasn't there; for raiders, the published lineup only. */
+async function defaultWhoFor(raidNightId: string, raidId: string, manage: boolean): Promise<string[]> {
+  if (manage) return defaultWho(prisma, raidNightId, raidId);
+  const { there } = await thereOn(prisma, raidNightId);
+  return (await lineupPeople(prisma, raidNightId, raidId, true)).filter((id) => there.has(id));
+}
+
+/**
+ * One person's change on a started night (officers, raid.manage): out of `from`, into `to`, or both (a move). `wasIn`
+ * names what the page showed for `from` (and `to`), so a change someone else made since saves nothing (`stale`).
+ */
+export async function changeNightWho(
+  directory: MemberDirectory,
+  actor: Actor,
+  input: { raidNightId: unknown; key: unknown; from: unknown; to: unknown },
+): Promise<NightWho> {
+  const raidNightId = asId(input.raidNightId);
+  const key = asId(input.key);
+  const from = input.from === null || input.from === undefined ? null : asId(input.from);
+  const to = input.to === null || input.to === undefined ? null : asId(input.to);
+  if (!from && !to) throw new SaveRefused("bad_request");
+  if (from && to && from === to) throw new SaveRefused("bad_request");
+  const teamId = await teamOf("raidNight", raidNightId).catch(() => {
+    throw new SaveRefused("not_found");
+  });
+  await authorize(directory, actor, "raid.manage", { teamId });
+  // Filled from Called out ends the call-out first, as the officer's own change (the spec: "Adding them marks them there").
+  let endedCallOut = false;
+  if (to) {
+    const member = await prisma.guildMember.findUnique({ where: { id: key }, select: { personId: true, guildId: true } });
+    const callOut = member && (await prisma.callOut.findFirst({ where: { raidNightId, personId: member.personId, endedAt: null, night: { kind: "MANDATORY" } }, select: { teamMemberId: true } }));
+    if (callOut) {
+      await setAttendanceFor(directory, actor, { raidNightId, teamMemberId: callOut.teamMemberId, out: false });
+      endedCallOut = true;
+    }
+  }
+  await audited(actor, async (tx) => {
+    const team = await lockTeamForRaids(tx, teamId);
+    await lockNights(tx, [raidNightId]);
+    const raidIds = [from, to].filter((r): r is string => r !== null).sort();
+    for (const r of raidIds) await lockRaid(tx, r);
+    const member = await tx.guildMember.findUnique({ where: { id: key }, select: { guildId: true, personId: true, status: true } });
+    if (!member || member.guildId !== team.guildId) throw new SaveRefused("not_member");
+    const changes: { raidId: string; count: number }[] = [];
+    for (const [raidId, adding] of [
+      [from, false],
+      [to, true],
+    ] as const) {
+      if (!raidId) continue;
+      const { raid, night, run } = await loadRun(tx, raidId, raidNightId);
+      if (raid.teamId !== teamId) throw new SaveRefused("not_found");
+      if (raid.cancelledAt) throw new SaveRefused("raid_cancelled");
+      if (night.cancelledAt && !run.id) throw new SaveRefused("night_cancelled");
+      const list = run.whoSetAt ? run.players.map((p) => p.personId) : await defaultWho(tx, raidNightId, raidId);
+      const has = list.includes(member.personId);
+      // Back in from a call-out, someone in the lineup is in its list already.
+      if (adding && has && endedCallOut) continue;
+      if (has === adding) throw new SaveRefused("stale");
+      if (adding && member.status !== "APPROVED") throw new SaveRefused("not_member");
+      const next = adding ? [...list, member.personId] : list.filter((id) => id !== member.personId);
+      if (next.length > WHO_MAX) throw new SaveRefused("too_many");
+      await writeListInTx(tx, actor, raid, raidNightId, night.startsAt, run, next);
+      changes.push({ raidId, count: next.length });
+    }
+    // Nothing more to store (the call-out's end was the change): rolls back quietly.
+    if (changes.length === 0) throw new NothingToChange(null);
+    return {
+      result: null,
+      entry: {
+        action: "raid.whoWasIn",
+        guildId: team.guildId,
+        teamId,
+        targetIds: [...changes.map((c) => c.raidId), raidNightId],
+        subjectIds: [member.personId],
+        change: { person: from && to ? "moved" : to ? "added" : "taken out", after: changes.map((c) => c.count) },
+      },
+    };
+  });
+  return nightWho(directory, actor, { raidNightId });
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function asId(v: unknown): string {
+  if (typeof v !== "string" || !UUID.test(v)) throw new SaveRefused("not_found");
+  return v.toLowerCase();
+}
+
+/**
+ * "Add everyone who was in" (or "who signed up") for a raid that had no lineup that night: everyone there who isn't in
+ * another of the night's raids joins its list, A to Z (officers, raid.manage).
+ */
+export async function fillRaidFromNight(directory: MemberDirectory, actor: Actor, input: { raidNightId: unknown; raidId: unknown }): Promise<NightWho> {
+  const raidNightId = asId(input.raidNightId);
+  const raidId = asId(input.raidId);
+  const teamId = await teamOf("raidNight", raidNightId).catch(() => {
+    throw new SaveRefused("not_found");
+  });
+  await authorize(directory, actor, "raid.manage", { teamId });
+  await audited(actor, async (tx) => {
+    const team = await lockTeamForRaids(tx, teamId);
+    await lockNights(tx, [raidNightId]);
+    await lockRaid(tx, raidId);
+    const { raid, night, run } = await loadRun(tx, raidId, raidNightId);
+    if (raid.teamId !== teamId) throw new SaveRefused("not_found");
+    if (raid.cancelledAt) throw new SaveRefused("raid_cancelled");
+    if (night.cancelledAt && !run.id) throw new SaveRefused("night_cancelled");
+    const list = run.whoSetAt ? run.players.map((p) => p.personId) : await defaultWho(tx, raidNightId, raidId);
+    // Anyone in another raid of the night stays there.
+    const others = await tx.raid.findMany({ where: { id: { not: raidId }, removedAt: null, OR: [{ raidNightId }, { runs: { some: { raidNightId } } }] }, select: { id: true } });
+    const elsewhere = new Set<string>();
+    for (const o of others) {
+      const loaded = await loadRun(tx, o.id, raidNightId).catch(() => null);
+      if (!loaded) continue;
+      for (const id of loaded.run.whoSetAt ? loaded.run.players.map((p) => p.personId) : await defaultWho(tx, raidNightId, o.id)) elsewhere.add(id);
+    }
+    const { there } = await thereOn(tx, raidNightId);
+    const played = await playedAs(tx, raid.guildId, raid.teamId, [...there], night.startsAt);
+    const adding = [...there]
+      .filter((id) => !list.includes(id) && !elsewhere.has(id))
+      .sort((a, b) => (played.get(a)?.name ?? "\uffff").localeCompare(played.get(b)?.name ?? "\uffff"));
+    if (adding.length === 0) throw new NothingToChange(null);
+    const next = [...list, ...adding].slice(0, WHO_MAX);
+    await writeListInTx(tx, actor, raid, raidNightId, night.startsAt, run, next);
+    return {
+      result: null,
+      entry: { action: "raid.whoWasIn", guildId: team.guildId, teamId, targetIds: [raidId, raidNightId], change: { before: { count: list.length }, after: { count: next.length, filled: true } } },
+    };
+  });
+  return nightWho(directory, actor, { raidNightId });
+}

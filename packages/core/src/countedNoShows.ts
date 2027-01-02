@@ -105,6 +105,11 @@ export async function countedSignUpNoShows(
  * on a sign-up (owner, 2027-01-02), as only their no-show would count.
  */
 export async function inStartLineup(db: Tx | typeof prisma, raidNightId: string, personId: string): Promise<boolean> {
+  return (await startLineupOf(db, raidNightId)).has(personId);
+}
+
+/** Everyone `inStartLineup` holds for a night, in one read. */
+export async function startLineupOf(db: Tx | typeof prisma, raidNightId: string): Promise<Set<string>> {
   const night = await db.raidNight.findUnique({
     where: { id: raidNightId },
     select: {
@@ -115,10 +120,13 @@ export async function inStartLineup(db: Tx | typeof prisma, raidNightId: string,
       lineup: { select: { startSpots: true } },
     },
   });
-  if (!night) return false;
+  if (!night) return new Set();
   const ran = new Set([...night.raids.filter((r) => !raidOff(r, night)).map((r) => r.id), ...night.runs.map((r) => r.raidId)]);
   const saved = night.lineup?.startSpots;
-  if (Array.isArray(saved)) return (saved as { raidId?: unknown; personId?: unknown }[]).some((s) => s.personId === personId && typeof s.raidId === "string" && ran.has(s.raidId));
-  const spots = await db.lineupSpot.findMany({ where: { raidNightId, personId, published: true, group: { not: SUB_GROUP } }, select: { raidId: true } });
-  return spots.some((s) => ran.has(s.raidId));
+  if (Array.isArray(saved))
+    return new Set(
+      (saved as { raidId?: unknown; personId?: unknown }[]).flatMap((s) => (typeof s.personId === "string" && typeof s.raidId === "string" && ran.has(s.raidId) ? [s.personId] : [])),
+    );
+  const spots = await db.lineupSpot.findMany({ where: { raidNightId, published: true, group: { not: SUB_GROUP } }, select: { raidId: true, personId: true } });
+  return new Set(spots.filter((s) => ran.has(s.raidId)).map((s) => s.personId));
 }
