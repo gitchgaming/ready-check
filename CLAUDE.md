@@ -737,14 +737,44 @@ Vite 8 with Tailwind 4, in the bot's own process.
 - **The Night page's In / Out** (owner, option B, 2026-12-30). On a raid
   night nobody moves: everyone stays in their role section, those out with a
   dimmed badge, Called out's tint and Out lit (names keep AA contrast, so
-  never dim the whole row), and each heading says "7 in · 1 out". Called out is a plain
-  list whose names unfold, scroll to and ring their row for 2 s. Your own card
+  never dim the whole row), and each heading says "7 in · 1 out". Called out is one line
+  of first-name chips in class colour (as many as fit, then "+N more", which
+  opens them all), whose names unfold, scroll to and ring their row for 2 s. Your own card
   has the same switch, one size up (full width inside the card on phones, never pinned). Switches show what
   they saved, so they get no toast, only a refusal. Off-nights keep the Not
-  signed up card. Who's coming measures every raid night against 40, whatever its raids
+  signed up card, under the roster. Who's coming measures every raid night against 40, whatever its raids
   (owner, 2026-12-31: a raid night needs the whole roster) (`FULL_RAID`;
   green at it, yellow from 75%, `barLevel` in `parts.tsx`, red below, in the calendar too; an Optional night against
   its raids' sizes added up), with "N short of 40." under the bar.
+- **The Night page is roster first** (layout B, owner and UX, 2027-01-01;
+  `/mnt/project-files/reviews/ux-night-roster/build-spec.md`). One 44 px line
+  with the night, its kind and when in muted words, and at the right Take
+  attendance, Edit night, the lineup's state and Open lineup (no Lineup card;
+  its warnings and a raider's own lines are one line each under it, only when
+  there's one); then the raids (Results once started) with your own card at
+  the right; then Who's coming with a 200 px bar, Called out, Group by and
+  search; then the roster as panels (`components/RosterPanels.tsx`, the numbers
+  in `rosterPanels.ts`, shared with the Roster page): by Role, Tanks, Healers
+  and Damage side by side with the columns shared so the tallest is shortest;
+  by Class (remembered per device, `rc-night-group`), a panel per class in two
+  rows, A to Z, in class colour. Columns go by everyone in a section, so a
+  switch never resizes a panel, and people read down each column. Cards stay
+  280 to 340 px. The Bench is the last column while anyone's on it. Fewer than
+  5 columns (a laptop), the panels stack full width. On a Mandatory night
+  those out sit at the end of their section as they were when the page opened
+  or the grouping changed (`useOutLast`; owner); a press or a live update
+  never moves a row. `Gate tight` gives the page 14 px above and 12 px gaps.
+  Phones: a smaller title, one muted line, Open lineup and Edit night side by
+  side, the raids folded into one line, your card, then one card with the
+  count, bar, Group by beside search, and Called out (a name clears a search
+  that hides them). An **Optional night** (owner, 2027-01-01;
+  `OptionalRoster`) has no Called out: Signed up (no count in its heading),
+  then Not signed up (gone once everyone's in), each a box with the panels
+  inside (`bare`). By Role both boxes share one layout from everyone in both
+  (`columnsBy`), so roles line up and a sign-up never changes widths; by Class
+  Signed up is one list in class order. Freelancers come last in their group.
+  On a phone the boxes are tabs ("Signed up 8/10", "Not signed up 52"), opening
+  on Signed up unless nobody has, with search and View ▾ (Group by) under them.
 - **One button where pressing moves the person** (owner, 2027-01-01). A two-way
   switch is only for someone who stays put: a Mandatory night's In / Out, on your own
   card too. A sign-up is a button everywhere (owner, 2027-01-01): your own says Sign up or
@@ -756,7 +786,7 @@ Vite 8 with Tailwind 4, in the bot's own process.
   3-second message names who moved (UX).
 - **A person's button stays close to their name, however wide the browser is**
   (owner, 2027-01-01). On the Night page each person with a button is a card at
-  most 340 px wide (`PEOPLE_CARDS` in `NightWho.tsx`), and a wider page gets more
+  most 340 px wide (`PEOPLE_CARDS` in `NightWho.tsx`, and the panels' columns), and a wider page gets more
   columns, never wider cards; below 440 px they're one ruled column. Your own
   card and Attendance give the words a set width with the switch after them, so
   a press never moves it. `e2e/bench.spec.ts` measures the gap (at most 200 px)

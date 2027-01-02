@@ -78,30 +78,69 @@ test("on an Optional night, everyone has one button: Sign up moves them to their
   await signInAs(page, "officer");
   await page.goto(`/night?id=${await nightWithBench(page, guildIds.main, "OFF_NIGHT")}`);
   await expect(page.getByRole("button", { name: /^Remove .+'s sign-up$/ })).toHaveCount(3);
-  await expect(page.getByRole("main").getByText("Signed up", { exact: true })).toHaveCount(0);
-  // Freelancers come last in Not signed up, dashed there and in their role; the count includes them.
+  const phone = test.info().project.name === "phone";
+  // Two boxes, Signed up then Not signed up (tabs on a phone, opening on Signed up as people have).
+  const tab = (name: RegExp) => page.getByRole("tab", { name });
+  if (phone) {
+    await expect(tab(/^Signed up/)).toHaveAttribute("aria-selected", "true");
+    await tab(/^Not signed up/).click();
+  } else await expect(page.getByRole("region", { name: "Signed up", exact: true })).toBeVisible();
+  // Freelancers come last in their role in Not signed up, dashed there; the count includes them.
   const notIn = page.getByRole("region", { name: /^Not signed up/ });
   const rows = notIn.getByRole("listitem");
-  const last = rows.last();
-  await expect(last).toHaveCSS("border-top-style", "dashed");
-  await expect(rows.first()).toHaveCSS("border-top-style", "solid");
-  await expect(notIn.getByRole("heading")).toContainText(String(await rows.count()));
-  const freelancer = (await last.getByRole("button").getAttribute("aria-label"))!.slice("Sign up ".length);
-  // By keyboard, focus follows them both ways, and there's no Undo: the other list puts it right.
+  await expect(notIn.getByRole("heading").first()).toContainText(String(await rows.count()));
+  for (const role of await notIn.locator("section[data-role]").all()) {
+    const dashed = await role.getByRole("listitem").evaluateAll((all) => all.map((el) => (el as unknown as { className: string }).className.includes("border-dashed")));
+    expect(dashed.indexOf(true) === -1 || dashed.slice(dashed.indexOf(true)).every(Boolean)).toBe(true);
+  }
+  const first = notIn.locator("li").filter({ has: page.getByRole("button") }).first();
+  await expect(first).toHaveCSS("border-top-style", "solid");
+  const dashedRow = rows.filter({ has: page.getByRole("button", { name: /^Sign up / }) }).and(page.locator("li[class*='dashed']")).first();
+  const freelancer = (await dashedRow.getByRole("button").getAttribute("aria-label"))!.slice("Sign up ".length);
+  // By keyboard, focus follows them both ways (on a phone they leave the tab), and there's no Undo: the other list puts it right.
   for (const name of ["Grumbark Mossmane", freelancer]) {
     const add = page.getByRole("button", { name: `Sign up ${name}`, exact: true });
     const remove = page.getByRole("button", { name: `Remove ${name}'s sign-up`, exact: true });
     await add.press("Enter");
-    await expect(remove).toBeFocused();
     await expect(add).toHaveCount(0);
     await expect(page.getByText(`Signed up ${name}`, { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Undo" })).toHaveCount(0);
+    if (phone) await tab(/^Signed up/).click();
+    else await expect(remove).toBeFocused();
     if (name === freelancer) await expect(page.getByRole("listitem").filter({ has: remove })).toHaveCSS("border-top-style", "dashed");
-    await page.keyboard.press("Enter");
-    await expect(add).toBeFocused();
+    await remove.press("Enter");
     await expect(remove).toHaveCount(0);
     await expect(page.getByText(`Removed ${name}'s sign-up`, { exact: true })).toBeVisible();
+    if (phone) await tab(/^Not signed up/).click();
+    else await expect(add).toBeFocused();
   }
+});
+// Engineering: the tab is chosen once as the night loads, so signing people up one after another keeps the officer's place.
+test("on a phone, an Optional night with nobody signed up stays on Not signed up while an officer signs several up", async ({ page, request, baseURL }) => {
+  test.skip(test.info().project.name !== "phone", "the tabs are a phone's");
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  await page.goto(`/night?id=${await nightWithBench(page, guildIds.main, "OFF_NIGHT")}`);
+  const tab = (name: RegExp) => page.getByRole("tab", { name });
+  const removes = page.getByRole("button", { name: /^Remove .+'s sign-up$/ });
+  await expect(removes).toHaveCount(3);
+  for (let left = 3; left > 0; left--) {
+    const name = (await removes.first().getAttribute("aria-label"))!.replace(/^Remove (.+)'s sign-up$/, "$1");
+    await removes.first().click();
+    await expect(page.getByText(`Removed ${name}'s sign-up`, { exact: true })).toBeVisible();
+    await expect(removes).toHaveCount(left - 1);
+  }
+  await page.reload();
+  await expect(tab(/^Not signed up/)).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tabpanel")).toBeVisible();
+  const add = page.getByRole("tabpanel").getByRole("button", { name: /^Sign up / });
+  for (let i = 0; i < 2; i++) {
+    const name = (await add.first().getAttribute("aria-label"))!.slice("Sign up ".length);
+    await add.first().click();
+    await expect(page.getByText(`Signed up ${name}`, { exact: true })).toBeVisible();
+    await expect(tab(/^Not signed up/)).toHaveAttribute("aria-selected", "true");
+  }
+  await expect(removes).toHaveCount(0);
 });
 
 test("an Undo that's refused says why", async ({ page, request, baseURL }) => {
@@ -196,9 +235,11 @@ for (const kind of ["MANDATORY", "OFF_NIGHT"] as const)
     const { guildIds } = await reset(request, baseURL!);
     await signInAs(page, "officer");
     await page.goto(`/night?id=${await nightWithBench(page, guildIds.main, kind)}`);
-    await expect(page.getByRole("main").getByText("Grumbark Mossmane", { exact: true }).filter({ visible: true }).first()).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2 })).toBeVisible();
     for (const width of [390, 439, 440, 768, 1023, 1024, 1280, 1920, 2560, 3440]) {
       await page.setViewportSize({ width, height: 900 });
+      // An Optional night on a phone shows one box at a time: measure Not signed up, the longer one.
+      if (kind === "OFF_NIGHT" && width < 1024) await page.getByRole("tab", { name: /^Not signed up/ }).click();
       await expect.poll(async () => (await widestGap(page, PEOPLE_ROWS)).rows).toBeGreaterThan(20);
       // Rows turn from a phone's list into cards in an update just after the resize, so measure until it's in.
       await expect(async () => {
@@ -256,6 +297,26 @@ test("a long name never breaks inside a word, whatever the width", async ({ page
         await expect(async () => expect(await splitWords(page, [first, last]), `${first} at ${width} px`).toEqual([])).toPass({ timeout: 5000 });
       }
     }
+  }
+});
+
+test("your own card never breaks your name inside a word: where it doesn't fit, Cancel sign-up goes under it", async ({ page, request, baseURL }) => {
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "leader");
+  expect(await send(page, `/api/guilds/${guildIds.main}/raider-sign-in`, "PUT", { on: true })).toBe(200);
+  const night = await nightWithBench(page, guildIds.main, "OFF_NIGHT", 0, 4);
+  const [first, last] = ["Wwwwwwwwwwww", "Mmmmmmmmmmmm"];
+  await page.route("**/api/raid-nights/*", async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const response = await route.fetch();
+    await route.fulfill({ response, body: (await response.text()).replace(/"name":"[^"]+ [^"]+"(?=,"wowClass")/g, `"name":"${first} ${last}"`) });
+  });
+  await signInAsMember(page, `/night?id=${night}`);
+  await page.getByRole("button", { name: "Sign up", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Cancel sign-up", exact: true })).toBeVisible();
+  for (const width of [320, 360, 390, 430, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(async () => expect(await splitWords(page, [first, last]), `at ${width} px`).toEqual([])).toPass({ timeout: 5000 });
   }
 });
 
