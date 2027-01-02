@@ -318,6 +318,8 @@ test("your own card never breaks your name inside a word: where it doesn't fit, 
     await page.setViewportSize({ width, height: 900 });
     await expect(async () => expect(await splitWords(page, [first, last]), `at ${width} px`).toEqual([])).toPass({ timeout: 5000 });
   }
+  // A live update may still be fetching through the route as the test ends.
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
 test("a long name never breaks inside a word on the Roster, beside a Trial's review date either", async ({ page, request, baseURL }) => {
@@ -335,6 +337,8 @@ test("a long name never breaks inside a word on the Roster, beside a Trial's rev
     await page.setViewportSize({ width, height: 900 });
     await expect(async () => expect(await splitWords(page, [first, last]), `at ${width} px`).toEqual([])).toPass({ timeout: 5000 });
   }
+  // A live update may still be fetching through the route as the test ends.
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
 test("your own sign-up is one button: Sign up, then Cancel sign-up, and focus stays on it", async ({ page, request, baseURL }) => {
