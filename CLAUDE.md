@@ -766,7 +766,15 @@ Vite 8 with Tailwind 4, in the bot's own process.
   never moves a row. `Gate tight` gives the page 14 px above and 12 px gaps.
   Phones: a smaller title, one muted line, Open lineup and Edit night side by
   side, the raids folded into one line, your card, then one card with the
-  count, bar, Group by, search and Called out.
+  count, bar, Group by beside search, and Called out (a name clears a search
+  that hides them). An **Optional night** (owner, 2027-01-01;
+  `OptionalRoster`) has no Called out: Signed up (no count in its heading),
+  then Not signed up (gone once everyone's in), each a box with the panels
+  inside (`bare`). By Role both boxes share one layout from everyone in both
+  (`columnsBy`), so roles line up and a sign-up never changes widths; by Class
+  Signed up is one list in class order. Freelancers come last in their group.
+  On a phone the boxes are tabs ("Signed up 8/10", "Not signed up 52"), opening
+  on Signed up unless nobody has, with search and View ▾ (Group by) under them.
 - **One button where pressing moves the person** (owner, 2027-01-01). A two-way
   switch is only for someone who stays put: a Mandatory night's In / Out, on your own
   card too. A sign-up is a button everywhere (owner, 2027-01-01): your own says Sign up or

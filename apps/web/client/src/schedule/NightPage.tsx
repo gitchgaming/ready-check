@@ -1,4 +1,5 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useDismiss } from "../components/useDismiss.js";
 import { GroupBySwitch, useGrouping } from "../components/RosterPanels.js";
 import { RankedName, rankOf } from "../components/RankBadge.js";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
@@ -30,7 +31,7 @@ import { useRaidControls } from "./Lockout.js";
 import { barLevel, type BarLevel, LEVEL_FILL, NightWhen, ToastLine, useToast, wantedOn } from "./parts.js";
 import { RoleBadge } from "../components/RoleBadge.js";
 import { classText } from "../components/classColors.js";
-import { CalledOutCard, CalledOutLine, NightRoster, RaidStrip, RaidsFolded, MySignUp, Results, SearchBox, StateSwitch, matches, nameOf, NIGHT_GROUPINGS, useMedia, useOutLast } from "./NightWho.js";
+import { CalledOutLine, NightRoster, OptionalRoster, RaidStrip, RaidsFolded, MySignUp, Results, SearchBox, StateSwitch, matches, nameOf, NIGHT_GROUPINGS, useMedia, useOutLast } from "./NightWho.js";
 
 // The Night page, layout B (owner and UX, 2027-01-01; build-spec.md in
 // /mnt/project-files/reviews/ux-night-roster/): the roster first. One line
@@ -100,6 +101,8 @@ function LiveNight({ id, raid, who, guildId, control }: { id: string; raid: stri
   const cameAt = () => void navigate({ to: PAGES.night, search: { id }, replace: true, resetScroll: false });
   const phone = !useMedia("(min-width: 1024px)");
   const [grouping, setGrouping] = useGrouping("rc-night-group", NIGHT_GROUPINGS);
+  // Phones, on an Optional night: which box the tabs show (null until one is pressed).
+  const [tab, setTab] = useState<"up" | "not" | null>(null);
   const result = night.data;
   const refresh = () => queries.invalidateQueries({ queryKey: key });
   // A change's toast; a cancel's comes with Undo, which restores it.
@@ -242,8 +245,13 @@ function LiveNight({ id, raid, who, guildId, control }: { id: string; raid: stri
   const groupBy = <GroupBySwitch quiet choices={NIGHT_GROUPINGS.map((g) => ({ value: g, label: text.rosterPanels.grouping[g] }))} grouping={grouping} onChange={setGrouping} />;
   // Called out is one line on a raid night; an Optional night's Not signed up is a panel under the roster.
   const outLine = !off && <CalledOutLine people={notIn} onShow={(p) => !matches(p, q) && setQ("")} />;
-  const roster = <NightRoster people={others} data={data} expects={expects} onSettle={settle} q={q} grouping={grouping} outLast={outLast} phone={phone} bench={withBench ? benched : undefined} />;
-  const notUpCard = off && <CalledOutCard people={notIn} data={data} expects={expects} onSettle={settle} q={q} />;
+  // It opens on Signed up, or on Not signed up while nobody has.
+  const shownTab = tab ?? (inPeople.length > 0 ? "up" : "not");
+  const roster = off ? (
+    <OptionalRoster signedUp={inPeople} notUp={notIn} data={data} expects={expects} onSettle={settle} q={q} grouping={grouping} only={phone ? shownTab : undefined} />
+  ) : (
+    <NightRoster people={others} data={data} expects={expects} onSettle={settle} q={q} grouping={grouping} outLast={outLast} phone={phone} bench={withBench ? benched : undefined} />
+  );
 
   let body: ReactNode;
   if (phone)
@@ -271,6 +279,15 @@ function LiveNight({ id, raid, who, guildId, control }: { id: string; raid: stri
         </header>
         {results ?? <RaidsFolded data={data} settle={settle} controls={controls} />}
         {myRow}
+        {off ? (
+          <>
+            <UpTabs tab={shownTab} onTab={setTab} up={<span className={level ? LEVEL_TEXT[level] : "text-indigo-200"}>{target !== null ? N.countOf(counts.yes, target) : counts.yes}</span>} notUp={notIn.length} />
+            <div className="flex items-center gap-2.5">
+              <div className="min-w-0 flex-1">{search}</div>
+              <ViewMenu>{groupBy}</ViewMenu>
+            </div>
+          </>
+        ) : (
         <section aria-labelledby="who-title" className="flex flex-col gap-2.5 rounded-[14px] border border-line bg-surface px-4 py-3.5">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h3 id="who-title" className="text-base font-bold">
@@ -287,8 +304,8 @@ function LiveNight({ id, raid, who, guildId, control }: { id: string; raid: stri
           </div>
           {outLine && <div className="border-t border-line pt-2.5">{outLine}</div>}
         </section>
+        )}
         {roster}
-        {notUpCard}
       </>
     );
   else
@@ -331,7 +348,6 @@ function LiveNight({ id, raid, who, guildId, control }: { id: string; raid: stri
           </div>
         </section>
         {roster}
-        {notUpCard}
       </>
     );
 
@@ -430,6 +446,41 @@ function Bar({ part, whole, bench, level, off }: { part: number; whole: number; 
         max={max}
         className={`absolute inset-0 block size-full bg-transparent [&::-webkit-progress-bar]:bg-transparent ${striped ? "" : "[&::-moz-progress-bar]:rounded-full [&::-webkit-progress-value]:rounded-full"} ${fill}`}
       />
+    </div>
+  );
+}
+
+/** Phones, on an Optional night: the two boxes as tabs, in place of the count and bar's card. */
+function UpTabs({ tab, onTab, up, notUp }: { tab: "up" | "not"; onTab: (t: "up" | "not") => void; up: ReactNode; notUp: number }) {
+  const tabClass = (on: boolean) =>
+    `flex min-h-12 flex-1 items-center justify-center gap-1.5 border-b-2 text-[15px] font-semibold ${on ? "border-indigo-400 text-zinc-100" : "border-transparent text-muted"}`;
+  return (
+    <div role="tablist" aria-label={N.upTabs} className="flex border-b border-line">
+      <button type="button" role="tab" aria-selected={tab === "up"} onClick={() => onTab("up")} className={tabClass(tab === "up")}>
+        {N.signedUpTitle} {up}
+      </button>
+      <button type="button" role="tab" aria-selected={tab === "not"} onClick={() => onTab("not")} className={tabClass(tab === "not")}>
+        {N.notSignedUpTitle} <span className="text-muted">{notUp}</span>
+      </button>
+    </div>
+  );
+}
+
+/** Phones: View ▾, holding Group by, beside the search. */
+function ViewMenu({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const id = useId();
+  useDismiss(open, () => setOpen(false), panel, button);
+  return (
+    <div className="relative shrink-0">
+      <button ref={button} type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen((o) => !o)} className={`${secondaryClass} min-h-11 gap-1`}>
+        {N.view} <span aria-hidden="true">▾</span>
+      </button>
+      <div ref={panel} id={id} hidden={!open} className="absolute top-full right-0 z-20 mt-1.5 rounded-[12px] border border-line-strong bg-surface p-3 shadow-xl">
+        {children}
+      </div>
     </div>
   );
 }

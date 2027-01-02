@@ -16,7 +16,7 @@ export type PanelShape = "row" | "rows";
 
 export type PanelSection<T> = {
   key: string;
-  /** What the panel's heading says (inside its h4 or fold button). */
+  /** What the panel's heading says (inside its h4 or fold button); null for a list with no heading. */
   heading: ReactNode;
   /** The panel's name for screen readers. */
   label: string;
@@ -24,6 +24,8 @@ export type PanelSection<T> = {
   items: T[];
   /** Everyone in the section, shown or not: the columns go by this, so pressing a switch or searching never resizes a panel. */
   size: number;
+  /** Where the columns go by more people than `size` (an Optional night's two boxes share one layout), the rows still by `size`. */
+  columnsBy?: number;
   /** What an empty list says ("Nobody here.", "No match"). */
   empty: ReactNode;
   /** Extra attributes' worth: the Night page's `data-role`. */
@@ -91,6 +93,7 @@ export function RosterPanels<T>({
   side,
   fold,
   headClass = "px-3 pt-3 pb-2",
+  bare = false,
 }: {
   sections: PanelSection<T>[];
   shape: PanelShape;
@@ -100,13 +103,15 @@ export function RosterPanels<T>({
   side?: { label: string; node: ReactNode } | undefined;
   fold?: { closed: readonly string[]; toggle: (key: string) => void; ids: string } | undefined;
   headClass?: string;
+  /** Sections without their own edge, inside a box that has one (an Optional night's Signed up and Not signed up). */
+  bare?: boolean;
 }) {
   const [outer, width] = useWidth<HTMLDivElement>();
   // The side column (the Bench) keeps 312 px and a gap, as long as the roster keeps 1000 px beside it.
   const SIDE = 312 + 12;
   const sideBeside = side !== undefined && width - SIDE >= 1000;
   const main = sideBeside ? width - SIDE : width;
-  const sizes = sections.map((s) => s.size);
+  const sizes = sections.map((s) => s.columnsBy ?? s.size);
   const layout: PanelLayout = width === 0 ? { stacked: true } : shape === "row" ? roleLayout(sizes, main) : classLayout(sizes, main);
 
   const panel = (s: PanelSection<T>, columns: number | null, rows: number) => {
@@ -114,29 +119,30 @@ export function RosterPanels<T>({
     const listId = fold ? `${fold.ids}-${s.key}` : undefined;
     // Past 80 rows the CSS has no class: it fills across instead (a huge team on one column, never seen).
     const down = columns !== null && rows <= 80;
+    const head = fold && columns === null ? (
+      <h4>
+        <button type="button" aria-expanded={!closed} aria-controls={listId} onClick={() => fold.toggle(s.key)} className="flex min-h-11 w-full items-center gap-2 px-3 pt-1 text-left">
+          {s.heading}
+          <span aria-hidden="true" className={`ml-auto text-muted transition-transform ${closed ? "-rotate-90" : ""}`}>
+            ▾
+          </span>
+        </button>
+      </h4>
+    ) : (
+      <h4 className={`flex items-center gap-2 ${headClass}`}>{s.heading}</h4>
+    );
     return (
       <section
         key={s.key}
         aria-label={s.label}
         data-role={s.dataRole}
-        className={`${PANEL} scroll-mt-28 ${columns !== null ? `panel-cols-${columns}` : ""}`}
+        className={`${bare ? "flex min-w-0 flex-col" : PANEL} scroll-mt-28 ${columns !== null ? `panel-cols-${columns}` : ""}`}
       >
-        {fold && columns === null ? (
-          <h4>
-            <button type="button" aria-expanded={!closed} aria-controls={listId} onClick={() => fold.toggle(s.key)} className="flex min-h-11 w-full items-center gap-2 px-3 pt-1 text-left">
-              {s.heading}
-              <span aria-hidden="true" className={`ml-auto text-muted transition-transform ${closed ? "-rotate-90" : ""}`}>
-                ▾
-              </span>
-            </button>
-          </h4>
-        ) : (
-          <h4 className={`flex items-center gap-2 ${headClass}`}>{s.heading}</h4>
-        )}
+        {s.heading === null ? <div className="pt-3" /> : head}
         {!closed && (
           <div id={listId} className="px-3 pb-3">
             {s.items.length === 0 ? (
-              <p className="text-sm text-muted">{s.empty}</p>
+              s.empty !== null && <p className="text-sm text-muted">{s.empty}</p>
             ) : (
               <ul className={columns === null ? stackedList : `grid gap-2 grid-cols-${columns} ${down ? `read-down-${rows}` : ""}`}>{s.items.map(item)}</ul>
             )}

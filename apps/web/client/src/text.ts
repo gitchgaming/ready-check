@@ -1344,6 +1344,12 @@ export const text = {
     noMatch: "No match",
     calledOutTitle: "Called out",
     notSignedUpTitle: "Not signed up",
+    signedUpTitle: "Signed up",
+    nobodyUpYet: "Nobody has signed up yet.",
+    /** Phones, on an Optional night: the tabs, "Signed up 8/10" and "Not signed up 52". */
+    upTabs: "Who's signed up",
+    /** Phones: the button that holds Group by. */
+    view: "View",
     outShort: "Out",
     byYou: "by you",
     nobodyOut: "Nobody has called out.",

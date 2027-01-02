@@ -634,6 +634,107 @@ export function NightRoster({
 }
 
 /**
+ * An Optional night (owner, 2027-01-01; the build spec's Optional part): Signed up, then Not signed up, each a box
+ * with the roles (or classes) inside. By Role both boxes share one layout, worked out from everyone in both, so the
+ * roles line up and a sign-up never changes the widths. By Class, Signed up is one list in class order and Not
+ * signed up has its classes in two rows. Freelancers come last in their group. On a phone (`only`) one box shows,
+ * picked by the tabs above it.
+ */
+export function OptionalRoster({
+  signedUp,
+  notUp,
+  data,
+  expects,
+  onSettle,
+  q,
+  grouping,
+  only,
+}: {
+  signedUp: NightPerson[];
+  notUp: NightPerson[];
+  data: NightData;
+  expects: boolean;
+  onSettle: Settle;
+  q: string;
+  grouping: Grouping;
+  only?: "up" | "not" | undefined;
+}) {
+  const ruled = useRuledRows();
+  const keyOf = (p: NightPerson) => (grouping === "role" ? p.role : classKey(p));
+  const order = (a: NightPerson, b: NightPerson) =>
+    Number(a.memberId !== null) - Number(b.memberId !== null) || (grouping === "class" ? ROLES.indexOf(a.role) - ROLES.indexOf(b.role) : 0) || byRoleOrder(a, b);
+  const byClass = (a: NightPerson, b: NightPerson) => className_(classKey(a)).localeCompare(className_(classKey(b))) || order(a, b);
+  const everyone = [...signedUp, ...notUp];
+  const heading = (key: string, n: number) => {
+    const role = grouping === "role" ? (key as SpecRole) : null;
+    return (
+      <>
+        <span className={`text-xs font-bold tracking-[0.05em] uppercase ${role ? ROLE_STYLE[role].words : classText(key === "~" ? null : key)}`}>{role ? N.group[role] : className_(key)}</span>
+        <span className="text-xs text-muted">{n}</span>
+      </>
+    );
+  };
+  const groups = (list: NightPerson[], shared: boolean): PanelSection<NightPerson>[] => {
+    const keys = grouping === "role" ? ROLES.map(String) : [...new Set(list.map(classKey))].sort((a, b) => className_(a).localeCompare(className_(b)));
+    return keys.map((key) => {
+      const all = list.filter((p) => keyOf(p) === key).sort(order);
+      const title = grouping === "role" ? N.group[key as SpecRole] : className_(key);
+      return {
+        key,
+        label: N.roleSection(title, all.length),
+        heading: heading(key, all.length),
+        items: all.filter((p) => matches(p, q)),
+        size: all.length,
+        ...(shared ? { columnsBy: everyone.filter((p) => keyOf(p) === key).length } : {}),
+        empty: null,
+        ...(grouping === "role" ? { dataRole: key } : {}),
+      };
+    });
+  };
+  const row = (p: NightPerson) => (
+    <li key={rowKey(p)} id={rowId(p)} className={rowBox(ruled, p.memberId !== null)}>
+      <PersonLine person={p} data={data} expects={expects} onSettle={onSettle} q={q} out={!p.signedUp} />
+    </li>
+  );
+  const panels = (list: NightPerson[], up: boolean) => {
+    if (!list.some((p) => matches(p, q))) {
+      return <p className="px-1 pb-1 text-sm text-muted">{N.noMatch}</p>;
+    }
+    // By Class, Signed up is one list in class order, with no headings.
+    const flat = grouping === "class" && up;
+    const sections: PanelSection<NightPerson>[] = flat
+      ? [{ key: "up", label: N.signedUpTitle, heading: null, items: list.filter((p) => matches(p, q)).sort(byClass), size: list.length, empty: null }]
+      : groups(list, grouping === "role");
+    return <RosterPanels bare sections={sections} shape={grouping === "role" ? "row" : "rows"} item={row} stackedList={ruled ? "flex flex-col" : PEOPLE_CARDS} />;
+  };
+  const upBox = (
+    <section aria-labelledby="up-title" className="flex flex-col rounded-[14px] border border-line-strong bg-surface px-1.5 pt-3 pb-1.5">
+      {/* No count: the line above has it. */}
+      <h3 id="up-title" className={`px-1.5 text-base font-bold ${only ? "sr-only" : ""}`}>
+        {N.signedUpTitle}
+      </h3>
+      {signedUp.length === 0 ? <p className="px-1.5 pt-1 pb-1.5 text-sm text-muted">{N.nobodyUpYet}</p> : panels(signedUp, true)}
+    </section>
+  );
+  const notBox = (
+    <section aria-labelledby="out-title" className="flex flex-col rounded-[14px] border border-line bg-surface px-1.5 pt-3 pb-1.5">
+      <h3 id="out-title" className={`px-1.5 text-base font-bold ${only ? "sr-only" : ""}`}>
+        {N.notSignedUpTitle} <span className="text-[13px] font-normal text-muted">{notUp.length}</span>
+      </h3>
+      {notUp.length === 0 ? <p className="px-1.5 pt-1 pb-1.5 text-sm text-muted">{N.everyoneUp}</p> : panels(notUp, false)}
+    </section>
+  );
+  if (only) return only === "up" ? upBox : notBox;
+  return (
+    <>
+      {upBox}
+      {/* Everyone signed up: the box goes. */}
+      {notUp.length > 0 && notBox}
+    </>
+  );
+}
+
+/**
  * A raid night's Called out, always one line, so nothing below moves when someone is switched (layout B): first
  * names as chips in their class colour, each going to their row, as many as fit, then "+N more", which opens them
  * all. With nobody out it reads "Called out 0".
