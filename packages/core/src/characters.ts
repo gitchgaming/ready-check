@@ -221,10 +221,17 @@ async function claim(tx: Tx, guildId: string, characterId: string, nameKey: stri
   const before = await tx.characterNameClaim.findUnique({ where: { guildId_characterId: { guildId, characterId } }, select: { nameKey: true, keptNameKey: true } });
   const fromArchive =
     (await tx.guildMember.count({ where: { guildId, archivedAt: { not: null }, person: { characters: { some: { id: characterId } } } } })) > 0;
-  // "" marks a character that had no name here in the Archive, so an ended request takes its claim away (Security).
-  const carried = fromArchive ? (before ? (before.keptNameKey ?? before.nameKey) : "") : null;
-  const kept = carried === nameKey ? null : carried;
   await tx.characterNameClaim.deleteMany({ where: { guildId, characterId } });
+  return insertClaim(tx, guildId, characterId, nameKey, keptFor(fromArchive, before, nameKey));
+}
+
+/** The Archive's name a new claim keeps: "" marks a character that had no name here in the Archive, so an ended request takes its claim away (Security). */
+function keptFor(fromArchive: boolean, before: { nameKey: string; keptNameKey: string | null } | undefined | null, nameKey: string): string | null {
+  const carried = fromArchive ? (before ? (before.keptNameKey ?? before.nameKey) : "") : null;
+  return carried === nameKey ? null : carried;
+}
+
+async function insertClaim(tx: Tx, guildId: string, characterId: string, nameKey: string, kept: string | null): Promise<boolean> {
   const rows = await tx.$queryRaw<{ id: string }[]>`
     INSERT INTO "CharacterNameClaim" ("id", "guildId", "characterId", "nameKey", "keptNameKey")
     VALUES (${randomUUID()}::uuid, ${guildId}::uuid, ${characterId}::uuid, ${nameKey}, ${kept})
@@ -251,8 +258,15 @@ export async function claimNamesInGuild(tx: Tx, personId: string, guildId: strin
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: { id: true, nameKey: true },
   });
+  // All of theirs go first, then each is claimed again, so two of their own characters
+  // that swapped names never clash with each other (QA); a clash rolls it all back.
+  const before = new Map(
+    (await tx.characterNameClaim.findMany({ where: { guildId, character: { personId } }, select: { characterId: true, nameKey: true, keptNameKey: true } })).map((c) => [c.characterId, c]),
+  );
+  const fromArchive = (await tx.guildMember.count({ where: { guildId, personId, archivedAt: { not: null } } })) > 0;
+  await tx.characterNameClaim.deleteMany({ where: { guildId, character: { personId } } });
   for (const ch of characters) {
-    if (!(await claim(tx, guildId, ch.id, ch.nameKey))) throw new CharacterNameTaken(guildId, ch.id);
+    if (!(await insertClaim(tx, guildId, ch.id, ch.nameKey, keptFor(fromArchive, before.get(ch.id), ch.nameKey)))) throw new CharacterNameTaken(guildId, ch.id);
   }
 }
 

@@ -80,7 +80,7 @@ export const GUIDE_SECTIONS: Section[] = [
           h("What it keeps track of"),
           list(
             `**Your guild**, its Guild Leader and Officer roles, and ${f.multipleTeams ? "one or more **teams**" : "its **team**"} (a team is a raid group, like Main Raid).`,
-            "**Who's on each team**: Raiders and Trials. Approved members on no team are **Freelancers**.",
+            `**Who's on ${f.multipleTeams ? "each team" : "your team"}**: Raiders and Trials. Approved members on no team are **Freelancers**.`,
             "**Each player's characters**: name, class, main spec (MS) and off-spec (OS).",
             "**Raid nights**: the weekly ones and any extra ones, which raids run on each, and who's coming.",
             "**Attendance**: who called out, who didn't show, and each lockout's results.",
@@ -345,7 +345,7 @@ export const GUIDE_SECTIONS: Section[] = [
         roles: ["freelancer", "officer"],
         minutes: 1,
         body: (f) => [
-          p(`A **Freelancer** is anyone approved in the guild who isn't a Raider or Trial on any team. You're never expected, and you never call out. You sign up for the nights you want${f.multipleTeams ? ", on any team" : ""}.`),
+          p(`A **Freelancer** is anyone approved in the guild who isn't a Raider or Trial on ${f.multipleTeams ? "any team" : "the team"}. You're never expected, and you never call out. You sign up for the nights you want${f.multipleTeams ? ", on any team" : ""}.`),
           p(`Nobody marks you as a Freelancer: you become one when an officer approves you as one, or takes you off ${f.multipleTeams ? "your last team" : "the team"}. You stop being one when you're added to a team.`),
           tip("Leaving the guild ends your coming sign-ups. Joining a team clears them, as you're in for that team's nights instead."),
         ],
