@@ -218,64 +218,6 @@ export function SearchBox({ q, setQ, shown, of, wide }: { q: string; setQ: (q: s
 const SHOW_ROW = "rc-night-show-row";
 const rowId = (p: NightPerson) => `night-row-${rowKey(p)}`;
 
-/** One name in Called out: a plain button to their row on a raid night, the row itself on an off-night. */
-function OutRow({ person: p, data, expects, onSettle, q, list }: { person: NightPerson; data: NightData; expects: boolean; onSettle: Settle; q: string; list: boolean }) {
-  if (data.night.kind === "OFF_NIGHT")
-    return (
-      <li className={rowBox(list, p.memberId !== null)}>
-        <PersonLine person={p} data={data} expects={expects} onSettle={onSettle} q={q} out />
-      </li>
-    );
-  return (
-    <li>
-      <button
-        type="button"
-        onClick={() => window.dispatchEvent(new CustomEvent(SHOW_ROW, { detail: rowKey(p) }))}
-        className="flex min-h-11 w-full items-center gap-2 rounded-lg bg-[#1c1407] px-2.5 text-left hover:bg-[#2a1d0a]"
-      >
-        <span className={`min-w-0 flex-1 py-1 text-sm leading-[18px] break-words font-semibold ${classText(p.wowClass)}`}>
-          <Highlight words={nameOf(p)} q={q} />
-        </span>
-        {p.me && <span className="shrink-0 rounded-full border border-indigo-400/60 px-1.5 text-[11px] leading-4 font-semibold text-indigo-200">{N.you}</span>}
-        <span className="shrink-0 text-xs text-muted">{p.wowClass ? (N.classes[p.wowClass] ?? p.wowClass) : ""}</span>
-      </button>
-    </li>
-  );
-}
-
-/**
- * Who called out (or hasn't signed up): a card, always open. On a raid night it's a plain
- * list (option B): each name goes to their row, which stays in its role (owner, 2026-12-30).
- */
-export function CalledOutCard({ people, data, expects, onSettle, q }: { people: NightPerson[]; data: NightData; expects: boolean; onSettle: Settle; q: string }) {
-  const ruled = useRuledRows();
-  const off = data.night.kind === "OFF_NIGHT";
-  // Freelancers come after everyone on the team (owner, 2027-01-01).
-  const shown = people.filter((p) => matches(p, q)).sort((a, b) => Number(a.memberId !== null) - Number(b.memberId !== null) || ROLES.indexOf(a.role) - ROLES.indexOf(b.role) || byRoleOrder(a, b));
-  let list: ReactNode;
-  if (people.length === 0) list = <p className="px-4 pb-3.5 text-sm text-muted">{off ? N.everyoneUp : N.nobodyOut}</p>;
-  else if (shown.length === 0) list = <p className="px-4 pb-3.5 text-sm text-muted">{N.noMatch}</p>;
-  else
-    list = (
-      // On a raid night each whole row is the button, so those cards may fill the rail.
-      <ul className={off ? `px-4 pb-3 ${ruled ? "flex flex-col" : PEOPLE_CARDS}` : "grid grid-cols-[repeat(auto-fill,minmax(min(100%,280px),1fr))] gap-1 px-2 pb-2"}>
-        {shown.map((p) => (
-          <OutRow key={rowKey(p)} person={p} data={data} expects={expects} onSettle={onSettle} q={q} list={ruled} />
-        ))}
-      </ul>
-    );
-  return (
-    <section aria-labelledby="out-title" className="flex flex-col rounded-[14px] border border-line bg-surface">
-      <h3 id="out-title" className="flex items-baseline justify-between gap-2 px-4 pt-3.5 pb-2 text-base font-bold">
-        {off ? N.notSignedUpTitle : N.calledOutTitle}
-        <span className={`text-[13px] font-semibold ${off ? "text-muted" : "text-amber-300"}`}>{people.length}</span>
-      </h3>
-      {list}
-    </section>
-  );
-}
-
-
 /** Who a button just moved, until the row they move to appears: whichever refresh brings it, this page's or a live update's. */
 let arriving: string | undefined;
 async function moved(key: string, call: Promise<Sent>) {
