@@ -568,7 +568,10 @@ describe("when posts come down", () => {
     at("2027-01-06T12:00:00Z");
     stop = startLineupPosts(client as never, 0);
     await lineupPostsIdle();
-    await save(await someSpots());
+    // Through audited changes only, each announced after it commits. (The save helper's final marks are a bare
+    // write with no announcement, so a round started by the save could read the raids before they were final.)
+    await save(await someSpots(), true, undefined, false);
+    for (const r of (await sheet()).raids) await postLineupNow(directory(), as(officer), { raidNightId: wed.id, raidId: r.id });
     await lineupPostsIdle();
     expect(titles()).toHaveLength(3);
   });

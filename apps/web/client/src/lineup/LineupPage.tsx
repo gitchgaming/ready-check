@@ -1515,9 +1515,11 @@ const GROUP_GAP = 6;
 /** A card's padding and border, both sides. */
 const CARD_EDGE = 22;
 const cardWidth = (cols: number) => cols * GROUP_COL + (cols - 1) * GROUP_GAP + CARD_EDGE;
-/** A card that doesn't fit halves its columns (8, then 4 + 4, then 2 × 4), never 6 + 2 or sideways scrolling. */
+/** A card that doesn't fit halves its columns (8, then 4 + 4, then 2 × 4), never 6 + 2 or sideways scrolling.
+ * A 20 always takes 2 columns (2 over 2), so two sit side by side where a 20 of 4 would leave space at the right (the owner, 2027-01-01). */
+export const MAX_COLS: Record<number, number> = { 4: 2 };
 export function columnsFor(groups: number, room: number): number {
-  let cols = groups;
+  let cols = Math.min(groups, MAX_COLS[groups] ?? groups);
   while (room > 0 && cols > 2 && cols % 2 === 0 && cardWidth(cols) > room) cols /= 2;
   return cols;
 }
