@@ -39,7 +39,7 @@ export const SCENARIOS = {
   },
   "night-started": {
     title: "Raid night under way",
-    summary: "A Mandatory night under way: Main group (Hyjal) and Team A locked in before the start (Team A with 2 subs and a brought-in Freelancer), Team B with no lineup, 2 called out before the start and 1 from Main group after it. Nobody marked yet.",
+    summary: "A Mandatory night under way: Main group (Hyjal) and Team A locked in before the start (Team A with 2 subs and a brought-in Freelancer), Team B with no lineup, 2 called out before the start and 1 from Main group after the lock. Nobody marked yet.",
   },
   "optional-started": {
     title: "Optional night under way",
