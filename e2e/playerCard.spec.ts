@@ -35,7 +35,7 @@ test("on a computer the picked person's card shows their attendance, saves and n
   await expect(card.locator("[data-pc-counts]")).toHaveText(/^\d+ no-show · \d+ excused · \d+ called out · last 4 lockouts/);
   await expect(card.locator("[data-pc-saved]")).toBeVisible();
   // Its squares name each night for screen readers.
-  for (const label of await card.locator("[data-pc] ol li").evaluateAll((els) => els.map((e) => (e as unknown as { getAttribute(n: string): string | null }).getAttribute("aria-label")))) expect(label).toMatch(/: (Was there|Called out|No-show|Excused)$/);
+  for (const label of await card.locator("[data-pc] ol li").evaluateAll((els) => els.map((e) => (e as unknown as { getAttribute(n: string): string | null }).getAttribute("aria-label")))) expect(label).toMatch(/: (Was there|Called out|No-show|Excused)( \(Optional night, in the lineup\))?$/);
   // The Bench sits below it and keeps its own scroll; on a short screen the card scrolls inside, so the Bench keeps four people in view.
   const bench = page.locator("[data-bench-drop]");
   const space = (await page.locator("[data-player-card]").boundingBox())!;
@@ -73,6 +73,27 @@ test("on a phone a placed person's sheet opens with their card at its top, and t
   await expect(sheet).toHaveCount(0);
   await expect(dock).toBeVisible();
 });
+
+for (const [w, h] of [[1280, 720], [1280, 800], [1366, 768], [1440, 900]] as const) {
+  test(`at ${w} × ${h}: the player card is never cut, and the Bench below it keeps room for four people`, async ({ page, request, baseURL }) => {
+    test.skip(isPhone(page), "The computer's card.");
+    await page.setViewportSize({ width: w, height: h });
+    const { night } = await open(page, request, baseURL!);
+    await page.goto(`/lineup?night=${night}`);
+    await page.getByRole("region", { name: /^Onyxia's Lair \(40\)$/ }).getByRole("button", { name: /^Select / }).first().click();
+    const card = page.locator("[data-selection]");
+    await expect(card.locator("[data-pc-counts]")).toBeVisible();
+    // Nothing inside it is clipped: every line sits within the card's own box (QA: toBeVisible passes for lines scrolled out).
+    const box = (await card.boundingBox())!;
+    for (const sel of ["[data-pc-pct]", "[data-pc-counts]", "[data-pc-saved]", "[data-pc-toggle]", "[data-pc-open]"]) {
+      const r = (await card.locator(sel).boundingBox())!;
+      expect(r.y + r.height, `${sel} inside the card`).toBeLessThanOrEqual(box.y + box.height + 0.5);
+    }
+    const space = await page.locator("[data-player-card]").evaluate((el) => { const e = el as unknown as { scrollHeight: number; clientHeight: number }; return e.scrollHeight - e.clientHeight; });
+    expect(space).toBeLessThanOrEqual(1);
+    expect((await page.locator("[data-bench-drop]").boundingBox())!.height).toBeGreaterThanOrEqual(419);
+  });
+}
 
 test("a raider never reads the card's answer, so the officer note never reaches them", async ({ page, request, baseURL }) => {
   test.skip(isPhone(page), "One size is enough for the server's answer.");

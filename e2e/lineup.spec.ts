@@ -702,7 +702,7 @@ test("at 1440 each Hyjal shows two groups side by side, and a 10's groups stay p
   expect(await top(/^Open spot 1, Hyjal Summit 1, group 2$/)).toBe(await top(/^Open spot 1, Hyjal Summit 1, group 1$/));
 });
 
-test("on a short 1280 × 720 screen, picking someone still leaves at least four people in view on the Bench", async ({ page, request, baseURL }) => {
+test("on a short 1280 × 720 screen, picking someone still leaves room for at least four people on the Bench", async ({ page, request, baseURL }) => {
   test.skip(isPhone(page), "A desktop size.");
   const { guildIds } = await reset(request, baseURL!);
   await signInAs(page, "officer");
@@ -712,6 +712,8 @@ test("on a short 1280 × 720 screen, picking someone still leaves at least four 
   await page.locator("[data-bench-row]").first().click();
   await expect(page.getByRole("button", { name: "Done" })).toBeVisible();
   await expect(page.locator("[data-selection] [data-pc-pct]")).toBeVisible();
+  // The card is never cut (QA); the column scrolls to the Bench instead.
+  await page.locator("[data-bench-drop]").scrollIntoViewIfNeeded();
   const scroller = page.getByRole("region", { name: /^Bench for/ }).locator("[data-bench-row]").first().locator("xpath=ancestor::div[@tabindex='0'][1]");
   const box = (await scroller.boundingBox())!;
   const rows = await page.locator("[data-bench-row]").evaluateAll((els, b) => els.filter((e) => {

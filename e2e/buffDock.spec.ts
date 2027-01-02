@@ -82,7 +82,7 @@ test("a raid's All buffs picks it: its card comes to the top of the cards with a
   const card4 = page.getByRole("region", { name: "Barrow Deeps 4 (10)" });
   await card4.getByRole("button", { name: /^All buffs, / }).click();
   const dock = dockOf(page);
-  await expect(dock.getByRole("button", { name: /^Barrow Deeps 4 \(10\)/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(dock.getByRole("button", { name: /^Barrow 4\b/ })).toHaveAttribute("aria-pressed", "true");
   await expect(dock.locator("[data-dock-toggle]")).toHaveAttribute("aria-expanded", "true");
   await expect(card4).toHaveAttribute("data-picked", "");
   await page.waitForTimeout(900);
@@ -101,24 +101,24 @@ test("a raid's All buffs picks it: its card comes to the top of the cards with a
   expect(tones.length).toBeGreaterThan(0);
   expect(tones.join(",")).toMatch(/^(missing,)*(have,?)*$/);
   // The card's line names the same count the picker shows.
-  const picker = dock.getByRole("button", { name: /^Barrow Deeps 4 \(10\)/ });
-  const missing = Number(((await picker.getAttribute("aria-label")) ?? "").match(/(\d+) missing/)?.[1] ?? 0);
+  const picker = dock.getByRole("button", { name: /^Barrow 4\b/ });
+  const missing = Number(((await picker.textContent()) ?? "").match(/(\d+) missing/)?.[1] ?? 0);
   expect(await dock.locator('[data-dock-row][data-tone="missing"]').count()).toBeGreaterThanOrEqual(missing);
   // All raids drops the pick and the outline.
   await dock.getByRole("button", { name: "All raids" }).click();
   await expect(card4).not.toHaveAttribute("data-picked", "");
   // With focus still on a raid in the strip, ← → step and Esc steps back (engineering).
-  await dock.getByRole("button", { name: /^Barrow Deeps 2 \(10\)/ }).click();
+  await dock.getByRole("button", { name: /^Barrow 2\b/ }).click();
   await page.keyboard.press("ArrowRight");
   await expect(dock.locator("[data-dock-where]")).toHaveText(/· 1 of /);
   await page.keyboard.press("Escape");
   await expect(dock.getByRole("button", { name: "All raids" })).toHaveAttribute("aria-pressed", "true");
   // Picking again, then leaving the tab, drops it too.
-  await dock.getByRole("button", { name: /^Barrow Deeps 2 \(10\)/ }).click();
+  await dock.getByRole("button", { name: /^Barrow 2\b/ }).click();
   await expect(page.getByRole("region", { name: "Barrow Deeps 2 (10)" })).toHaveAttribute("data-picked", "");
   await page.getByRole("button", { name: /^Hyjal Summit/ }).click();
   await expect(dock.getByRole("button", { name: "All raids" })).toHaveAttribute("aria-pressed", "true");
-  await expect(dock.getByRole("button", { name: /^Hyjal Summit 1/ })).toBeVisible();
+  await expect(dock.getByRole("button", { name: /^Hyjal 1\b/ })).toBeVisible();
   await expect(dock.getByRole("button", { name: /^Barrow/ })).toHaveCount(0);
 });
 
@@ -267,3 +267,28 @@ for (const w of [390, 1440]) {
     }
   });
 }
+
+test("with the strip open, a notice and its Undo sit above it, and a low card's ··· menu opens over it (QA)", async ({ page, request, baseURL }) => {
+  test.skip(isPhone(page), "The computer's strip.");
+  await open(page, request, baseURL!, { width: 1440, height: 760 });
+  const dock = dockOf(page);
+  await dock.locator("[data-dock-toggle]").click();
+  await expect(dock.locator("[data-dock-toggle]")).toHaveAttribute("aria-expanded", "true");
+  await page.getByRole("button", { name: "Lock in and publish Onyxia's Lair" }).first().click();
+  const banner = page.locator("[data-banner]");
+  await expect(banner).toBeVisible();
+  const b = (await banner.boundingBox())!;
+  expect(b.y + b.height).toBeLessThanOrEqual((await dock.boundingBox())!.y + 1);
+  // Nothing covers its Undo: a trial click fails if anything is on top.
+  await banner.getByRole("button", { name: /Undo/ }).click({ trial: true, timeout: 3000 });
+  await page.keyboard.press("Escape");
+  // The last Barrow card's ··· menu, with the strip open over the cards' foot.
+  await page.getByRole("button", { name: /^Barrow Deeps/ }).click();
+  await dock.locator("[data-dock-toggle]").click();
+  const last = page.locator("[data-raid-card]").last();
+  await last.scrollIntoViewIfNeeded();
+  await last.getByRole("button", { name: /options$/ }).click();
+  const item = page.getByRole("menuitem").first();
+  await expect(item).toBeVisible();
+  await item.click({ trial: true, timeout: 3000 });
+});

@@ -358,6 +358,12 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
   const [lockedHit, setLockedHit] = useState<string | null>(null);
   // The player card's space (desktop): a locked raid's line takes it at the height the picked person's card had, so nothing moves (UX).
   const cardSpace = useRef<HTMLDivElement>(null);
+  // On a short screen the Bench's column scrolls under a tall card; letting go puts it back, so the Bench returns where it was.
+  const benchColumn = useRef<HTMLDivElement>(null);
+  const anyPick = !!pick;
+  useLayoutEffect(() => {
+    if (!anyPick && benchColumn.current) benchColumn.current.scrollTop = 0;
+  }, [anyPick]);
   const keptHeight = useRef(0);
   useLayoutEffect(() => {
     const el = cardSpace.current;
@@ -758,7 +764,7 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
   // "Lock in both?" is a question, not an error, so it's amber, and it stays until it's answered.
   const bannerTone = banner?.retry ? "border-amber-500 bg-[#2a2212] text-amber-100" : banner?.tone === "problem" ? "border-red-500 bg-[#2a1515]" : banner?.tone === "done" ? "border-green-800 bg-[#0f2e1a] text-green-200" : "border-accent-line bg-[#1b1d3a]";
   const bannerLine = banner && (
-    <div role={banner.quiet ? undefined : banner.tone === "problem" && !banner.retry ? "alert" : "status"} data-banner className={`z-40 flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2 text-sm shadow-[0_8px_28px_rgba(0,0,0,0.55)] ${desktop ? "fixed bottom-6 left-1/2 w-max max-w-[min(880px,calc(100vw-2rem))] -translate-x-1/2" : `absolute inset-x-3 bottom-full ${light ? "mb-[calc(var(--dock-space,0px)+3.75rem)]" : "mb-[calc(var(--dock-space,0px)+0.5rem)]"}`} ${bannerTone}`}>
+    <div role={banner.quiet ? undefined : banner.tone === "problem" && !banner.retry ? "alert" : "status"} data-banner className={`z-40 flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2 text-sm shadow-[0_8px_28px_rgba(0,0,0,0.55)] ${desktop ? "fixed bottom-[calc(var(--dock-space,0px)+1.5rem)] left-1/2 z-50 w-max max-w-[min(880px,calc(100vw-2rem))] -translate-x-1/2" : `absolute inset-x-3 bottom-full ${light ? "mb-[calc(var(--dock-space,0px)+3.75rem)]" : "mb-[calc(var(--dock-space,0px)+0.5rem)]"}`} ${bannerTone}`}>
       <span className="grow">{banner.words}</span>
       {banner.who && <WhoLink saved={banner.who} />}
       {banner.undoLock && (
@@ -907,11 +913,11 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
             statusFor={(id) => statusOf({ data, sheet, base }, id)}
             classColors={classColors} setClassColors={(on) => { setClassColors(on); localStorage.setItem(COLORS_KEY, on ? "1" : "0"); }} />
           <div className="grid min-h-0 flex-1 grid-cols-[267px_minmax(0,1fr)] items-stretch gap-3 min-[1800px]:grid-cols-[511px_minmax(0,1fr)] min-[3000px]:grid-cols-[755px_minmax(0,1fr)]">
-            <div className="@container flex min-h-0 flex-col gap-3">
+            <div ref={benchColumn} className="@container flex min-h-0 flex-col gap-3 overflow-y-auto" data-bench-column>
               {/* Nobody picked, a fixed height; someone picked, as tall as their card, pushing the Bench down (the owner, 2027-01-02). */}
-              {/* A locked raid's line shows over a picked person's card, in its space, so nothing moves (UX). On a short
-                  screen the card scrolls inside, so the Bench always keeps room for four people. */}
-              <div ref={cardSpace} className={pickedPerson ? "relative max-h-[max(98px,calc(100dvh-620px))] shrink-0 overflow-y-auto rounded-xl" : "h-[98px] shrink-0 @[420px]:h-[68px]"} data-player-card>
+              {/* A locked raid's line shows over a picked person's card, in its space, so nothing moves (UX). The card is
+                  never cut (QA): on a short screen the column scrolls, and the Bench keeps room for four people. */}
+              <div ref={cardSpace} className={pickedPerson ? "relative shrink-0" : "h-[98px] shrink-0 @[420px]:h-[68px]"} data-player-card>
                 {pickedPerson && lockedLine ? (
                   <>
                     <div className="invisible" aria-hidden="true">{pickedCard}</div>
@@ -1308,7 +1314,7 @@ function BenchPanel(props: Shared & { filter: BenchFilter; cls: string | null; p
     // The column takes drops all the way down; the Bench itself is only as tall as what's on it, up to the column, then scrolls (the owner).
     // Its plates choose last names together, like a raid card's (nameFit.ts).
     <CardFitContext.Provider value={fit}>
-    <div ref={setNodeRef} data-bench-drop className="flex min-h-0 flex-1 flex-col">
+    <div ref={setNodeRef} data-bench-drop className={`flex flex-1 flex-col ${props.phone ? "min-h-0" : "min-h-[420px]"}`}>
     <section aria-label={T.benchLabel(card.short)} className={`flex max-h-full min-h-0 flex-col gap-2.5 overflow-hidden rounded-[14px] border border-line bg-surface p-2 ${isOver && props.dragging?.at ? "bench-over" : ""}`}>
       <div className="flex items-baseline justify-between gap-2">
         <h3 className="text-[15px] font-bold">{T.bench}</h3>

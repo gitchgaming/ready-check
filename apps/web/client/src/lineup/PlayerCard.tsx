@@ -55,9 +55,12 @@ export function PlayerCardBody({ person, teamId, raids, zone }: { person: Lineup
             {T.showedUp(att.showedUp)}
           </span>
           <ol className="flex flex-wrap gap-[3px]" aria-label={A.stripLabel}>
-            {att.nights.map((n) => (
-              <li key={n.id} className={`block size-[11px] rounded-[3px] ${SQUARE[n.state]}`} aria-label={A.square(shortDate(n.startsAt, zone), A.states[n.state] ?? n.state)} title={A.square(shortDate(n.startsAt, zone), A.states[n.state] ?? n.state)} />
-            ))}
+            {att.nights.map((n) => {
+              // An Optional night shows only as a counted no-show (from the lineup): ringed, and said so.
+              const optional = (n as { kind?: string }).kind === "OFF_NIGHT";
+              const words = A.square(shortDate(n.startsAt, zone), A.states[n.state] ?? n.state) + (optional ? T.optionalNight : "");
+              return <li key={n.id} className={`block size-[11px] rounded-[3px] ${SQUARE[n.state]} ${optional ? "ring-1 ring-red-300 ring-offset-1 ring-offset-surface" : ""}`} aria-label={words} title={words} data-pc-optional={optional ? "" : undefined} />;
+            })}
           </ol>
         </div>
       )}

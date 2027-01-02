@@ -59,7 +59,7 @@ export function Menu({ label, items, trigger, triggerClass, small = false }: { l
             else if (e.key === "End") go(all.length - 1);
             else if (e.key === "Tab") setOpen(false);
           }}
-          className={`fixed inset-x-0 bottom-0 z-40 flex flex-col gap-1 rounded-t-2xl border border-line bg-surface p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-xl max-h-[70dvh] overflow-y-auto sm:absolute sm:inset-x-auto sm:bottom-auto sm:top-12 sm:w-64 sm:rounded-xl ${rightwards ? "sm:left-0" : "sm:right-0"}`}
+          className={`fixed inset-x-0 bottom-0 z-50 flex flex-col gap-1 rounded-t-2xl border border-line bg-surface p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-xl max-h-[70dvh] overflow-y-auto sm:absolute sm:inset-x-auto sm:bottom-auto sm:top-12 sm:w-64 sm:rounded-xl ${rightwards ? "sm:left-0" : "sm:right-0"}`}
         >
           {items.map((item, i) => (
             <button

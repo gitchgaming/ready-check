@@ -185,11 +185,12 @@ export function BuffDock({ raids, bench, phone, dragging }: { raids: DockRaid[];
   const name = lit ? lit.name : D.pickBuff;
   const arrow = "grid size-11 shrink-0 place-items-center rounded-full text-lg text-zinc-200 hover:bg-zinc-800";
   const stepper = (
-    <div className="flex min-w-0 items-center gap-1" data-dock-stepper>
+    // On a computer the stepper keeps its width and the raid picker scrolls instead, so the lit buff's name always shows (QA).
+    <div className={`flex items-center gap-1 ${phone ? "min-w-0" : "shrink-0"}`} data-dock-stepper>
       <button type="button" aria-label={D.previous} onClick={() => step(-1)} className={arrow}>
         ‹
       </button>
-      <span className={`flex min-w-0 flex-col items-center px-1 leading-tight ${phone ? "flex-1" : "w-[220px]"}`}>
+      <span className={`flex min-w-0 flex-col items-center px-1 leading-tight ${phone ? "flex-1" : "w-[180px] min-[1100px]:w-[220px]"}`}>
         <span className={`max-w-full truncate font-semibold ${lit && litMissing ? "text-[#ffe08a]" : "text-zinc-100"}`} data-dock-buff>
           {name}
         </span>
@@ -225,7 +226,7 @@ export function BuffDock({ raids, bench, phone, dragging }: { raids: DockRaid[];
             key={r?.id ?? "all"}
             type="button"
             aria-pressed={on}
-            aria-label={r ? r.label + (miss ? D.raidMissing(miss) : "") : D.allRaids}
+            title={r?.label}
             onClick={() => {
               dock.pick(r?.id ?? null);
               if (r) dock.setOpen(true);
@@ -234,10 +235,13 @@ export function BuffDock({ raids, bench, phone, dragging }: { raids: DockRaid[];
             data-dock-raid={r?.id ?? "all"}
           >
             {r ? r.short : D.allRaids}
+            {/* Its name starts with the words it shows (WCAG 2.5.3): "Barrow 2, 7 missing"; the raid's full name is its title. */}
             {r && miss > 0 && (
-              <span className="ml-1.5 text-[#ffe08a]" aria-hidden="true">
-                {miss}
-              </span>
+              <>
+                <span className="sr-only">{D.listComma}</span>
+                <span className="ml-1.5 text-[#ffe08a]">{miss}</span>
+                <span className="sr-only">{D.missingWord}</span>
+              </>
             )}
           </button>
         );

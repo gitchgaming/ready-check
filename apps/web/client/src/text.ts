@@ -184,7 +184,7 @@ export const text = {
         points: [
           "You never need to sign in: everything a raider does works in Discord.",
           "Signing in sets one cookie that keeps you signed in. It lasts 30 days from when you last used the site, and 90 days at most. Signing out deletes it. A second cookie lasts only the few minutes it takes to sign in.",
-          "Your browser also remembers a few choices on this device, which are never sent to Ready Check: whether lineups show class colors, how you group people on a night's page and the Roster, which parts of a page you folded, and which guide you last read (raider, Freelancer, officer or guild leader, for Discord or the website). A lineup you haven't saved is kept until you close the tab.",
+          "Your browser also remembers a few choices on this device, which are never sent to Ready Check: whether lineups show class colors, how you group people on a night's page and the Roster, which parts of a page you folded or shortened, such as the Lineup's player card, and which guide you last read (raider, Freelancer, officer or guild leader, for Discord or the website). A lineup you haven't saved is kept until you close the tab.",
           "Your IP address is used for a moment, in memory, to limit how fast requests come in. It isn't saved, and nothing records the pages you visit.",
           "Everything the website uses, fonts included, comes from Ready Check itself, so no other company learns you visited.",
         ],
@@ -1998,6 +1998,7 @@ export const text = {
       showedUpLabel: (p: number | null, held: number) => (p === null ? "No raid nights held in the last 4 lockout weeks" : `Showed up ${p}% of ${held} raid nights, last 4 lockout weeks`),
       counts: (noShows: number, excused: number, calledOut: number) => `${noShows} no-show · ${excused} excused · ${calledOut} called out · last 4 lockouts`,
       satOut: (n: number) => ` · sat out ${n}`,
+      optionalNight: " (Optional night, in the lineup)",
       // A Freelancer has no place, so no attendance: what they signed up for instead, over the same 4 lockouts.
       freelancer: (signedUp: number, noShows: number) => `Freelancer · signed up for ${signedUp} night${signedUp === 1 ? "" : "s"} · ${noShows} no-show${noShows === 1 ? "" : "s"} · last 4 lockouts`,
       saved: "Saved",
@@ -2022,7 +2023,8 @@ export const text = {
       region: "Buffs",
       which: "Which raid",
       allRaids: "All raids",
-      raidMissing: (n: number) => `, ${n} missing`,
+      listComma: ", ",
+      missingWord: " missing",
       previous: "Previous buff",
       next: "Next buff",
       show: "Show ▴",
