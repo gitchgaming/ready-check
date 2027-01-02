@@ -53,6 +53,7 @@ test.beforeEach(({ page }) => {
 });
 
 for (const size of [
+  { w: 1024, h: 760 },
   { w: 1100, h: 760 },
   { w: 1280, h: 800 },
   { w: 1440, h: 800 },
@@ -73,6 +74,7 @@ for (const size of [
     expect(bar.height).toBeLessThanOrEqual(48);
     const status = await box(page, "[data-status-lines]");
     expect(status.x + status.width).toBeGreaterThan(bar.x + bar.width - 4);
+    expect(status.x + status.width).toBeLessThanOrEqual(size.w);
     await expect(page.getByRole("link", { name: "Back to the night" })).toBeVisible();
     // The night's title is never cut; whole items go first (UX).
     const h2 = page.locator("[data-title-bar] h2");
