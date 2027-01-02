@@ -27,10 +27,15 @@ test("Settings shows each step with Edit, and the Discord posts card", async ({ 
   await signInAs(page, "leader");
   await (await menuLink(page, "Settings")).click();
   await expect(page.getByRole("heading", { name: "Settings", level: 2 })).toBeVisible();
-  for (const row of ["Guild", "Guild Leader roles", "Officer roles", "Team", "Join requests", "Raid nights"]) {
+  // The world's two teams each have their raid nights' row (QA: only the first team's showed).
+  for (const row of ["Guild", "Guild Leader roles", "Officer roles", "Team", "Join requests", "Raid nights, Alt Raid", "Raid nights, Main Raid"]) {
     await expect(page.getByRole("button", { name: new RegExp(`^(Edit|Add): ${row}$`) })).toBeVisible();
   }
   await expect(page.getByRole("heading", { name: "Discord posts", level: 3 })).toBeVisible();
   await page.getByRole("button", { name: /^(Edit|Add): Guild Leader roles$/ }).click();
   await expect(page).toHaveURL(/step=roles/);
+  await page.goBack();
+  await page.getByRole("button", { name: /^(Edit|Add): Raid nights, Main Raid$/ }).click();
+  await expect(page).toHaveURL(/step=nights/);
+  await expect(page).toHaveURL(/team=/);
 });

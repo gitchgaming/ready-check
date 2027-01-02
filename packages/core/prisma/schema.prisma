@@ -471,6 +471,9 @@ model CharacterNameClaim {
   guildId     String   @db.Uuid
   characterId String   @db.Uuid
   nameKey     String
+  // While a request from the Archive waits: the name the claim had in the
+  // Archive, put back if the request ends (releaseNamesSinceArchive).
+  keptNameKey String?
   createdAt   DateTime @default(now())
 
   guild     Guild     @relation(fields: [guildId], references: [id], onDelete: Cascade)

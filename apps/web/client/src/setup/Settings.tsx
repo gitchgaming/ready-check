@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { InlineProblem, SavedFlash } from "../components/Saved.js";
 import { Gate, secondaryClass, type GateControl } from "../App.js";
 import { UpdatedJustNow } from "../LiveUpdates.js";
@@ -36,8 +36,14 @@ function Settings({ control }: { control: GateControl }) {
   const guild = useQuery({ queryKey: ["guild", guildId], queryFn: () => getGuild(guildId!), enabled: guildId !== undefined });
   const teams = useQuery({ queryKey: ["guild", guildId, "teams"], queryFn: () => getTeams(guildId!), enabled: guildId !== undefined });
   const teamList = teams.data?.status === "ok" ? [...teams.data.data.teams].sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" })) : [];
-  const team = teamList[0];
-  const nights = useQuery({ queryKey: ["guild", guildId, "nights", team?.id], queryFn: () => getNights(team!.id), enabled: team !== undefined });
+  // Every team's weekly nights, a row each (QA: only the first team's showed).
+  const nights = useQueries({
+    queries: teamList.map((t) => ({ queryKey: ["guild", guildId, "nights", t.id], queryFn: () => getNights(t.id) })),
+  });
+  const teamNights = teamList.map((t, i) => {
+    const got = nights[i]?.data;
+    return { team: t, weekly: got?.status === "ok" ? got.data : undefined };
+  });
   const data: GuildSetup | undefined = guild.data?.status === "ok" ? guild.data.data : undefined;
   // The wizard's way in (UX): the setup banner while setup is unfinished; after that, a header
   // button, for whoever may change at least one step. With no step it carries on where setup
@@ -91,14 +97,15 @@ function Settings({ control }: { control: GateControl }) {
         </p>
       </>
     );
-  const edit = (step: WizardStep) => void navigate({ to: PAGES.setup, search: { guild: data.guild.id, step, from: "settings" } });
-  const weekly = nights.data?.status === "ok" ? nights.data.data : undefined;
+  const edit = (step: WizardStep, team?: string) =>
+    void navigate({ to: PAGES.setup, search: { guild: data.guild.id, step, ...(team ? { team } : {}), from: "settings" } });
+  const weekly = teamNights[0]?.weekly;
   const zone = weekly?.timezone ?? data.guild.timezone;
   return (
     <>
       {header}
       <div className="flex flex-col gap-5">
-        <Summary data={data} teams={teamList} weekly={weekly} zone={zoneShort(zone)} onEdit={edit} settings />
+        <Summary data={data} teams={teamList} weekly={weekly} teamNights={teamNights} zone={zoneShort(zone)} onEdit={edit} settings />
         <PostsCard data={data} onEdit={(step) => edit(step)} />
         {siteFeatures().raidersOnSite && <RaidersCard data={data} />}
       </div>

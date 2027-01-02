@@ -55,3 +55,15 @@ test("no page mentions alts, and auto-approve says who still waits", async ({ pa
   await expect(page.getByText(/^Off: an officer approves or declines each request\.|^On: anyone/)).toBeVisible();
   await expect(page.getByText(/Freelancer/)).toHaveCount(0);
 });
+
+test("the guide, signed out, doesn't mention several teams or alts (QA)", async ({ page }) => {
+  await page.goto("/guide/roster");
+  await expect(page.getByText(/^Roster shows your team: /)).toBeVisible();
+  await expect(page.getByText(/one team at a time/)).toHaveCount(0);
+  await page.goto("/guide/raid-nights");
+  await expect(page.getByRole("heading", { name: "Clock changes and timezones" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "More than one team" })).toHaveCount(0);
+  await page.goto("/guide/words-we-use");
+  await expect(page.getByText("The character someone raids on a team.", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Others are alts/)).toHaveCount(0);
+});

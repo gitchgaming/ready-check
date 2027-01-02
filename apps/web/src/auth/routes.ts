@@ -171,11 +171,12 @@ export function authRoutes(
   });
 
   // Who's signed in, and whether the site is open to them (D4). A cookie
-  // whose session is gone says so (ended), and is cleared.
+  // whose session is gone says so (ended), and is cleared. Every answer names
+  // the deployment's switches, so the public guide's words follow them too (QA).
   guardedRoute(app, "GET", "/api/session", async (c) => {
     const found = await currentSession(c);
-    if (found === "ended") return c.json({ signedIn: false, ended: true });
-    if (!found) return c.json({ signedIn: false });
+    if (found === "ended") return c.json({ signedIn: false, ended: true, features: features() });
+    if (!found) return c.json({ signedIn: false, features: features() });
     const { directory, allowedServerIds } = siteContext(c);
     const real = await siteRefusal(c, found);
     // View as: once the real person is in, the page is drawn as the test person, with the bar (viewing).
@@ -191,7 +192,7 @@ export function authRoutes(
     const servers = allowedServerIds.filter((id) => directory.ready(id) && directory.isMember(id, acting.discordId));
     const inAllowedServer = servers.length > 0;
     const why = refusal === "starting" ? undefined : await closedWhy(acting.person.id, servers);
-    return c.json({ signedIn: true, person: acting.person, me, ...viewAs, access: "closed", reason: refusal, inAllowedServer, ...(why ? { why } : {}) });
+    return c.json({ signedIn: true, person: acting.person, me, ...viewAs, access: "closed", reason: refusal, inAllowedServer, features: features(), ...(why ? { why } : {}) });
   });
 }
 

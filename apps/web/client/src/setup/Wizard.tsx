@@ -461,6 +461,7 @@ export function Summary({
   data,
   teams,
   weekly,
+  teamNights,
   zone,
   onEdit,
   settings = false,
@@ -468,8 +469,10 @@ export function Summary({
   data: GuildSetup;
   teams: TeamSummary[];
   weekly: WeeklyNights | undefined;
+  /** Settings: every team's weekly nights, a row each when there are several (QA). */
+  teamNights?: { team: TeamSummary; weekly: WeeklyNights | undefined }[];
   zone: string;
-  onEdit: (s: WizardStep) => void;
+  onEdit: (s: WizardStep, teamId?: string) => void;
   settings?: boolean;
 }) {
   const D = W.doneRows;
@@ -477,14 +480,24 @@ export function Summary({
   const nights = weekly?.nights ?? [];
   const raids = nights.reduce((n, night) => n + night.raids.length, 0);
   const schedule = data.posts.teams.map((t) => t.channel?.name).filter(Boolean)[0] ?? null;
-  const rows: { label: string; value: string; step: WizardStep; empty: boolean }[] = [
+  const nightRows: { label: string; value: string; step: WizardStep; empty: boolean; team?: string }[] =
+    teamNights && teamNights.length > 1
+      ? teamNights.map(({ team, weekly: w }) => ({
+          label: W.summary.nightsOf(team.name),
+          value: nightsTogether(w?.nights ?? [], zone) || W.noneYet,
+          step: "nights" as const,
+          empty: !w?.nights.length,
+          team: team.id,
+        }))
+      : [{ label: W.summary.nights, value: nightsTogether(nights, zone) || W.noneYet, step: "nights", empty: !nights.length }];
+  const rows: { label: string; value: string; step: WizardStep; empty: boolean; team?: string }[] = [
     { label: W.summary.guild, value: `${data.guild.name} · ${zoneLabel(data.guild.timezone)}`, step: "guild", empty: false },
     { label: W.summary.leaders, value: roleNames(data.mappings.leader) || W.notChosen, step: "roles", empty: !data.mappings.leader.length },
     { label: W.summary.officers, value: roleNames(data.mappings.officer) || W.notChosen, step: "roles", empty: !data.mappings.officer.length },
     { label: W.summary.team, value: teams.map((t) => t.name).join(", ") || W.notChosen, step: "team", empty: !teams.length },
     { label: W.summary.joins, value: W.summary.joinsValue(data.settings.channel?.name ?? null, data.settings.autoApprove), step: "joins", empty: !data.settings.channel },
     ...(settings ? [] : [{ label: D.posts, value: D.postsValue(schedule, data.posts.join.channel?.name ?? null), step: "posts" as const, empty: !schedule && !data.posts.join.channel }]),
-    { label: W.summary.nights, value: nightsTogether(nights, zone) || W.noneYet, step: "nights", empty: !nights.length },
+    ...nightRows,
     ...(settings ? [] : [{ label: W.summary.raids, value: raids ? D.raidsValue(raids) : W.noneYet, step: "raids" as const, empty: !raids }]),
   ];
   return (
@@ -496,7 +509,7 @@ export function Summary({
               <span className="text-[13px] text-muted">{row.label}</span>
               <span className={`font-medium break-words ${row.empty ? "text-muted" : "text-zinc-100"}`}>{row.value}</span>
             </span>
-            <button type="button" className={`${secondaryClass} min-h-11 px-3 text-sm`} onClick={() => onEdit(row.step)} aria-label={`${row.empty ? W.add : W.edit}: ${row.label}`}>
+            <button type="button" className={`${secondaryClass} min-h-11 px-3 text-sm`} onClick={() => onEdit(row.step, row.team)} aria-label={`${row.empty ? W.add : W.edit}: ${row.label}`}>
               {row.empty ? W.add : W.edit}
             </button>
           </li>

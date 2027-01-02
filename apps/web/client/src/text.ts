@@ -147,7 +147,6 @@ export const text = {
         heading: "What you add",
         points: [
           "Your characters: their names, classes and specs (MS and OS).",
-          "Your timezone, if you set one.",
           "Your note to the officers when you ask to join.",
           "Which raid nights you sign up for or call out of.",
         ],
@@ -739,6 +738,8 @@ export const text = {
       joinsValue: (channel: string | null, auto: boolean) =>
         `${channel ? `#${channel}` : "Not chosen"}${auto ? ", auto-approve on" : ", officers decide"}`,
       nights: "Raid nights",
+      /** Settings with several teams: a row per team. */
+      nightsOf: (team: string) => `Raid nights, ${team}`,
       raids: "Raids",
       schedulePost: (team: string) => `Schedule post, ${team}`,
       joinPost: "Ask to join post",
@@ -1830,7 +1831,7 @@ export const text = {
     cardPublished: (n: number, of: number) => `${n}/${of} published`,
     seeTheirs: "Use theirs",
     saveMineOver: "Save mine over it",
-    copied: (raids: string) => `${raids} continues from an earlier night, so its lineup was copied from there. Save or publish to keep it.`,
+    copied: (raids: string, n: number) => `${raids} ${n === 1 ? "continues" : "continue"} from an earlier night, so ${n === 1 ? "its lineup was" : "their lineups were"} copied from there. Save or publish to keep ${n === 1 ? "it" : "them"}.`,
     renumbered: "The others were renumbered.",
     raidsGone: (names: string) => `${names} left this night, so its spots are off this sheet.`,
     raidsCame: (names: string) => `${names} joined this night.`,

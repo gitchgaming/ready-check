@@ -7,6 +7,7 @@ import { prisma } from "@ready-check/core/db.js";
 import { AccessDenied, type Actor } from "@ready-check/core/accessControl.js";
 import { addWeeklyNight, addWeeklyRaid } from "@ready-check/core/raidNights.js";
 import { setRaidResult } from "@ready-check/core/raidResults.js";
+import { bossTotal } from "@ready-check/core/raidInstances.js";
 import { lineupSheet, LineupRefused, saveLineup, SUB_GROUP, type SheetSpot } from "@ready-check/core/lineups.js";
 import { killRuns, lockoutSaves, savesOf, SaveRefused, setWhoWasIn, whoWasIn } from "@ready-check/core/raidSaves.js";
 import type { Character, Guild, GuildMember, Person, RaidNight, Team, TeamMember } from "@ready-check/core/generated/prisma/client.js";
@@ -115,6 +116,19 @@ describe("Who was in", () => {
     // Back to the lineup.
     expect((await setWho(h1, null)).edited).toBe(false);
     expect(await savedNames(h1)).toEqual(["Aldo", "Brumm", "Cedra"]);
+  });
+
+  it("is kept when the result is cleared and filled in again (QA)", async () => {
+    const total = bossTotal("HYJAL")!;
+    // Cleared, so it stays on its night, where a blank result used to delete the run and its list.
+    await result(h1, total);
+    await setWho(h1, [0, 1, 3]);
+    await result(h1, null);
+    expect(await savedNames(h1)).toEqual([]);
+    await result(h1, total);
+    const w = await who(h1);
+    expect(w.edited).toBe(true);
+    expect(await savedNames(h1)).toEqual(["Aldo", "Brumm", "Dorn"]);
   });
 
   it("refuses someone saved to another copy of the raid, and shows where", async () => {
