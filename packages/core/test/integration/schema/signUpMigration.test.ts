@@ -10,7 +10,7 @@ import { ownerSql } from "../../../../../test/testDatabase.js";
 const SQL = readFileSync(new URL("../../../prisma/migrations/20270113000000_freelancer_sign_ups/migration.sql", import.meta.url), "utf8");
 const BEFORE = `
   ALTER TABLE "SignUp" DROP CONSTRAINT "sign_up_brought_in", DROP CONSTRAINT "SignUp_guildId_personId_fkey", DROP CONSTRAINT "SignUp_broughtInById_fkey";
-  ALTER TABLE "NightMark" DROP CONSTRAINT "night_mark_sign_up", DROP CONSTRAINT "NightMark_guildId_personId_fkey";
+  ALTER TABLE "NightMark" DROP CONSTRAINT IF EXISTS "night_mark_sign_up", DROP CONSTRAINT "NightMark_guildId_personId_fkey";
   DROP INDEX "sign_up_live_key"; DROP INDEX "NightMark_raidNightId_personId_key";
   ALTER TABLE "SignUp" DROP COLUMN "broughtInAt", DROP COLUMN "broughtInById", ADD COLUMN "teamMemberId" UUID NOT NULL;
   ALTER TABLE "NightMark" ALTER COLUMN "teamMemberId" SET NOT NULL;

@@ -1418,6 +1418,8 @@ export const text = {
             return "That night hasn't started yet, so there's nothing to mark.";
           case "not_signed_up":
             return "They're not signed up for that night any more.";
+          case "not_in_lineup":
+            return "Only someone in the published lineup can be excused from a raid they signed up for.";
           case "called_out":
             return "They called out of that night, so there's nothing to mark.";
           case "cancelled":
