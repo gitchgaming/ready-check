@@ -48,7 +48,14 @@ export function PlayerCardBody({ person, teamId, raids, zone }: { person: Lineup
   return (
     <div className="flex flex-col gap-[7px] text-[12.5px] text-zinc-300" data-pc data-less={less ? "" : undefined}>
       {card.isPending && <p className="text-muted">{T.loading}</p>}
-      {!card.isPending && !data && <p className="text-muted">{T.failed}</p>}
+      {!card.isPending && !data && (
+        <p className="flex flex-wrap items-center gap-x-2 text-muted" data-pc-failed>
+          {T.failed}
+          <button type="button" className="inline-flex min-h-11 min-w-11 items-center font-semibold text-indigo-300 hover:underline" onClick={() => void card.refetch()}>
+            {T.retry}
+          </button>
+        </p>
+      )}
       {att && (
         <div className="flex min-w-0 items-center gap-2" aria-label={T.showedUpLabel(att.showedUp, att.nights.length)} role="group">
           <span className={`text-lg leading-none font-bold ${pctColor(att.showedUp)}`} aria-hidden="true" data-pc-pct>

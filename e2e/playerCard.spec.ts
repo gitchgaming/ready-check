@@ -36,7 +36,7 @@ test("on a computer the picked person's card shows their attendance, saves and n
   await expect(card.locator("[data-pc-saved]")).toBeVisible();
   // Its squares name each night for screen readers.
   for (const label of await card.locator("[data-pc] ol li").evaluateAll((els) => els.map((e) => (e as unknown as { getAttribute(n: string): string | null }).getAttribute("aria-label")))) expect(label).toMatch(/: (Was there|Called out|No-show|Excused)( \(Optional night, in the lineup\))?$/);
-  // The Bench sits below it and keeps its own scroll; on a short screen the card scrolls inside, so the Bench keeps four people in view.
+  // The Bench sits below it and keeps its own scroll; on a short screen the column scrolls instead, and the Bench keeps room for four people.
   const bench = page.locator("[data-bench-drop]");
   const space = (await page.locator("[data-player-card]").boundingBox())!;
   expect(space.y + space.height).toBeLessThanOrEqual((await bench.boundingBox())!.y);
@@ -94,6 +94,21 @@ for (const [w, h] of [[1280, 720], [1280, 800], [1366, 768], [1440, 900]] as con
     expect((await page.locator("[data-bench-drop]").boundingBox())!.height).toBeGreaterThanOrEqual(419);
   });
 }
+
+test("a card that doesn't load says what's missing, and Try again loads it", async ({ page, request, baseURL }) => {
+  test.skip(isPhone(page), "The computer's card.");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { night } = await open(page, request, baseURL!);
+  let fail = true;
+  await page.route("**/api/members/*/player*", (route) => (fail ? route.fulfill({ status: 500, body: "{}" }) : route.continue()));
+  await page.goto(`/lineup?night=${night}`);
+  await page.getByRole("region", { name: /^Onyxia's Lair \(40\)$/ }).getByRole("button", { name: /^Select / }).first().click();
+  const failed = page.locator("[data-pc-failed]");
+  await expect(failed).toContainText("the officer note", { timeout: 15_000 });
+  fail = false;
+  await failed.getByRole("button", { name: "Try again" }).click();
+  await expect(page.locator("[data-selection] [data-pc-pct]")).toBeVisible();
+});
 
 test("a raider never reads the card's answer, so the officer note never reaches them", async ({ page, request, baseURL }) => {
   test.skip(isPhone(page), "One size is enough for the server's answer.");

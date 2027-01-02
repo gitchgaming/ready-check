@@ -2171,7 +2171,8 @@ export const text = {
     playerCard: {
       heading: "Player card",
       loading: "Loading their attendance…",
-      failed: "Their attendance didn't load.",
+      failed: "Their card didn't load, so their attendance and the officer note aren't shown.",
+      retry: "Try again",
       showedUp: (p: number | null) => (p === null ? "No raid nights yet" : `${p}%`),
       showedUpLabel: (p: number | null, held: number) => (p === null ? "No raid nights held in the last 4 lockout weeks" : `Showed up ${p}% of ${held} raid nights, last 4 lockout weeks`),
       counts: (noShows: number, excused: number, calledOut: number) => `${noShows} no-show · ${excused} excused · ${calledOut} called out · last 4 lockouts`,
@@ -2214,6 +2215,8 @@ export const text = {
       missingAt: (at: number, of: number) => `Missing · ${at} of ${of}`,
       // A Blessing the Paladins here give, but not to every class: who goes without (the lit Paladins do bring it).
       shortAt: (classes: string, at: number, of: number) => `Not enough Paladins: ${classes} go without · ${at} of ${of}`,
+      // A phone's stepper is narrow: who goes without, and nothing else (QA, 320 to 412 px).
+      shortPhone: (classes: string) => `Too few Paladins: ${classes} go without`,
       coveredAt: (at: number, of: number) => `Covered · ${at} of ${of}`,
       at: (at: number, of: number) => `${at} of ${of}`,
       covered: "covered",

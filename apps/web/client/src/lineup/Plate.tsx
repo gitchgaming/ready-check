@@ -80,7 +80,9 @@ export function PlateBody({ person: p, spec, stale, onSpec, large = false, clash
   const full = p.name ?? first;
   // The words on the right: their state, where the other copy of them is, or their spec. No class word anywhere: the colour says it (the owner).
   const words = stale && p.state !== "IN" ? T.plateState[p.state] : clash;
-  const level = useFitLevel({ full, first, spec: words ?? specName, short: words ?? specAt(specName, 2, T.specShort), specMayGo: !words });
+  // Words that aren't a spec shorten too, before a name is cut (QA): "Saved: Barrow 2" becomes "Saved".
+  const wordsShort = words?.split(":")[0];
+  const level = useFitLevel({ full, first, spec: words ?? specName, short: wordsShort ?? specAt(specName, 2, T.specShort), specMayGo: !words });
   const refs = level.refs;
   return (
     <>
@@ -96,8 +98,8 @@ export function PlateBody({ person: p, spec, stale, onSpec, large = false, clash
           </span>
         )}
       </span>
-      <span ref={refs.spec} className={`plate-spec shrink-0 text-right whitespace-nowrap ${large ? "text-sm" : "text-xs"} ${stale ? "text-red-300" : "text-zinc-400"}`} data-spec>
-        {words ?? (level.at === 4 ? "" : specAt(specName, level.at, T.specShort))}
+      <span ref={refs.spec} className={`plate-spec shrink-0 text-right whitespace-nowrap ${large ? "text-sm" : "text-xs"} ${stale ? "text-red-300" : "text-zinc-400"}`} title={words && level.at >= 2 && wordsShort !== words ? words : undefined} data-spec>
+        {words ? (level.at >= 2 ? wordsShort : words) : level.at === 4 ? "" : specAt(specName, level.at, T.specShort)}
       </span>
       {extra}
       <span className={`relative z-[1] inline-flex shrink-0 items-center ${large ? "gap-1" : "gap-[2px] @max-[229px]:gap-0"}`}>
