@@ -112,12 +112,15 @@ for (const size of [
       expect(raidBuffs.y + raidBuffs.height).toBeLessThanOrEqual(size.h);
     }
 
-    // Hyjal (20): 4 columns, or 2 + 2 where 4 don't fit.
+    // Hyjal (20): always 2 columns, 2 over 2, and the two side by side wherever both fit (the owner).
     await page.getByRole("button", { name: /^Hyjal Summit/ }).click();
     const hyjal = page.locator("[data-raid-card]").first();
     const hCols = Number(await hyjal.getAttribute("data-cols"));
-    expect(hCols).toBe(width(4) <= area.width ? 4 : 2);
-    expect(Math.round((await hyjal.boundingBox())!.width)).toBe(width(hCols));
+    expect(hCols).toBe(2);
+    expect(Math.round((await hyjal.boundingBox())!.width)).toBe(width(2));
+    const [hy1, hy2] = [(await hyjal.boundingBox())!, (await page.locator("[data-raid-card]").nth(1).boundingBox())!];
+    if (2 * width(2) + 10 <= area.width) expect(Math.round(hy2.y)).toBe(Math.round(hy1.y));
+    else expect(hy2.y).toBeGreaterThan(hy1.y + hy1.height - 1);
     await shot(page, `${n}-hyjal`);
     // A long Bench with someone picked: the Bench stays put.
     await page.locator("[data-bench-row]").first().click();
