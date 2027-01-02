@@ -1,3 +1,5 @@
+import { RAID_ORDER, raidNames } from "./raidInstances.js";
+import { raidOff } from "./raidState.js";
 import { prisma } from "./db.js";
 import type { Tx } from "./audit.js";
 
@@ -8,11 +10,11 @@ import type { Tx } from "./audit.js";
 // The contract is /mnt/project-files/rework/e6-5-manage-people-contract.md.
 
 /** The kinds a notice can be: the change's action, or an Undo of it. */
-export const NOTICE_KINDS = ["roster.add", "roster.end", "freelancer.end", "undone"] as const;
+export const NOTICE_KINDS = ["roster.add", "roster.end", "roster.type", "member.remove", "member.reinstate", "undone", "raid.night.move"] as const;
 export type NoticeKind = (typeof NOTICE_KINDS)[number];
 
 /** The announcements whose changes may have written a notice. */
-export const NOTICE_ACTIONS = ["roster.add", "roster.end", "freelancer.end", "roster.restore", "roster.undoAdd", "freelancer.restore"] as const;
+export const NOTICE_ACTIONS = ["roster.add", "roster.end", "roster.type", "member.remove", "member.reinstate", "roster.restore", "roster.undoAdd", "roster.typeUndo", "raid.night.move"] as const;
 
 /**
  * Inside an Undo's transaction: cancels the change's notices not yet sent,
@@ -35,22 +37,43 @@ export interface NoticeToSend {
   teamName?: string;
   type?: "RAIDER" | "TRIAL";
   reason?: string;
+  /** An off-night raid's night that moved: where it was and where it is now. */
+  from?: Date;
+  to?: Date;
+  /** That night (for Cancel sign-up), when it ends, and its raids' names. */
+  nightId?: string;
+  endsAt?: Date;
+  raids?: string;
 }
 
 async function draw(rows: { id: string; kind: string; auditLogId: string; person: { discordId: string; isTest: boolean; forgottenAt: Date | null }; guild: { name: string } }[]): Promise<NoticeToSend[]> {
   const logs = await prisma.auditLog.findMany({
     where: { id: { in: rows.map((r) => r.auditLogId) } },
-    select: { id: true, teamId: true, change: true, texts: { where: { kind: "reason" }, select: { text: true } } },
+    select: { id: true, teamId: true, targetIds: true, change: true, texts: { where: { kind: "reason" }, select: { text: true } } },
   });
   const byId = new Map(logs.map((l) => [l.id, l]));
   const teamIds = [...new Set(logs.map((l) => l.teamId).filter((t): t is string => !!t))];
   const teams = new Map((await prisma.team.findMany({ where: { id: { in: teamIds } }, select: { id: true, name: true } })).map((t) => [t.id, t.name]));
+  const movedIds = logs.filter((l) => rows.some((r) => r.auditLogId === l.id && r.kind === "raid.night.move")).map((l) => l.targetIds[0]).filter((t): t is string => !!t);
+  const moved = new Map(
+    (
+      await prisma.raidNight.findMany({
+        where: { id: { in: movedIds } },
+        select: {
+          id: true,
+          startsAt: true,
+          lengthMinutes: true,
+          raids: { where: { removedAt: null }, orderBy: RAID_ORDER },
+        },
+      })
+    ).map((n) => [n.id, n]),
+  );
   const out: NoticeToSend[] = [];
   for (const r of rows) {
     if (r.person.isTest || r.person.forgottenAt) continue;
     const log = byId.get(r.auditLogId);
     if (!log || !(NOTICE_KINDS as readonly string[]).includes(r.kind)) continue;
-    const change = (log.change ?? {}) as { type?: string };
+    const change = (log.change ?? {}) as { type?: string; before?: { startsAt?: string }; after?: { startsAt?: string } };
     out.push({
       id: r.id,
       kind: r.kind as NoticeKind,
@@ -58,6 +81,15 @@ async function draw(rows: { id: string; kind: string; auditLogId: string; person
       guildName: r.guild.name,
       ...(log.teamId && teams.has(log.teamId) ? { teamName: teams.get(log.teamId)! } : {}),
       ...(change.type === "RAIDER" || change.type === "TRIAL" ? { type: change.type } : {}),
+      ...(r.kind === "raid.night.move" && change.before?.startsAt && change.after?.startsAt
+        ? { from: new Date(change.before.startsAt), to: new Date(change.after.startsAt) }
+        : {}),
+      ...(r.kind === "raid.night.move" && log.targetIds[0] && moved.has(log.targetIds[0])
+        ? (() => {
+            const n = moved.get(log.targetIds[0]!)!;
+            return { nightId: n.id, endsAt: new Date(n.startsAt.getTime() + n.lengthMinutes * 60_000), raids: raidNames(n.raids.filter((x) => !raidOff(x, n))).map((x) => x.name).join(" · ") };
+          })()
+        : {}),
       ...(r.kind !== "undone" && log.texts[0] ? { reason: log.texts[0].text } : {}),
     });
   }

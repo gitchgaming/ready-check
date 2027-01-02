@@ -1,10 +1,11 @@
-import { mkdtempSync, readdirSync, cpSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, cpSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { branchDatabaseUrl, prepareBranchDb } from "../../src/lib/lanes.js";
+import { GHOST_LOCK_PATH } from "@ready-check/core/ghosts.js";
+import { RELEASE_LOCK_PATH, branchDatabaseUrl, prepareBranchDb, wipeStagingOnce } from "../../src/lib/lanes.js";
 import { FILE_DB_PREFIX, TEMPLATE_DB, databaseUrl, dropDatabase, withServer } from "../../../../test/testDatabase.js";
 
 // A "staging" database of this test's own, copied from the migrated template,
@@ -123,6 +124,79 @@ describe("prepareBranchDb", () => {
       expect((await lingering.query(`SELECT name FROM "Guild"`)).rows).toEqual([{ name: "Staging Team" }]);
     } finally {
       await lingering.end();
+    }
+  });
+});
+
+describe("wipeStagingOnce", () => {
+  const env = (nonce?: string, name = "staging") => ({ DEPLOY_LANES: "1", RAILWAY_ENVIRONMENT_NAME: name, WIPE_STAGING_DATA: nonce });
+  const tables = async (url: string) =>
+    (await query<{ n: string }>(url, "SELECT count(*)::text AS n FROM pg_tables WHERE schemaname = 'public'"))[0]!.n;
+
+  it("does nothing without a value", async () => {
+    expect(await wipeStagingOnce(stagingUrl, env())).toBeNull();
+    expect(await teams(stagingUrl)).toEqual(["Staging Team"]);
+  });
+
+  it("refuses outside staging, wiping nothing", async () => {
+    await expect(wipeStagingOnce(stagingUrl, env("a", "production"))).rejects.toThrow(/outside staging/);
+    await expect(wipeStagingOnce(stagingUrl, { ...env("a"), DEPLOY_LANES: undefined })).rejects.toThrow(/outside staging/);
+    expect(await teams(stagingUrl)).toEqual(["Staging Team"]);
+  });
+
+  it("refuses in a release build, even on staging", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "rc-release-"));
+    const lock = join(dir, "no-ghosts");
+    writeFileSync(lock, "");
+    try {
+      await expect(wipeStagingOnce(stagingUrl, env("a"), lock)).rejects.toThrow(/release build/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    expect(await teams(stagingUrl)).toEqual(["Staging Team"]);
+  });
+
+  it("looks for the same file as the ghosts' lock", () => {
+    expect(RELEASE_LOCK_PATH).toBe(GHOST_LOCK_PATH);
+  });
+
+  it("empties staging's database and the branch copy once per value", async () => {
+    await prepareBranchDb(stagingUrl, MIGRATIONS, "dep-1");
+    expect(await wipeStagingOnce(stagingUrl, env("first"))).toMatch(/wiped/);
+    expect(await tables(stagingUrl)).toBe("0");
+    expect(await withServer(async (s) => (await s.query("SELECT 1 FROM pg_database WHERE datname = $1", [`${staging}_branch`])).rowCount)).toBe(0);
+
+    // Set up again; the same value never wipes twice, a new one does.
+    await query(stagingUrl, "CREATE TABLE kept (x int)");
+    expect(await wipeStagingOnce(stagingUrl, env("first"))).toBeNull();
+    expect(await tables(stagingUrl)).toBe("1");
+    expect(await wipeStagingOnce(stagingUrl, env("second"))).toMatch(/wiped/);
+    expect(await tables(stagingUrl)).toBe("0");
+  });
+});
+
+describe("prepareBranchDb with keep", () => {
+  it("keeps the branch database's data across deploys", async () => {
+    await prepareBranchDb(stagingUrl, MIGRATIONS, "dep-1", { keep: true }); // first time: a copy
+    const branchUrl = branchDatabaseUrl(stagingUrl);
+    await query(branchUrl, `INSERT INTO "Guild" (id, "serverId", name, timezone) VALUES (gen_random_uuid(), 'g', 'Set Up By Hand', 'UTC')`);
+    expect(await prepareBranchDb(stagingUrl, MIGRATIONS, "dep-2", { keep: true })).toMatch(/kept .*KEEP_BRANCH_DATA/);
+    expect(await teams(branchUrl)).toEqual(["Set Up By Hand", "Staging Team"]);
+    // Without it, the next deploy copies staging again.
+    await prepareBranchDb(stagingUrl, MIGRATIONS, "dep-3");
+    expect(await teams(branchUrl)).toEqual(["Staging Team"]);
+  });
+
+  it("refuses, keeping the data, when the branch database has migrations this tree lacks", async () => {
+    await prepareBranchDb(stagingUrl, MIGRATIONS, "dep-1", { keep: true });
+    const branchUrl = branchDatabaseUrl(stagingUrl);
+    const dir = mkdtempSync(join(tmpdir(), "migrations-"));
+    try {
+      for (const name of readdirSync(MIGRATIONS).filter((n) => n !== "20270101000000_call_outs")) cpSync(join(MIGRATIONS, name), join(dir, name), { recursive: true });
+      await expect(prepareBranchDb(stagingUrl, dir, "dep-2", { keep: true })).rejects.toThrow(/KEEP_BRANCH_DATA/);
+      expect(await teams(branchUrl)).toEqual(["Staging Team"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

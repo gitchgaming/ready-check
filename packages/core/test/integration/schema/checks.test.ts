@@ -34,6 +34,14 @@ describe("Rule guild_weekly_reset", () => {
   });
 });
 
+describe("Rule guild_setup_step", () => {
+  it("allows the wizard's steps before Done, or none, and refuses anything else", async () => {
+    const guild = await makeGuild();
+    for (const step of ["guild", "roles", "team", "joins", "posts", "nights", "raids", null]) await prisma.guild.update({ where: { id: guild.id }, data: { setupStep: step } });
+    for (const bad of ["done", "Roles", ""]) await expectRefused(prisma.guild.update({ where: { id: guild.id }, data: { setupStep: bad } }), CHECK);
+  });
+});
+
 describe("Rule team_member_name", () => {
   it("allows a name of 32 characters, and refuses 33", async () => {
     const team = await makeTeam((await makeGuild()).id);

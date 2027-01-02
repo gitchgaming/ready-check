@@ -1,3 +1,4 @@
+import type { SpecRole } from "../schedule/api.js";
 import { fetchApi, retryAfterSeconds, type ApiResult, type ClosedReason } from "../session.js";
 import { noteOwnChange } from "../live.js";
 import type { PlaceType, WowClass } from "../roster/api.js";
@@ -5,7 +6,7 @@ import type { PlaceType, WowClass } from "../roster/api.js";
 // E6.3: the requests page's calls and shapes, out of the .tsx so their
 // generics never read as words on the page.
 
-export type RequestCharacter = { id: string; firstName: string; lastName: string; class: WowClass; main: string | null; off: string | null };
+export type RequestCharacter = { id: string; firstName: string; lastName: string; class: WowClass; main: string | null; off: string | null; mainRole: SpecRole | null; offRole: SpecRole | null };
 export type RequestCard = {
   memberId: string;
   displayName: string;
@@ -16,6 +17,8 @@ export type RequestCard = {
   post: { serverId: string; channelId: string; messageId: string } | null;
   isTest: boolean;
   mayDecide: boolean;
+  /** They hold a Guild Leader or Officer role: their badge, and Approve starts on Raider. */
+  lead: "GUILD_LEADER" | "OFFICER" | null;
   member: { displayName: string; username: string } | null;
   characters: RequestCharacter[];
 };
@@ -24,7 +27,7 @@ export type RequestsData = { guild: { id: string; name: string; timezone: string
 export const getRequests = (guildId: string): Promise<ApiResult<RequestsData>> =>
   fetchApi<RequestsData>(`/api/guilds/${encodeURIComponent(guildId)}/requests`);
 
-export type Approved = { status: "APPROVED"; type: PlaceType; team: { id: string; name: string } | null; reviewBy: string | null; limit?: string[] | null; ghost: boolean };
+export type Approved = { status: "APPROVED"; type: PlaceType; team: { id: string; name: string } | null; reviewBy: string | null; ghost: boolean };
 export type Declined = { status: "DECLINED"; askAgain: "week" | "now"; ghost: boolean };
 
 /** A decision's answer: done, refused with one of core's codes, or the site's own refusals. */
@@ -64,8 +67,8 @@ async function decide<T>(guildId: string, memberId: string, action: "approve" | 
   return { status: "ok", data: json as T };
 }
 
-/** A Raider or Trial's team (null: decided later), or a Freelancer's teams ("all", "later" or the ids selected). */
-export const approve = (guildId: string, r: RequestCard, type: PlaceType, where: { teamId: string | null } | { teams: "all" | "later" | string[] }) =>
-  decide<Approved>(guildId, r.memberId, "approve", { requestedAt: r.requestedAtMs, type, ...where });
+/** Approve's place, with its team (null for a Freelancer, who has none). */
+export const approve = (guildId: string, r: RequestCard, pick: { type: PlaceType; teamId: string | null }) =>
+  decide<Approved>(guildId, r.memberId, "approve", { requestedAt: r.requestedAtMs, ...pick });
 export const decline = (guildId: string, r: RequestCard, reason: string, askAgain: "week" | "now") =>
   decide<Declined>(guildId, r.memberId, "decline", { requestedAt: r.requestedAtMs, reason, askAgain });

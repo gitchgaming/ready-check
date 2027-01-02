@@ -1,5 +1,7 @@
-import { beforeEach, describe, expect, it } from "vitest";
-import { AccessDenied, authorize, checkAccess, type Actor, type Target } from "@ready-check/core/accessControl.js";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { setFeatures } from "@ready-check/core/features.js";
+import { AccessDenied, authorize, checkAccess, siteGuildRefusal, type Actor, type Target } from "@ready-check/core/accessControl.js";
+import { prisma } from "@ready-check/core/db.js";
 import { makeGuild, makeGuildRole, makePerson } from "../../../../../test/forever.js";
 import { asPerson } from "./expectations.js";
 import { OTHER_SERVER, ROLE, SERVER, buildWorld, setGuild, type Persona, type World } from "./world.js";
@@ -167,5 +169,68 @@ describe("guild.viewSetup", () => {
     expect(await view("leader", fresh.id)).toBe("below-officer");
     await makeGuildRole(fresh, world.people.owner, { roleId: ROLE.aLeader, level: "GUILD_LEADER" });
     expect(await view("leader", fresh.id)).toBe("allowed");
+  });
+});
+
+// Raiders on the site: the deployment's switch (forced off in production)
+// AND the guild's own setting (owner, 2026-12-30). Officers are never affected.
+describe("raiders on the site", () => {
+  afterEach(() => setFeatures());
+  const roster = (persona: Persona) => ruleFor(asPerson(world, persona), "roster.view", { teamId: world.teamA1.id });
+  const nights = (persona: Persona, teamId = world.teamA1.id) => ruleFor(asPerson(world, persona), "night.view", { teamId });
+  const open = (guildId: string, on: boolean) => prisma.guild.update({ where: { id: guildId }, data: { raidersSignIn: on } });
+
+  it("switch off: a member is refused, even where the guild lets raiders in", async () => {
+    setFeatures({ raidersOnSite: false });
+    await open(world.guildA.id, true);
+    expect(await enter("member", [SERVER])).toBe("not-allowed");
+    expect(await roster("teamMember")).toBe("officers-only");
+    expect(await nights("teamMember")).toBe("officers-only");
+  });
+
+  it("switch on, guild off (the default): a member is refused; officers aren't affected", async () => {
+    setFeatures({ raidersOnSite: true });
+    expect(await enter("member", [SERVER])).toBe("not-allowed");
+    expect(await roster("teamMember")).toBe("officers-only");
+    expect(await nights("teamMember")).toBe("officers-only");
+    expect(await enter("officer", [SERVER])).toBe("allowed");
+    expect(await nights("officer")).toBe("allowed");
+  });
+
+  it("switch and guild on: an approved member gets in and reads the roster; visitors, pending and outsiders don't", async () => {
+    setFeatures({ raidersOnSite: true });
+    await open(world.guildA.id, true);
+    for (const persona of ["member", "teamMember"] as Persona[]) {
+      expect(await enter(persona, [SERVER]), persona).toBe("allowed");
+      expect(await roster(persona), persona).toBe("allowed");
+    }
+    expect(await nights("teamMember")).toBe("allowed");
+    for (const persona of ["visitor", "pending", "outsider", "declined", "left"] as Persona[]) {
+      expect(await enter(persona, [SERVER]), persona).not.toBe("allowed");
+      expect(await roster(persona), persona).not.toBe("allowed");
+    }
+    // Officers' own actions stay theirs.
+    for (const action of ["roster.manage", "note.view", "join.decide", "attendance.manage", "audit.viewGuild", "guild.raiderSignIn"]) {
+      const outcome = await ruleFor(asPerson(world, "teamMember"), action, { teamId: world.teamA1.id, guildId: world.guildA.id });
+      expect(outcome, action).not.toBe("allowed");
+    }
+  });
+
+  it("guild A on, guild B off: A's raider is let in, but the site refuses them anything of guild B's", async () => {
+    setFeatures({ raidersOnSite: true });
+    await open(world.guildA.id, true);
+    const raider = asPerson(world, "teamMember");
+    expect(await enter("teamMember", [SERVER])).toBe("allowed");
+    expect(await siteGuildRefusal(world.directory, raider, { guildId: world.guildA.id, teamId: world.teamA1.id })).toBeUndefined();
+    expect(await siteGuildRefusal(world.directory, raider, { guildId: world.guildB.id })).toBe("raiders-off");
+    expect(await siteGuildRefusal(world.directory, raider, { teamId: world.teamB1.id })).toBe("raiders-off");
+    expect(await nights("teamMember", world.teamB1.id)).not.toBe("allowed");
+    // Officers of B are unaffected; no guild named means nothing to check.
+    expect(await siteGuildRefusal(world.directory, asPerson(world, "bOfficer"), { guildId: world.guildB.id })).toBeUndefined();
+    expect(await siteGuildRefusal(world.directory, raider, {})).toBeUndefined();
+    // Turned off again, A's raider is out at once.
+    await open(world.guildA.id, false);
+    expect(await enter("teamMember", [SERVER])).toBe("not-allowed");
+    expect(await siteGuildRefusal(world.directory, raider, { guildId: world.guildA.id })).toBe("raiders-off");
   });
 });

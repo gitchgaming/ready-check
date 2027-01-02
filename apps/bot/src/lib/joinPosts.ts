@@ -4,16 +4,18 @@ import {
   ButtonStyle,
   ContainerBuilder,
   MessageFlags,
-  escapeMarkdown,
   type Client,
 } from "discord.js";
+import { escapeName, escapeNote } from "./escape.js";
+
+export { escapeName, escapeNote };
 import { onChange } from "@ready-check/core/changes.js";
 import {
-  LIMIT_ACTIONS,
   PEOPLE_ACTIONS,
   POST_ACTIONS,
-  postedApprovalsOf,
   postedRequestsOf,
+  postedWaitingIn,
+  waitingInGuild,
   forgetRequestPost,
   outcomeDelivered,
   recordRequestPost,
@@ -25,8 +27,7 @@ import {
 import type { TeamMemberType } from "@ready-check/core/generated/prisma/client.js";
 import { CLASS_LABELS, specLabel } from "../commands/join.js";
 import { mentionFor } from "./ghostGuard.js";
-import { freelancerTeamsNotice } from "@ready-check/core/freelancers.js";
-import { listNames } from "./words.js";
+import { frontPage } from "../commands/site.js";
 
 // E4: each join request's post in the guild's officer channel, and the
 // outcome for the person (a DM, or a notice on their next new reply).
@@ -37,7 +38,7 @@ import { listNames } from "./words.js";
 
 export const REQ_PREFIX = "rc-req:";
 const NO_PINGS = { parse: [] as never[] };
-const NOTE_LINES = 5;
+const NOTE_LINES = 10;
 const HOUR = 60 * 60 * 1000;
 /** Discord's "Unknown Message". */
 const UNKNOWN_MESSAGE = 10008;
@@ -50,27 +51,12 @@ const ts = (d: Date, style = "R") => `<t:${Math.floor(d.getTime() / 1000)}:${sty
 export const reqId = (action: string, r: { memberId: string; requestedAt: Date }) =>
   `${REQ_PREFIX}${action}:${r.memberId}:${r.requestedAt.getTime()}`;
 
-/**
- * One line someone typed (a note, a reason, a name), escaped so nothing in it
- * formats: besides escapeMarkdown's defaults, headings and lists; every `[`
- * and `]`, so no masked link forms (a `[Verify](https://…)` under the bot's
- * name is a phishing link; escapeMarkdown's maskedLink option escapes only
- * the first on a line); and a leading `-#`, which no option covers.
- */
-export function escapeNote(line: string): string {
-  const escaped = escapeMarkdown(line, { heading: true, bulletedList: true, numberedList: true });
-  return escaped.replace(/[[\]]/g, "\\$&").replace(/^(\s*)-#/, "$1\\-#");
-}
-
-/** A name (guild, team, character, display name, username), escaped as a note line is. */
-export const escapeName = (name: string): string => escapeNote(name.replace(/\n/g, " "));
-
 /** The note, escaped, at most 5 lines, as a quote. */
 function noteLines(note: string): string {
   const lines = note.split("\n");
   const shown = lines.slice(0, NOTE_LINES).map((l) => `> ${escapeNote(l)}`);
   if (lines.length > NOTE_LINES) shown.push("> …");
-  return `Note:\n${shown.join("\n")}`;
+  return `**Note:**\n${shown.join("\n")}`;
 }
 
 /** A person on the post: a mention, or a ghost's escaped name. */
@@ -79,79 +65,86 @@ const named = (p: { discordId: string; displayName: string }) => mentionFor({ di
 /** Where they'll be, for the decision line and the DM: "Trial on Main Raid" or "Trial". */
 const placeText = (r: RequestForPost) =>
   r.decidedType
-    ? `${TYPE_LABELS[r.decidedType]}${r.decidedTeam ? ` on ${escapeName(r.decidedTeam.name)}` : ""}${
-        r.decidedType === "FREE_LANCER"
-          ? r.decidedLimit && r.decidedLimit.length === 0
-            ? " · teams to be decided"
-            : ` for ${r.decidedLimit ? `${listNames(r.decidedLimit.map(escapeName))} only` : "any team"}`
-          : ""
-      }`
+    ? `${TYPE_LABELS[r.decidedType]}${r.decidedTeam ? ` on ${escapeName(r.decidedTeam.name)}` : ""}`
     : "";
 
 /** The decision line under the request, or undefined while it's waiting. */
-function decisionLine(r: RequestForPost, dmFailed: boolean): string | undefined {
+function decisionLine(r: RequestForPost, dmFailed: boolean): { line: string; colour: number } | undefined {
   let line: string;
+  let colour = GREY;
   if (r.status === "PENDING") return undefined;
-  // Someone approved who has since left or was removed: the post keeps its decision.
-  const status = r.status === "LEFT" && r.decidedType ? "APPROVED" : r.status;
-  // A Freelancer belongs to the guild, so "team to be decided" is only for Raiders and Trials.
+  // Someone approved who has since left or was archived: the post keeps its decision.
+  const status = (r.status === "LEFT" || r.status === "ARCHIVED") && r.decidedType ? "APPROVED" : r.status;
+  // A Freelancer has no team, so "team to be decided" is only for a Raider or Trial approved without one.
   const where = r.decidedTeam || r.decidedType === "FREE_LANCER" ? placeText(r) : `${placeText(r)} · team to be decided`;
-  if (status === "APPROVED" && r.auto) line = `**Approved automatically** · ${where}`;
-  else if (status === "APPROVED") {
-    line = `**Approved** by ${r.decidedBy ? named(r.decidedBy) : "an officer"} · ${where}`;
-  } else if (r.status === "DECLINED") line = `**Declined** by ${r.decidedBy ? named(r.decidedBy) : "an officer"}`;
-  else if (r.status === "WITHDRAWN") line = "**They withdrew their request.**";
-  else if (r.status === "LEFT" && r.removedBy) line = `**Removed from the guild** by ${named(r.removedBy)}`;
-  else line = "**No longer waiting**";
+  const when = r.decidedAt ? ` · ${ts(r.decidedAt)}` : "";
+  if (status === "APPROVED" && r.auto) [line, colour] = [`**Approved automatically** · ${where}${when}`, GREEN];
+  else if (status === "APPROVED") [line, colour] = [`**Approved** by ${r.decidedBy ? named(r.decidedBy) : "an officer"} · ${where}${when}`, GREEN];
+  else if (r.status === "DECLINED") [line, colour] = [`**Declined** by ${r.decidedBy ? named(r.decidedBy) : "an officer"}${when}`, RED];
+  else if (r.status === "WITHDRAWN") line = "They withdrew their request.";
+  else if (r.status === "LEFT" && r.removedBy) line = `Removed from the guild by ${named(r.removedBy)}`;
+  else line = "No longer waiting.";
   if (dmFailed) line += "\n-# They couldn't be reached by DM.";
-  return line;
+  return { line, colour };
 }
+
+const GREEN = 0x248046;
+const RED = 0xda373c;
+const GREY = 0x4e5058;
 
 export interface DrawOptions {
   /** The member's server join date, from the cache (never for a ghost). */
   joinedAt?: Date | null;
   /** The decision's DM didn't go. */
   dmFailed?: boolean;
+  /** How many requests wait in the guild. */
+  waiting?: number;
+  /** The site's front page, for the Requests link. */
+  site?: string;
 }
 
 /** What a post says once its person is forgotten: no name, note or character, and no buttons. */
 export const FORGOTTEN_POST = "**This request is no longer waiting.** The person's details were removed.";
 
-/** The officers' post for one request, drawn from its current state. */
+const specsText = (c: { main: string | null; off: string | null }) => (c.main ? ` · ${c.main}${c.off ? `, OS ${c.off}` : ""}` : "");
+
+/**
+ * The officers' post for one request (the request-post and
+ * request-decided boards), drawn from its current state: who, what they
+ * asked for, their note, their Discord mention (it never pings), when they
+ * asked and how many wait, then Approve, Decline and Requests. Once
+ * settled it loses Approve and Decline and says what happened.
+ */
 export function drawPost(r: RequestForPost, options: DrawOptions = {}) {
+  const head = `## Join request · ${escapeName(r.guildName)}`;
   if (r.forgotten) {
-    const box = new ContainerBuilder().addTextDisplayComponents((t) => t.setContent(`## Join request · ${escapeName(r.guildName)}\n${FORGOTTEN_POST}`));
+    const box = new ContainerBuilder().setAccentColor(GREY).addTextDisplayComponents((t) => t.setContent(`${head}\n${FORGOTTEN_POST}`));
     return { components: [box], flags: MessageFlags.IsComponentsV2 as const, allowedMentions: NO_PINGS };
   }
-  const lines = [`## Join request · ${escapeName(r.guildName)}`];
-  const many = r.characters.length > 1;
+  const lines = [head];
   r.characters.forEach((c, i) => {
     const cls = CLASS_LABELS[c.class as keyof typeof CLASS_LABELS] ?? c.class;
-    const name = `**${escapeName(`${c.firstName} ${c.lastName}`)}**, ${cls}`;
-    if (many) {
-      lines.push(`${name}${i === 0 ? " (main)" : ""}${c.main ? ` · ${c.main}` : ""}`);
-    } else {
-      lines.push(name);
-      const specs = [c.main && `${c.main} (main)`, c.off && `${c.off} (off-spec)`].filter(Boolean);
-      if (specs.length) lines.push(specs.join(", "));
-    }
+    lines.push(`**${escapeName(`${c.firstName} ${c.lastName}`)}**, ${cls}${specsText(c)}${r.characters.length > 1 && i === 0 ? " (main)" : ""}`);
   });
-  lines.push(`Wants to join as: ${r.commitment === "EVERY_RAID" ? "Raider" : "Freelancer"}`);
+  const decided = decisionLine(r, options.dmFailed ?? false);
+  const link = options.site ? new ButtonBuilder().setURL(`${options.site}requests/${r.memberId}`).setLabel("Requests").setStyle(ButtonStyle.Link) : undefined;
+  if (decided) {
+    lines.push(decided.line);
+    const box = new ContainerBuilder().setAccentColor(decided.colour).addTextDisplayComponents((t) => t.setContent(lines.join("\n")));
+    if (link) box.addActionRowComponents(new ActionRowBuilder<ButtonBuilder>().addComponents(link));
+    return { components: [box], flags: MessageFlags.IsComponentsV2 as const, allowedMentions: NO_PINGS };
+  }
+  lines.push(`Wants to join as a ${r.commitment === "WHEN_FREE" ? "Freelancer" : "Raider"}`);
   if (r.note) lines.push(noteLines(r.note));
   const since = !r.isTest && options.joinedAt ? ` · in the server since ${ts(options.joinedAt)}` : "";
-  lines.push(`Discord: ${named(r)}${since}`);
-
-  const box = new ContainerBuilder().addTextDisplayComponents((t) => t.setContent(lines.join("\n")));
-  const decided = decisionLine(r, options.dmFailed ?? false);
-  if (decided) box.addTextDisplayComponents((t) => t.setContent(decided));
-  else {
-    box.addActionRowComponents(
-      new ActionRowBuilder<ButtonBuilder>().addComponents(
-        new ButtonBuilder().setCustomId(reqId("approve", r)).setLabel("Approve").setStyle(ButtonStyle.Success),
-        new ButtonBuilder().setCustomId(reqId("decline", r)).setLabel("Decline").setStyle(ButtonStyle.Danger),
-      ),
-    );
-  }
+  lines.push(`-# Discord: ${named(r)}${since}`);
+  lines.push(`-# Asked ${ts(r.requestedAt)}${options.waiting ? ` · ${options.waiting} waiting` : ""}`);
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder().setCustomId(reqId("approve", r)).setLabel("Approve").setStyle(ButtonStyle.Success),
+    new ButtonBuilder().setCustomId(reqId("decline", r)).setLabel("Decline").setStyle(ButtonStyle.Danger),
+  );
+  if (link) row.addComponents(link);
+  const box = new ContainerBuilder().setAccentColor(0x5865f2).addTextDisplayComponents((t) => t.setContent(lines.join("\n"))).addActionRowComponents(row);
   return { components: [box], flags: MessageFlags.IsComponentsV2 as const, allowedMentions: NO_PINGS };
 }
 
@@ -167,16 +160,16 @@ export function replacedPost() {
 export function outcomeText(r: RequestForPost): string | undefined {
   const guild = `**${escapeName(r.guildName)}**`;
   if (r.status === "APPROVED") {
+    const review = r.decidedType === "TRIAL" && r.decidedTeam?.reviewBy ? `, up for review on ${ts(r.decidedTeam.reviewBy, "D")}` : "";
     const where = r.decidedTeam
-      ? `You're in ${guild}. An officer placed you as a ${placeText(r)}.`
+      ? `You're in ${guild}. ${r.auto ? "Ready Check placed you" : "An officer placed you"} as a ${placeText(r)}${review}.`
       : r.decidedType === "FREE_LANCER"
-        ? r.decidedLimit && r.decidedLimit.length === 0
-          ? `You're in ${guild} as a Freelancer. An officer will pick your teams soon.`
-          : r.decidedLimit
-          ? `You're in ${guild} as a Freelancer. You can sign up for ${listNames(r.decidedLimit.map(escapeName))}.`
-          : `You're in ${guild} as a Freelancer. You can sign up for any of the guild's teams.`
+        ? `You're in ${guild} as a Freelancer.`
         : `You're in ${guild}${r.decidedType ? ` as a ${TYPE_LABELS[r.decidedType]}` : ""}. An officer will place you on a team soon.`;
-    return `${where}\nSay hi in the server, and add your alts with /profile (coming soon).`;
+    const schedule = r.decidedTeam?.channelId ? ` The schedule is in <#${r.decidedTeam.channelId}>.` : "";
+    // Only a team's Raiders and Trials are expected; anyone else signs up.
+    const nights = r.decidedTeam ? "You're in for every raid night unless you call out." : "Sign up for any raid with /attendance.";
+    return `${where}\n${nights}${schedule} Got a detail wrong? Fix it with /character.`;
   }
   if (r.status === "DECLINED") {
     const lines = [`Your request to join ${guild} was declined.`];
@@ -289,21 +282,8 @@ async function sendOutcome(client: Client, r: RequestForPost): Promise<void> {
   }
 }
 
-/** "You can now sign up for Main Raid only in Ascend." after Pick their teams; a ghost never gets one, and a failed DM only logs. */
-export function teamsPickedText(guildName: string, teams: string[] | null): string {
-  const guild = `**${escapeName(guildName)}**`;
-  return teams ? `You can now sign up for ${listNames(teams.map(escapeName))} in ${guild}.` : `You can now sign up for any of ${guild}'s teams.`;
-}
-
-async function sendTeamsPicked(client: Client, guildFreelancerId: string): Promise<void> {
-  const n = await freelancerTeamsNotice(guildFreelancerId);
-  if (!n || n.isTest || (n.teams && n.teams.length === 0)) return;
-  try {
-    const user = await client.users.fetch(n.discordId);
-    await user.send({ components: [outcomeBox(teamsPickedText(n.guildName, n.teams))], flags: MessageFlags.IsComponentsV2, allowedMentions: NO_PINGS });
-  } catch {
-    console.warn("A Freelancer's picked teams couldn't be sent by DM.");
-  }
+async function drawOptions(client: Client, r: RequestForPost): Promise<DrawOptions> {
+  return { joinedAt: joinedAt(client, r), dmFailed: dmFailed(r), waiting: r.status === "PENDING" ? await waitingInGuild(r.guildId) : undefined, site: frontPage() };
 }
 
 /** Brings one request's post up to date (posting it, if it has none and should), and DMs a decision. */
@@ -314,7 +294,7 @@ async function sync(client: Client, memberId: string, notify: boolean): Promise<
     await sendOutcome(client, r);
     r = (await requestForPost(memberId)) ?? r;
   }
-  const payload = drawPost(r, { joinedAt: joinedAt(client, r), dmFailed: dmFailed(r) });
+  const payload = drawPost(r, await drawOptions(client, r));
 
   if (r.requestMessageId && r.requestChannelId) {
     const channel = await sendableChannel(client, r.requestChannelId);
@@ -337,7 +317,10 @@ async function sync(client: Client, memberId: string, notify: boolean): Promise<
     if (r.status !== "PENDING") return;
   }
 
-  const fresh = r.status === "PENDING" || (r.status === "APPROVED" && r.auto) || (r.status !== "WITHDRAWN" && Date.now() - r.requestedAt.getTime() < HOUR);
+  // An approved row with no decision of its own was reinstated from the Archive after a request that ended
+  // (archive.ts): that request's post is done with, so it's never posted again as an approval.
+  const reinstated = r.status === "APPROVED" && r.decidedType === null;
+  const fresh = !reinstated && (r.status === "PENDING" || (r.status === "APPROVED" && r.auto) || (r.status !== "WITHDRAWN" && Date.now() - r.requestedAt.getTime() < HOUR));
   if (!fresh || !r.alertsChannelId) return;
   const channel = await sendableChannel(client, r.alertsChannelId);
   // The channel must be the guild's own server's (security): else nothing is posted.
@@ -362,7 +345,7 @@ export function redrawPost(client: Client, memberId: string): Promise<void> {
 /** A request's post as it stands now, for a form's `update` of the post; undefined if it's gone. */
 export async function currentPost(client: Client, memberId: string) {
   const r = await requestForPost(memberId);
-  return r ? drawPost(r, { joinedAt: joinedAt(client, r), dmFailed: dmFailed(r) }) : undefined;
+  return r ? drawPost(r, await drawOptions(client, r)) : undefined;
 }
 
 /** The request's guild and who asked, for a press's checks and the forms' titles. */
@@ -378,6 +361,7 @@ export async function requestSummary(memberId: string) {
     status: r.status,
     commitment: r.commitment,
     requestedAt: r.requestedAt,
+    discordId: r.discordId,
     name: main ? `${main.firstName} ${main.lastName}` : r.displayName,
   };
 }
@@ -386,28 +370,30 @@ export async function requestSummary(memberId: string) {
 export function startJoinPosts(client: Client): () => void {
   return onChange((event) => {
     if (event.kind !== "record") return;
-    if ((LIMIT_ACTIONS as readonly string[]).includes(event.action) && event.guildId) {
-      const guildId = event.guildId;
-      const places = event.targetIds;
-      return enqueue(`limits:${guildId}`, async () => {
-        for (const id of await postedApprovalsOf(guildId, places)) await enqueue(id, () => sync(client, id, false));
-        for (const id of places) await sendTeamsPicked(client, id);
-      });
-    }
     if ((PEOPLE_ACTIONS as readonly string[]).includes(event.action) && event.guildId) {
       // One after another, so removing many people edits their posts at a pace Discord's limits allow.
       const guildId = event.guildId;
       const people = event.targetIds;
-      return enqueue(`people:${guildId}`, async () => {
+      return enqueue(`guild:${guildId}`, async () => {
         for (const id of await postedRequestsOf(guildId, people)) await enqueue(id, () => sync(client, id, false));
+        await redrawWaiting(client, guildId);
       });
     }
     if (!(POST_ACTIONS as readonly string[]).includes(event.action)) return;
     const memberId = event.targetIds[0];
     if (!memberId) return;
     const notify = event.action === "join.approve" || event.action === "join.decline";
-    return enqueue(memberId, () => sync(client, memberId, notify));
+    const guildId = event.guildId;
+    return enqueue(memberId, () => sync(client, memberId, notify)).then(() => {
+      // The other waiting posts' "N waiting" follows, in the guild's one queue, so posts are edited one at a time.
+      if (guildId) return enqueue(`guild:${guildId}`, () => redrawWaiting(client, guildId, memberId));
+    });
   });
+}
+
+/** Redraws the guild's waiting posts (their "N waiting"), one after another. */
+async function redrawWaiting(client: Client, guildId: string, except?: string): Promise<void> {
+  for (const id of await postedWaitingIn(guildId)) if (id !== except) await enqueue(id, () => sync(client, id, false));
 }
 
 /** Once a server's cache is warm: posts its waiting requests that have no post, and redraws the last day's decisions. */

@@ -1,18 +1,19 @@
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { featureOn } from "./features.js";
 import { prisma } from "./db.js";
 import { authorize, checkAccess, type Actor, type MemberDirectory } from "./accessControl.js";
 import { withAudit, type Tx } from "./audit.js";
 import { mapGuildRole } from "./guildRoles.js";
-import { createTeam, placeGhostInTx, removeTeam } from "./teams.js";
+import { createTeam, LastTeam, placeGhostInTx, removeTeam } from "./teams.js";
 import { seedTeamsToRemove } from "./seed.js";
 
 const TEST_GUILD = "Test Guild";
 const TEST_TEAM = "Test Team";
 import type { Person, TeamMemberType, WowClass } from "./generated/prisma/client.js";
 import { SPECS } from "./specs.js";
-import { characterNameKey, claimNamesInGuild, cleanCharacterName, lockPersonCharacters } from "./characters.js";
-import { startFreelancerInTx } from "./freelancers.js";
+import { characterNameKey, claimNamesInGuild, cleanCharacterName, CLAIMS_NEW_NAMES, lockPersonCharacters } from "./characters.js";
+import { endComingSignUpsInTx } from "./callOuts.js";
+import { freelancerWhere } from "./nightRoster.js";
 import { PENDING_PER_GUILD, TooManyRequests, requestToJoin } from "./joins.js";
 
 // Ghost test raiders (C6): pretend players, only ever on staging, so views can
@@ -23,37 +24,10 @@ import { PENDING_PER_GUILD, TooManyRequests, requestToJoin } from "./joins.js";
 // (apps/bot/src/lib/ghostGuard.ts). The spec is the "C6: ghost test raiders
 // on staging" doc.
 
-export const GHOST_PREFIX = "ghost:";
+export { GHOST_PREFIX, GHOST_LOCK_PATH, ghostsAllowed, ghostsLocked, isGhostId, type Env } from "./ghostSwitch.js";
+import { GHOST_LOCK_PATH, GHOST_PREFIX, ghostsAllowed, ghostsLocked, isGhostId, type Env } from "./ghostSwitch.js";
 /** The most ghosts one request makes. */
 export const GHOST_BATCH_LIMIT = 50;
-
-export function isGhostId(discordId: string): boolean {
-  return discordId.startsWith(GHOST_PREFIX);
-}
-
-export type Env = Record<string, string | undefined>;
-
-/**
- * The lock baked into release images. The Dockerfile writes it when the
- * checkout has release.json, which only the Release workflow's commits on
- * `production` have, so production's image can never allow ghosts, whatever
- * its variables say.
- */
-export const GHOST_LOCK_PATH = "deploy/no-ghosts";
-
-/** Whether this image is a release build, locked against ghosts. */
-export function ghostsLocked(lockPath: string = GHOST_LOCK_PATH): boolean {
-  return existsSync(lockPath);
-}
-
-/**
- * Ghosts are allowed only in an image that isn't a release build, with both
- * an explicit switch and staging's environment name, so neither a copied
- * variable nor a renamed environment turns them on in production.
- */
-export function ghostsAllowed(env: Env = process.env, lockPath: string = GHOST_LOCK_PATH): boolean {
-  return env.GHOSTS_ENABLED === "1" && env.RAILWAY_ENVIRONMENT_NAME === "staging" && !ghostsLocked(lockPath);
-}
 
 /** /ghosts setup's leader role must be one the person holds, so mapping it lets them manage teams. */
 export class LeaderRoleNotHeld extends Error {
@@ -123,6 +97,9 @@ export function withGhosts(base: MemberDirectory, env: Env = process.env): Membe
 // ---------------------------------------------------------------- presets
 
 export const GHOST_PRESETS = ["full40", "shortHealers", "hybrids", "alts", "trialsFreelancers"] as const;
+
+/** The presets the switches allow: no alts preset while alts are off (owner feedback, staging). */
+export const shownGhostPresets = (): GhostPreset[] => GHOST_PRESETS.filter((p) => p !== "alts" || featureOn("alts"));
 export type GhostPreset = (typeof GHOST_PRESETS)[number];
 
 /** One ghost to make: their type on the team and their characters. */
@@ -180,7 +157,12 @@ const pick = <T>(list: readonly T[], i: number) => list[i % list.length];
 
 /** The plans for a preset's default pool, in order. */
 function presetPlans(preset: GhostPreset): GhostPlan[] {
-  const raider = (main: CharacterPlan, type: TeamMemberType = "RAIDER", alts: CharacterPlan[] = []): GhostPlan => ({ type, main, alts });
+  // No alts while alts are switched off.
+  const raider = (main: CharacterPlan, type: TeamMemberType = "RAIDER", alts: CharacterPlan[] = []): GhostPlan => ({
+    type,
+    main,
+    alts: featureOn("alts") ? alts : [],
+  });
   const mix = (tanks: number, healers: number, damage: number) => [
     ...Array.from({ length: tanks }, (_, i) => pick(TANKS, i)),
     ...Array.from({ length: healers }, (_, i) => pick(HEALERS, i)),
@@ -266,7 +248,7 @@ function nameMaker(seed: number | string, taken: Set<string>) {
 async function guildNames(tx: Tx, guildId: string): Promise<Set<string>> {
   const claims = await tx.characterNameClaim.findMany({ where: { guildId }, select: { nameKey: true } });
   const characters = await tx.character.findMany({
-    where: { removedAt: null, person: { guildMembers: { some: { guildId, status: { in: ["PENDING", "APPROVED"] } } } } },
+    where: { removedAt: null, person: { guildMembers: { some: { guildId, ...CLAIMS_NEW_NAMES } } } },
     select: { nameKey: true },
   });
   return new Set([...claims, ...characters].map((c) => c.nameKey));
@@ -354,11 +336,8 @@ export async function addGhosts(
         }
         // An approved member's names are claimed in the guild, as anyone's are.
         await claimNamesInGuild(tx, person.id, input.guildId);
-        if (plan.type === "FREE_LANCER") {
-          // Feature 3: a Freelancer belongs to the guild, not the team.
-          await lockPersonCharacters(tx, person.id);
-          await startFreelancerInTx(tx, input.guildId, person.id, by, now);
-        } else {
+        // A Freelancer has no team.
+        if (plan.type !== "FREE_LANCER") {
           // Placed through E2's own checks (approved member, live characters, one main).
           await placeGhostInTx(
             tx,
@@ -416,7 +395,14 @@ export async function removeGhosts(
   const removed = ids.length === 0 ? 0 : await forgetGhosts(actor, input, ids);
   // E5: the seed's own teams go too, through removeTeam's check and audit,
   // when only ghosts were ever placed on them (seedTeamsToRemove).
-  if (!input.teamId) for (const teamId of await seedTeamsToRemove(input.guildId)) await removeTeam(directory, actor, teamId);
+  // While several teams is off, the guild's one team stays (LastTeam), even a seeded one.
+  if (!input.teamId) {
+    for (const teamId of await seedTeamsToRemove(input.guildId)) {
+      await removeTeam(directory, actor, teamId).catch((err: unknown) => {
+        if (!(err instanceof LastTeam)) throw err;
+      });
+    }
+  }
   return removed;
 }
 
@@ -440,14 +426,12 @@ async function forgetGhosts(actor: Actor, input: { guildId: string; teamId?: str
         data: { endedAt: now },
       });
       await tx.teamMember.updateMany({ where: { ...mine, endedAt: null }, data: { endedAt: now, endedById: actingPerson(actor), endReason: "REMOVED_FROM_GUILD", version: { increment: 1 } } });
-      await tx.guildFreelancerTeam.updateMany({
-        where: { freelancer: { ...mine, endedAt: null }, endedAt: null },
-        data: { endedAt: now, endedById: actingPerson(actor), endReason: "FREELANCER_ENDED" },
-      });
-      await tx.guildFreelancer.updateMany({ where: { ...mine, endedAt: null }, data: { endedAt: now, endedById: actingPerson(actor), endReason: "FORGOTTEN", version: { increment: 1 } } });
       await tx.guildMember.updateMany({ where: { ...mine, leftAt: null }, data: { status: "LEFT", leftAt: now, version: { increment: 1 } } });
       // Gone from every guild, so their names are free everywhere.
       await tx.characterNameClaim.deleteMany({ where: { character: { personId: { in: ids }, person: { isTest: true } } } });
+      // Forgetting deletes their attendance marks.
+      await tx.nightMark.deleteMany({ where: { personId: { in: ids }, member: { person: { isTest: true } } } });
+      await endComingSignUpsInTx(tx, { personId: { in: ids } }, now);
       for (const id of ids) {
         await tx.person.update({
           where: { id, isTest: true },
@@ -484,10 +468,11 @@ export async function listGhosts(guildId: string) {
     },
     orderBy: [{ team: { name: "asc" } }, { addedAt: "asc" }],
   });
-  // Feature 3: guild Freelancers, listed after, with their characters oldest first.
-  const freelancers = await prisma.guildFreelancer.findMany({
-    where: { guildId, endedAt: null, person: { isTest: true, forgottenAt: null } },
-    orderBy: { addedAt: "asc" },
+  // Freelancers, listed after, with their characters oldest first.
+  const free = freelancerWhere(guildId);
+  const freelancers = await prisma.guildMember.findMany({
+    where: { ...free, person: { ...free.person, isTest: true } },
+    orderBy: [{ decidedAt: "asc" }, { id: "asc" }],
     select: {
       person: {
         select: {

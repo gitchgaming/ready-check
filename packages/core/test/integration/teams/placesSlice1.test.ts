@@ -1,11 +1,10 @@
 // Feature 4, slice 1 beyond QA's tests: versions on every write, the Undo
-// window, notices for each kind, Remove as Freelancer's Undo, who can be
+// window, notices for each kind, who can be
 // added, and the lock-order races the contract names.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@ready-check/core/db.js";
 import type { Actor } from "@ready-check/core/accessControl.js";
 import { approveRequest, requestToJoin, resetJoinAttempts } from "@ready-check/core/joins.js";
-import { addFreelancer, endFreelancer, restoreFreelancer, setFreelancerTeams } from "@ready-check/core/freelancers.js";
 import { createCharacter, editCharacter, removeCharacter } from "@ready-check/core/characters.js";
 import { addToTeam, endPlace, removeFromGuild, removeTeam, restoreTeam } from "@ready-check/core/teams.js";
 import { addCandidates, PLACE_REFUSALS, placeRefusal, restorePlace, undoAdd, UndoExpired } from "@ready-check/core/places.js";
@@ -98,7 +97,7 @@ describe("versions", () => {
     const asked = await requestToJoin(directory, as(p.maelis), { guildId: guild.id, fromServerId: SERVER, commitment: "WHEN_FREE" });
     expect(asked.version).toBe(1);
     const row = await prisma.guildMember.findFirstOrThrow({ where: { personId: p.maelis.id } });
-    await approveRequest(directory, officer(), { memberId: row.id, requestedAt: row.requestedAt.getTime(), type: "RAIDER" } as never);
+    await approveRequest(directory, officer(), { memberId: row.id, requestedAt: row.requestedAt.getTime(), type: "FREE_LANCER" } as never);
     expect((await prisma.guildMember.findUniqueOrThrow({ where: { id: row.id } })).version).toBeGreaterThan(row.version);
   });
 });
@@ -127,40 +126,6 @@ describe("the Undo window", () => {
     const added = await add(main);
     const agent: Actor = { kind: "agent", officer: p.officer };
     await expect(undoAdd(directory, agent, added.id, (await placeOf(added.id)).version)).rejects.toThrow();
-  });
-});
-
-describe("Undo of an Add that ended a limited guild place", () => {
-  it("brings the limit back with its live teams only", async () => {
-    const third = await makeForeverTeam(guild, { name: "Third Raid" });
-    const row = await addFreelancer(directory, officer(), { guildId: guild.id, personId: p.thrall.id });
-    await prisma.guildFreelancer.update({ where: { id: row.id }, data: { limited: true } });
-    await prisma.guildFreelancerTeam.createMany({
-      data: [alt.id, third.id].map((teamId) => ({ guildId: guild.id, guildFreelancerId: row.id, teamId })),
-    });
-    const placed = await add(main, { alsoFreelances: false });
-    await removeTeam(directory, as(p.leader), third.id);
-    await undoAdd(directory, officer(), placed.id, (await placeOf(placed.id)).version);
-    const now = await prisma.guildFreelancer.findFirstOrThrow({ where: { personId: p.thrall.id, endedAt: null }, include: { teams: { where: { endedAt: null } } } });
-    expect(now.limited).toBe(true);
-    expect(now.teams.map((t) => t.teamId)).toEqual([alt.id]);
-  });
-});
-
-describe("Remove as Freelancer and its Undo", () => {
-  it("tells them, and the Undo (with the version) brings the place back and tells them it was undone once they'd heard", async () => {
-    const row = await addFreelancer(directory, officer(), { guildId: guild.id, personId: p.thrall.id });
-    await endFreelancer(directory, officer(), row.id, { reason: "Too busy" });
-    const [notice] = await noticesToDm();
-    expect(notice).toMatchObject({ kind: "freelancer.end", guildName: "Ascend", reason: "Too busy" });
-    expect(await claimNotice(notice!.id)).toBe(true);
-    expect(await claimNotice(notice!.id)).toBe(false);
-    const ended = await prisma.guildFreelancer.findUniqueOrThrow({ where: { id: row.id } });
-    await expect(restoreFreelancer(directory, officer(), row.id, ended.version - 1)).rejects.toThrow();
-    await restoreFreelancer(directory, officer(), row.id, ended.version);
-    const next = await noticesToDm();
-    expect(next.map((n) => n.kind)).toEqual(["undone"]);
-    expect(next[0]).not.toHaveProperty("reason");
   });
 });
 
@@ -226,7 +191,7 @@ describe("addCandidates", () => {
     // (the factories' world above makes no claims, so this checks her alone).
     const check = async () => {
       const live = await prisma.character.findMany({ where: { personId: p.maelis.id, removedAt: null } });
-      const guilds = await prisma.guildMember.findMany({ where: { personId: p.maelis.id, status: { in: ["PENDING", "APPROVED"] } } });
+      const guilds = await prisma.guildMember.findMany({ where: { personId: p.maelis.id, status: { in: ["PENDING", "APPROVED", "ARCHIVED"] } } });
       const want = new Set(guilds.flatMap((g) => live.map((c) => `${g.guildId}|${c.id}|${c.nameKey}`)));
       const claims = await prisma.characterNameClaim.findMany({ where: { character: { personId: p.maelis.id } } });
       expect(new Set(claims.map((c) => `${c.guildId}|${c.characterId}|${c.nameKey}`))).toEqual(want);
@@ -241,7 +206,7 @@ describe("addCandidates", () => {
     const first = await createCharacter(directory, as(p.maelis), { personId: p.maelis.id, firstName: "Maelis", lastName: "Hopeful", wowClass: "PRIEST", main: "Holy" });
     await requestToJoin(directory, as(p.maelis), { guildId: guild.id, fromServerId: SERVER, commitment: "WHEN_FREE" });
     let row = await prisma.guildMember.findFirstOrThrow({ where: { personId: p.maelis.id, guildId: guild.id } });
-    await approveRequest(directory, officer(), { memberId: row.id, requestedAt: row.requestedAt.getTime(), type: "RAIDER" } as never);
+    await approveRequest(directory, officer(), { memberId: row.id, requestedAt: row.requestedAt.getTime(), type: "FREE_LANCER" } as never);
     await check();
     // A character made while she's only in Ascend is claimed there alone; Valor can't see her at all.
     const second = await createCharacter(directory, as(p.maelis), { personId: p.maelis.id, firstName: "Shadra", lastName: "Hopeful", wowClass: "PRIEST", main: "Shadow" });
@@ -250,7 +215,7 @@ describe("addCandidates", () => {
     // Asking Valor claims every live character there, both old ones included.
     await requestToJoin(directory, as(p.maelis), { guildId: guildB.id, fromServerId: SERVER_B, commitment: "WHEN_FREE" });
     row = await prisma.guildMember.findFirstOrThrow({ where: { personId: p.maelis.id, guildId: guildB.id } });
-    await approveRequest(directory, asB, { memberId: row.id, requestedAt: row.requestedAt.getTime(), type: "RAIDER" } as never);
+    await approveRequest(directory, asB, { memberId: row.id, requestedAt: row.requestedAt.getTime(), type: "FREE_LANCER" } as never);
     expect([...(await claimedIn(guildB))].sort()).toEqual([first.id, second.id].sort());
     await check();
     // A character made now is claimed in both; a rename moves both claims; a removal frees both.
@@ -260,9 +225,9 @@ describe("addCandidates", () => {
     await check();
     await removeCharacter(directory, as(p.maelis), second.id);
     await check();
-    // Removed from Valor, her names there are freed and Valor no longer lists her; Ascend still lists both live characters.
+    // Removed from Valor, she's archived there: her names stay reserved, and Valor no longer lists her; Ascend still lists both live characters.
     await removeFromGuild(directory, asB, { guildId: guildB.id, personId: p.maelis.id });
-    expect((await claimedIn(guildB)).size).toBe(0);
+    expect((await claimedIn(guildB)).size).toBeGreaterThan(0);
     expect((await addCandidates(directory, asB, teamB.id)).map((c) => c.personId)).not.toContain(p.maelis.id);
     const inAscend = (await addCandidates(directory, officer(), main.id)).find((c) => c.personId === p.maelis.id)!;
     expect(inAscend.characters.map((c) => c.id).sort()).toEqual([first.id, third.id].sort());
@@ -276,9 +241,8 @@ describe("addCandidates", () => {
 });
 
 describe("races (lock order: guild, teams, person, rows)", () => {
-  it("Undo of an Add that ended a guild place, against removing them from the guild: no deadlock, one order's result", async () => {
-    await addFreelancer(directory, officer(), { guildId: guild.id, personId: p.thrall.id });
-    const placed = await add(main, { alsoFreelances: false });
+  it("Undo of an Add, against removing them from the guild: no deadlock, one order's result", async () => {
+    const placed = await add(main);
     const v = (await placeOf(placed.id)).version;
     const [undo, remove] = await Promise.allSettled([
       undoAdd(directory, officer(), placed.id, v),
@@ -286,22 +250,8 @@ describe("races (lock order: guild, teams, person, rows)", () => {
     ]);
     expect(remove.status).toBe("fulfilled");
     // Either order ends with them out of the guild and holding nothing.
-    expect(await prisma.guildFreelancer.count({ where: { personId: p.thrall.id, endedAt: null } })).toBe(0);
     expect(await prisma.teamMember.count({ where: { personId: p.thrall.id, endedAt: null } })).toBe(0);
     if (undo.status === "rejected") expect(placeRefusal(undo.reason)?.code).toBe("stale");
-  });
-
-  it("Undo of an Add against Pick their teams for the same person: no deadlock", async () => {
-    const row = await addFreelancer(directory, officer(), { guildId: guild.id, personId: p.thrall.id });
-    await prisma.guildFreelancer.update({ where: { id: row.id }, data: { limited: true } });
-    const placed = await add(main);
-    const v = (await placeOf(placed.id)).version;
-    const fl = await prisma.guildFreelancer.findUniqueOrThrow({ where: { id: row.id } });
-    const results = await Promise.allSettled([
-      undoAdd(directory, officer(), placed.id, v),
-      setFreelancerTeams(directory, as(p.leader), row.id, fl.version, [alt.id]),
-    ]);
-    expect(results[0].status).toBe("fulfilled");
   });
 
   it("every refusal code has a place in the list", () => {

@@ -18,7 +18,8 @@ export const ALLOWED: Record<(typeof ACTIONS)[number], readonly Persona[]> = {
   "profile.manageOwn": everyone,
   "membership.viewOwn": withRow,
   "audit.viewOwn": everyone,
-  "join.request": ["visitor", "declined", "left", "owner", "bOfficer", "bLeader"],
+  // Goes by their own record: an officer by role who never joined may ask, to be put on a team (owner, 2026-12-30).
+  "join.request": ["visitor", "declined", "left", "owner", "officerNoRow", "bOfficer", "bLeader"],
   // E3: their own request; whether one is pending is withdrawRequest's check (NotPending).
   "join.withdraw": everyone,
   // E3: posting the Join button.
@@ -26,15 +27,24 @@ export const ALLOWED: Record<(typeof ACTIONS)[number], readonly Persona[]> = {
   "guild.view": members,
   // E6: officers only until E10.
   "roster.view": officers,
-  "signup.own": ["teamMember"],
+  "callout.own": ["teamMember"],
+  // Anyone approved by their own record; callOuts.ts decides which nights. An officer by role with no row, or waiting, doesn't pass.
+  "signup.own": ["member", "teamMember", "endedTeamMember", "officer", "raidLead", "leader"],
   "audit.viewGuild": officers,
   "join.decide": officers,
   "roster.manage": officers,
   "member.remove": officers,
-  // Feature 3: guild Freelancer places.
-  "freelancer.manage": officers,
+  "member.reinstate": officers,
   "team.manage": officers,
   "team.remove": officers,
+  // Piece 4: raid nights and raids (officers until raiders get view).
+  "raid.view": officers,
+  "raid.manage": officers,
+  "raid.removeOneOff": officers,
+  // A raider sees nights only where their guild lets raiders sign in (off here; siteEnter.test.ts turns it on).
+  "night.view": officers,
+  "attendance.manage": officers,
+  "lineup.manage": officers,
   "note.view": officers,
   "note.write": officers,
   "ghosts.manage": officers,
@@ -42,7 +52,12 @@ export const ALLOWED: Record<(typeof ACTIONS)[number], readonly Persona[]> = {
   // and guild leaders of any guild there, guild B's included.
   "site.enter": [...officers, "owner", "bOfficer", "bLeader"],
   "guild.viewSetup": [...officers, "owner"],
+  "guild.setupProgress": [...officers, "owner"],
   "guild.settings": leaders,
+  // Whether the guild's raiders may sign in (owner, 2026-12-30).
+  "guild.raiderSignIn": officers,
+  "site.viewAs": leaders,
+  "ghosts.officer": leaders,
   "guild.mapOfficerRole": leaders,
   "officer.confirm": leaders,
   "guild.mapLeaderRole": ["leader", "owner"],
@@ -64,16 +79,23 @@ export function targetFor(world: World, action: string, self: Persona) {
       return { guildId: guildA.id, personId: people[self].id };
     case "roster.view":
     case "roster.manage":
+    case "callout.own":
     case "signup.own":
     case "team.manage":
     case "team.remove":
+    case "raid.view":
+    case "raid.manage":
+    case "raid.removeOneOff":
+    case "night.view":
+    case "attendance.manage":
+    case "lineup.manage":
     case "ghosts.manage":
       return { guildId: guildA.id, teamId: teamA1.id };
     case "join.decide":
     case "officer.confirm":
       return { guildId: guildA.id, personId: people.pending.id };
     case "member.remove":
-    case "freelancer.manage":
+    case "member.reinstate":
     case "note.view":
     case "note.write":
       return { guildId: guildA.id, personId: people.member.id };

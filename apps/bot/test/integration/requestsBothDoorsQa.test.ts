@@ -106,7 +106,7 @@ async function discordForm(action: "approve" | "decline", userId: string, values
 
 async function siteDecide(action: "approve" | "decline", m: GuildMember, person: Person = officer) {
   const token = (await createSession(person.id)).token;
-  const body = action === "approve" ? { requestedAt: m.requestedAt.getTime(), type: "TRIAL", teamId: null } : { requestedAt: m.requestedAt.getTime(), askAgain: "week" };
+  const body = action === "approve" ? { requestedAt: m.requestedAt.getTime(), type: "FREE_LANCER", teamId: null } : { requestedAt: m.requestedAt.getTime(), askAgain: "week" };
   return site().request(`/api/requests/${m.id}/${action}`, {
     method: "POST",
     headers: { origin: "http://localhost", cookie: `__Host-rc_session=${token}`, "content-type": "application/json" },

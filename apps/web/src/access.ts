@@ -1,7 +1,9 @@
 import type { Context, Handler, Hono } from "hono";
-import { AccessDenied, authorize, type Action, type Actor, type Target } from "@ready-check/core/accessControl.js";
+import { AccessDenied, authorize, siteGuildRefusal, type Action, type Actor, type Target } from "@ready-check/core/accessControl.js";
 import { prisma } from "@ready-check/core/db.js";
 import { findSession, type SignedInPerson } from "@ready-check/core/sessions.js";
+import { resolveViewAs, stopViewAs } from "@ready-check/core/viewAs.js";
+import { runViewingAs, type ViewAsScope } from "@ready-check/core/viewAsScope.js";
 import { clearSessionCookie, sessionToken } from "./auth/cookies.js";
 import type { SiteDirectory } from "./directory.js";
 
@@ -32,31 +34,93 @@ export const ROUTE_ACTIONS: Readonly<Record<string, RouteAction>> = Object.freez
   "DELETE /api/guilds/:guildId/officer-roles/:roleId": "guild.mapOfficerRole",
   // E4: the officer channel and auto-approve.
   "PUT /api/guilds/:guildId/settings": "guild.settings",
+  "PUT /api/guilds/:guildId/raider-sign-in": "guild.raiderSignIn",
+  "PUT /api/guilds/:guildId/setup-step": "guild.setupProgress",
+  "PUT /api/guilds/:guildId/join-post": "join.post",
+  "PUT /api/teams/:teamId/schedule-post": "raid.manage",
+  "POST /api/guilds/:guildId/join-post/repost": "join.post",
+  "POST /api/teams/:teamId/schedule-post/repost": "raid.manage",
   // D6: live updates. "session" here, and site.enter in the handler, so a
   // cold cache still opens the stream (it answers 403 for anything else).
   "GET /api/events": "session",
+  // View as (staging only): "session" here, and the real person's site.enter
+  // and site.viewAs in core, so a leader seen as someone else can still pick
+  // another or come back (Security's condition 5).
+  "GET /api/view-as": "session",
+  "POST /api/view-as": "session",
+  "DELETE /api/view-as": "session",
+  "PUT /api/view-as/officer": "session",
   // E6.1: the roster page (officers until E10).
   "GET /api/guilds/:guildId/teams": "roster.view",
   "GET /api/teams/:teamId/roster": "roster.view",
+  // The plan's piece 2: create and rename teams on the setup page.
+  "POST /api/guilds/:guildId/teams": "team.manage",
+  "PATCH /api/teams/:teamId": "team.manage",
+  // The setup wizard's raid steps: a team's weekly nights and raids, with titles.
+  "GET /api/teams/:teamId/nights": "raid.view",
+  "POST /api/teams/:teamId/nights": "raid.manage",
+  "DELETE /api/nights/:teamNightId": "raid.manage",
+  "POST /api/nights/:teamNightId/raids": "raid.manage",
+  "PATCH /api/raids/:teamRaidId": "raid.manage",
+  "POST /api/raids/:teamRaidId/move": "raid.manage",
+  "DELETE /api/raids/:teamRaidId": "raid.manage",
+  "PATCH /api/nights/:teamNightId": "raid.manage",
+  "GET /api/teams/:teamId/schedule": "night.view",
+  "GET /api/teams/:teamId/past": "night.view",
+  "POST /api/teams/:teamId/raids": "raid.manage",
+  "GET /api/raid-nights/:raidNightId": "night.view",
+  "GET /api/raid-nights/:raidNightId/lineup": "lineup.manage",
+  "PUT /api/raid-nights/:raidNightId/lineup": "lineup.manage",
+  "GET /api/raid-nights/:raidNightId/raids/:raidId/lineup": "night.view",
+  "POST /api/raid-nights/:raidNightId/lineup/post-now": "lineup.manage",
+  "PATCH /api/raid-nights/:raidNightId": "raid.manage",
+  "POST /api/raid-nights/:raidNightId/cancel": "raid.manage",
+  "POST /api/raid-nights/:raidNightId/restore": "raid.manage",
+  "DELETE /api/raid-nights/:raidNightId": "raid.removeOneOff",
+  "PUT /api/raid-nights/:raidNightId/me": "signup.own",
+  // The My character page: the person's own characters and nights.
+  // The player page (officers): one place, and the officer note on their main.
+  "GET /api/places/:teamMemberId/player": "roster.manage",
+  "PUT /api/places/:teamMemberId/note": "note.write",
+  // A Freelancer's, by their membership.
+  "GET /api/members/:memberId/player": "roster.manage",
+  "PUT /api/members/:memberId/note": "note.write",
+  "GET /api/me": "character.manageOwn",
+  "PATCH /api/characters/:characterId": "character.manageOwn",
+  "PUT /api/raid-nights/:raidNightId/people/:teamMemberId": "attendance.manage",
+  "PUT /api/raid-nights/:raidNightId/marks/:teamMemberId": "attendance.manage",
+  // A Freelancer: signed up or not, brought in from the bench or not, and attendance.
+  "PUT /api/raid-nights/:raidNightId/members/:memberId": "attendance.manage",
+  "PUT /api/raid-nights/:raidNightId/members/:memberId/mark": "attendance.manage",
+  "POST /api/dated-raids/:raidId/close": "raid.manage",
+  "POST /api/dated-raids/:raidId/reopen": "raid.manage",
+  "PUT /api/dated-raids/:raidId/result": "raid.manage",
+  "GET /api/dated-raids/:raidId/who": "raid.manage",
+  "PUT /api/dated-raids/:raidId/who": "raid.manage",
+  "POST /api/dated-raids/:raidId/move": "raid.manage",
+  "POST /api/dated-raids/:raidId/restore": "raid.manage",
+  "DELETE /api/dated-raids/:raidId": "raid.removeOneOff",
   // E6.3: the requests page.
   "GET /api/guilds/:guildId/requests": "join.decide",
   "POST /api/requests/:memberId/approve": "join.decide",
   "POST /api/requests/:memberId/decline": "join.decide",
-  // Pick now or Decide later: Freelancers with no team to sign up for, and Pick their teams.
-  "GET /api/guilds/:guildId/freelancers/no-team": "freelancer.manage",
-  "POST /api/freelancers/:guildFreelancerId/teams": "freelancer.manage",
-  // Feature 4, slice 1: Add, Take off, Make and Remove a Freelancer, and Undo.
+  // Feature 4, slice 1: Add, Take off, and Undo.
   "GET /api/teams/:teamId/candidates": "roster.manage",
   "POST /api/teams/:teamId/places": "roster.manage",
   "POST /api/places/:teamMemberId/end": "roster.manage",
   "POST /api/places/:teamMemberId/restore": "roster.manage",
   "POST /api/places/:teamMemberId/undo-add": "roster.manage",
   "GET /api/places/:teamMemberId/undo": "roster.manage",
-  "GET /api/guilds/:guildId/freelancers/candidates": "freelancer.manage",
-  "POST /api/guilds/:guildId/freelancers": "freelancer.manage",
-  "POST /api/freelancers/:guildFreelancerId/end": "freelancer.manage",
-  "POST /api/freelancers/:guildFreelancerId/restore": "freelancer.manage",
-  "GET /api/freelancers/:guildFreelancerId/undo": "freelancer.manage",
+  // Slice 2: Change between Raider and Trial, and its Undo.
+  "POST /api/places/:teamMemberId/type": "roster.manage",
+  "POST /api/places/:teamMemberId/undo-type": "roster.manage",
+  // Slice 3: Remove from the guild, what it would end first.
+  "GET /api/guilds/:guildId/members/:personId/removal": "member.remove",
+  "POST /api/guilds/:guildId/members/:personId/remove": "member.remove",
+  // The Archive: who an officer removed, one of them for their player page, and Reinstate.
+  "GET /api/guilds/:guildId/archive": "member.reinstate",
+  "GET /api/members/:memberId/archived": "member.reinstate",
+  "POST /api/members/:memberId/reinstate": "member.reinstate",
 });
 
 /**
@@ -66,7 +130,7 @@ export const ROUTE_ACTIONS: Readonly<Record<string, RouteAction>> = Object.freez
 export type RouteAction = Action | "public" | "session";
 
 /** The site's pages; the client's own list (client/src/pages.ts) must match. */
-export const PAGE_PATHS = ["/", "/setup", "/roster", "/requests", "/signin-failed"] as const;
+export const PAGE_PATHS = ["/", "/setup", "/settings", "/roster", "/player", "/requests", "/schedule", "/night", "/lineup", "/me", "/signin-failed", "/privacy", "/terms", "/guide"] as const;
 
 /** What guarded routes check against: set once by createSite, never by a request. */
 export type SiteContext = {
@@ -75,7 +139,16 @@ export type SiteContext = {
   now: () => Date;
 };
 
-export type SignedIn = { sessionId: string; person: SignedInPerson; discordId: string };
+export type SignedIn = {
+  sessionId: string;
+  person: SignedInPerson;
+  discordId: string;
+  /** The session's stored View as choice (only resolveViewAs makes it count). */
+  viewAs?: { personId: string; guildId: string } | null;
+  /** Set while seen as a test person: who is really signed in, and the scope every check runs in. */
+  real?: { id: string; displayName: string; discordId: string };
+  scope?: ViewAsScope;
+};
 
 const SITE_KEY = "readyCheckSite";
 const SIGNED_IN_KEY = "readyCheckSignedIn";
@@ -112,6 +185,32 @@ export async function currentSession(c: Context): Promise<SignedIn | "ended" | n
   if (found) return found;
   clearSessionCookie(c);
   return "ended";
+}
+
+/**
+ * The person a request acts as: the signed-in person, or the test person
+ * they chose to view the site as, once every View as check passes (core's
+ * resolveViewAs, which clears the choice when one fails). Call it only after
+ * site.enter passed for the real person.
+ */
+export async function actingFor(c: Context, real: SignedIn): Promise<SignedIn> {
+  if (!real.viewAs) return real;
+  const { directory, allowedServerIds } = siteContext(c);
+  const resolved = await resolveViewAs(
+    directory,
+    { id: real.person.id, discordId: real.discordId },
+    { sessionId: real.sessionId, viewAsPersonId: real.viewAs.personId, viewAsGuildId: real.viewAs.guildId },
+    allowedServerIds,
+  );
+  if (!resolved) return { ...real, viewAs: null };
+  return {
+    sessionId: real.sessionId,
+    person: { id: resolved.ghost.id, displayName: resolved.ghost.displayName },
+    discordId: resolved.ghost.discordId,
+    viewAs: real.viewAs,
+    real: { id: real.person.id, displayName: real.person.displayName, discordId: real.discordId },
+    scope: resolved.scope,
+  };
 }
 
 export const actorFor = (found: SignedIn): Actor => ({
@@ -197,17 +296,31 @@ export function guardedRoute(
     return;
   }
   app.on(method, path, async (c, next) => {
-    const found = await currentSession(c);
-    if (!found || found === "ended") return c.json({ error: "signed_out" }, 401);
-    if (action !== "session") {
-      let reason = await refusal(c, found, "site.enter", {});
+    const real = await currentSession(c);
+    if (!real || real === "ended") return c.json({ error: "signed_out" }, 401);
+    // Set first, so a target may name the signed-in person (GET /api/me's own data).
+    c.set(SIGNED_IN_KEY as never, real as never);
+    if (action === "session") return handler(c, next);
+    // site.enter for the real person first; only then may View as count (Security's condition 1).
+    let reason = await refusal(c, real, "site.enter", {});
+    // Kept out themselves: a stored View as choice goes too.
+    if (reason && reason !== "starting" && real.viewAs) await stopViewAs(real.sessionId, real.person.id);
+    const found = reason ? real : await actingFor(c, real);
+    c.set(SIGNED_IN_KEY as never, found as never);
+    return runViewingAs(found.scope, async () => {
+      // Seen as someone else, the site answers exactly as it would them.
+      if (!reason && found.scope) reason = await refusal(c, found, "site.enter", {});
       if (!reason && action !== "site.enter") {
         const target = (await options.target?.(c)) ?? {};
         reason = (await outsideAllowlist(c, target)) ? "not_allowed" : await refusal(c, found, action, target);
+        // Below officer, only a guild that lets raiders sign in (Security, raider sign-in).
+        if (!reason) {
+          const { directory, allowedServerIds } = siteContext(c);
+          if (await siteGuildRefusal(directory, actorFor(found), target, { allowedServerIds })) reason = "not_allowed";
+        }
       }
       if (reason) return c.json({ error: "not_allowed", reason }, 403);
-    }
-    c.set(SIGNED_IN_KEY as never, found as never);
-    return handler(c, next);
+      return handler(c, next);
+    });
   });
 }

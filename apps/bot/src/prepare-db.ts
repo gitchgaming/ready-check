@@ -5,6 +5,7 @@ import {
   lanesEnabled,
   prepareBranchDb,
   readDeployInfo,
+  wipeStagingOnce,
 } from "./lib/lanes.js";
 import { redactUrl } from "./lib/postgres.js";
 
@@ -22,6 +23,9 @@ async function main() {
     return;
   }
 
+  const wiped = await wipeStagingOnce(url);
+  if (wiped) console.error(`Staging: ${wiped}`);
+
   const info = readDeployInfo();
   const label = deployLabel(process.env, info);
   if (chooseLane(process.env, info) === "main") {
@@ -30,7 +34,9 @@ async function main() {
     return;
   }
 
-  const note = await prepareBranchDb(url, "packages/core/prisma/migrations", process.env.RAILWAY_DEPLOYMENT_ID);
+  const note = await prepareBranchDb(url, "packages/core/prisma/migrations", process.env.RAILWAY_DEPLOYMENT_ID, {
+    keep: process.env.KEEP_BRANCH_DATA === "1",
+  });
   console.error(`Branch lane (${label}): ${note}`);
   process.stdout.write(branchDatabaseUrl(url));
 }

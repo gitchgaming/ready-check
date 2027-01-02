@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
+import { FeatureOff, featureOn } from "./features.js";
 import { prisma } from "./db.js";
 import { authorize, type Actor, type MemberDirectory } from "./accessControl.js";
 import { withAudit, writeAudit, type AuditEntry, type Tx } from "./audit.js";
 import { cleanTimezone } from "./guilds.js";
-import type { Character, CharacterSpec, SpecRole, SpecSlot, WowClass } from "./generated/prisma/client.js";
+import type { Character, CharacterSpec, Prisma, SpecRole, SpecSlot, WowClass } from "./generated/prisma/client.js";
 import { SPECS, specInfo } from "./specs.js";
 
 // E1 of phase 1: a person's characters. Every Forever character has a first
@@ -189,10 +190,20 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** An id that isn't a UUID becomes the nil UUID, which no record has, so access refuses it rather than the database throwing. */
 const asUuid = (id: unknown): string => (typeof id === "string" && UUID.test(id) ? id : NIL_UUID);
 
-/** The guilds where the person's name claims belong: their memberships that are pending or approved. */
+/** The guilds where the person's name claims belong: their memberships that are pending, approved or archived (kept for a reinstate). */
+/**
+ * The memberships that claim a person's new and renamed characters in their
+ * guild: waiting or approved. Someone in the Archive (archive.ts) keeps only
+ * the claims they had when archived: removal and a request that ends from the
+ * Archive don't release them, and nothing new is claimed there (Security), so
+ * an archived person can't take more names from the guild. A rename leaves
+ * the archived guild's claim on the name it had.
+ */
+export const CLAIMS_NEW_NAMES = { status: { in: ["PENDING", "APPROVED"] } } satisfies Prisma.GuildMemberWhereInput;
+
 async function claimGuildIds(tx: Tx, personId: string): Promise<string[]> {
   const rows = await tx.guildMember.findMany({
-    where: { personId, status: { in: ["PENDING", "APPROVED"] } },
+    where: { personId, ...CLAIMS_NEW_NAMES },
     select: { guildId: true },
   });
   return rows.map((r) => r.guildId);
@@ -240,6 +251,16 @@ export async function claimNamesInGuild(tx: Tx, personId: string, guildId: strin
 export async function releaseNamesInGuild(tx: Tx, personId: string, guildId: string): Promise<void> {
   await lockPersonCharacters(tx, personId);
   await tx.characterNameClaim.deleteMany({ where: { guildId, character: { personId } } });
+}
+
+/**
+ * A request made from the Archive ended (withdrawn, declined or removed): they
+ * keep the names they had when archived, but not those of characters made
+ * since, which asking claimed (Security). Takes the person's lock.
+ */
+export async function releaseNamesSinceArchive(tx: Tx, personId: string, guildId: string, archivedAt: Date): Promise<void> {
+  await lockPersonCharacters(tx, personId);
+  await tx.characterNameClaim.deleteMany({ where: { guildId, character: { personId, createdAt: { gt: archivedAt } } } });
 }
 
 /** The teams whose active rosters hold the character. */
@@ -294,6 +315,8 @@ export async function createCharacterInTx(tx: Tx, actor: Actor, personId: string
   await lockPersonCharacters(tx, personId);
   const live = await tx.character.count({ where: { personId, removedAt: null } });
   if (live >= CHARACTER_LIMIT) throw new TooManyCharacters();
+  // While alts are switched off, a person has one live character: their main.
+  if (live >= 1 && !featureOn("alts")) throw new FeatureOff("alts");
   const ch = await tx.character.create({
     data: { personId, firstName: c.firstName, lastName: c.lastName, nameKey: c.nameKey, class: c.wowClass, specs: { create: c.specs } },
     include: { specs: true },
@@ -324,6 +347,7 @@ export async function createCharacter(directory: MemberDirectory, actor: Actor, 
       await lockPersonCharacters(tx, personId);
       const live = await tx.character.count({ where: { personId, removedAt: null } });
       if (live >= CHARACTER_LIMIT) throw new TooManyCharacters();
+      if (live >= 1 && !featureOn("alts")) throw new FeatureOff("alts");
       const ch = await tx.character.create({
         data: { personId, firstName: c.firstName, lastName: c.lastName, nameKey: c.nameKey, class: c.wowClass, specs: { create: c.specs } },
         include: { specs: true },
@@ -401,8 +425,10 @@ export async function editCharacter(
         include: { specs: true },
       });
       if (nameKey !== current.nameKey) {
+        // Only where they're waiting or approved: an archived guild's claim stays on the name it had (Security).
+        const claiming = new Set(await claimGuildIds(tx, current.personId));
         const held = await tx.characterNameClaim.findMany({ where: { characterId: id }, select: { guildId: true } });
-        await claimEverywhere(tx, held.map((c) => c.guildId), id, nameKey);
+        await claimEverywhere(tx, held.map((c) => c.guildId).filter((g) => claiming.has(g)), id, nameKey);
       }
       const entry: AuditEntry = {
         action: "character.edit",

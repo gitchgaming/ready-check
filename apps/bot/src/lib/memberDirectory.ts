@@ -85,12 +85,13 @@ export function siteDirectory(client: Client): SiteDirectory {
     ...base,
     ready: (serverId) => absent(serverId) || base.ready(serverId),
     serverName: (serverId) => client.guilds.cache.get(serverId)?.name,
+    serverIcon: (serverId) => client.guilds.cache.get(serverId)?.iconURL({ extension: "png", size: 128 }) ?? undefined,
     roleName: (serverId, roleId) => client.guilds.cache.get(serverId)?.roles.cache.get(roleId)?.name,
     listRoles: (serverId) => {
       const g = client.guilds.cache.get(serverId);
       if (!g) return [];
       return [...g.roles.cache.values()]
-        .map((r) => ({ id: r.id, name: r.name, managed: r.managed, everyone: r.id === g.id, position: r.position }))
+        .map((r) => ({ id: r.id, name: r.name, managed: r.managed, everyone: r.id === g.id, position: r.position, color: r.color ? r.hexColor : null }))
         .sort((a, b) => b.position - a.position);
     },
     // E6.3: a member's names, from the cache; a ghost is never in it.
@@ -124,8 +125,10 @@ export function siteDirectory(client: Client): SiteDirectory {
               view: bot?.has(PermissionFlagsBits.ViewChannel) ?? false,
               send: bot?.has(PermissionFlagsBits.SendMessages) ?? false,
               history: bot?.has(PermissionFlagsBits.ReadMessageHistory) ?? false,
+              embed: bot?.has(PermissionFlagsBits.EmbedLinks) ?? false,
             },
             everyoneCanView: everyone?.has(PermissionFlagsBits.ViewChannel) ?? false,
+            category: c.parent?.name ?? null,
           };
         })
         .sort((a, b) => a.position - b.position);

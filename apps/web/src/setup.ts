@@ -1,8 +1,9 @@
+import { featureOn } from "@ready-check/core/features.js";
 import type { Context, Hono } from "hono";
 import { z } from "zod";
 import { AccessDenied, checkAccess, guildStanding, type Target } from "@ready-check/core/accessControl.js";
 import { prisma } from "@ready-check/core/db.js";
-import { GuildNameTaken, InvalidGuildInput, createGuild, updateGuildBasics, updateGuildSettings } from "@ready-check/core/guilds.js";
+import { GuildNameTaken, InvalidGuildInput, createGuild, recordSetupStep, setRaiderSignIn, updateGuildBasics, updateGuildSettings } from "@ready-check/core/guilds.js";
 import {
   MappingConflict,
   RoleNotMappable,
@@ -11,10 +12,23 @@ import {
   personIdsHolding,
   unmapGuildRole,
 } from "@ready-check/core/guildRoles.js";
-import { accessAfterUnmap, endSessionsIfRefused, errorName } from "@ready-check/core/siteAccess.js";
+import { NightsWontMove } from "@ready-check/core/raidNights.js";
+import { accessAfterUnmap, endSessionsIfRefused, errorName, peopleWithSessions } from "@ready-check/core/siteAccess.js";
+import { announce } from "@ready-check/core/changes.js";
 import type { Guild, GuildRoleLevel } from "@ready-check/core/generated/prisma/client.js";
 import { actorFor, guardedRoute, signedIn, siteContext, siteReason } from "./access.js";
 import type { SiteChannel, SiteDirectory } from "./directory.js";
+
+/** Only an https image on Discord's CDN, which the Content Security Policy allows; anything else is null (the card shows the letter). */
+export function discordImage(url: string | undefined): string | null {
+  if (!url) return null;
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" && u.hostname === "cdn.discordapp.com" ? u.href : null;
+  } catch {
+    return null;
+  }
+}
 
 // D5: the guild setup page's API. Every route is guarded (guardedRoute:
 // 401, then 403, then the route's own 400s), a hostile id never reaches the
@@ -71,6 +85,8 @@ function answerError(c: Context, err: unknown) {
   if (err instanceof GuildNameTaken) return c.json({ error: "name_taken" }, 409);
   if (err instanceof RoleNotMappable) return c.json({ error: "not_mappable", reason: err.reason }, 422);
   if (err instanceof MappingConflict) return c.json({ error: "conflict" }, 409);
+  // A new timezone that would move a coming night onto another, out of its lockout week, or into the past.
+  if (err instanceof NightsWontMove) return c.json({ error: "nights_wont_move", why: err.why, team: err.teamName, date: err.date }, 409);
   throw err;
 }
 
@@ -105,7 +121,7 @@ export function setupRoutes(app: Hono, endSessions: EndSessions = endSessionsIfR
         if (yourStanding) guilds.push({ id: guild.id, name: guild.name, yourStanding });
       }
       if (youOwn || guilds.length > 0) {
-        servers.push({ id: serverId, name: directory.serverName(serverId) ?? null, youOwn, guilds });
+        servers.push({ id: serverId, name: directory.serverName(serverId) ?? null, icon: discordImage(directory.serverIcon?.(serverId)), youOwn, guilds });
       }
     }
     servers.sort((a, b) => Number(b.youOwn) - Number(a.youOwn));
@@ -129,6 +145,11 @@ export function setupRoutes(app: Hono, endSessions: EndSessions = endSessionsIfR
         mapLeaderRoles: await checkAccess(directory, actor, "guild.mapLeaderRole", target),
         mapOfficerRoles: await checkAccess(directory, actor, "guild.mapOfficerRole", target),
         editSettings: await checkAccess(directory, actor, "guild.settings", target),
+        manageTeams: await checkAccess(directory, actor, "team.manage", target),
+        // Discord posts: officers choose where the bot posts.
+        editPosts: await checkAccess(directory, actor, "join.post", target),
+        // Raiders on the website (owner, 2026-12-30).
+        raiderSignIn: await checkAccess(directory, actor, "guild.raiderSignIn", target),
       };
       const channels = directory.listChannels(serverId);
       const current = guild.alertsChannelId ? channels.find((ch) => ch.id === guild.alertsChannelId) : undefined;
@@ -146,26 +167,41 @@ export function setupRoutes(app: Hono, endSessions: EndSessions = endSessionsIfR
       const mappedAs = new Map(guild.roles.map((r) => [r.roleId, r.level]));
       const held = new Set(directory.roles(serverId, found.discordId));
       return c.json({
-        guild: { ...guildJson(guild), serverName: directory.serverName(serverId) ?? null },
+        guild: { ...guildJson(guild), serverName: directory.serverName(serverId) ?? null, setupStep: guild.setupStep },
         can,
         mappings: { leader: mappings("GUILD_LEADER"), officer: mappings("OFFICER") },
         // E4: where join requests are posted, and auto-approve. Channel
         // names only for those who may change them.
         settings: {
           autoApprove: guild.autoApprove,
+          raidersSignIn: guild.raidersSignIn,
           channel: guild.alertsChannelId
             ? current
               ? { ...channelJson(current), hiddenFrom: hiddenFrom(directory, serverId, current.id, guild.roles) }
               : { id: guild.alertsChannelId, name: null, missing: ["view", "send", "history"], everyoneCanView: false, hiddenFrom: [] }
             : null,
         },
-        ...(can.editSettings ? { channels: channels.map(channelJson) } : {}),
+        // Discord posts: the Ask to join post and each live team's schedule post.
+        posts: {
+          join: { channel: chosenChannel(channels, guild.joinChannelId), message: guild.joinMessage, posted: guild.joinMessageId !== null, postedAt: guild.joinPostedAt?.toISOString() ?? null },
+          teams: (
+            await prisma.team.findMany({
+              where: { guildId: guild.id, removedAt: null },
+              orderBy: featureOn("multipleTeams") ? { nameKey: "asc" } : [{ createdAt: "asc" }, { id: "asc" }],
+              select: { id: true, name: true, channelId: true, messageId: true, postedAt: true },
+              // With several teams off, only the guild's first team shows.
+              ...(featureOn("multipleTeams") ? {} : { take: 1 }),
+            })
+          ).map((t) => ({ id: t.id, name: t.name, channel: chosenChannel(channels, t.channelId), posted: t.messageId !== null, postedAt: t.postedAt?.toISOString() ?? null })),
+        },
+        ...(can.editSettings || can.editPosts ? { channels: channels.map((c) => ({ ...channelJson(c), officerOnly: officerOnly(directory, serverId, c, guild.roles) })) } : {}),
         roles: roles.map((role) => {
           const reason = mappingRefusal(directory, serverId, role.id);
           return {
             id: role.id,
             name: role.name,
             position: role.position,
+            color: role.color ?? null,
             mappable: !reason,
             ...(reason ? { reason } : {}),
             ...(mappedAs.has(role.id) ? { mappedAs: mappedAs.get(role.id) } : {}),
@@ -315,6 +351,54 @@ export function setupRoutes(app: Hono, endSessions: EndSessions = endSessionsIfR
     { target: guildTarget },
   );
 
+  // Raiders on the website (owner, 2026-12-30): whether this guild's raiders
+  // may sign in. Turning it off ends the sessions it refuses and tells open
+  // pages to recheck now (Security, raider sign-in).
+  guardedRoute(
+    app,
+    "PUT",
+    "/api/guilds/:guildId/raider-sign-in",
+    async (c) => {
+      const found = signedIn(c);
+      const { directory } = siteContext(c);
+      const body = await jsonObject(c);
+      if (!body || typeof body.on !== "boolean") return invalid(c, "on");
+      const guild = await routeGuild(c);
+      try {
+        const { guild: saved, changed } = await setRaiderSignIn(directory, actorFor(found), guild.id, body.on);
+        if (changed && !saved.raidersSignIn) {
+          recheck(c, await peopleWithSessions());
+          announce({ kind: "server", serverId: saved.serverId });
+        }
+        return c.json({ raidersSignIn: saved.raidersSignIn });
+      } catch (err) {
+        return answerError(c, err);
+      }
+    },
+    { target: guildTarget },
+  );
+
+  // The wizard's place (owner, 2026-12-30): opening a step records it, so
+  // setup carries on there from anywhere; it only moves forward.
+  guardedRoute(
+    app,
+    "PUT",
+    "/api/guilds/:guildId/setup-step",
+    async (c) => {
+      const found = signedIn(c);
+      const { directory } = siteContext(c);
+      const body = await jsonObject(c);
+      if (!body) return invalid(c, "body");
+      const guild = await routeGuild(c);
+      try {
+        return c.json({ setupStep: await recordSetupStep(directory, actorFor(found), guild.id, body.step) });
+      } catch (err) {
+        return answerError(c, err);
+      }
+    },
+    { target: guildTarget },
+  );
+
   for (const [segment, level] of [
     ["leader-roles", "GUILD_LEADER"],
     ["officer-roles", "OFFICER"],
@@ -372,16 +456,26 @@ export function setupRoutes(app: Hono, endSessions: EndSessions = endSessionsIfR
   }
 }
 
+/** A chosen channel as the page shows it; one that's gone, or the bot can't see, reads as missing everything. */
+function chosenChannel(channels: SiteChannel[], id: string | null) {
+  if (!id) return null;
+  const found = channels.find((ch) => ch.id === id);
+  return found ? channelJson(found) : { id, name: null, missing: ["view", "send", "history"] as const, everyoneCanView: false, embedLinks: false };
+}
+
 /** What the bot is missing in a channel to post join requests and edit them later. */
-function missingPermissions(channel: SiteChannel): ("view" | "send" | "history")[] {
+export function missingPermissions(channel: SiteChannel): ("view" | "send" | "history")[] {
   return (["view", "send", "history"] as const).filter((p) => !channel.botCan[p]);
 }
 
-const channelJson = (channel: SiteChannel) => ({
+export const channelJson = (channel: SiteChannel) => ({
   id: channel.id,
   name: channel.name,
   missing: missingPermissions(channel),
   everyoneCanView: channel.everyoneCanView,
+  // Lineup posts are embeds: without Embed Links the schedule post still works but they can't go up, so Settings warns.
+  embedLinks: channel.botCan.embed,
+  category: channel.category ?? null,
 });
 
 /**
@@ -397,6 +491,15 @@ function hiddenFrom(directory: SiteDirectory, serverId: string, channelId: strin
     .filter((m) => roles.has(m.roleId) && !directory.roleCanView(serverId, channelId, m.roleId))
     .sort((a, b) => rank(a.level) - rank(b.level) || roles.get(b.roleId)!.position - roles.get(a.roleId)!.position)
     .map((m) => ({ roleId: m.roleId, name: roles.get(m.roleId)!.name }));
+}
+
+/**
+ * Whether a channel is for officers, from Discord's permissions, never its
+ * name (owner, 2026-12-30): @everyone can't view it and a mapped role can.
+ * Join requests lists these first.
+ */
+function officerOnly(directory: SiteDirectory, serverId: string, channel: SiteChannel, mapped: readonly { roleId: string }[]): boolean {
+  return !channel.everyoneCanView && mapped.some((m) => directory.roleCanView(serverId, channel.id, m.roleId));
 }
 
 /** A role's holders by name, never a ghost, even if the directory lists one. */

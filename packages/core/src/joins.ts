@@ -1,8 +1,8 @@
 import { prisma } from "./db.js";
-import { AccessDenied, authorize, guildStanding, type Actor, type MemberDirectory, type Standing } from "./accessControl.js";
+import { featureOn } from "./features.js";
+import { AccessDenied, authorize, guildStanding, mappedLevels, type Actor, type MemberDirectory, type Standing } from "./accessControl.js";
 import { withAudit, type Tx } from "./audit.js";
 import { AlreadyOnTeam, cleanReason, InvalidPlaceType, InvalidReason, InvalidRoster, MainElsewhere, NotApprovedMember, placeInTx, TeamRemoved } from "./teams.js";
-import { applyLimitInTx, freelancerLimitOf, lockFreelancerChoiceInTx, readFreelancerChoice, startFreelancerInTx, type FreelancerLimit, type FreelancerTeamsChoice } from "./freelancers.js";
 import { cleanParagraph } from "./guilds.js";
 import {
   claimNamesInGuild,
@@ -10,10 +10,11 @@ import {
   lockPersonCharacters,
   prepareCharacter,
   releaseNamesInGuild,
+  releaseNamesSinceArchive,
   type NewCharacter,
   type PreparedCharacter,
 } from "./characters.js";
-import type { Commitment, GuildMember, MembershipStatus, TeamMemberType } from "./generated/prisma/client.js";
+import type { Commitment, GuildMember, MembershipStatus, SpecRole, TeamMemberType } from "./generated/prisma/client.js";
 
 // E3 of phase 1: asking to join a guild, from Discord. A visitor asks with
 // their characters (making their first one if they have none), how often
@@ -119,19 +120,27 @@ export class OwnRequest extends Error {
   }
 }
 
-/** E4: askAgain must be "week" or "now"; teams is only for a Freelancer. */
+/** E4: askAgain must be "week" or "now". */
 export class InvalidDecision extends Error {
-  constructor(readonly field: "askAgain" | "teams") {
+  constructor(readonly field: "askAgain") {
     super(`That decision isn't valid (${field}).`);
     this.name = "InvalidDecision";
   }
 }
 
-/** Approving as Freelancer with a team: a Freelancer belongs to the guild (feature 3). */
+/** Approving as Freelancer with a team: a Freelancer is someone with none. */
 export class FreelancerNoTeam extends Error {
   constructor() {
     super("A Freelancer joins the guild, not a team: approve with no team.");
     this.name = "FreelancerNoTeam";
+  }
+}
+
+/** Approving as Raider or Trial with no team: without one they'd be a Freelancer. */
+export class TeamNeeded extends Error {
+  constructor() {
+    super("A Raider or Trial needs a team.");
+    this.name = "TeamNeeded";
   }
 }
 
@@ -150,8 +159,9 @@ export const DECISION_REFUSALS = [
   "team_removed",
   "already_on_team",
   "no_characters",
-  // Feature 3: a Freelancer belongs to the guild, so approving as one names no team.
+  // A Freelancer has no team, and a Raider or Trial always has one.
   "freelancer_no_team",
+  "team_needed",
   // Their oldest character, which approving onto a team makes the main, is the main on another of the guild's teams.
   "main_elsewhere",
   "bad_reason",
@@ -173,7 +183,7 @@ export interface DecisionRefusal {
 export async function decisionRefusal(err: unknown): Promise<DecisionRefusal | undefined> {
   if (err instanceof AlreadyDecided) {
     if (err.status === "WITHDRAWN") return { code: "withdrew" };
-    if (err.status === "LEFT" || err.status === "PENDING") return { code: "no_longer_waiting" };
+    if (err.status === "LEFT" || err.status === "ARCHIVED" || err.status === "PENDING") return { code: "no_longer_waiting" };
     if (err.status === "APPROVED" && !err.byPersonId) return { code: "auto_approved" };
     const by = err.byPersonId
       ? await prisma.person.findUnique({ where: { id: err.byPersonId }, select: { displayName: true, forgottenAt: true } })
@@ -189,6 +199,7 @@ export async function decisionRefusal(err: unknown): Promise<DecisionRefusal | u
   if (err instanceof InvalidRoster) return { code: "no_characters" };
   if (err instanceof InvalidReason) return { code: "bad_reason" };
   if (err instanceof FreelancerNoTeam) return { code: "freelancer_no_team" };
+  if (err instanceof TeamNeeded) return { code: "team_needed" };
   if (err instanceof MainElsewhere) {
     const c = await prisma.character.findUnique({ where: { id: err.characterId }, select: { firstName: true, lastName: true } });
     return { code: "main_elsewhere", ...(c ? { main: `${c.firstName} ${c.lastName}` } : {}), team: err.teamName };
@@ -267,8 +278,8 @@ function checkCooldown(row: Pick<GuildMember, "status" | "mayAskAgainAt"> | null
   }
 }
 
-/** Auto-approve's place: Trial for a Raider request, Freelancer for a Freelancer one. */
-const autoType = (c: Commitment): TeamMemberType => (c === "EVERY_RAID" ? "TRIAL" : "FREE_LANCER");
+/** Auto-approve's place on the guild's one team: Trial, or Raider for someone holding a mapped role. */
+const autoType = (leads: boolean): TeamMemberType => (leads ? "RAIDER" : "TRIAL");
 
 const actingPersonId = (actor: Actor): string =>
   actor.kind === "person" ? actor.person.id : actor.kind === "agent" ? actor.officer.id : NIL_UUID;
@@ -278,6 +289,8 @@ const actingPersonId = (actor: Actor): string =>
 export interface JoinState {
   guild: { id: string; name: string };
   standing: Standing;
+  /** Their own record, whatever roles they hold (GuildStanding's membership): what /join goes by. */
+  membership: "VISITOR" | "PENDING" | "MEMBER";
   cacheReady: boolean;
   /** When their pending request was sent. */
   requestedAt?: Date;
@@ -294,11 +307,12 @@ export async function joinState(
   const personId = actingPersonId(actor);
   await authorize(directory, actor, "membership.viewOwn", { personId });
   const guild = await guildInServer(asUuid(input.guildId), input.fromServerId);
-  const { standing, cacheReady } = await guildStanding(directory, actor, guild.id);
+  const { standing, cacheReady, membership } = await guildStanding(directory, actor, guild.id);
   const row = await prisma.guildMember.findUnique({ where: { guildId_personId: { guildId: guild.id, personId } } });
   return {
     guild: { id: guild.id, name: guild.name },
     standing,
+    membership,
     cacheReady,
     requestedAt: row?.status === "PENDING" ? row.requestedAt : undefined,
     mayAskAgainAt:
@@ -337,6 +351,10 @@ export async function requestToJoin(directory: MemberDirectory, actor: Actor, in
   const commitment = cleanCommitment(input.commitment);
   const note = cleanJoinNote(input.note);
   const character: PreparedCharacter | undefined = input.character ? prepareCharacter(input.character) : undefined;
+  // A Guild Leader or Officer by role, read from the member cache as they ask
+  // (none while it's cold), is always approved at once, as a Raider (owner, 2026-12-30).
+  const { standing: asking } = await guildStanding(directory, actor, guild.id);
+  const leads = actor.kind === "person" && (asking === "OFFICER" || asking === "GUILD_LEADER");
 
   return withAudit(
     actor,
@@ -351,12 +369,18 @@ export async function requestToJoin(directory: MemberDirectory, actor: Actor, in
           commitment,
           hasNote: note !== undefined,
           newCharacter: row.newCharacter,
-          ...(row.status === "APPROVED" ? { auto: true, type: row.decidedType } : {}),
+          ...(row.status === "APPROVED" ? { auto: true, ...(leads ? { byRole: true } : {}), type: row.decidedType, ...(row.decidedTeamId ? { teamId: row.decidedTeamId } : {}) } : {}),
         },
       },
     }),
     async (tx) => {
-      const { autoApprove } = await lockGuild(tx, guild.id);
+      const { autoApprove: guildAuto } = await lockGuild(tx, guild.id);
+      // The guild's one team, for a Raider request: locked after the guild, before the person.
+      const autoTeamId = commitment === "EVERY_RAID" && (leads || guildAuto) ? await onlyTeam(tx, guild.id) : undefined;
+      // Anyone approved with no team is a Freelancer, who can sign up and be named on the post, so that waits
+      // for an officer even with auto-approve on: asking as one, or as a Raider with no one team to join.
+      const autoApprove = leads || autoTeamId !== undefined;
+      const autoDecided = autoTeamId ? autoType(leads) : ("FREE_LANCER" as const);
       await lockPersonCharacters(tx, personId);
       const existing = await tx.guildMember.findUnique({ where: { guildId_personId: { guildId: guild.id, personId } } });
       if (existing?.status === "PENDING") throw new AlreadyPending();
@@ -374,7 +398,7 @@ export async function requestToJoin(directory: MemberDirectory, actor: Actor, in
       if (live > 0 && character) throw new InvalidJoin("character-not-needed");
 
       const now = new Date();
-      // E4: with auto-approve on, approved in this transaction, with no team.
+      // E4: with auto-approve on, approved in this transaction.
       const fresh = {
         status: autoApprove ? ("APPROVED" as const) : ("PENDING" as const),
         commitment,
@@ -382,11 +406,13 @@ export async function requestToJoin(directory: MemberDirectory, actor: Actor, in
         requestedAt: now,
         decidedById: null,
         decidedAt: autoApprove ? now : null,
-        decidedType: autoApprove ? autoType(commitment) : null,
-        decidedTeamId: null,
+        decidedType: autoApprove ? autoDecided : null,
+        decidedTeamId: autoTeamId ?? null,
         leftAt: null,
         removedById: null,
-        confirmedAsOfficerAt: null,
+        // Asking from the Archive keeps its record (archive.ts) until they're approved.
+        ...(autoApprove ? { archivedAt: null, archivedById: null } : {}),
+        // confirmedAsOfficerAt is kept: asking again doesn't undo a leader's confirmation.
         requestChannelId: null,
         requestMessageId: null,
         outcomeUnseen: false,
@@ -398,8 +424,11 @@ export async function requestToJoin(directory: MemberDirectory, actor: Actor, in
         : await tx.guildMember.create({ data: { guildId: guild.id, personId, ...fresh } });
       if (character) await createCharacterInTx(tx, actor, personId, character);
       else await claimNamesInGuild(tx, personId, guild.id);
-      // Feature 3: auto-approved as Freelancer is a guild place, added by Ready Check.
-      if (autoApprove && autoType(commitment) === "FREE_LANCER") await startFreelancerInTx(tx, guild.id, personId, null, now);
+      if (autoTeamId) {
+        // Their main alone: the oldest live character (with alts off, their only one).
+        const main = await tx.character.findFirstOrThrow({ where: { personId, removedAt: null }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { id: true } });
+        await placeInTx(tx, null, { teamId: autoTeamId, personId, type: autoType(leads), characterIds: [main.id], mainId: main.id }, now);
+      }
       return { ...row, newCharacter: character !== undefined };
     },
   ).then(({ newCharacter: _, ...row }) => row);
@@ -431,7 +460,9 @@ export async function withdrawRequest(directory: MemberDirectory, actor: Actor, 
         where: { id: row.id },
         data: { status: "WITHDRAWN", decidedAt: new Date(), decidedById: null, version: { increment: 1 } },
       });
-      await releaseNamesInGuild(tx, personId, guildId);
+      // Asked from the Archive: still there, with the names they had then.
+      if (row.archivedAt === null) await releaseNamesInGuild(tx, personId, guildId);
+      else await releaseNamesSinceArchive(tx, personId, guildId, row.archivedAt);
       return updated;
     },
   );
@@ -455,7 +486,9 @@ export interface WaitingRequest {
   isTest: boolean;
   /** False only for the officer's own request when they aren't a guild leader (OwnRequest). */
   mayDecide: boolean;
-  characters: { id: string; firstName: string; lastName: string; class: string; main: string | null; off: string | null }[];
+  /** The highest role they hold that the guild maps: their badge, and Approve starts them as a Raider. */
+  lead: "GUILD_LEADER" | "OFFICER" | null;
+  characters: { id: string; firstName: string; lastName: string; class: string; main: string | null; off: string | null; mainRole: SpecRole | null; offRole: SpecRole | null }[];
 }
 
 const SNOWFLAKE = /^\d{17,20}$/;
@@ -488,6 +521,7 @@ export async function listJoinRequests(directory: MemberDirectory, actor: Actor,
     guildStanding(directory, actor, guildId),
   ]);
   const me = actingPersonId(actor);
+  const levelOf = await mappedLevels(directory, guildId);
   return rows.map((r) => ({
     memberId: r.id,
     personId: r.personId,
@@ -503,6 +537,7 @@ export async function listJoinRequests(directory: MemberDirectory, actor: Actor,
         : null,
     isTest: r.person.isTest,
     mayDecide: r.personId !== me || standing === "GUILD_LEADER",
+    lead: levelOf(r.person.discordId),
     characters: r.person.characters.map((c) => ({
       id: c.id,
       firstName: c.firstName,
@@ -510,6 +545,8 @@ export async function listJoinRequests(directory: MemberDirectory, actor: Actor,
       class: c.class,
       main: c.specs.find((s) => s.slot === "MAIN")?.spec ?? null,
       off: c.specs.find((s) => s.slot === "OFF")?.spec ?? null,
+      mainRole: c.specs.find((s) => s.slot === "MAIN")?.role ?? null,
+      offRole: c.specs.find((s) => s.slot === "OFF")?.role ?? null,
     })),
   }));
 }
@@ -531,6 +568,24 @@ function cleanRequestedAt(raw: unknown): number {
  * the row; refuses a request already decided, a newer request, and an
  * officer deciding their own.
  */
+/**
+ * While several teams are switched off, the guild's one live team, locked FOR
+ * SHARE. Called after the guild row's lock, so the team can't be removed or
+ * joined by another while this runs. Undefined with none, or with more than
+ * one (a guild from before the switch): nothing guesses a team.
+ */
+async function lockOneTeam(tx: Tx, guildId: string): Promise<string | undefined> {
+  return featureOn("multipleTeams") ? undefined : onlyTeam(tx, guildId);
+}
+
+/** The guild's one live team, locked FOR SHARE, whatever the switch says; undefined with none or several. */
+async function onlyTeam(tx: Tx, guildId: string): Promise<string | undefined> {
+  const live = await tx.team.findMany({ where: { guildId, removedAt: null }, select: { id: true }, take: 2 });
+  if (live.length !== 1) return undefined;
+  await tx.$queryRaw`SELECT "id" FROM "Team" WHERE "id" = ${live[0]!.id}::uuid FOR SHARE`;
+  return live[0]!.id;
+}
+
 async function lockRequest(
   tx: Tx,
   directory: MemberDirectory,
@@ -538,17 +593,17 @@ async function lockRequest(
   memberId: string,
   requestedAt: number,
   teamId?: string,
-  /** Freelancer team limit: the chosen teams are locked after the guild, before the person. */
-  freelancerChoice?: FreelancerLimit,
-): Promise<GuildMember & { limit?: FreelancerLimit }> {
+  /** No team named for a Raider or Trial: use the guild's one team, if several teams are off. */
+  oneTeam = false,
+): Promise<GuildMember & { oneTeamId?: string }> {
   const peek = await tx.guildMember.findUnique({ where: { id: memberId }, select: { guildId: true, personId: true } });
   if (!peek) throw new AccessDenied("join.decide", "member-missing");
   await lockGuild(tx, peek.guildId);
+  const oneTeamId = !teamId && oneTeam ? await lockOneTeam(tx, peek.guildId) : undefined;
   if (teamId) {
     const team = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "Team" WHERE "id" = ${teamId}::uuid FOR SHARE`;
     if (team.length === 0) throw new TeamRemoved();
   }
-  const limit = freelancerChoice ? await lockFreelancerChoiceInTx(tx, peek.guildId, freelancerChoice) : undefined;
   await lockPersonCharacters(tx, peek.personId);
   const rows = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "GuildMember" WHERE "id" = ${memberId}::uuid FOR UPDATE`;
   if (rows.length === 0) throw new AccessDenied("join.decide", "member-missing");
@@ -559,7 +614,7 @@ async function lockRequest(
     const { standing } = await guildStanding(directory, actor, row.guildId);
     if (standing !== "GUILD_LEADER") throw new OwnRequest();
   }
-  return limit ? { ...row, limit } : row;
+  return { ...row, ...(oneTeamId ? { oneTeamId } : {}) };
 }
 
 export interface ApproveInput {
@@ -568,30 +623,26 @@ export interface ApproveInput {
   requestedAt: unknown;
   type: unknown;
   teamId?: unknown;
-  /**
-   * Freelancer only: the teams the form showed and those still checked.
-   * Left out (today's forms), the Freelancer may sign up for any team.
-   */
-  teams?: FreelancerTeamsChoice;
 }
 
 /**
- * Approves a pending request: APPROVED, the decider and time; with a team,
- * placed on it as that type with every live character, the oldest as main.
+ * Approves a pending request: APPROVED, the decider and time. A Raider or
+ * Trial is placed on their team with every live character, the oldest as
+ * main; a Freelancer has no team.
  * One transaction: if placing fails, nothing is approved.
  */
 export async function approveRequest(directory: MemberDirectory, actor: Actor, input: ApproveInput): Promise<GuildMember> {
   const memberId = asUuid(input.memberId);
-  const teamId = input.teamId === undefined || input.teamId === null ? undefined : asUuid(input.teamId);
+  let teamId = input.teamId === undefined || input.teamId === null ? undefined : asUuid(input.teamId);
+  // While several teams are switched off, a Raider or Trial goes straight onto
+  // the guild's one team. It's looked up under the
+  // guild's lock (lockRequest), and is the guild's by that lookup.
+  const oneTeam = !teamId && input.type !== "FREE_LANCER" && !featureOn("multipleTeams");
   await authorize(directory, actor, "join.decide", { memberId, ...(teamId ? { teamId } : {}) });
   if (typeof input.type !== "string" || !TYPES.includes(input.type as TeamMemberType)) throw new InvalidPlaceType();
   const type = input.type as TeamMemberType;
   const requestedAt = cleanRequestedAt(input.requestedAt);
-  // A team limit is a Freelancer's only; with Raider or Trial it's a request neither door sends.
-  if (input.teams !== undefined && type !== "FREE_LANCER") throw new InvalidDecision("teams");
-  const choice = input.teams !== undefined ? readFreelancerChoice(input.teams) : undefined;
   const by = actingPersonId(actor);
-  let limit: FreelancerLimit = { limited: false };
   return withAudit(
     actor,
     (row: GuildMember) => ({
@@ -606,15 +657,15 @@ export async function approveRequest(directory: MemberDirectory, actor: Actor, i
           status: "APPROVED",
           type,
           teamId: teamId ?? null,
-          ...(type === "FREE_LANCER" ? { limited: limit.limited, teamIds: limit.limited ? limit.teamIds : [], ...(limit.limited && limit.later ? { later: true } : {}) } : {}),
         },
       },
     }),
     async (tx) => {
-      const locked = await lockRequest(tx, directory, actor, memberId, requestedAt, teamId, choice);
-      const { limit: chosen, ...row } = locked;
-      if (chosen) limit = chosen;
+      const locked = await lockRequest(tx, directory, actor, memberId, requestedAt, teamId, oneTeam);
+      const { oneTeamId, ...row } = locked;
+      if (oneTeamId) teamId = oneTeamId;
       if (type === "FREE_LANCER" && teamId) throw new FreelancerNoTeam();
+      if (type !== "FREE_LANCER" && !teamId) throw new TeamNeeded();
       const [guild, person] = await Promise.all([
         tx.guild.findUniqueOrThrow({ where: { id: row.guildId }, select: { serverId: true } }),
         tx.person.findUniqueOrThrow({ where: { id: row.personId }, select: { discordId: true } }),
@@ -623,7 +674,7 @@ export async function approveRequest(directory: MemberDirectory, actor: Actor, i
       const now = new Date();
       const updated = await tx.guildMember.update({
         where: { id: row.id },
-        data: { status: "APPROVED", decidedById: by, decidedAt: now, decidedType: type, decidedTeamId: teamId ?? null, outcomeUnseen: true, version: { increment: 1 } },
+        data: { status: "APPROVED", decidedById: by, decidedAt: now, decidedType: type, decidedTeamId: teamId ?? null, outcomeUnseen: true, archivedAt: null, archivedById: null, version: { increment: 1 } },
       });
       if (teamId) {
         const characters = await tx.character.findMany({
@@ -631,14 +682,9 @@ export async function approveRequest(directory: MemberDirectory, actor: Actor, i
           orderBy: [{ createdAt: "asc" }, { id: "asc" }],
           select: { id: true },
         });
-        const ids = characters.map((c) => c.id);
+        // While alts are switched off, the roster holds their main alone.
+        const ids = characters.map((c) => c.id).slice(0, featureOn("alts") ? undefined : 1);
         await placeInTx(tx, by, { teamId, personId: row.personId, type, characterIds: ids, mainId: ids[0] }, now);
-      }
-      // Feature 3: a Freelancer's place is the guild's, written after the person's lock (lockRequest).
-      if (type === "FREE_LANCER") {
-        const start = await startFreelancerInTx(tx, row.guildId, row.personId, by, now, limit);
-        // A place already there takes this decision's limit, so the audit entry is what it holds.
-        if (!start.started) await applyLimitInTx(tx, start.row, limit, by, now);
       }
       return updated;
     },
@@ -689,7 +735,9 @@ export async function declineRequest(directory: MemberDirectory, actor: Actor, i
           mayAskAgainAt: askAgain === "week" ? new Date(now.getTime() + COOLDOWN_DAYS * DAY) : null,
         },
       });
-      await releaseNamesInGuild(tx, row.personId, row.guildId);
+      // Asked from the Archive: still there, with the names they had then.
+      if (row.archivedAt === null) await releaseNamesInGuild(tx, row.personId, row.guildId);
+      else await releaseNamesSinceArchive(tx, row.personId, row.guildId, row.archivedAt);
       return updated;
     },
   );
@@ -700,7 +748,7 @@ export async function markOutcomeSeen(directory: MemberDirectory, actor: Actor, 
   const guildId = asUuid(guildIdRaw);
   const personId = actingPersonId(actor);
   await authorize(directory, actor, "membership.viewOwn", { guildId, personId });
-  await prisma.guildMember.updateMany({ where: { guildId, personId, outcomeUnseen: true }, data: { outcomeUnseen: false } });
+  await prisma.guildMember.updateMany({ where: { guildId, personId, outcomeUnseen: true }, data: { outcomeUnseen: false, version: { increment: 1 } } });
 }
 
 // ------------------------------------------------------------- the bot's post (join.notify)
@@ -733,9 +781,7 @@ export interface RequestForPost {
   /** The officer who removed them from the guild (status LEFT), or null for none or one who was forgotten since. */
   removedBy: { id: string; displayName: string; discordId: string } | null;
   decidedType: TeamMemberType | null;
-  decidedTeam: { id: string; name: string } | null;
-  /** A Freelancer approved for some teams: their names as decided, A to Z (removed teams too); null for any team. */
-  decidedLimit: string[] | null;
+  decidedTeam: { id: string; name: string; channelId?: string | null; reviewBy?: Date | null } | null;
   /** True when approved with no officer (auto-approve). */
   auto: boolean;
   mayAskAgainAt: Date | null;
@@ -772,30 +818,18 @@ export async function requestForPost(memberIdRaw: unknown): Promise<RequestForPo
     const p = await prisma.person.findUnique({ where: { id }, select: { id: true, displayName: true, discordId: true, forgottenAt: true } });
     return p && !p.forgottenAt ? { id: p.id, displayName: p.displayName, discordId: p.discordId } : null;
   };
-  const limitOf = async (): Promise<string[] | null> => {
-    if (row.decidedType !== "FREE_LANCER" || !row.decidedAt) return null;
-    // The limit as decided, from the decision's own audit entry, so the post keeps it as it was.
-    const entry = await prisma.auditLog.findFirst({
-      where: { action: "join.approve", targetIds: { has: row.id }, at: { gte: new Date(row.decidedAt.getTime() - 60_000) } },
-      orderBy: { at: "desc" },
-      select: { change: true },
-    });
-    const after = (entry?.change as { after?: { limited?: unknown; teamIds?: unknown; later?: unknown } } | null)?.after;
-    if (after?.limited !== true || !Array.isArray(after.teamIds)) return null;
-    // Decided later: their teams as picked since (Pick their teams), or none yet; never any team.
-    if (after.later === true) {
-      if (row.status !== "APPROVED") return [];
-      return (await freelancerLimitOf(row.guildId, row.personId)) ?? null;
-    }
-    const ids = after.teamIds.filter((id): id is string => typeof id === "string");
-    const teams = await prisma.team.findMany({ where: { id: { in: ids } }, select: { name: true, nameKey: true } });
-    return teams.sort((a, b) => a.nameKey.localeCompare(b.nameKey, "en")).map((t) => t.name);
-  };
-  const [decider, remover, team, decision, decidedLimit] = await Promise.all([
+  const [decider, remover, team, decision] = await Promise.all([
     officer(row.decidedById),
     // Only for a request that ended undecided: a decided post keeps its decision.
     row.status === "LEFT" && row.decidedType === null ? officer(row.removedById) : null,
-    row.decidedTeamId ? prisma.team.findUnique({ where: { id: row.decidedTeamId }, select: { id: true, name: true } }) : null,
+    row.decidedTeamId
+      ? prisma.team
+          .findUnique({
+            where: { id: row.decidedTeamId },
+            select: { id: true, name: true, channelId: true, members: { where: { personId: row.personId, endedAt: null }, select: { reviewBy: true }, take: 1 } },
+          })
+          .then((t) => (t ? { id: t.id, name: t.name, channelId: t.channelId, reviewBy: t.members[0]?.reviewBy ?? null } : null))
+      : null,
     row.status === "DECLINED" && row.decidedAt
       ? prisma.auditLog.findFirst({
           where: { action: "join.decline", targetIds: { has: row.id }, at: { gte: new Date(row.decidedAt.getTime() - 60_000) } },
@@ -803,7 +837,6 @@ export async function requestForPost(memberIdRaw: unknown): Promise<RequestForPo
           include: { texts: { where: { kind: "reason" } } },
         })
       : null,
-    limitOf(),
   ]);
   return {
     memberId: row.id,
@@ -826,8 +859,7 @@ export async function requestForPost(memberIdRaw: unknown): Promise<RequestForPo
     removedBy: remover,
     decidedType: row.decidedType,
     decidedTeam: team,
-    decidedLimit,
-    auto: (row.status === "APPROVED" || row.status === "LEFT") && row.decidedType !== null && row.decidedById === null && row.decidedAt !== null,
+    auto: (row.status === "APPROVED" || row.status === "LEFT" || row.status === "ARCHIVED") && row.decidedType !== null && row.decidedById === null && row.decidedAt !== null,
     mayAskAgainAt: row.mayAskAgainAt,
     reason: forgotten ? null : (decision?.texts[0]?.text ?? null),
     requestChannelId: row.requestChannelId,
@@ -852,7 +884,7 @@ export async function requestForPost(memberIdRaw: unknown): Promise<RequestForPo
 export async function recordRequestPost(memberId: string, requestedAt: Date, channelId: string, messageId: string): Promise<boolean> {
   const { count } = await prisma.guildMember.updateMany({
     where: { id: memberId, requestedAt, requestMessageId: null },
-    data: { requestChannelId: channelId, requestMessageId: messageId },
+    data: { requestChannelId: channelId, requestMessageId: messageId, version: { increment: 1 } },
   });
   return count === 1;
 }
@@ -861,13 +893,13 @@ export async function recordRequestPost(memberId: string, requestedAt: Date, cha
 export async function forgetRequestPost(memberId: string, messageId: string): Promise<void> {
   await prisma.guildMember.updateMany({
     where: { id: memberId, requestMessageId: messageId },
-    data: { requestChannelId: null, requestMessageId: null },
+    data: { requestChannelId: null, requestMessageId: null, version: { increment: 1 } },
   });
 }
 
 /** Marks an outcome delivered (the DM went, or a reply carried it), only for the request decided at decidedAt. */
 export async function outcomeDelivered(memberId: string, decidedAt: Date): Promise<void> {
-  await prisma.guildMember.updateMany({ where: { id: memberId, decidedAt, outcomeUnseen: true }, data: { outcomeUnseen: false } });
+  await prisma.guildMember.updateMany({ where: { id: memberId, decidedAt, outcomeUnseen: true }, data: { outcomeUnseen: false, version: { increment: 1 } } });
 }
 
 /** The person's outcomes still waiting for a reply to carry them (one indexed read). */
@@ -921,16 +953,16 @@ export async function postedRequestsOf(guildId: string, personIds: readonly stri
   return rows.map((r) => r.id);
 }
 
-/** Pick their teams: the post of the approval a Freelancer's place came from, so it redraws with the teams picked since. */
-export const LIMIT_ACTIONS = ["freelancer.teams"] as const;
+/** For joinPosts.ts: how many requests wait in the guild, for each post's "N waiting". */
+export async function waitingInGuild(guildId: string): Promise<number> {
+  return prisma.guildMember.count({ where: { guildId: asUuid(guildId), status: "PENDING", person: { forgottenAt: null } } });
+}
 
-/** For joinPosts.ts: the posted, approved request of these Freelancer places' people, if any. */
-export async function postedApprovalsOf(guildId: string, guildFreelancerIds: readonly string[]): Promise<string[]> {
-  if (guildFreelancerIds.length === 0) return [];
-  const places = await prisma.guildFreelancer.findMany({ where: { id: { in: guildFreelancerIds.map(asUuid) }, guildId: asUuid(guildId) }, select: { personId: true } });
-  if (places.length === 0) return [];
+/** For joinPosts.ts: the guild's waiting requests that have a post, so their counts redraw when another arrives or is decided. */
+export async function postedWaitingIn(guildId: string): Promise<string[]> {
   const rows = await prisma.guildMember.findMany({
-    where: { guildId: asUuid(guildId), personId: { in: places.map((p) => p.personId) }, requestMessageId: { not: null }, status: "APPROVED", decidedType: "FREE_LANCER" },
+    where: { guildId: asUuid(guildId), status: "PENDING", requestMessageId: { not: null } },
+    orderBy: { requestedAt: "asc" },
     select: { id: true },
   });
   return rows.map((r) => r.id);

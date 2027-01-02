@@ -455,6 +455,11 @@ export function fakeModalSubmit(customId: string, values: Record<string, string 
     fields: {
       getTextInputValue: (id: string) => field(id) ?? "",
       getField: (id: string) => ({ customId: id, value: field(id) }),
+      // A form checkbox: ticked for true, "true" or "now" (the old ask-again radio's value).
+      getCheckbox: (id: string) => {
+        const v = field(id) as unknown;
+        return v === true || v === "true" || v === "now";
+      },
     },
   });
   return interaction as unknown as FakeModalSubmit;
@@ -483,9 +488,14 @@ export function payloadText(payload: { components?: unknown[] }): string {
     .join("\n");
 }
 
-/** Option B's picker: the custom id of the button whose label is this, with or without its ✓. */
+/**
+ * Option B's picker: the custom id of the button whose label is this, with or
+ * without its ✓. "Approve" also finds the picker's own, which names the
+ * person ("Approve Maelis").
+ */
 export function buttonId(payload: { components?: unknown[] }, label: string): string {
-  const found = flattenComponents(payload).find((c) => c.type === 2 && typeof c.label === "string" && c.label.replace(/^✓ /, "") === label);
+  const named = (l: string) => l.replace(/^✓ /, "") === label || (label === "Approve" && /^Approve \S+$/.test(l));
+  const found = flattenComponents(payload).find((c) => c.type === 2 && typeof c.label === "string" && named(c.label));
   if (!found) throw new Error(`No button "${label}" in: ${flattenComponents(payload).filter((c) => c.type === 2).map((c) => c.label).join(", ")}`);
   return found.custom_id as string;
 }
@@ -495,4 +505,18 @@ export function buttonLabels(payload: { components?: unknown[] }): { label: stri
   return flattenComponents(payload)
     .filter((c) => c.type === 2)
     .map((c) => ({ label: c.label as string, disabled: c.disabled === true, id: c.custom_id as string }));
+}
+
+/** Every component in a payload, nested ones included (Discord counts them all, up to 40). */
+export function componentCount(payload: unknown): number {
+  let n = 0;
+  const walk = (v: unknown, inComponents: boolean) => {
+    if (Array.isArray(v)) return v.forEach((x) => walk(x, inComponents));
+    if (!v || typeof v !== "object") return;
+    const o = (typeof (v as { toJSON?: () => unknown }).toJSON === "function" ? (v as { toJSON: () => unknown }).toJSON() : v) as Record<string, unknown>;
+    if (inComponents && typeof o.type === "number") n++;
+    for (const [k, x] of Object.entries(o)) walk(x, inComponents || k === "components" || k === "accessory");
+  };
+  walk(payload, false);
+  return n;
 }

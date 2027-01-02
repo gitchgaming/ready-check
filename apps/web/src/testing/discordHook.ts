@@ -4,13 +4,14 @@
 // who left, ends the sessions the allowlist now refuses. It answers only once
 // all of that is done. `reset` puts the world and the database back as they
 // started and answers the seeded ids.
+import { setFeatures } from "@ready-check/core/features.js";
 import type { Hono } from "hono";
 import { z } from "zod";
 import { announce } from "@ready-check/core/changes.js";
 import { endSessionsIfRefused } from "@ready-check/core/siteAccess.js";
 import { prisma } from "@ready-check/core/db.js";
 import { ROUTE_ACTIONS, guardedRoute } from "../access.js";
-import { declineOldest, reaskOldest, placeOnAltRaid, removeAltRaid, resetAndSeed } from "./seed.js";
+import { addTestPeople, declineOldest, emptyAll, lockoutUnderWay, reaskOldest, placeOnAltRaid, removeAltRaid, resetAndSeed } from "./seed.js";
 import { ALLOWED_SERVER_IDS, PEOPLE, ROLE, SERVER, extraRaiderIds, type World } from "./world.js";
 
 const serverId = z.enum(Object.values(SERVER) as [string, ...string[]]);
@@ -19,6 +20,8 @@ const roleId = z.enum(Object.values(ROLE) as [string, ...string[]]);
 
 export const HookBody = z.discriminatedUnion("op", [
   z.object({ op: z.literal("reset") }).strict(),
+  // A fresh world with no guilds, teams or people: a new owner's first visit.
+  z.object({ op: z.literal("empty") }).strict(),
   z.object({ op: z.literal("addRole"), serverId, discordId, roleId }).strict(),
   z.object({ op: z.literal("removeRole"), serverId, discordId, roleId }).strict(),
   z.object({ op: z.literal("removeMember"), serverId, discordId }).strict(),
@@ -29,6 +32,12 @@ export const HookBody = z.discriminatedUnion("op", [
   z.object({ op: z.literal("declineOldest") }).strict(),
   z.object({ op: z.literal("reaskOldest") }).strict(),
   z.object({ op: z.literal("removeAltRaid") }).strict(),
+  // Lockout planning: Main Raid with last night's raids over and another night to come.
+  z.object({ op: z.literal("lockoutUnderWay") }).strict(),
+  // The plan's switches: all three off over the seeded world (which has alts and two teams); reset turns them back on.
+  z.object({ op: z.literal("switchesOff") }).strict(),
+  // View as: ghosts on, as on staging, with three of the main guild's test people (reset turns ghosts off).
+  z.object({ op: z.literal("ghosts") }).strict(),
 ]);
 export type HookBody = z.infer<typeof HookBody>;
 
@@ -46,13 +55,32 @@ export function discordHookRoutes(app: Hono, world: World): void {
       if (!parsed.success) return c.json({ error: "invalid" }, 400);
       const body = parsed.data;
       const directory = world.directory();
+      if (body.op === "switchesOff") {
+        setFeatures({ multipleGuilds: false, multipleTeams: false, alts: false });
+        return c.json({ ok: true });
+      }
+      if (body.op === "ghosts") {
+        Object.assign(process.env, { GHOSTS_ENABLED: "1", RAILWAY_ENVIRONMENT_NAME: "staging" });
+        for (const discordId of await addTestPeople()) world.current.join(SERVER.main, discordId);
+        return c.json({ ok: true });
+      }
       if (body.op === "reset") {
+        delete process.env.GHOSTS_ENABLED;
+        delete process.env.RAILWAY_ENVIRONMENT_NAME;
+        // The world is seeded with every switch as the environment sets them (all on here).
+        setFeatures();
         world.reset();
         const seeded = await resetAndSeed(directory);
         return c.json(seeded);
       }
-      if (body.op === "placeOnAltRaid" || body.op === "declineOldest" || body.op === "reaskOldest" || body.op === "removeAltRaid") {
-        await { placeOnAltRaid, declineOldest, reaskOldest, removeAltRaid }[body.op](directory);
+      if (body.op === "empty") {
+        setFeatures();
+        world.reset();
+        await emptyAll();
+        return c.json({ ok: true });
+      }
+      if (body.op === "placeOnAltRaid" || body.op === "declineOldest" || body.op === "reaskOldest" || body.op === "removeAltRaid" || body.op === "lockoutUnderWay") {
+        await { placeOnAltRaid, declineOldest, reaskOldest, removeAltRaid, lockoutUnderWay }[body.op](directory);
         await nextTick();
         return c.json({ ok: true });
       }

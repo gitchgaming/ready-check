@@ -4,8 +4,11 @@ import { AccessDenied, authorize, checkAccess, type Actor } from "@ready-check/c
 import { onChange, type ChangeEvent } from "@ready-check/core/changes.js";
 import { prisma } from "@ready-check/core/db.js";
 import { liveSessions } from "@ready-check/core/sessions.js";
+import { resolveViewAs } from "@ready-check/core/viewAs.js";
+import { runViewingAs } from "@ready-check/core/viewAsScope.js";
+import { ghostsAllowed } from "@ready-check/core/ghostSwitch.js";
 import { errorName } from "@ready-check/core/siteAccess.js";
-import { actorFor, guardedRoute, signedIn, siteReason, siteRefusal, type SiteContext, type SiteReason, type SignedIn } from "./access.js";
+import { actingFor, actorFor, guardedRoute, signedIn, siteReason, siteRefusal, type SiteContext, type SiteReason, type SignedIn } from "./access.js";
 import { addressKey, clientAddress, createRateLimiter } from "./rateLimit.js";
 
 // Live updates (D6): GET /api/events is a server-sent event stream that
@@ -152,25 +155,31 @@ export function eventRoutes(
     gathering = [];
   }
 
+  /** Changes only officers see: saving a lineup's draft, marking a raid final or allowing changes (publishing tells everyone). */
+  const OFFICERS_ONLY: ReadonlySet<string> = new Set(["lineup.save", "lineup.final"]);
+
   /** One batch of changes: sessions that ended close their streams; the rest become change messages. */
   async function deliver(batch: { event: ChangeEvent; seq: number }[]) {
     const endedSessions = new Set<string>();
     const endedPeople = new Set<string>();
     // Each changed guild or server, with the number of its latest change.
     const guildSeq = new Map<string, number>();
+    const openGuilds = new Set<string>();
     const serverSeq = new Map<string, number>();
     for (const { event, seq: n } of batch) {
       if (event.kind === "sessionEnded") endedSessions.add(event.sessionId);
       else if (event.kind === "sessionsEnded") endedPeople.add(event.personId);
       else if (event.kind === "record") {
         if (event.guildId) guildSeq.set(event.guildId, n);
+        // A guild changed only by officers-only work (a lineup's draft) tells only those who see its setup.
+        if (event.guildId && !OFFICERS_ONLY.has(event.action)) openGuilds.add(event.guildId);
       } else if (site.allowedServerIds.includes(event.serverId)) serverSeq.set(event.serverId, n);
     }
     const guildIds = new Set(guildSeq.keys());
     const serverIds = new Set(serverSeq.keys());
     const closing: Promise<void>[] = [];
     for (const stream of streams.values()) {
-      if (endedSessions.has(stream.found.sessionId) || endedPeople.has(stream.found.person.id)) {
+      if (endedSessions.has(stream.found.sessionId) || endedPeople.has(stream.found.person.id) || (stream.found.real && endedPeople.has(stream.found.real.id))) {
         closing.push(close(stream, "signed_out"));
       }
     }
@@ -194,9 +203,9 @@ export function eventRoutes(
     // Once per person, for all their streams.
     const people = new Map<string, Stream[]>();
     for (const stream of streams.values()) {
-      const list = people.get(stream.found.person.id) ?? [];
+      const list = people.get(viewerKey(stream.found)) ?? [];
       list.push(stream);
-      people.set(stream.found.person.id, list);
+      people.set(viewerKey(stream.found), list);
     }
     for (const list of people.values()) {
       const found = list[0]!.found;
@@ -211,7 +220,10 @@ export function eventRoutes(
       const allSeq = Math.max(0, ...owned.map((id) => serverSeq.get(id) ?? 0));
       const visible: { id: string; seq: number }[] = [];
       for (const guild of changed) {
-        if (await mayView(actor, guild.id)) visible.push(guild);
+        // View as: only the chosen guild, and only what the test person may see (Security's condition 2).
+        if (found.scope && guild.id !== found.scope.guildId) continue;
+        const officersOnly = guildIds.has(guild.id) && !openGuilds.has(guild.id) && serverSeq.size === 0;
+        if (await runViewingAs(found.scope, () => mayView(actor, guild.id, officersOnly))) visible.push(guild);
       }
       for (const stream of list) {
         if (allSeq > stream.since) {
@@ -224,8 +236,11 @@ export function eventRoutes(
     }
   }
 
-  const mayView = (actor: Actor, guildId: string) =>
-    checkAccess(site.directory, actor, "guild.viewSetup", { guildId }, { allowedServerIds: site.allowedServerIds });
+  // Officers and the server's owner (guild.viewSetup), and the guild's members
+  // where they may see its roster (raiders on the site): ids only, either way.
+  const mayView = async (actor: Actor, guildId: string, officersOnly = false) =>
+    (await checkAccess(site.directory, actor, "guild.viewSetup", { guildId }, { allowedServerIds: site.allowedServerIds })) ||
+    (!officersOnly && await checkAccess(site.directory, actor, "roster.view", { guildId }, { allowedServerIds: site.allowedServerIds }));
 
   /** Sends now if the stream hasn't had a change message within throttleMs; otherwise merges it into one sent at the window's end. */
   function queue(stream: Stream, message: ChangeMessage) {
@@ -266,7 +281,12 @@ export function eventRoutes(
           await close(stream, "signed_out");
           continue;
         }
-        const personId = stream.found.person.id;
+        if (await viewChanged(stream)) {
+          // The page reconnects at once and redraws as whoever it is now.
+          await close(stream, "restarting");
+          continue;
+        }
+        const personId = viewerKey(stream.found);
         if (!standing.has(personId)) standing.set(personId, entry(stream.found));
         if ((await standing.get(personId)) === "not_allowed") {
           await close(stream, "not_allowed");
@@ -286,15 +306,37 @@ export function eventRoutes(
 
   /** Still allowed in, or can't tell yet (a cold cache, which never closes a stream). */
   async function entry(found: SignedIn): Promise<"in" | "not_allowed"> {
-    const refused = await siteRefusalFor(site, found);
+    // Seen as a test person: the real person must still pass, then the test person (in their scope).
+    if (found.real) {
+      const real = await siteRefusalFor(site, { sessionId: found.sessionId, person: found.real, discordId: found.real.discordId });
+      if (real && real !== "starting") return "not_allowed";
+    }
+    const refused = await runViewingAs(found.scope, () => siteRefusalFor(site, found));
     return refused && refused !== "starting" ? "not_allowed" : "in";
   }
 
+  /** Whether a stream still shows who its session is seen as: View as turned on, off or failing a check reopens it (Security's condition 5). */
+  async function viewChanged(stream: Stream): Promise<boolean> {
+    // Without ghosts (production) nobody can start viewing, so only a stream already viewing needs the read.
+    if (!stream.found.scope && !ghostsAllowed()) return false;
+    const row = await prisma.session.findUnique({ where: { id: stream.found.sessionId }, select: { viewAsPersonId: true, viewAsGuildId: true } });
+    if (!row) return false;
+    const stored = row.viewAsPersonId && row.viewAsGuildId ? row.viewAsPersonId : null;
+    if (stored !== (stream.found.scope?.ghostPersonId ?? null)) return true;
+    if (!stream.found.scope || !stream.found.real) return false;
+    const real = stream.found.real;
+    const still = await resolveViewAs(site.directory, { id: real.id, discordId: real.discordId }, { sessionId: stream.found.sessionId, viewAsPersonId: row.viewAsPersonId, viewAsGuildId: row.viewAsGuildId }, site.allowedServerIds);
+    return !still;
+  }
+
   guardedRoute(app, "GET", "/api/events", async (c) => {
-    const found = signedIn(c);
+    const real = signedIn(c);
     // site.enter is checked here, not by guardedRoute: a cold cache
     // ("starting") still opens the stream, so the page hears when it warms.
-    const refused = await siteRefusal(c, found);
+    const realRefused = await siteRefusal(c, real);
+    // View as: the stream is the test person's, kept to the chosen guild.
+    const found = realRefused === undefined ? await actingFor(c, real) : real;
+    const refused = found.scope ? await runViewingAs(found.scope, () => siteRefusal(c, found)) : realRefused;
     if (refused && refused !== "starting") return c.json({ error: "not_allowed", reason: refused }, 403);
     const key = addressKey(clientAddress(c));
     if (!opens.hit(key)) {
@@ -303,7 +345,7 @@ export function eventRoutes(
     }
     // The oldest of this person's streams makes way (before the busy check, so
     // someone at their own limit is never refused while they have one to give up).
-    const theirs = [...streams.values()].filter((s) => s.found.person.id === found.person.id);
+    const theirs = [...streams.values()].filter((s) => ownerOf(s.found) === ownerOf(found));
     const replacing = theirs.slice(0, Math.max(0, theirs.length - config.maxPerPerson + 1));
     // While the cache is cold, anyone with a session passes, so cold opens get at most half the room.
     const room = refused === "starting" ? Math.floor(config.maxTotal / 2) : config.maxTotal;
@@ -361,6 +403,20 @@ async function siteRefusalFor(site: SiteContext, found: SignedIn): Promise<SiteR
     if (err instanceof AccessDenied) return siteReason(err.rule);
     throw err;
   }
+}
+
+/**
+ * Streams that see the same things: the person they run as, the real person
+ * behind View as and its guild. Two leaders viewing one test person, or one
+ * test person in two guilds, never share checks.
+ */
+function viewerKey(found: SignedIn): string {
+  return `${found.person.id}|${found.real?.id ?? ""}|${found.scope?.guildId ?? ""}`;
+}
+
+/** Whose streams count toward the per-person limit: the real person's, viewing or not. */
+function ownerOf(found: SignedIn): string {
+  return found.real?.id ?? found.person.id;
 }
 
 function stripUndefined<T extends object>(o: T): Partial<T> {

@@ -262,6 +262,34 @@ describe("what it sends", () => {
   });
 });
 
+describe("lineup drafts", () => {
+  it("a draft's save reaches officers only; publishing, or any other change with it, reaches raiders too", async () => {
+    const { setFeatures } = await import("@ready-check/core/features.js");
+    const { prisma } = await import("@ready-check/core/db.js");
+    setFeatures({ raidersOnSite: true });
+    try {
+      await prisma.guild.update({ where: { id: one.id }, data: { raidersSignIn: true } });
+      const site = await start();
+      const officer = await open(site, "officer");
+      const member = await open(site, "member");
+      expect(member.status).toBe(200);
+      const lineup = (action: string) => announce({ kind: "record", guildId: one.id, action, targetIds: ["00000000-0000-4000-8000-0000000000bb"] });
+      lineup("lineup.save");
+      await officer.next(changeFor(one.id));
+      await quiet(member);
+      lineup("lineup.publish");
+      await member.next(changeFor(one.id));
+      await sleep(FAST.throttleMs * 2);
+      const before = member.named("change").length;
+      lineup("lineup.save");
+      record(one.id);
+      await member.next((e) => changeFor(one.id)(e) && member.named("change").length > before);
+    } finally {
+      setFeatures();
+    }
+  });
+});
+
 describe("coalescing and the throttle", () => {
   it("sends a burst within coalesceMs as one message, with the union of guild ids", async () => {
     const site = await start({ ...FAST, coalesceMs: 80, throttleMs: 1000 });

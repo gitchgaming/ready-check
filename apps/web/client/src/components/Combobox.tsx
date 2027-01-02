@@ -10,6 +10,8 @@ export type ComboOption = {
   disabled?: boolean;
   /** Extra words it can be found by. */
   keywords?: string;
+  /** Its group's heading; options of a group come together, groups in the order given. */
+  group?: string;
 };
 
 /**
@@ -27,6 +29,10 @@ export function Combobox({
   onPick,
   disabled,
   strongPlaceholder,
+  hideLabel,
+  noMatch,
+  onClear,
+  clearLabel,
 }: {
   label: string;
   /** The placeholder is the current choice, so it reads as a value, not a hint. */
@@ -35,6 +41,13 @@ export function Combobox({
   options: ComboOption[];
   onPick: (option: ComboOption) => void;
   disabled?: boolean;
+  /** The label for screen readers only, where a heading above already says it. */
+  hideLabel?: boolean;
+  /** The line shown when nothing matches what's typed. */
+  noMatch?: (query: string) => string;
+  /** A clear (×) button beside the box, for a choice that may be left empty. */
+  onClear?: () => void;
+  clearLabel?: string;
 }) {
   const id = useId();
   const [query, setQuery] = useState("");
@@ -48,6 +61,21 @@ export function Combobox({
     return options.filter((o) => `${o.label} ${o.keywords ?? ""}`.toLocaleLowerCase().includes(q));
   }, [options, query]);
   const activeOption = open ? shown[Math.min(active, shown.length - 1)] : undefined;
+  // Options under their group headings, in the order the groups first come.
+  const groups = useMemo(() => {
+    const out: { name: string | undefined; options: ComboOption[] }[] = [];
+    for (const o of shown) {
+      const last = out.at(-1);
+      if (last && last.name === o.group) last.options.push(o);
+      else out.push({ name: o.group, options: [o] });
+    }
+    return out;
+  }, [shown]);
+  // On a phone the keyboard takes half the screen: bring the box to the top so the list shows under it (UX).
+  const opened = () => {
+    if (!open && typeof matchMedia === "function" && matchMedia("(max-width: 639px)").matches) input.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+    setOpen(true);
+  };
 
   const pick = (option: ComboOption | undefined) => {
     if (!option || option.disabled) return;
@@ -59,7 +87,7 @@ export function Combobox({
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === "ArrowDown") {
       event.preventDefault();
-      if (!open) setOpen(true);
+      if (!open) opened();
       else setActive((i) => Math.min(i + 1, shown.length - 1));
     } else if (event.key === "ArrowUp") {
       event.preventDefault();
@@ -79,61 +107,92 @@ export function Combobox({
 
   return (
     <div className="flex flex-col gap-1">
-      <label htmlFor={`${id}-input`} className="text-sm font-medium text-zinc-300">
+      <label htmlFor={`${id}-input`} className={hideLabel ? "sr-only" : "text-sm font-medium text-zinc-300"}>
         {label}
       </label>
-      <input
-        ref={input}
-        id={`${id}-input`}
-        type="text"
-        role="combobox"
-        autoComplete="off"
-        aria-autocomplete="list"
-        aria-expanded={open}
-        aria-controls={`${id}-list`}
-        aria-activedescendant={activeOption ? `${id}-${activeOption.id}` : undefined}
-        placeholder={placeholder}
-        disabled={disabled}
-        value={query}
-        onChange={(e) => {
-          setQuery(e.target.value);
-          setActive(0);
-          setOpen(true);
-        }}
-        onFocus={() => setOpen(true)}
-        onClick={() => setOpen(true)}
-        onBlur={() => setOpen(false)}
-        onKeyDown={onKeyDown}
-        className={`min-h-11 rounded-md border border-zinc-600 bg-zinc-900 px-3 text-zinc-100 ${strongPlaceholder ? "placeholder:text-zinc-100" : "placeholder:text-zinc-500"} disabled:opacity-50`}
-      />
+      <span className="flex gap-2">
+        <span className="relative flex min-w-0 grow">
+          <input
+            ref={input}
+            id={`${id}-input`}
+            type="text"
+            role="combobox"
+            autoComplete="off"
+            aria-autocomplete="list"
+            aria-expanded={open}
+            aria-controls={`${id}-list`}
+            aria-activedescendant={activeOption ? `${id}-${activeOption.id}` : undefined}
+            placeholder={placeholder}
+            disabled={disabled}
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setActive(0);
+              opened();
+            }}
+            onFocus={opened}
+            onClick={opened}
+            onBlur={() => setOpen(false)}
+            onKeyDown={onKeyDown}
+            className={`min-h-11 rounded-md border border-line-strong bg-zinc-900 px-3 text-zinc-100 ${strongPlaceholder ? "placeholder:text-zinc-100" : "placeholder:text-zinc-500"} min-w-0 grow scroll-mt-4 pr-10 disabled:opacity-50`}
+          />
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-zinc-400">
+            <path d="M4 6l4 4 4-4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+          </svg>
+        </span>
+        {onClear && !disabled && (
+          <button
+            type="button"
+            aria-label={clearLabel}
+            onClick={onClear}
+            className="grid h-11 w-11 shrink-0 cursor-pointer place-items-center rounded-md border border-line-strong text-zinc-300 hover:bg-zinc-800"
+          >
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+            </svg>
+          </button>
+        )}
+      </span>
       {open && (
-        <ul
-          id={`${id}-list`}
-          role="listbox"
-          aria-label={label}
-          className="max-h-72 overflow-y-auto rounded-md border border-zinc-700 bg-zinc-900"
-        >
-          {shown.length === 0 && <li className="px-3 py-3 text-sm text-zinc-400">{text.setup.noMatches}</li>}
-          {shown.map((option) => (
-            <li
-              key={option.id}
-              id={`${id}-${option.id}`}
-              role="option"
-              aria-selected={option === activeOption}
-              aria-disabled={option.disabled || undefined}
-              // Keep focus in the box, so a click picks before the blur closes the list.
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => pick(option)}
-              className={`flex min-h-11 flex-col justify-center px-3 py-2 ${
-                option.disabled ? "cursor-not-allowed text-zinc-500" : "cursor-pointer text-zinc-100"
-              } ${option === activeOption ? "bg-zinc-800 outline-2 -outline-offset-2 outline-indigo-400" : ""}`}
-            >
-              <span className="break-words">{option.label}</span>
-              {option.note && <span className="text-sm text-zinc-400">{option.note}</span>}
-            </li>
-          ))}
+        <ul id={`${id}-list`} role="listbox" aria-label={label} className="max-h-72 overflow-y-auto rounded-md border border-zinc-700 bg-zinc-900 max-sm:max-h-[50vh]">
+          {shown.length === 0 && <li className="px-3 py-3 text-sm text-muted">{noMatch ? noMatch(query.trim()) : text.setup.noMatches}</li>}
+          {groups.map((g, i) =>
+            g.name === undefined ? (
+              g.options.map(row)
+            ) : (
+              <li key={g.name} role="presentation">
+                <ul role="group" aria-labelledby={`${id}-g${String(i)}`}>
+                  <li role="presentation" id={`${id}-g${String(i)}`} className="sticky top-0 bg-zinc-900 px-3 pt-3 pb-1 text-xs font-semibold tracking-wide text-muted uppercase">
+                    {g.name}
+                  </li>
+                  {g.options.map(row)}
+                </ul>
+              </li>
+            ),
+          )}
         </ul>
       )}
     </div>
   );
+
+  function row(option: ComboOption) {
+    return (
+      <li
+        key={option.id}
+        id={`${id}-${option.id}`}
+        role="option"
+        aria-selected={option === activeOption}
+        aria-disabled={option.disabled || undefined}
+        // Keep focus in the box, so a click picks before the blur closes the list.
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => pick(option)}
+        className={`flex min-h-11 flex-col justify-center px-3 py-2 ${
+          option.disabled ? "cursor-not-allowed text-zinc-500" : "cursor-pointer text-zinc-100"
+        } ${option === activeOption ? "bg-zinc-800 outline-2 -outline-offset-2 outline-indigo-400" : ""}`}
+      >
+        <span className="break-words">{option.label}</span>
+        {option.note && <span className="text-sm text-muted">{option.note}</span>}
+      </li>
+    );
+  }
 }

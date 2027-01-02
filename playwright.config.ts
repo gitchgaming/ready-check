@@ -10,6 +10,8 @@ const shared = { timezoneId: "America/Chicago", locale: "en-US" };
 
 export default defineConfig({
   testDir: "e2e",
+  // The guide's screenshots have their own config (playwright.guide.config.ts).
+  testIgnore: ["guide/**"],
   workers: 1,
   retries: 0,
   forbidOnly: !!process.env.CI,
@@ -29,7 +31,8 @@ export default defineConfig({
   webServer: {
     command: "npx tsx --conditions=source e2e/serve.ts",
     url: `http://127.0.0.1:${PORT}/health`,
-    env: { PORT: String(PORT), NODE_ENV: "test" },
+    // The plan's switches are on here, as the world has Freelancers and several teams.
+    env: { PORT: String(PORT), NODE_ENV: "test", FEATURE_MULTIPLE_GUILDS: "1", FEATURE_MULTIPLE_TEAMS: "1", FEATURE_ALTS: "1", FEATURE_RAIDERS_ON_SITE: "1" },
     // Always a fresh server: one left running would serve an old build.
     reuseExistingServer: false,
     // SIGTERM, so serve.ts stops the embedded Postgres it started.

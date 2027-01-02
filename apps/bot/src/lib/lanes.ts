@@ -59,6 +59,12 @@ export interface CopyOptions {
   /** How long to keep retrying while staging's database still has sessions (the previous deployment draining). */
   waitMs?: number;
   retryMs?: number;
+  /**
+   * KEEP_BRANCH_DATA=1 on staging: keep the branch database as it is across
+   * deploys (only its migrations move on), so a setup done by hand survives.
+   * It's still copied when it doesn't exist yet.
+   */
+  keep?: boolean;
 }
 
 /**
@@ -75,7 +81,7 @@ export async function prepareBranchDb(
   stagingUrl: string,
   migrationsDir: string,
   deploymentId?: string,
-  { waitMs = 60_000, retryMs = 2_000 }: CopyOptions = {},
+  { waitMs = 60_000, retryMs = 2_000, keep = false }: CopyOptions = {},
 ): Promise<string> {
   const branchUrl = branchDatabaseUrl(stagingUrl);
   const staging = databaseName(stagingUrl);
@@ -84,12 +90,21 @@ export async function prepareBranchDb(
   const id = pg.escapeIdentifier;
 
   return withClient(maintenanceUrl(stagingUrl), async (server) => {
-    if (deploymentId) {
-      const { rows } = await server.query<{ comment: string | null }>(
-        "SELECT shobj_description(oid, 'pg_database') AS comment FROM pg_database WHERE datname = $1",
-        [branch],
+    const { rows } = await server.query<{ comment: string | null }>(
+      "SELECT shobj_description(oid, 'pg_database') AS comment FROM pg_database WHERE datname = $1",
+      [branch],
+    );
+    if (deploymentId && rows[0]?.comment === deploymentId) return `kept ${branch} (same deployment restarted)`;
+    if (keep && rows.length > 0) {
+      const ahead = await withClient(branchUrl, (db) => migrationsMissingHere(db, migrationsDir));
+      if (ahead.length === 0) {
+        if (deploymentId) await server.query(`COMMENT ON DATABASE ${id(branch)} IS ${pg.escapeLiteral(deploymentId)}`);
+        return `kept ${branch} (KEEP_BRANCH_DATA=1)`;
+      }
+      throw new Error(
+        `KEEP_BRANCH_DATA=1, but ${branch} has migrations this branch lacks (${ahead.join(", ")}). ` +
+          "Merge main into the branch, or unset KEEP_BRANCH_DATA to start from a fresh copy.",
       );
-      if (rows[0]?.comment === deploymentId) return `kept ${branch} (same deployment restarted)`;
     }
 
     const missing = await withClient(stagingUrl, (db) => migrationsMissingHere(db, migrationsDir));
@@ -151,4 +166,48 @@ async function copyByTemplate(
       await sleep(retryMs);
     }
   }
+}
+
+/** A release build holds this file (core's GHOST_LOCK_PATH; a test keeps them equal), so this lib needn't load core's database. */
+export const RELEASE_LOCK_PATH = "deploy/no-ghosts";
+
+/**
+ * Staging only: empties staging's database (and the branch lane's copy) once
+ * for each new value of WIPE_STAGING_DATA, so the owner can try setting up from
+ * nothing. The value is remembered as the staging database's comment, so a
+ * restart or a later deploy with the same value never wipes again. Refuses
+ * anywhere but a Railway environment named "staging" with lanes on, and in a
+ * release build (the image holds `deploy/no-ghosts`, as for ghosts), so neither
+ * a copied variable nor a renamed environment wipes production. Returns a note
+ * for the boot log, or null when there's nothing to do.
+ */
+export async function wipeStagingOnce(
+  stagingUrl: string,
+  env: NodeJS.ProcessEnv = process.env,
+  releaseLockPath: string = RELEASE_LOCK_PATH,
+): Promise<string | null> {
+  const nonce = env.WIPE_STAGING_DATA?.trim();
+  if (!nonce) return null;
+  if (!lanesEnabled(env) || env.RAILWAY_ENVIRONMENT_NAME !== "staging") {
+    throw new Error("WIPE_STAGING_DATA is set outside staging. Unset it: only staging's data may be wiped.");
+  }
+  if (existsSync(releaseLockPath)) {
+    throw new Error("WIPE_STAGING_DATA is set in a release build. Unset it: only staging's data may be wiped.");
+  }
+  const staging = databaseName(stagingUrl);
+  const branch = databaseName(branchDatabaseUrl(stagingUrl));
+  const mark = `wiped:${nonce}`;
+  const id = pg.escapeIdentifier;
+  return withClient(maintenanceUrl(stagingUrl), async (server) => {
+    const { rows } = await server.query<{ comment: string | null }>(
+      "SELECT shobj_description(oid, 'pg_database') AS comment FROM pg_database WHERE datname = $1",
+      [staging],
+    );
+    if (rows[0]?.comment === mark) return null;
+    await server.query(`DROP DATABASE IF EXISTS ${id(branch)} WITH (FORCE)`);
+    await server.query(`DROP DATABASE IF EXISTS ${id(staging)} WITH (FORCE)`);
+    await server.query(`CREATE DATABASE ${id(staging)}`);
+    await server.query(`COMMENT ON DATABASE ${id(staging)} IS ${pg.escapeLiteral(mark)}`);
+    return `wiped ${staging} and ${branch} (WIPE_STAGING_DATA=${nonce}); they start empty`;
+  });
 }

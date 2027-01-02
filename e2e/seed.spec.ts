@@ -29,12 +29,9 @@ test("reset twice gives one guild per server and the seed's mappings, every time
 
 test("reset undoes a test's changes: mappings, Discord roles and sessions", async ({ browser, page, request, baseURL, contextOptions }) => {
   const { guildIds } = await reset(request, baseURL!);
-  await signInAs(page, "leader", `/setup?guild=${guildIds.main}`);
-  const picker = page.getByRole("combobox", { name: "Add an Officer role" });
-  await picker.fill(ROLE_NAME.council);
-  await picker.press("ArrowDown");
-  await picker.press("Enter");
-  await expect(page.getByText(`Mapped ${ROLE_NAME.council}.`)).toBeVisible();
+  await signInAs(page, "leader", `/setup?guild=${guildIds.main}&step=roles`);
+  await page.getByRole("group", { name: /^Officer roles/ }).getByRole("button", { name: new RegExp(`^${ROLE_NAME.council}`) }).click();
+  await expect(page.getByText(`${ROLE_NAME.council} is an Officer role now.`)).toBeVisible();
   await discord(request, baseURL!, { op: "removeRole", serverId: SERVER.main, discordId: PEOPLE.officer.discordId, roleId: ROLE.officer });
 
   await reset(request, baseURL!);
@@ -56,14 +53,14 @@ test("setReady false makes a server's people wait, and true lets them in again",
   await expect(page.getByText("Ready Check is starting up. Try again in a minute.")).toBeVisible();
   await discord(request, baseURL!, { op: "setReady", serverId: SERVER.main, ready: true });
   // A page waiting on a cold cache hears the warm-up and opens by itself.
-  await expect(page.getByRole("heading", { name: GUILD.main.name })).toBeVisible({ timeout: 2_000 });
+  await expect(page.getByRole("heading", { name: "Needs you" })).toBeVisible({ timeout: 2_000 });
 });
 
 test("addRole lets a raider in", async ({ page, request, baseURL }) => {
   await reset(request, baseURL!);
   await discord(request, baseURL!, { op: "addRole", serverId: SERVER.main, discordId: PEOPLE.raider.discordId, roleId: ROLE.officer });
   await signInAs(page, "raider");
-  await expect(page.getByRole("heading", { name: GUILD.main.name })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Needs you" })).toBeVisible();
 });
 
 test.describe("the hook itself", () => {
@@ -95,12 +92,12 @@ test("reset gives the main guild the seeded pool every time", async ({ page, req
     await signInAs(page, "officer");
     const teams = (await apiGet(page, `/api/guilds/${guildIds.main}/teams`)).body as { teams: { name: string; counts: Record<string, number> }[] };
     expect(Object.fromEntries(teams.teams.map((t) => [t.name, t.counts]))).toEqual({
-      // Feature 3: 7 guild Freelancers, less those placed on the team.
-      "Main Raid": { raiders: 34, trials: 5, freelancers: 6 },
-      "Alt Raid": { raiders: 8, trials: 1, freelancers: 4 },
+      // The guild's 7 Freelancers show with either team.
+      "Main Raid": { raiders: 34, trials: 5, freelancers: 7 },
+      "Alt Raid": { raiders: 8, trials: 1, freelancers: 7 },
     });
   }
   const { guildIds } = await reset(request, baseURL!);
   await signInAs(page, "officer", `/roster?guild=${guildIds.main}`);
-  await expect(page.getByRole("heading", { name: "Main Raid" })).toBeVisible();
+  await expect(page.getByText("Main Raid", { exact: true }).first()).toBeVisible();
 });

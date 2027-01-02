@@ -25,9 +25,7 @@ const isPrivate = (reply: { flags?: number; ephemeral?: boolean }) =>
 
 describe("the wording", () => {
   it("is product's", () => {
-    expect(site.SITE_REPLY("https://ready.example/")).toBe(
-      "Ready Check: https://ready.example/. For now only server owners, guild leaders and officers can get in.",
-    );
+    expect(site.SITE_TEXT.what).toBe("Ready Check's website has the full schedule, every lineup and the roster. Officers manage the guild there.");
     expect(site.SITE_UNAVAILABLE).toBe("The website isn't set up here yet.");
   });
 });
@@ -44,9 +42,9 @@ describe("/site", () => {
     const reply = await run("https://ready.example");
     expect(isPrivate(reply)).toBe(true);
     expect(reply.allowedMentions).toEqual({ parse: [] });
-    const link = reply.content?.match(/https:\/\/ready\.example\/?(?=\.)/)?.[0];
-    expect(link).toBeDefined();
-    expect(reply.content).toBe(site.SITE_REPLY(link!));
+    const json = JSON.stringify((reply as { components?: { toJSON(): unknown }[] }).components?.map((c) => c.toJSON()));
+    expect(json).toContain('"url":"https://ready.example/"');
+    expect(json).toContain(site.SITE_TEXT.open);
   });
 
   it.each([
@@ -66,6 +64,6 @@ describe("/site", () => {
     vi.stubEnv("SITE_URL", "https://ready.example");
     const interaction = fakeChatInput({ commandName: "site", guild: null });
     await site.execute(interaction, fakeClient());
-    expect((interaction.replies[0] as { content: string }).content).toContain("https://ready.example");
+    expect(JSON.stringify((interaction.replies[0] as { components: { toJSON(): unknown }[] }).components.map((c) => c.toJSON()))).toContain("https://ready.example");
   });
 });

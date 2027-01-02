@@ -1,30 +1,26 @@
 import { createHash } from "node:crypto";
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, ContainerBuilder, MessageFlags } from "discord.js";
 import { REQ_PREFIX, escapeName } from "./joinPosts.js";
-import { listNames } from "./words.js";
 
-// Option B (approve-team-checkboxes-contract.md), with Pick now or Decide
-// later: Approve's private picker on Discord, one message that redraws as
-// the officer taps. What's picked lives in every button's id, so a restart
-// never loses it:
-//   rc-req:c<tap>:<memberId>:<requestedAt ms>:<state>:<fingerprint>[:list:<page>]
-// <tap> is r, t or f (a place), p (Pick now), l (Decide later), 0-19 (a
-// team), ok (Approve) or x (Cancel). <state> is the place letter, the mode
-// (n for Pick now, l for Decide later; upper case once the officer chose it),
-// then the selected teams as a hex bit mask over the guild's live teams
-// sorted by id (so a rename never moves a pick). The fingerprint is 6 hex
-// characters of a SHA-256 over those ids: if the teams change, the picks are
-// reset. The `b` ids before Pick now or Decide later are read only as old:
-// a press redraws from the start, deciding nothing.
-// Pure: teams and picks in, a message out; joinRequests.ts runs every check.
+// Approve's private picker on Discord, one message that redraws as the
+// officer taps: Raider, Trial or Freelancer, and a Raider or Trial's team
+// when the guild has several. What's picked lives in every button's id, so a
+// restart never loses it:
+//   rc-req:e<tap>:<memberId>:<requestedAt ms>:<state>:<fingerprint>
+// <tap> is r, t or f (a place), 0-19 (a team), ok (Approve) or x (Cancel).
+// <state> is the place letter, then the team's number in the guild's live
+// teams sorted by id (so a rename never moves a pick), or - for none. The
+// fingerprint is 6 hex characters of a SHA-256 over those ids: if the teams
+// change, the pick is reset. The older pickers' ids (b and c) are read only
+// as old: a press redraws from the start, deciding nothing.
+// Pure: teams and a pick in, a message out; joinRequests.ts runs every check.
 
 export type Place = "RAIDER" | "TRIAL" | "FREE_LANCER";
-export type Mode = "now" | "later";
 export type PickerTeam = { id: string; name: string };
-/** The site's Pick (requests/approveTeams.ts): place, Pick now or Decide later, the teams under Pick now, and whether the officer chose the mode. */
-export type Pick = { place: Place; mode: Mode; teams: string[]; chose?: boolean };
+/** The site's Pick (requests/approveTeams.ts): the place, and a Raider or Trial's team. */
+export type Pick = { place: Place; team: string | null };
 
-/** Discord's 40 components fit 20 teams with everything else (39, counted by a test); above that, teams are chosen on the site. */
+/** Discord's 40 components fit 20 teams with everything else (a test counts); above that, a team is picked on the site. */
 export const PICKER_TEAMS_MAX = 20;
 const PER_ROW = 5;
 const V2_PRIVATE = MessageFlags.Ephemeral | MessageFlags.IsComponentsV2;
@@ -32,40 +28,33 @@ const NO_PINGS = { parse: [] as never[] };
 const LETTER: Record<Place, string> = { RAIDER: "r", TRIAL: "t", FREE_LANCER: "f" };
 const PLACE_OF: Record<string, Place> = { r: "RAIDER", t: "TRIAL", f: "FREE_LANCER" };
 const ORDER: Place[] = ["RAIDER", "TRIAL", "FREE_LANCER"];
-/** The new ids' letter after rc-req: (b was the picker before Pick now or Decide later). */
-export const PICKER_ID = "c";
-const OLD_PICKER_ID = "b";
+/** The ids' letter after rc-req:. */
+export const PICKER_ID = "e";
+const OLD_PICKER_IDS = ["b", "c"];
+
+const TRIAL_REVIEW_MS = 28 * 24 * 60 * 60 * 1000;
 
 /** The site's words (text.requests), which a test checks for the same inputs. */
 export const PICKER_TEXT = {
   title: (name: string) => `**Approve ${name}**`,
-  wants: { EVERY_RAID: "Wants to join as Raider", WHEN_FREE: "Wants to join as Freelancer" } as const,
+  wants: { EVERY_RAID: "Wants to join as a Raider", WHEN_FREE: "Wants to join as a Freelancer" } as const,
   place: { RAIDER: "Raider", TRIAL: "Trial", FREE_LANCER: "Freelancer" } as const,
-  placeLabel: "Place",
-  teamLabel: "Teams",
-  pickNow: "Pick now",
-  /** Over the team boxes under Pick now, so they read as part of it (the site's words). */
-  whichTeam: "Which team",
-  whichTeams: "Which teams",
-  decideLater: "Decide later",
-  tbdLine: "Welcome in the guild now. The officers pick a team soon.",
-  freelancerLaterLine: "Welcome in the guild now. They can't sign up for a team until an officer picks their teams.",
-  pickATeam: "Pick a team, or choose Decide later.",
-  anyTeamLine: "Can sign up for any team, including teams added later.",
-  someTeamsLine: (teams: string[]) => `Can sign up for ${listNames(teams)} only.`,
-  joinsLine: (team: string, place: string) => `Joins ${team} as a ${place}.`,
-  noTeamsLine: "This guild has no teams yet. They can sign up for any team you add.",
-  lastTeam: "At least one team stays selected.",
-  tooManyTeams: "This guild has more teams than fit here. To choose teams, approve on the site.",
-  teamsChanged: "The guild's teams changed, so the picks were reset.",
-  oldPicker: "Approve now asks Pick now or Decide later. Pick again.",
-  approve: "Approve",
+  placeLabel: "-# **PLACE**",
+  teamLabel: "-# **TEAM**",
+  pickATeam: "Pick a team.",
+  freelancerLine: "In the guild, on no team. They can sign up for any raid.",
+  joinsLine: (team: string, place: string, reviewBy?: string) => `Joins ${team} as a ${place}${reviewBy ? `, up for review on ${reviewBy}` : ""}.`,
+  noTeamsLine: "This guild has no team yet. Add one on the website, or approve them as a Freelancer.",
+  tooManyTeams: "This guild has more teams than fit here. To pick a team, approve on the website.",
+  teamsChanged: "The guild's teams changed, so the pick was reset.",
+  oldPicker: "Approve has changed. Pick again.",
+  approve: (first: string) => `Approve ${first}`,
   cancel: "Cancel",
   cancelled: "Nothing was changed.",
   replacedButton: "That button has been replaced. Press Approve on the post again.",
 } as const;
 
-/** The guild's live teams in id order, which the mask and fingerprint use. */
+/** The guild's live teams in id order, which the state and fingerprint use. */
 const byId = (teams: PickerTeam[]) => [...teams].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 /** A to Z, as the site and rosters list them. */
 const byName = (teams: PickerTeam[]) => [...teams].sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase(), "en") || (a.id < b.id ? -1 : 1));
@@ -76,133 +65,64 @@ export function fingerprint(teams: PickerTeam[]): string {
 
 // The rules match the site's requests/approveTeams.ts (a test runs both).
 
-function startTeams(place: Place, teamIds: string[]): string[] {
-  if (place === "FREE_LANCER") return [...teamIds];
-  return teamIds.length === 1 ? [...teamIds] : [];
-}
+const startTeam = (place: Place, teamIds: string[]): string | null => (place !== "FREE_LANCER" && teamIds.length === 1 ? teamIds[0]! : null);
 
-export function startFor(place: Place, teamIds: string[]): Pick {
-  if (teamIds.length === 0) return { place, mode: place === "FREE_LANCER" ? "now" : "later", teams: [], chose: false };
-  if (place === "FREE_LANCER" || teamIds.length === 1) return { place, mode: "now", teams: startTeams(place, teamIds), chose: false };
-  return { place, mode: "later", teams: [], chose: false };
-}
-
-export function startPick(commitment: "EVERY_RAID" | "WHEN_FREE", teamIds: string[]): Pick {
-  return startFor(commitment === "WHEN_FREE" ? "FREE_LANCER" : "TRIAL", teamIds);
+export function startPick(commitment: "EVERY_RAID" | "WHEN_FREE", teamIds: string[], leads = false): Pick {
+  const place: Place = commitment === "WHEN_FREE" ? "FREE_LANCER" : leads ? "RAIDER" : "TRIAL";
+  return { place, team: startTeam(place, teamIds) };
 }
 
 export function setPlace(pick: Pick, place: Place, teamIds: string[]): Pick {
   if (place === pick.place) return pick;
-  const chose = pick.chose ?? true;
-  if (teamIds.length === 0 || !chose) return startFor(place, teamIds);
-  if (pick.mode === "later") return { place, mode: "later", teams: [], chose };
-  if (place === "FREE_LANCER") return { place, mode: "now", teams: [...teamIds], chose };
-  if (pick.place === "FREE_LANCER") return { place, mode: "now", teams: pick.teams.length === 1 ? [...pick.teams] : [], chose };
-  return { place, mode: "now", teams: pick.teams.slice(0, 1), chose };
-}
-
-export function setMode(pick: Pick, mode: Mode, teamIds: string[]): Pick {
-  if (teamIds.length === 0) return pick;
-  if (mode === pick.mode) return { ...pick, chose: true };
-  return mode === "later" ? { ...pick, mode, teams: [], chose: true } : { ...pick, mode, teams: startTeams(pick.place, teamIds), chose: true };
+  if (place === "FREE_LANCER" || pick.place === "FREE_LANCER") return { place, team: startTeam(place, teamIds) };
+  return { place, team: pick.team };
 }
 
 export function pickTeam(pick: Pick, id: string, teamIds: string[]): Pick {
-  if (pick.mode === "later" || !teamIds.includes(id)) return pick;
-  if (pick.place !== "FREE_LANCER") return { ...pick, teams: [id] };
-  if (pick.teams.includes(id)) return pick.teams.length === 1 ? pick : { ...pick, teams: pick.teams.filter((t) => t !== id) };
-  return { ...pick, teams: teamIds.filter((t) => t === id || pick.teams.includes(t)) };
+  return pick.place === "FREE_LANCER" || !teamIds.includes(id) ? pick : { ...pick, team: id };
 }
 
-export function canApprove(pick: Pick, teamIds?: string[]): boolean {
-  if (pick.mode === "later") return true;
-  if (teamIds && teamIds.length === 0) return true;
-  return pick.teams.some((t) => !teamIds || teamIds.includes(t));
-}
+export const canApprove = (pick: Pick, teamIds: string[]): boolean => pick.place === "FREE_LANCER" || (pick.team !== null && teamIds.includes(pick.team));
 
-/** "all" exactly when every team shown is still selected, or none were shown. */
-export function teamsToSend({ shown, checked }: { shown: string[]; checked: string[] }): "all" | string[] {
-  if (shown.every((id) => checked.includes(id))) return "all";
-  return shown.filter((id) => checked.includes(id));
-}
+/** What Approve sends core: the place, and its team or null. */
+export const decision = (pick: Pick): { type: Place; teamId: string | null } => ({ type: pick.place, teamId: pick.place === "FREE_LANCER" ? null : pick.team });
 
-/** Above the picker's size, a Raider or Trial's team is chosen on the site, so here it waits (Decide later). */
-function fitted(pick: Pick, teams: PickerTeam[]): Pick {
-  if (teams.length <= PICKER_TEAMS_MAX) return pick;
-  if (pick.place === "FREE_LANCER") return pick.mode === "now" ? { ...pick, teams: teams.map((t) => t.id) } : { ...pick, teams: [] };
-  return { ...pick, mode: "later", teams: [] };
-}
-
-/** The place letter, the mode letter (upper case once chosen), and the hex mask over the teams in id order. */
+/** The place letter, then the team's number in id order or -. */
 export function encodeState(pick: Pick, teams: PickerTeam[]): string {
-  let mask = 0;
-  const mode = pick.mode === "now" ? "n" : "l";
-  const modeLetter = (pick.chose ?? true) ? mode.toUpperCase() : mode;
-  // Above the picker's size, teams aren't chosen here, so nothing is kept; under Decide later neither.
-  if (teams.length <= PICKER_TEAMS_MAX && pick.mode === "now") {
-    byId(teams).forEach((t, i) => {
-      if (pick.teams.includes(t.id)) mask |= 1 << i;
-    });
-  }
-  return `${LETTER[pick.place]}${modeLetter}${mask.toString(16)}`;
+  const at = pick.team === null || teams.length > PICKER_TEAMS_MAX ? -1 : byId(teams).findIndex((t) => t.id === pick.team);
+  return `${LETTER[pick.place]}${at < 0 ? "-" : at}`;
 }
 
 /** Undefined when it isn't one this picker draws. */
 export function decodeState(state: string, teams: PickerTeam[]): Pick | undefined {
-  const m = /^([rtf])([nlNL])([0-9a-f]{1,5})$/.exec(state);
+  const m = /^([rtf])(-|[0-9]|1[0-9])$/.exec(state);
   if (!m) return undefined;
   const place = PLACE_OF[m[1]!]!;
-  const mode: Mode = m[2]!.toLowerCase() === "n" ? "now" : "later";
-  const chose = m[2] === m[2]!.toUpperCase();
-  const mask = parseInt(m[3]!, 16);
-  const ordered = byId(teams);
-  if (mode === "later" || ordered.length > PICKER_TEAMS_MAX) return mask === 0 ? fitted({ place, mode, teams: [], chose }, teams) : undefined;
-  if (mask >= 2 ** ordered.length) return undefined;
-  const ids = ordered.filter((_, i) => (mask >> i) & 1).map((t) => t.id);
-  if (place !== "FREE_LANCER" && ids.length > 1) return undefined;
-  if (place === "FREE_LANCER" && teams.length > 0 && ids.length === 0) return undefined;
-  return { place, mode, teams: ids, chose };
+  if (m[2] === "-") return { place, team: null };
+  const team = teams.length > PICKER_TEAMS_MAX || place === "FREE_LANCER" ? undefined : byId(teams)[Number(m[2])];
+  return team && { place, team: team.id };
 }
 
-/** A tap: a place letter, Pick now (p), Decide later (l), a team's index in id order, ok or x. */
-export type Tap = { kind: "place"; place: Place } | { kind: "mode"; mode: Mode } | { kind: "team"; index: number } | { kind: "ok" } | { kind: "cancel" };
+/** A tap: a place letter, a team's number in id order, ok or x. */
+export type Tap = { kind: "place"; place: Place } | { kind: "team"; index: number } | { kind: "ok" } | { kind: "cancel" };
 
 export function parseTap(tap: string): Tap | undefined {
-  if (PLACE_OF[tap]) return { kind: "place", place: PLACE_OF[tap]! };
-  if (tap === "p") return { kind: "mode", mode: "now" };
-  if (tap === "l") return { kind: "mode", mode: "later" };
+  if (Object.hasOwn(PLACE_OF, tap)) return { kind: "place", place: PLACE_OF[tap]! };
   if (tap === "ok") return { kind: "ok" };
   if (tap === "x") return { kind: "cancel" };
   if (/^(?:[0-9]|1[0-9])$/.test(tap)) return { kind: "team", index: Number(tap) };
   return undefined;
 }
 
-/** Applies a place, mode or team tap. A team index that isn't there leaves the pick as it was. */
+/** Applies a place or team tap. A team number that isn't there leaves the pick as it was. */
 export function applyTap(pick: Pick, tap: Tap, teams: PickerTeam[]): Pick {
-  const ids = byName(teams).map((t) => t.id);
-  if (tap.kind === "place") return fitted(setPlace(pick, tap.place, ids), teams);
-  if (tap.kind === "mode") return fitted(setMode(pick, tap.mode, ids), teams);
+  const ids = teams.map((t) => t.id);
+  if (tap.kind === "place") return setPlace(pick, tap.place, ids);
   if (tap.kind === "team") {
     const team = byId(teams)[tap.index];
     return team ? pickTeam(pick, team.id, ids) : pick;
   }
   return pick;
-}
-
-/**
- * What Approve sends core, the site's approvePayload: a Raider or Trial's
- * team, or none under Decide later; a Freelancer's teams, "later" under
- * Decide later (never a team), "all" with no teams or above the picker's size.
- */
-export function decision(pick: Pick, teams: PickerTeam[]): { teamId?: string; teams?: "all" | "later" | string[] } {
-  if (pick.place !== "FREE_LANCER") {
-    const team = pick.mode === "now" ? pick.teams.find((t) => teams.some((x) => x.id === t)) : undefined;
-    return team ? { teamId: team } : {};
-  }
-  if (teams.length === 0) return { teams: "all" };
-  if (pick.mode === "later") return { teams: "later" };
-  if (teams.length > PICKER_TEAMS_MAX) return { teams: "all" };
-  return { teams: teamsToSend({ shown: byName(teams).map((t) => t.id), checked: pick.teams }) };
 }
 
 export interface PickerInput {
@@ -212,104 +132,80 @@ export interface PickerInput {
   commitment: "EVERY_RAID" | "WHEN_FREE";
   teams: PickerTeam[];
   pick: Pick;
-  /** From /raidlead requests: the list's page to draw again after. */
-  list?: { page: number } | undefined;
   /** A line above the boxes: a refusal, or the teams changing. */
   notice?: string | undefined;
 }
 
-/** The picker message: Place, Teams (Pick now or Decide later, then the boxes), the line, then Approve and Cancel. */
+/** The picker message: Place, a Raider or Trial's Team when there are several, what happens, then Approve and Cancel. */
 export function pickerMessage(input: PickerInput) {
-  const { teams } = input;
-  const pick = fitted(input.pick, teams);
+  const { teams, pick } = input;
   const state = encodeState(pick, teams);
   const fp = fingerprint(teams);
-  const id = (tap: string) => `${REQ_PREFIX}${PICKER_ID}${tap}:${input.memberId}:${input.requestedAt}:${state}:${fp}${input.list ? `:list:${input.list.page}` : ""}`;
+  const id = (tap: string) => `${REQ_PREFIX}${PICKER_ID}${tap}:${input.memberId}:${input.requestedAt}:${state}:${fp}`;
   const free = pick.place === "FREE_LANCER";
-  const named = byName(teams);
   const indexOf = new Map(byId(teams).map((t, i) => [t.id, i]));
   const fits = teams.length <= PICKER_TEAMS_MAX;
-  const nameOf = (tid: string) => escapeName(teams.find((t) => t.id === tid)?.name ?? "");
-  const chosen = pick.mode === "now" ? named.filter((t) => pick.teams.includes(t.id)).map((t) => t.id) : [];
-  const ready = canApprove(pick, teams.map((t) => t.id));
+  const team = teams.find((t) => t.id === pick.team);
 
-  const box = (tap: string, label: string, on: boolean, disabled = false) =>
+  const box = (tap: string, label: string, on: boolean) =>
     new ButtonBuilder()
       .setCustomId(id(tap))
       .setLabel(`${on ? "✓ " : ""}${label}`.slice(0, 80))
-      .setStyle(on ? ButtonStyle.Primary : ButtonStyle.Secondary)
-      .setDisabled(disabled);
+      .setStyle(on ? ButtonStyle.Primary : ButtonStyle.Secondary);
   const rows = (buttons: ButtonBuilder[]) => {
     const out: ActionRowBuilder<ButtonBuilder>[] = [];
     for (let i = 0; i < buttons.length; i += PER_ROW) out.push(new ActionRowBuilder<ButtonBuilder>().addComponents(buttons.slice(i, i + PER_ROW)));
     return out;
   };
 
-  let line: string;
-  if (free) {
-    line =
-      teams.length === 0
-        ? PICKER_TEXT.noTeamsLine
-        : pick.mode === "later"
-          ? PICKER_TEXT.freelancerLaterLine
-          : !fits || chosen.length === teams.length
-            ? PICKER_TEXT.anyTeamLine
-            : PICKER_TEXT.someTeamsLine(chosen.map(nameOf));
-  } else {
-    line = pick.mode === "later" ? PICKER_TEXT.tbdLine : chosen[0] ? PICKER_TEXT.joinsLine(nameOf(chosen[0]), PICKER_TEXT.place[pick.place]) : PICKER_TEXT.pickATeam;
-  }
-  const hints: string[] = [];
-  if (free && fits && pick.mode === "now" && chosen.length === 1) hints.push(PICKER_TEXT.lastTeam);
-  if (!fits) hints.push(PICKER_TEXT.tooManyTeams);
+  // A Trial's review is 28 days from approval (rule team_member_review), shown as a timestamp.
+  const review = pick.place === "TRIAL" ? `<t:${Math.floor((Date.now() + TRIAL_REVIEW_MS) / 1000)}:D>` : undefined;
+  const line = free
+    ? PICKER_TEXT.freelancerLine
+    : teams.length === 0
+      ? PICKER_TEXT.noTeamsLine
+      : !fits
+        ? PICKER_TEXT.tooManyTeams
+        : team
+          ? PICKER_TEXT.joinsLine(escapeName(team.name), PICKER_TEXT.place[pick.place], review)
+          : PICKER_TEXT.pickATeam;
 
   const container = new ContainerBuilder().addTextDisplayComponents((t) =>
     t.setContent([PICKER_TEXT.title(escapeName(input.name)), PICKER_TEXT.wants[input.commitment], ...(input.notice ? [`**${input.notice}**`] : [])].join("\n")),
   );
   container.addTextDisplayComponents((t) => t.setContent(PICKER_TEXT.placeLabel));
   container.addActionRowComponents(rows(ORDER.map((p) => box(LETTER[p], PICKER_TEXT.place[p], pick.place === p))));
-  // Pick now or Decide later: only with teams, and above the picker's size only for a Freelancer (a Raider or Trial's team is then the site's).
-  if (teams.length > 0 && (fits || free)) {
+  // The guild's only team needs no picking.
+  if (!free && fits && teams.length > 1) {
     container.addTextDisplayComponents((t) => t.setContent(PICKER_TEXT.teamLabel));
-    container.addActionRowComponents(rows([box("p", PICKER_TEXT.pickNow, pick.mode === "now"), box("l", PICKER_TEXT.decideLater, pick.mode === "later")]));
-    if (fits && pick.mode === "now") {
-      container.addTextDisplayComponents((t) => t.setContent(`-# ${free ? PICKER_TEXT.whichTeams : PICKER_TEXT.whichTeam}`));
-      container.addActionRowComponents(
-        rows(
-          named.map((t) => {
-            const on = chosen.includes(t.id);
-            return box(String(indexOf.get(t.id)), t.name, on, free && on && chosen.length === 1);
-          }),
-        ),
-      );
-    }
+    container.addActionRowComponents(rows(byName(teams).map((t) => box(String(indexOf.get(t.id)), t.name, t.id === pick.team))));
   }
-  container.addTextDisplayComponents((t) => t.setContent([line, ...hints.map((h) => `-# ${h}`)].join("\n")));
+  container.addTextDisplayComponents((t) => t.setContent(line));
   container.addActionRowComponents(
     new ActionRowBuilder<ButtonBuilder>().addComponents(
-      new ButtonBuilder().setCustomId(id("ok")).setLabel(PICKER_TEXT.approve).setStyle(ButtonStyle.Success).setDisabled(!ready),
+      new ButtonBuilder()
+        .setCustomId(id("ok"))
+        .setLabel(PICKER_TEXT.approve(input.name.split(" ")[0] ?? "").slice(0, 80))
+        .setStyle(ButtonStyle.Success)
+        .setDisabled(!canApprove(pick, teams.map((t) => t.id))),
       new ButtonBuilder().setCustomId(id("x")).setLabel(PICKER_TEXT.cancel).setStyle(ButtonStyle.Secondary),
     ),
   );
   return { components: [container], flags: V2_PRIVATE, allowedMentions: NO_PINGS };
 }
 
-export type ParsedPicker = { tap: Tap; memberId: string; requestedAt: number; state: string; fp: string; list?: { page: number }; old?: true };
+export type ParsedPicker = { tap: Tap; memberId: string; requestedAt: number; state: string; fp: string; old?: true };
 
 /**
- * rc-req:c<tap>:<memberId>:<ms>:<state>:<fp>[:list:<page>], parsed strictly.
- * An old rc-req:b id parses with `old`, whatever its tap and state, so the
+ * rc-req:e<tap>:<memberId>:<ms>:<state>:<fp>, parsed strictly. An older
+ * picker's id (b or c) parses with `old`, whatever its tap and state, so the
  * press redraws from the start and decides nothing.
  */
 export function parsePickerId(customId: string): ParsedPicker | undefined {
-  const old = customId.startsWith(`${REQ_PREFIX}${OLD_PICKER_ID}`);
+  const old = OLD_PICKER_IDS.some((letter) => customId.startsWith(`${REQ_PREFIX}${letter}`));
   if (!old && !customId.startsWith(`${REQ_PREFIX}${PICKER_ID}`)) return undefined;
-  const parts = customId.slice(REQ_PREFIX.length + 1).split(":");
-  const [tapText, memberId, ms, state, fp, ...rest] = parts;
-  const tap: Tap | undefined = old ? (tapText && /^(?:[rtfnx]|ok|[0-9]|1[0-9])$/.test(tapText) ? { kind: "ok" } : undefined) : tapText ? parseTap(tapText) : undefined;
-  if (!tap || !memberId || !/^[0-9a-f-]{36}$/.test(memberId) || !ms || !/^\d{1,15}$/.test(ms) || !state || !fp || !/^[0-9a-f]{6}$/.test(fp)) return undefined;
-  const requestedAt = Number(ms);
-  const base = { tap, memberId, requestedAt, state, fp, ...(old ? { old: true as const } : {}) };
-  if (rest.length === 0) return base;
-  if (rest.length === 2 && rest[0] === "list" && /^\d{1,3}$/.test(rest[1]!)) return { ...base, list: { page: Number(rest[1]) } };
-  return undefined;
+  const [tapText, memberId, ms, state, fp, ...rest] = customId.slice(REQ_PREFIX.length + 1).split(":");
+  const tap: Tap | undefined = old ? (tapText && /^(?:[rtfnplx]|ok|[0-9]|1[0-9])$/.test(tapText) ? { kind: "ok" } : undefined) : tapText ? parseTap(tapText) : undefined;
+  if (!tap || !memberId || !/^[0-9a-f-]{36}$/.test(memberId) || !ms || !/^\d{1,15}$/.test(ms) || !state || !fp || !/^[0-9a-f]{6}$/.test(fp) || rest.length > 0) return undefined;
+  return { tap, memberId, requestedAt: Number(ms), state, fp, ...(old ? { old: true as const } : {}) };
 }

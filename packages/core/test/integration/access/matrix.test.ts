@@ -45,10 +45,10 @@ describe("own-only actions", () => {
   });
 });
 
-describe("signup.own", () => {
-  it("is for that team only: a team member can't sign up for another team of the guild", async () => {
+describe("callout.own", () => {
+  it("is for that team only: a team member can't call out for another team of the guild", async () => {
     const target = { guildId: world.guildA.id, teamId: world.teamA2.id };
-    expect(await checkAccess(world.directory, asPerson(world, "teamMember"), "signup.own", target)).toBe(false);
+    expect(await checkAccess(world.directory, asPerson(world, "teamMember"), "callout.own", target)).toBe(false);
   });
 });
 

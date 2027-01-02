@@ -95,13 +95,12 @@ describe("addedAt and reviewDue", () => {
     expect((await trial(null)).entry.reviewDue).toBe(false);
   });
 
-  it("is false for Raiders (the schema keeps their review date empty) and guild Freelancers", async () => {
+  it("is false for Raiders (the schema keeps their review date empty) and Freelancers", async () => {
     expect((await trial(null, "RAIDER")).entry.reviewDue).toBe(false);
-    // Feature 3 (adjusted): a Freelancer is the guild's, listed with no review date.
-    await prisma.guildFreelancer.create({ data: { guildId: world.guildA.id, personId: world.people.endedTeamMember.id } });
     const roster = await getRoster(world.directory, as("officer"), world.teamA1.id);
-    const listed = roster.filter((e) => e.freelancer);
-    expect(listed).toHaveLength(1);
+    const listed = roster.filter((e) => e.type === "FREE_LANCER");
+    // Someone whose place ended is a Freelancer again.
+    expect(listed.map((e) => e.personId)).toContain(world.people.endedTeamMember.id);
     expect(listed.every((e) => !e.reviewDue && e.reviewBy === null)).toBe(true);
   });
 

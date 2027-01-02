@@ -2,6 +2,7 @@ import { prisma } from "./db.js";
 import type { Prisma } from "./generated/prisma/client.js";
 import type { Actor } from "./accessControl.js";
 import { announce } from "./changes.js";
+import { viewingAs } from "./viewAsScope.js";
 
 // Every change writes its audit row in the same transaction (C3), so a change
 // and its record land together or not at all. AuditLog holds no names and no
@@ -34,7 +35,12 @@ export interface AuditEntry {
 }
 
 function actorColumns(actor: Actor) {
-  if (actor.kind === "person") return { actor: "PERSON" as const, actorPersonId: actor.person.id };
+  if (actor.kind === "person") {
+    // View as: a change made as a test person names the real person behind it (Security).
+    const viewing = viewingAs();
+    const actedFor = viewing && viewing.ghostPersonId === actor.person.id ? viewing.realPersonId : null;
+    return { actor: "PERSON" as const, actorPersonId: actor.person.id, actedForPersonId: actedFor };
+  }
   if (actor.kind === "agent") return { actor: "AGENT" as const, actorPersonId: actor.officer.id };
   return { actor: "SYSTEM" as const, actorPersonId: null };
 }

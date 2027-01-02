@@ -1,4 +1,8 @@
+import { featureOn } from "./features.js";
 import { prisma } from "./db.js";
+import { ghostsAllowed, isGhostId } from "./ghostSwitch.js";
+import { viewingAs } from "./viewAsScope.js";
+import { freelancerWhere } from "./nightRoster.js";
 
 // Who may do what in the Forever model (C2): one set of rules for the bot,
 // the site and the agent. Anything not explicitly allowed here is refused.
@@ -54,7 +58,8 @@ export type Actor =
 
 /** The background jobs the system actor runs. */
 // join.notify (E4): the bot reads a request to draw its officer post and DM the outcome.
-export const SYSTEM_JOBS = ["raid.sync", "person.forget", "join.notify"] as const;
+// team.one: retired (it gave a guild with no team one named after it at boot); kept so its old audit rows still read.
+export const SYSTEM_JOBS = ["raid.sync", "person.forget", "join.notify", "team.one"] as const;
 export type SystemJob = (typeof SYSTEM_JOBS)[number];
 
 type Rule =
@@ -64,6 +69,9 @@ type Rule =
   | { atLeast: Standing }
   | "visitor"
   | "teamMember"
+  // An approved member by their own record, never by a role alone: signing up,
+  // which a Freelancer (anyone approved with no team) does too.
+  | "guildMember"
   | "auditGuild"
   | "leaderOrServerOwner"
   // Officer and above, or the owner of the guild's server: read-only views
@@ -73,6 +81,9 @@ type Rule =
   // The site's allowlist (D4): the owner, or an officer or guild leader of a
   // guild, in a server the site lists (AccessOptions.allowedServerIds).
   | "siteAllowlist"
+  // Officers and above, or, while raiders are on the site (the switch), any
+  // approved member of the guild: what raiders see read-only.
+  | "officerOrSiteMember"
   | "serverOwner";
 
 /** Every action and who may do it. An action missing from here is refused. */
@@ -84,21 +95,40 @@ export const ACTION_RULES = {
   "join.request": "visitor",
   // E3: taking back your own pending request; names the guild and the person.
   "join.withdraw": "self",
-  // E3: posting a Join button in a channel (/raidlead join-post); writes nothing.
+  // E3: posting a Join button in a channel (the site's Discord posts); writes nothing.
   "join.post": { atLeast: "OFFICER" },
   "guild.view": { atLeast: "MEMBER" },
-  // E6: officers only until E10 opens rosters to members on the site and in Discord at once.
-  "roster.view": { atLeast: "OFFICER" },
-  "signup.own": "teamMember",
+  // E6: officers, and the guild's members while raiders are on the site (E10's
+  // read-only view; officer-only fields are left out by core, never hidden).
+  "roster.view": "officerOrSiteMember",
+  // Calling out of a Mandatory night is a Raider's or Trial's; signing up is
+  // any approved member's, and callOuts.ts decides who may for which night.
+  "callout.own": "teamMember",
+  "signup.own": "guildMember",
   "audit.viewGuild": "auditGuild",
   "join.decide": { atLeast: "OFFICER" },
   "roster.manage": { atLeast: "OFFICER" },
   "member.remove": { atLeast: "OFFICER" },
-  // Feature 3: adding, ending and restoring a guild Freelancer place.
-  "freelancer.manage": { atLeast: "OFFICER" },
+  // The Archive: seeing who an officer removed, and reinstating them (archive.ts).
+  "member.reinstate": { atLeast: "OFFICER" },
   "team.manage": { atLeast: "OFFICER" },
   // Removing a team ends every place on it at once (E2): removing, its preview and restoring.
   "team.remove": { atLeast: "OFFICER" },
+  // Piece 4: a team's raid nights and raids. Viewing and changing are separate,
+  // so raiders can be given view later (in the row's own guild) without edit.
+  "raid.view": { atLeast: "OFFICER" },
+  "raid.manage": { atLeast: "OFFICER" },
+  // Removing a one-off raid can't be restored, so it's its own action (refused to the agent).
+  "raid.removeOneOff": { atLeast: "OFFICER" },
+  // Piece 6: a team's schedule and a night's roster (who's in by class and
+  // role, who called out), for officers and, while raiders are on the site,
+  // the guild's approved members: a Freelancer sees the nights they sign up for.
+  "night.view": "officerOrSiteMember",
+  // Piece 6: an officer calling someone out of a night, or back in.
+  "attendance.manage": { atLeast: "OFFICER" },
+  // The lineup builder: a night's draft lineup, saving it and publishing it
+  // (lineups.ts). Raiders read only the published lineup, through night.view.
+  "lineup.manage": { atLeast: "OFFICER" },
   "note.view": { atLeast: "OFFICER" },
   "note.write": { atLeast: "OFFICER" },
   // Staging only (ghosts.ts checks ghostsAllowed first): ghost test raiders.
@@ -112,7 +142,16 @@ export const ACTION_RULES = {
   "guild.editBasics": "leaderOrServerOwner",
   "guild.create": "serverOwner",
   "guild.viewSetup": "officerOrServerOwner",
+  // The wizard's place (guild.setupStep): whoever may open setup moves it on.
+  "guild.setupProgress": "officerOrServerOwner",
   "site.enter": "siteAllowlist",
+  // Whether the guild's raiders may sign in to the site (owner, 2026-12-30).
+  "guild.raiderSignIn": { atLeast: "OFFICER" },
+  // View as (staging only; viewAs.ts checks ghostsAllowed first): a guild
+  // leader sees the site as one of the guild's test people, and marks a test
+  // person as holding the guild's Officer role.
+  "site.viewAs": { atLeast: "GUILD_LEADER" },
+  "ghosts.officer": { atLeast: "GUILD_LEADER" },
 } as const satisfies Record<string, Rule>;
 
 export type Action = keyof typeof ACTION_RULES;
@@ -132,11 +171,10 @@ export interface Target {
   memberId?: string;
   teamMemberId?: string;
   rosterCharacterId?: string;
-  /** A GuildFreelancer row (feature 3). */
-  guildFreelancerId?: string;
   /**
    * A character counts for a guild only while it's on one of the guild's
-   * rosters or its owner's request to join the guild is pending.
+   * rosters, its owner's request to join the guild is pending, or its owner
+   * is a Freelancer there (approved, on no team).
    */
   characterId?: string;
   personId?: string;
@@ -149,16 +187,24 @@ export interface Target {
  */
 export const AGENT_REFUSED: readonly Action[] = [
   "guild.create",
+  // Piece 4: removing a one-off raid can't be undone.
+  "raid.removeOneOff",
   "guild.mapLeaderRole",
   "guild.mapOfficerRole",
   "officer.confirm",
   // Social decisions with a person on the other end, and hard to undo (E2).
   "member.remove",
+  "member.reinstate",
   "team.remove",
-  // Who freelances for the whole guild (feature 3).
-  "freelancer.manage",
   // Who's on a team, and Undo of it, stays with a person (feature 4).
   "roster.manage",
+  // Who plays in which raid is a call for the raid leader (the lineup builder).
+  "lineup.manage",
+  // Calling out of a night, or coming back in, is a person's own choice (piece 6),
+  // and an officer doing it for them stays with a person.
+  "callout.own",
+  "signup.own",
+  "attendance.manage",
   // Asking to join, or taking it back, is a person's own choice (E3).
   "join.request",
   "join.withdraw",
@@ -166,6 +212,11 @@ export const AGENT_REFUSED: readonly Action[] = [
   "guild.settings",
   // The site is for people; an agent never signs in to it.
   "site.enter",
+  // Who may sign in to the site.
+  "guild.raiderSignIn",
+  // Seeing the site as someone else, and who counts as an officer.
+  "site.viewAs",
+  "ghosts.officer",
 ];
 
 /**
@@ -199,9 +250,16 @@ export interface GuildStanding {
   /** The server owner may create guilds and map the guild leader role, nothing more. */
   serverOwner: boolean;
   cacheReady: boolean;
+  /**
+   * Their own record alone, whatever roles they hold: approved (MEMBER),
+   * waiting (PENDING) or neither (VISITOR). A guild leader or officer by role
+   * who never joined is a VISITOR here, so they can ask to join and be put on
+   * a team like anyone (owner, 2026-12-30); their power still comes from the role.
+   */
+  membership: "VISITOR" | "PENDING" | "MEMBER";
 }
 
-function actingPerson(actor: Actor): ActorPerson | undefined {
+export function actingPerson(actor: Actor): ActorPerson | undefined {
   if (actor.kind === "person") return actor.person;
   if (actor.kind === "agent") return actor.officer;
   return undefined;
@@ -221,20 +279,19 @@ export async function guildStanding(
   options: Pick<AccessOptions, "withoutMapping"> = {},
 ): Promise<GuildStanding> {
   const person = actingPerson(actor);
-  if (!person) return { standing: "OUTSIDER", serverOwner: false, cacheReady: false };
+  if (!person) return { standing: "OUTSIDER", serverOwner: false, cacheReady: false, membership: "VISITOR" };
   const guild = await prisma.guild.findUnique({ where: { id: guildId }, include: { roles: true } });
-  if (!guild) return { standing: "OUTSIDER", serverOwner: false, cacheReady: false };
+  if (!guild) return { standing: "OUTSIDER", serverOwner: false, cacheReady: false, membership: "VISITOR" };
   const membership = await prisma.guildMember.findUnique({
     where: { guildId_personId: { guildId, personId: person.id } },
   });
 
   const cacheReady = directory.ready(guild.serverId);
-  const fromRow: Standing =
-    membership?.status === "APPROVED" ? "MEMBER" : membership?.status === "PENDING" ? "PENDING" : "VISITOR";
-  if (!cacheReady) return { standing: fromRow, serverOwner: false, cacheReady };
+  const fromRow = membership?.status === "APPROVED" ? "MEMBER" : membership?.status === "PENDING" ? "PENDING" : "VISITOR";
+  if (!cacheReady) return { standing: fromRow, serverOwner: false, cacheReady, membership: fromRow };
 
   if (!directory.isMember(guild.serverId, person.discordId)) {
-    return { standing: "OUTSIDER", serverOwner: false, cacheReady };
+    return { standing: "OUTSIDER", serverOwner: false, cacheReady, membership: fromRow };
   }
   const serverOwner = directory.ownerId(guild.serverId) === person.discordId;
   const held = new Set(directory.roles(guild.serverId, person.discordId));
@@ -245,8 +302,45 @@ export async function guildStanding(
   if (levels.has("GUILD_LEADER")) standing = "GUILD_LEADER";
   else if (levels.has("OFFICER") && (!guild.leaderConfirmsOfficers || membership?.confirmedAsOfficerAt)) {
     standing = "OFFICER";
-  }
-  return { standing, serverOwner, cacheReady };
+  } else if (testOfficer(person.discordId, membership?.testOfficer, guild.roles)) standing = "OFFICER";
+  return { standing, serverOwner, cacheReady, membership: fromRow };
+}
+
+/**
+ * The highest level of the guild's mapped roles each Discord user holds, in
+ * the guild's own server (Guild Leader over Officer): the rank badges, and
+ * Approve's Raider start (owner, 2026-12-30: leaders and officers are
+ * treated as Raiders). Read from the member cache, like standing; a cold
+ * cache answers null for everyone.
+ */
+export async function mappedLevels(directory: MemberDirectory, guildId: string): Promise<(discordId: string) => "GUILD_LEADER" | "OFFICER" | null> {
+  const guild = await prisma.guild.findUnique({ where: { id: guildId }, select: { serverId: true, roles: { select: { roleId: true, level: true } } } });
+  if (!guild || !directory.ready(guild.serverId)) return () => null;
+  const levelOf = new Map(guild.roles.map((r) => [r.roleId, r.level]));
+  // View as's Officer mark on test people, read once.
+  const marked = testOfficer("ghost:", true, guild.roles)
+    ? new Set((await prisma.guildMember.findMany({ where: { guildId, testOfficer: true, person: { isTest: true } }, select: { person: { select: { discordId: true } } } })).map((m) => m.person.discordId))
+    : new Set<string>();
+  return (discordId) => {
+    if (!discordId) return null;
+    if (marked.has(discordId)) return "OFFICER";
+    const held = directory.roles(guild.serverId, discordId).map((id) => levelOf.get(id));
+    return held.includes("GUILD_LEADER") ? "GUILD_LEADER" : held.includes("OFFICER") ? "OFFICER" : null;
+  };
+}
+
+/**
+ * View as's Officer mark (Security's condition 4): only on a test person,
+ * only while ghosts are allowed, and only where the guild maps an Officer
+ * role, which the mark stands for. Never Guild Leader.
+ */
+function testOfficer(discordId: string, marked: boolean | undefined, roles: { level: string }[]): boolean {
+  return marked === true && isGhostId(discordId) && roles.some((r) => r.level === "OFFICER") && ghostsAllowed();
+}
+
+/** Whether this Discord user holds a role the guild maps (Guild Leader or Officer). */
+export async function holdsMappedRole(directory: MemberDirectory, guildId: string, discordId: string): Promise<boolean> {
+  return (await mappedLevels(directory, guildId))(discordId) !== null;
 }
 
 /** Throws AccessDenied unless the actor may do `action` on `target`. */
@@ -300,6 +394,16 @@ async function refuse(
   if (typeof scope === "object") return scope.refusal;
   const guildId = scope;
 
+  // View as (Security): a test person seen through a leader's session reaches only the chosen guild.
+  const viewing = viewingAs();
+  if (viewing && viewing.ghostPersonId === person.id) {
+    if (guildId !== undefined && guildId !== viewing.guildId) return "view-as-other-guild";
+    if (target.serverId !== undefined) {
+      const chosen = await prisma.guild.findUnique({ where: { id: viewing.guildId }, select: { serverId: true } });
+      if (chosen?.serverId !== target.serverId) return "view-as-other-guild";
+    }
+  }
+
   if (rule === "self") {
     // A forgotten person has no own data left to manage, whatever their session says.
     const me = await prisma.person.findUnique({ where: { id: person.id }, select: { forgottenAt: true } });
@@ -333,11 +437,12 @@ async function refuse(
 
   // Everything else is about one guild.
   if (guildId === undefined) return "no-guild";
-  const { standing, serverOwner, cacheReady } = await guildStanding(directory, actor, guildId, options);
+  const { standing, serverOwner, cacheReady, membership } = await guildStanding(directory, actor, guildId, options);
   if (!cacheReady) return "cache-not-ready";
 
   if (rule === "visitor") {
-    if (standing !== "VISITOR") return "not-visitor";
+    // Asking goes by their own record: a guild leader or officer by role who never joined may ask (owner, 2026-12-30).
+    if (standing === "OUTSIDER" || membership !== "VISITOR") return "not-visitor";
     // As for "self": a forgotten person has nothing left to ask with (E3).
     const me = await prisma.person.findUnique({ where: { id: person.id }, select: { forgottenAt: true } });
     return !me || me.forgottenAt ? "forgotten" : undefined;
@@ -352,6 +457,18 @@ async function refuse(
     const guild = await prisma.guild.findUniqueOrThrow({ where: { id: guildId } });
     return guild.membersSeeAuditLog ? undefined : "audit-officers-only";
   }
+  if (rule === "officerOrSiteMember") {
+    if (rank(standing) >= rank("OFFICER")) return undefined;
+    if (!(await raidersOnSiteIn(guildId))) return "officers-only";
+    return rank(standing) >= rank("MEMBER") ? undefined : "not-member";
+  }
+
+  if (rule === "guildMember") {
+    // Their own record, whatever roles they hold: an Officer by role who never joined, or is waiting, doesn't pass.
+    if (standing === "OUTSIDER" || membership !== "MEMBER") return "not-member";
+    const me = await prisma.person.findUnique({ where: { id: person.id }, select: { forgottenAt: true } });
+    return !me || me.forgottenAt ? "forgotten" : undefined;
+  }
   if (rule === "teamMember") {
     if (target.teamId === undefined) return "no-team";
     if (rank(standing) < rank("MEMBER")) return "not-member";
@@ -361,6 +478,44 @@ async function refuse(
     return onTeam ? undefined : "not-on-team";
   }
   return rank(standing) >= rank(rule.atLeast) ? undefined : `below-${rule.atLeast.toLowerCase()}`;
+}
+
+/**
+ * Whether raiders may use the site in this guild: the deployment's switch
+ * (forced off in production) and the guild's own setting, both on.
+ */
+export async function raidersOnSiteIn(guildId: string): Promise<boolean> {
+  if (!featureOn("raidersOnSite")) return false;
+  const guild = await prisma.guild.findUnique({ where: { id: guildId }, select: { raidersSignIn: true } });
+  return guild?.raidersSignIn === true;
+}
+
+/**
+ * Whether raiders of a guild in this Discord server may use the site: the
+ * deployment's switch and at least one of the server's guilds letting them
+ * sign in. The bot's links to the site follow it, so nobody is sent to a page
+ * that turns them away.
+ */
+export async function raidersOnSiteInServer(serverId: string | null): Promise<boolean> {
+  if (!serverId || !featureOn("raidersOnSite")) return false;
+  return (await prisma.guild.count({ where: { serverId, raidersSignIn: true } })) > 0;
+}
+
+/**
+ * The site's own check after a route's action passes (Security, raider
+ * sign-in): below officer, a route about a guild answers only where that
+ * guild lets raiders sign in, so a raider let in by guild A can't reach
+ * guild B's records. The bot never calls it, so Discord is unaffected.
+ * Undefined when allowed, else the rule that refused.
+ */
+export async function siteGuildRefusal(directory: MemberDirectory, actor: Actor, target: Target, options: AccessOptions = {}): Promise<string | undefined> {
+  const scope = await resolveGuild(target);
+  if (typeof scope === "object") return scope.refusal;
+  if (scope === undefined) return undefined;
+  const { standing, serverOwner } = await guildStanding(directory, actor, scope, options);
+  // Officers, and the server owner's fail-safe (they're let in by owning a listed server), aren't raiders.
+  if (rank(standing) >= rank("OFFICER") || serverOwner) return undefined;
+  return (await raidersOnSiteIn(scope)) ? undefined : "raiders-off";
 }
 
 /**
@@ -384,10 +539,15 @@ async function refuseSite(
     }
     if (!directory.isMember(serverId, person.discordId)) continue;
     if (directory.ownerId(serverId) === person.discordId) return undefined;
-    const guilds = await prisma.guild.findMany({ where: { serverId }, select: { id: true } });
+    // View as: a test person counts only in the one guild they're seen in.
+    const viewing = viewingAs();
+    const only = viewing && viewing.ghostPersonId === person.id ? { id: viewing.guildId } : {};
+    const guilds = await prisma.guild.findMany({ where: { serverId, ...only }, select: { id: true } });
     for (const guild of guilds) {
       const { standing } = await guildStanding(directory, actor, guild.id, options);
       if (rank(standing) >= rank("OFFICER")) return undefined;
+      // Raiders on the site: any approved member, where the guild lets them (and the switch is on).
+      if (rank(standing) >= rank("MEMBER") && (await raidersOnSiteIn(guild.id))) return undefined;
     }
   }
   return cold ? "cache-not-ready" : "not-allowed";
@@ -411,10 +571,6 @@ async function resolveGuild(target: Target): Promise<string | undefined | { refu
     const row = await prisma.teamMember.findUnique({ where: { id: target.teamMemberId }, include: { team: true } });
     found.push({ guildId: row?.team.guildId, refusal: "team-member-not-in-guild" });
     if (row && target.teamId !== undefined && row.teamId !== target.teamId) return { refusal: "team-member-not-in-team" };
-  }
-  if (target.guildFreelancerId !== undefined) {
-    const row = await prisma.guildFreelancer.findUnique({ where: { id: target.guildFreelancerId } });
-    found.push({ guildId: row?.guildId, refusal: "guild-freelancer-not-in-guild" });
   }
   if (target.rosterCharacterId !== undefined) {
     const row = await prisma.rosterCharacter.findUnique({
@@ -440,10 +596,10 @@ async function resolveGuild(target: Target): Promise<string | undefined | { refu
     const onRoster = await prisma.rosterCharacter.findFirst({
       where: { characterId: character.id, endedAt: null, teamMember: { team: { guildId } } },
     });
-    const pending = await prisma.guildMember.findFirst({
-      where: { guildId, personId: character.personId, status: "PENDING" },
+    const unplaced = await prisma.guildMember.findFirst({
+      where: { guildId, personId: character.personId, OR: [{ status: "PENDING" }, freelancerWhere(guildId)] },
     });
-    if (!onRoster && !pending) return { refusal: "character-not-in-guild" };
+    if (!onRoster && !unplaced) return { refusal: "character-not-in-guild" };
   }
   return guildId;
 }

@@ -1,3 +1,4 @@
+import { escapeName } from "../lib/escape.js";
 import {
   ActionRowBuilder,
   ButtonBuilder,
@@ -9,10 +10,10 @@ import {
   SectionBuilder,
   SeparatorBuilder,
   SlashCommandBuilder,
+  ComponentType,
   StringSelectMenuBuilder,
   TextDisplayBuilder,
   TextInputStyle,
-  escapeMarkdown,
   type AutocompleteInteraction,
   type ButtonInteraction,
   type ChatInputCommandInteraction,
@@ -22,6 +23,7 @@ import {
   type ModalSubmitInteraction,
   type StringSelectMenuInteraction,
 } from "discord.js";
+import { featureOn } from "@ready-check/core/features.js";
 import { prisma } from "@ready-check/core/db.js";
 import { AccessDenied, type Actor, type MemberDirectory } from "@ready-check/core/accessControl.js";
 import { CharacterNameTaken, InvalidCharacterName, NAME_LETTERS, NAME_MAX, cleanCharacterName } from "@ready-check/core/characters.js";
@@ -83,31 +85,39 @@ export const TEXT = {
   pickGuildMany: "This server has more than one guild. Use /join's guild option to pick one.",
   guildGone: "This guild no longer exists.",
   starting: "Ready Check is starting up. Try again in a minute.",
-  already: (guild: string) => `You're already in ${guild}.`,
+  already: (guild: string, place: string | null, schedule: string | null) =>
+    `You're already in ${guild}${place ? ` as a ${place}` : ""}.${schedule ? ` The schedule is in ${schedule}.` : ""}`,
   pending: (guild: string, sentAt: Date) =>
-    `Your request to join ${guild} is waiting for an officer. Sent <t:${Math.floor(sentAt.getTime() / 1000)}:R>.`,
-  withdrawAsk: (guild: string) => `Withdraw your request to join ${guild}?`,
-  withdrawn: (guild: string) => `Request withdrawn. You can ask to join ${guild} again with /join.`,
+    `Your request to join ${guild} is waiting for an officer. You asked <t:${Math.floor(sentAt.getTime() / 1000)}:R>.`,
+  withdrawAsk: (guild: string) => `Withdraw your request to join **${guild}**? The officers' post will say you withdrew it, and you can ask again any time.`,
+  withdrawn: (guild: string) => `Request withdrawn. You can ask to join ${guild} again any time.`,
   notPending: "There's no request waiting to withdraw.",
   cancelled: "Cancelled. Nothing was sent.",
   tooManyAttempts: "You've tried a lot of names in the last hour. Try again later.",
   tooManyPerson: "You've asked to join 5 times in the last day. Try again tomorrow.",
   tooManyGuild: "This guild has too many requests waiting. Ask an officer.",
-  taken: (guild: string) => `That name is taken in ${guild}. If it's yours, ask an officer.`,
+  taken: (name: string, guild: string) => `**${name}** is already taken in ${guild}. Names are one per guild. Pick another, or ask an officer if it's yours.`,
   ownTaken: (name: string, guild: string) =>
     `Your character ${name} has the same name as a character in ${guild}, so you can't ask to join yet. Ask one of its officers for help.`,
   wentWrong: "Something went wrong handling that.",
   nextHint: (needClass: boolean) => `-# Pick ${needClass ? "a class and a main spec" : "a main spec"} to go on.`,
   spotsNote: "-# Raiders get spots first. Freelancers fill the rest.",
-  cooldown: (guild: string, until: Date) =>
-    `Your last request to join ${guild} was declined. You can ask again <t:${Math.floor(until.getTime() / 1000)}:R>.`,
-  autoApproved: (guild: string, type: string) =>
-    [`## You're in ${guild} as a ${type}.`, "Say hi in the server, and add your alts with /profile (coming soon)."].join("\n"),
-  sent: [
-    "## Request sent",
-    "An officer will review it. You'll get a DM from Ready Check when it's decided.",
-    "-# Add alts with /profile (coming soon).",
-  ].join("\n"),
+  cooldown: (guild: string, until: Date) => `You can ask to join ${guild} again <t:${Math.floor(until.getTime() / 1000)}:R>.`,
+  autoApproved: (guild: string, type: string, onTeam: boolean) =>
+    [`✅ **You're in ${guild} as a ${type}.**`, `${onTeam ? "You're in for every raid night unless you call out." : "Sign up for any raid with /attendance."} Got a detail wrong? Fix it with /character.`].join("\n"),
+  sent: (guild: string, what: string) =>
+    [`✅ **Request sent to ${guild}'s officers.**`, "You'll get a DM from Ready Check when it's decided. Until then you can withdraw it here or from the join post.", `-# ${what}`].join("\n"),
+  stepLabel: (guild: string, leads = false) => `-# **${guild.toUpperCase()} · ${leads ? "JOIN" : "ASK TO JOIN"} · STEP 1 OF 2**`,
+  // UX, 2026-12-30: a Guild Leader or Officer by role is in at once.
+  leadsLine: "You're a leader or officer here, so you're in at once as a Raider.",
+  yourCharacter: "**Your character**",
+  stepHelp: "Pick your main character's class and specs. You'll type the name next.",
+  osOptional: "**OS** (optional)",
+  noOff: "No off-spec",
+  postSmall: (guild: string) => `-# Ready Check keeps ${guild}'s roster. Asking sends your character and a note to the officers. You never need to sign in anywhere.`,
+  askToJoin: "Ask to join",
+  privacy: "Privacy",
+  privacyLine: (url: string) => `-# [What Ready Check keeps about you](${url})`,
 } as const;
 
 // ---------------------------------------------------------------- the draft, in custom ids
@@ -124,6 +134,8 @@ export interface DraftState {
   main: string | null;
   off: string | null;
   commitment: CommitmentPick;
+  /** A Guild Leader or Officer by role when they started: words only (in at once), since core checks again as they ask. */
+  leads?: boolean;
 }
 
 const LETTERS = new Set(NAME_LETTERS);
@@ -137,13 +149,13 @@ const specsOf = (cls: WowClass) => SPECS[cls].map((s) => s.spec);
 export function encodeState(s: DraftState): string {
   const cls = s.cls ? String(CLASSES.indexOf(s.cls)) : "-";
   const spec = (v: string | null) => (s.cls && v ? String(specsOf(s.cls).indexOf(v)) : "-");
-  return [s.mode === "have" ? "h" : "n", cls, spec(s.main), spec(s.off), s.commitment === "raider" ? "r" : "f", s.fromRole ? "1" : "0"].join(".");
+  return [s.mode === "have" ? "h" : "n", cls, spec(s.main), spec(s.off), s.commitment === "raider" ? "r" : "f", s.fromRole ? "1" : "0", ...(s.leads ? ["l"] : [])].join(".");
 }
 
 /** Reads a draft back, or undefined when anything in it isn't valid (a forged or stale id). */
 export function decodeState(raw: string | undefined): DraftState | undefined {
   const parts = (raw ?? "").split(".");
-  if (parts.length !== 6) return undefined;
+  if (parts.length !== 6 && !(parts.length === 7 && parts[6] === "l")) return undefined;
   const [mode, c, m, o, commit, role] = parts;
   if ((mode !== "n" && mode !== "h") || (commit !== "r" && commit !== "f") || (role !== "0" && role !== "1")) return undefined;
   const cls = c === "-" ? null : CLASSES[Number(c)];
@@ -156,11 +168,14 @@ export function decodeState(raw: string | undefined): DraftState | undefined {
   const main = spec(m);
   const off = spec(o);
   if (main === undefined || off === undefined || (off !== null && off === main)) return undefined;
-  return { mode: mode === "h" ? "have" : "new", cls, main, off, commitment: commit === "r" ? "raider" : "freelancer", fromRole: role === "1" && cls !== null };
+  return { mode: mode === "h" ? "have" : "new", cls, main, off, commitment: commit === "r" ? "raider" : "freelancer", fromRole: role === "1" && cls !== null, ...(parts.length === 7 ? { leads: true } : {}) };
 }
 
 const id = (action: string, guildId: string, state?: DraftState, ...rest: string[]) =>
   [PREFIX + action, guildId, ...(state ? [encodeState(state)] : []), ...rest].join(":");
+
+/** The Join post's Ask to join button, for any private reply that offers it (it opens the same form). */
+export const askToJoinButton = (guildId: string) => new ButtonBuilder().setCustomId(id("start", guildId)).setLabel(TEXT.askToJoin).setStyle(ButtonStyle.Primary);
 
 // ---------------------------------------------------------------- the note for Try again
 
@@ -202,8 +217,12 @@ export function classFromRoles(roleNames: string[]): WowClass | undefined {
 
 export const specLabel = (cls: WowClass, spec: string) => {
   const role = SPECS[cls].find((s) => s.spec === spec)?.role;
-  return role === "HEALER" ? `${spec} (healer)` : role === "TANK" ? `${spec} (tank)` : `${spec} (damage)`;
+  return `${spec} · ${role === "HEALER" ? "Healer" : role === "TANK" ? "Tank" : "Damage"}`;
 };
+
+/** What they sent, in one grey line: "Maelis Dawnfeather · Druid · Feral (bear), OS Restoration". */
+export const sentLine = (name: string | null, cls: WowClass | null, main: string | null, off: string | null) =>
+  [name, cls ? CLASS_LABELS[cls] : null, main ? `${main}${off ? `, OS ${off}` : ""}` : null].filter(Boolean).join(" · ");
 
 const privately = (box: ContainerBuilder) => ({ components: [box], flags: V2_PRIVATE, allowedMentions: NO_PINGS });
 const message = (text: string) => privately(new ContainerBuilder().addTextDisplayComponents((t) => t.setContent(text)));
@@ -213,20 +232,25 @@ export interface OwnCharacter {
   lastName: string;
   class: WowClass;
   main?: string;
+  off?: string;
 }
 
 /** Step 1, privately. `characters` is set when theirs come with the request. */
 export function stepOne(guild: { id: string; name: string }, s: DraftState, characters: OwnCharacter[] = []) {
   const box = new ContainerBuilder();
-  box.addTextDisplayComponents((t) => t.setContent(`## Join ${escapeMarkdown(guild.name)} · step 1 of 2`));
+  box.addTextDisplayComponents((t) => t.setContent(TEXT.stepLabel(escapeName(guild.name), s.leads)));
+  if (s.leads) box.addTextDisplayComponents((t) => t.setContent(TEXT.leadsLine));
 
+  // The coordinator and Security, 2026-12-30: where people first give their details, a small link to the policy.
+  const site = frontPage();
+  const privacy = site ? `\n${TEXT.privacyLine(`${site}privacy`)}` : "";
   if (s.mode === "have") {
-    const lines = characters.map((c) => `${escapeMarkdown(`${c.firstName} ${c.lastName}`)} · ${CLASS_LABELS[c.class]}${c.main ? ` · ${c.main}` : ""}`);
-    box.addTextDisplayComponents((t) => t.setContent(["**Your characters come with your request:**", ...lines].join("\n")));
+    const lines = characters.map((c) => `${escapeName(`${c.firstName} ${c.lastName}`)} · ${CLASS_LABELS[c.class]}${c.main ? ` · ${c.main}` : ""}`);
+    box.addTextDisplayComponents((t) => t.setContent(["**Your characters come with your request:**", ...lines].join("\n") + privacy));
   } else {
     box.addTextDisplayComponents((t) =>
       t.setContent(
-        `**Your character's class**${s.fromRole && s.cls ? `\nPicked from your ${CLASS_LABELS[s.cls]} role. Change it if this character is another class.` : ""}`,
+        `${TEXT.yourCharacter}\n${TEXT.stepHelp}${s.fromRole && s.cls ? `\n-# Class picked from your ${CLASS_LABELS[s.cls]} role. Change it if this character is another class.` : ""}${privacy}`,
       ),
     );
     box.addActionRowComponents(
@@ -239,7 +263,6 @@ export function stepOne(guild: { id: string; name: string }, s: DraftState, char
     );
     if (s.cls) {
       const cls = s.cls;
-      box.addTextDisplayComponents((t) => t.setContent("**Main spec**"));
       box.addActionRowComponents(
         new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
           new StringSelectMenuBuilder()
@@ -248,11 +271,11 @@ export function stepOne(guild: { id: string; name: string }, s: DraftState, char
             .addOptions(specsOf(cls).map((spec, i) => ({ label: specLabel(cls, spec), value: String(i), default: spec === s.main }))),
         ),
       );
-      box.addTextDisplayComponents((t) => t.setContent("**Off-spec** (optional)"));
+      box.addTextDisplayComponents((t) => t.setContent(TEXT.osOptional));
       box.addActionRowComponents(
         new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
           new StringSelectMenuBuilder().setCustomId(id("off", guild.id, s)).addOptions(
-            { label: "None", value: "-", default: s.off === null },
+            { label: "None", description: TEXT.noOff, value: "-", default: s.off === null },
             ...specsOf(cls)
               .map((spec, i) => ({ spec, i }))
               .filter(({ spec }) => spec !== s.main)
@@ -306,20 +329,18 @@ export function nameForm(guild: { id: string; name: string }, s: DraftState, fil
   const name = (field: "first" | "last", label: string) =>
     new LabelBuilder()
       .setLabel(label)
-      .setDescription("2 to 12 letters, as in game. Accents are fine.")
+      .setDescription(field === "first" ? "As in game: 2 to 12 letters." : "2 to 12 letters.")
       .setTextInputComponent((t) => {
         t.setCustomId(field).setStyle(TextInputStyle.Short).setMinLength(2).setMaxLength(NAME_MAX).setRequired(true);
         const value = filled[field];
         return value ? t.setValue(value) : t;
       });
-  const title = `Join ${guild.name} · step 2 of 2`;
-  const form = new ModalBuilder()
-    .setCustomId(id("form", guild.id, s))
-    .setTitle(title.length > 45 ? `${title.slice(0, 44)}…` : title)
-    .addTextDisplayComponents((t) => t.setContent(`${summaryLine(s)}\nOfficers see what you enter here.`));
+  const title = `${s.leads ? "Join" : "Ask to join"} ${guild.name}`;
+  const form = new ModalBuilder().setCustomId(id("form", guild.id, s)).setTitle(title.length > 45 ? `${title.slice(0, 44)}…` : title);
+  if (s.mode === "have") form.addTextDisplayComponents((t) => t.setContent(`${summaryLine(s)}\nOfficers see what you enter here.`));
   if (s.mode === "new") form.addLabelComponents(name("first", "First name"), name("last", "Last name"));
   form.addLabelComponents(
-    new LabelBuilder().setLabel("Note to officers (optional)").setTextInputComponent((t) => {
+    new LabelBuilder().setLabel("Note to officers").setDescription("Optional. Only officers see it. At most 300 characters.").setTextInputComponent((t) => {
       t.setCustomId("note").setStyle(TextInputStyle.Paragraph).setMaxLength(300).setRequired(false);
       return filled.note ? t.setValue(filled.note) : t;
     }),
@@ -340,7 +361,7 @@ export function nameProblem(err: InvalidCharacterName): string {
 export function tryAgain(guild: { id: string; name: string }, s: DraftState, problem: string, names: { first?: string; last?: string } = {}) {
   const carried = [carriesInId(names.first) ? names.first : "", carriesInId(names.last) ? names.last : ""];
   const box = new ContainerBuilder()
-    .addTextDisplayComponents((t) => t.setContent(`## Join ${escapeMarkdown(guild.name)} · step 2 of 2\n${problem}`))
+    .addTextDisplayComponents((t) => t.setContent(problem))
     .addActionRowComponents(
       new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder().setCustomId(id("again", guild.id, s, ...carried)).setLabel("Try again").setStyle(ButtonStyle.Primary),
@@ -352,7 +373,7 @@ export function tryAgain(guild: { id: string; name: string }, s: DraftState, pro
 
 function pendingView(guild: { id: string; name: string }, sentAt: Date) {
   const box = new ContainerBuilder()
-    .addTextDisplayComponents((t) => t.setContent(TEXT.pending(escapeMarkdown(guild.name), sentAt)))
+    .addTextDisplayComponents((t) => t.setContent(TEXT.pending(escapeName(guild.name), sentAt)))
     .addActionRowComponents(
       new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder().setCustomId(id("withdraw", guild.id)).setLabel("Withdraw request").setStyle(ButtonStyle.Secondary),
@@ -363,7 +384,7 @@ function pendingView(guild: { id: string; name: string }, sentAt: Date) {
 
 function withdrawConfirm(guild: { id: string; name: string }) {
   const box = new ContainerBuilder()
-    .addTextDisplayComponents((t) => t.setContent(TEXT.withdrawAsk(escapeMarkdown(guild.name))))
+    .addTextDisplayComponents((t) => t.setContent(TEXT.withdrawAsk(escapeName(guild.name))))
     .addActionRowComponents(
       new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder().setCustomId(id("wd-yes", guild.id)).setLabel("Withdraw").setStyle(ButtonStyle.Danger),
@@ -373,43 +394,29 @@ function withdrawConfirm(guild: { id: string; name: string }) {
   return privately(box);
 }
 
-/** The most an officer's message on the Join post may hold. */
-export const JOIN_POST_MESSAGE_MAX = 500;
-
 /**
- * The Join post's message: what it's for and what people are joining, an
- * officer's optional message, and one Ask to join button. No pings.
+ * The Join post (the join-post board): "Join <guild>", the officers' own
+ * message as they wrote it, the small print, Ask to join and Privacy. No
+ * pings.
  */
-export function joinPost(guild: { id: string; name: string }, officerMessage?: string) {
-  const name = escapeMarkdown(guild.name);
-  const box = new ContainerBuilder().addTextDisplayComponents((t) =>
-    t.setContent(
-      [
-        `## Join ${name}`,
-        `${name} keeps its raid roster on Ready Check. Ask to join, and one of its officers will look at your request.`,
-        "You'll pick your class and specs, whether you want to be a Raider or a Freelancer, and your character's name. It takes about a minute, and only you see it.",
-      ].join("\n"),
-    ),
-  );
-  if (officerMessage) {
-    box.addSeparatorComponents((sep) => sep);
-    box.addTextDisplayComponents((t) => t.setContent(officerMessage));
-  }
-  box.addActionRowComponents(
-    new ActionRowBuilder<ButtonBuilder>().addComponents(
-      new ButtonBuilder().setCustomId(id("start", guild.id)).setLabel("Ask to join").setStyle(ButtonStyle.Primary),
-    ),
-  );
+export function joinPost(guild: { id: string; name: string }, officerMessage?: string, site = frontPage()) {
+  const name = escapeName(guild.name);
+  const box = new ContainerBuilder().setAccentColor(0x5865f2).addTextDisplayComponents((t) => t.setContent(`## Join ${name}`));
+  if (officerMessage) box.addTextDisplayComponents((t) => t.setContent(officerMessage));
+  box.addTextDisplayComponents((t) => t.setContent(TEXT.postSmall(name)));
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId(id("start", guild.id)).setLabel(TEXT.askToJoin).setStyle(ButtonStyle.Primary));
+  if (site) row.addComponents(new ButtonBuilder().setURL(`${site}privacy`).setLabel(TEXT.privacy).setStyle(ButtonStyle.Link));
+  box.addActionRowComponents(row);
   return { components: [box], flags: MessageFlags.IsComponentsV2 as const, allowedMentions: NO_PINGS };
 }
 
 // ---------------------------------------------------------------- the command
 
-export const data = new SlashCommandBuilder()
-  .setName("join")
-  .setDescription("Ask to join a guild on Ready Check")
-  .setDMPermission(false)
-  .addStringOption((o) => o.setName("guild").setDescription("Which guild (only needed when this server has several)").setAutocomplete(true));
+const joinBase = new SlashCommandBuilder().setName("join").setDescription("Ask to join a guild on Ready Check").setDMPermission(false);
+/** The guild picker shows only while several guilds in a server is on (a server with one guild never needs it). */
+export const data = featureOn("multipleGuilds")
+  ? joinBase.addStringOption((o) => o.setName("guild").setDescription("Which guild (only needed when this server has several)").setAutocomplete(true))
+  : joinBase;
 
 /** This server's guilds, oldest first. */
 export const serverGuilds = (serverId: string) =>
@@ -437,7 +444,7 @@ let directoryFor = (interaction: BaseInteraction): MemberDirectory => memberDire
 export function setJoinDirectory(fn: (interaction: BaseInteraction) => MemberDirectory): void {
   directoryFor = fn;
 }
-/** The directory /join and /raidlead check access with. */
+/** The directory /join and the officers' buttons check access with. */
 export const directoryOf = (interaction: BaseInteraction): MemberDirectory => directoryFor(interaction);
 
 const actorFor = async (interaction: BaseInteraction): Promise<Actor> => ({ kind: "person", person: await personFor(interaction.user) });
@@ -448,7 +455,7 @@ async function ownCharacters(personId: string): Promise<OwnCharacter[]> {
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     include: { specs: true },
   });
-  return rows.map((c) => ({ firstName: c.firstName, lastName: c.lastName, class: c.class, main: c.specs.find((s) => s.slot === "MAIN")?.spec }));
+  return rows.map((c) => ({ firstName: c.firstName, lastName: c.lastName, class: c.class, main: c.specs.find((s) => s.slot === "MAIN")?.spec, off: c.specs.find((s) => s.slot === "OFF")?.spec }));
 }
 
 /** What a core refusal says, or undefined for an error that isn't a refusal. */
@@ -470,9 +477,10 @@ async function firstView(interaction: BaseInteraction, guildId: string) {
   try {
     const state = await joinState(directoryFor(interaction), actor, { guildId, fromServerId: serverId });
     if (!state.cacheReady) return message(TEXT.starting);
-    if (state.standing === "PENDING") return pendingView(state.guild, state.requestedAt ?? new Date());
-    if (state.mayAskAgainAt) return message(TEXT.cooldown(escapeMarkdown(state.guild.name), state.mayAskAgainAt));
-    if (state.standing !== "VISITOR") return message(TEXT.already(escapeMarkdown(state.guild.name)));
+    if (state.membership === "PENDING") return pendingView(state.guild, state.requestedAt ?? new Date());
+    if (state.mayAskAgainAt) return message(TEXT.cooldown(escapeName(state.guild.name), state.mayAskAgainAt));
+    // Their own record decides, not their roles: a guild leader who set the guild up asks like anyone (owner, 2026-12-30).
+    if (state.membership !== "VISITOR" || state.standing === "OUTSIDER") return message(await alreadyText(state.guild, actor));
     const characters = actor.kind === "person" ? await ownCharacters(actor.person.id) : [];
     const cls = characters.length ? undefined : classFromRoles(memberRoleNames(interaction));
     const draft: DraftState = {
@@ -482,6 +490,7 @@ async function firstView(interaction: BaseInteraction, guildId: string) {
       main: null,
       off: null,
       commitment: "raider",
+      ...(state.standing === "OFFICER" || state.standing === "GUILD_LEADER" ? { leads: true } : {}),
     };
     return stepOne(state.guild, draft, characters);
   } catch (err) {
@@ -638,10 +647,10 @@ async function onForm(interaction: ModalSubmitInteraction, guild: { id: string; 
     if (err instanceof CharacterNameTaken) {
       if (s.mode === "have") {
         const ch = await prisma.character.findUnique({ where: { id: err.characterId } });
-        return answer(interaction, message(TEXT.ownTaken(escapeMarkdown(ch ? `${ch.firstName} ${ch.lastName}` : "?"), escapeMarkdown(guild.name))));
+        return answer(interaction, message(TEXT.ownTaken(escapeName(ch ? `${ch.firstName} ${ch.lastName}` : "?"), escapeName(guild.name))));
       }
       keepNote(interaction.user.id, guild.id, note);
-      return answer(interaction, tryAgain(guild, s, TEXT.taken(escapeMarkdown(guild.name)), typed));
+      return answer(interaction, tryAgain(guild, s, TEXT.taken(escapeName(`${typed.first ?? ""} ${typed.last ?? ""}`.trim()), escapeName(guild.name)), typed));
     }
     if (err instanceof InvalidCharacterName) {
       keepNote(interaction.user.id, guild.id, note);
@@ -656,7 +665,7 @@ async function onForm(interaction: ModalSubmitInteraction, guild: { id: string; 
       return answer(interaction, await firstView(interaction, guild.id));
     }
     if (err instanceof TooManyRequests && err.scope === "cooldown" && err.until) {
-      return answer(interaction, message(TEXT.cooldown(escapeMarkdown(guild.name), err.until)));
+      return answer(interaction, message(TEXT.cooldown(escapeName(guild.name), err.until)));
     }
     if (err instanceof AlreadyPending || err instanceof AlreadyMember || (err instanceof AccessDenied && err.rule === "not-visitor")) {
       return answer(interaction, await firstView(interaction, guild.id));
@@ -667,9 +676,36 @@ async function onForm(interaction: ModalSubmitInteraction, guild: { id: string; 
   }
   // E4: with auto-approve on, they're in already.
   if (row.status === "APPROVED" && row.decidedType) {
-    return answer(interaction, message(TEXT.autoApproved(escapeMarkdown(guild.name), TYPE_NAMES[row.decidedType])));
+    return answer(interaction, message(TEXT.autoApproved(escapeName(guild.name), TYPE_NAMES[row.decidedType], row.decidedTeamId !== null)));
   }
-  await answer(interaction, message(TEXT.sent));
+  // What they sent, as stored (names as the game shows them).
+  const sent = await ownCharacters(row.personId);
+  const what = (s.mode === "new" ? sent.slice(-1) : sent).map((c) => sentLine(`${c.firstName} ${c.lastName}`, c.class, c.main ?? null, c.off ?? null)).join(" · ");
+  await answer(interaction, sentView(guild, escapeName(what)));
+}
+
+/** Request sent: who gets it, how they'll hear, what they sent, and Withdraw request. */
+function sentView(guild: { id: string; name: string }, what: string) {
+  const box = new ContainerBuilder()
+    .addTextDisplayComponents((t) => t.setContent(TEXT.sent(escapeName(guild.name), what)))
+    .addActionRowComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId(id("withdraw", guild.id)).setLabel("Withdraw request").setStyle(ButtonStyle.Secondary)),
+    );
+  return privately(box);
+}
+
+/** Already in: their place, and where the schedule is (a channel mention never pings). */
+async function alreadyText(guild: { id: string; name: string }, actor: Actor): Promise<string> {
+  const personId = actor.kind === "person" ? actor.person.id : undefined;
+  const place = personId
+    ? await prisma.teamMember.findFirst({
+        where: { personId, endedAt: null, team: { guildId: guild.id, removedAt: null } },
+        orderBy: [{ team: { createdAt: "asc" } }, { id: "asc" }],
+        select: { type: true, team: { select: { name: true, channelId: true } } },
+      })
+    : null;
+  const words = place ? `${TYPE_NAMES[place.type]} on ${escapeName(place.team.name)}` : null;
+  return TEXT.already(escapeName(guild.name), words, place?.team.channelId ? `<#${place.team.channelId}>` : null);
 }
 
 async function withdraw(interaction: ButtonInteraction, guild: { id: string; name: string }) {
@@ -680,5 +716,5 @@ async function withdraw(interaction: ButtonInteraction, guild: { id: string; nam
     if (text) return void (await interaction.update(message(text)));
     throw err;
   }
-  await interaction.update(message(TEXT.withdrawn(escapeMarkdown(guild.name))));
+  await interaction.update(message(TEXT.withdrawn(escapeName(guild.name))));
 }

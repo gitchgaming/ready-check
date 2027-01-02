@@ -1,28 +1,27 @@
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
+import { SavedFlash, useAutoClose } from "../components/Saved.js";
 import { Link, useSearch } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Gate, SignedInBar, secondaryClass, type GateControl } from "../App.js";
+import { Gate, ghostClass, secondaryClass, type GateControl } from "../App.js";
 import { PAGES } from "../pages.js";
 import type { ApiResult, ChangeResult, Person, SetupData } from "../session.js";
 import { text } from "../text.js";
 import { getSetup, type Settle, type Toast, type UndoWith } from "./api.js";
-import { GuildStep } from "./GuildStep.js";
 import { ApiProblem, Loading, Select, Step, type Server } from "./parts.js";
-import { GuildRoles } from "./RoleSteps.js";
-import { JoinSettings } from "./JoinSettings.js";
+import { Wizard } from "./Wizard.js";
 
-// D5: the guild setup page, one column of numbered steps that works at
-// 360 px. 1: the server. 2: the guild (the owner creates it; the owner or
-// a guild leader fixes its name and timezone). 3: Guild Leader roles (the
-// owner or a guild leader). 4: Officer roles (guild leaders). Every change
-// saves at once and offers Undo until the next change or until it's
-// closed. An unmap that takes someone's access asks first, on the page.
+// /setup is the setup wizard (Wizard.tsx). This file holds what the wizard
+// and Settings share: answering a change (settle, Undo, the toast and the
+// notice), choosing the server and guild, and the server picker. Every
+// change saves at once and offers Undo until the next change or until it's
+// closed; a change that takes someone's access asks first.
 
 const T = text.setup;
 
 
 export function SetupPage() {
-  return <Gate top open={(person, control) => <Setup person={person} control={control} />} />;
+  // Every way into setup is the step-by-step wizard; without ?step= it carries on where setup stopped.
+  return <Gate bare open={(person, control) => <Wizard person={person} control={control} />} />;
 }
 
 
@@ -35,6 +34,8 @@ function failureMessage(result: Exclude<ChangeResult<unknown>, { status: "ok" }>
       return T.reason[result.reason];
     case "nameTaken":
       return T.nameTaken;
+    case "nightsWontMove":
+      return T.nightsWontMove(result.why, result.team, result.date);
     case "invalid":
       return result.field === "name"
         ? T.invalidName
@@ -54,12 +55,9 @@ function failureMessage(result: Exclude<ChangeResult<unknown>, { status: "ok" }>
   }
 }
 
-function Setup({ person, control }: { person: Person; control: GateControl }) {
-  const search = useSearch({ from: "/setup" });
+/** The page's answers to changes: settle, Undo, the toast and the notice, shared by the page and the wizard. */
+export function useSetupState(control: GateControl) {
   const queries = useQueryClient();
-  const setup = useQuery({ queryKey: ["setup"], queryFn: getSetup });
-  const [serverId, setServerId] = useState<string>();
-  const [guildId, setGuildId] = useState<string | undefined>(search.guild);
   const [toast, setToast] = useState<Toast>();
   const [notice, setNotice] = useState<string>();
   const [lockedOut, setLockedOut] = useState(false);
@@ -101,100 +99,108 @@ function Setup({ person, control }: { person: Person; control: GateControl }) {
     if (await settle(result)) setToast({ message: done });
   };
 
+  return { settle, undoWith, toast, setToast, notice, setNotice, lockedOut, setLockedOut };
+}
+
+export type SetupState = ReturnType<typeof useSetupState>;
+
+/** The server and guild the page works on: from the guild in the link, or the only one (of the only server, or of them all). */
+export function useSetupChoice(guildFromLink: string | undefined) {
+  const setup = useQuery({ queryKey: ["setup"], queryFn: getSetup });
+  const [serverId, setServerId] = useState<string>();
+  const [guildId, setGuildId] = useState<string | undefined>(guildFromLink);
   const servers = setup.data?.status === "ok" ? setup.data.data.servers : [];
-  // Pick the server from the guild in the link, or the only one.
   const server =
     servers.find((s) => s.id === serverId) ??
     servers.find((s) => s.guilds.some((g) => g.id === guildId)) ??
-    (servers.length === 1 ? servers[0] : undefined);
+    (servers.length === 1 ? servers[0] : undefined) ??
+    // Several servers but one guild among them (a new owner's usual case): that guild's.
+    (servers.flatMap((s) => s.guilds).length === 1 ? servers.find((s) => s.guilds.length === 1) : undefined);
   const guildChoice = server?.guilds.find((g) => g.id === guildId) ?? (server?.guilds.length === 1 ? server.guilds[0] : undefined);
+  return { setup, server, guildChoice, setServerId, setGuildId };
+}
 
-  useApiRefusal(setup.data, control);
-
-  if (lockedOut) {
-    return (
-      <>
-        <h2 className="text-xl font-semibold">{T.title}</h2>
-        <p className="text-zinc-300" role="status">
-          {T.lockedOut}
-        </p>
-        <Link to={PAGES.home} className={secondaryClass}>
-          {text.backHome}
-        </Link>
-      </>
-    );
-  }
-
+export function LockedOut() {
   return (
     <>
-      <div className="flex flex-col gap-2">
-        <Link to={PAGES.home} className="min-h-11 min-w-11 content-center self-start pr-2 text-sm text-indigo-300 underline">
-          {T.home}
-        </Link>
-        <h2 className="text-2xl font-semibold">{T.title}</h2>
-      </div>
-      {notice && (
-        <p className="rounded-md border border-amber-500 p-3 text-amber-200" role="alert">
-          {notice}
-        </p>
-      )}
-      <Step title={T.stepServer}>
-        <ServerPicker
-          result={setup.data}
-          server={server}
-          onPick={(id) => {
-            setServerId(id);
-            setGuildId(undefined);
-          }}
-        />
-        <p className="text-sm text-zinc-400">{T.serverHint}</p>
-      </Step>
-      {server && (
-        <GuildStep
-          key={server.id}
-          server={server}
-          guildId={guildChoice?.id}
-          onPick={setGuildId}
-          settle={settle}
-          onToast={setToast}
-        />
-      )}
-      {server && guildChoice && (
-        <GuildRoles key={guildChoice.id} guildId={guildChoice.id} control={control} settle={settle} onToast={setToast} undoWith={undoWith} onLockedOut={() => setLockedOut(true)} />
-      )}
-      {server && guildChoice && <JoinSettings key={`joins-${guildChoice.id}`} guildId={guildChoice.id} settle={settle} onToast={setToast} />}
-      {toast && (
-        <div
-          className="fixed inset-x-0 bottom-0 mx-auto flex max-w-md items-center gap-2 border-t border-zinc-600 bg-zinc-900 px-6 py-3"
-          role="status"
-        >
-          <p className="grow break-words">{toast.message}</p>
-          {toast.undo && (
-            <button
-              type="button"
-              className={secondaryClass}
-              onClick={() => {
-                const undo = toast.undo;
-                setToast(undefined);
-                void undo?.();
-              }}
-            >
-              {T.undo}
-            </button>
-          )}
-          <button type="button" className={secondaryClass} onClick={() => setToast(undefined)}>
-            {T.close}
-          </button>
-        </div>
-      )}
-      <SignedInBar name={person.displayName} />
-      {/* Room under the page, so the toast never covers its end. */}
-      {toast && <div className="h-24" aria-hidden="true" />}
+      <h2 className="text-xl font-semibold">{T.title}</h2>
+      <p className="text-zinc-300" role="status">
+        {T.lockedOut}
+      </p>
+      <Link to={PAGES.home} className={secondaryClass}>
+        {text.backHome}
+      </Link>
     </>
   );
 }
 
-/** A read that was refused or signed out hands over to the gate. */
+export function Notice({ notice }: { notice: string | undefined }) {
+  if (!notice) return null;
+  return (
+    <p className="rounded-md border border-amber-500 p-3 text-amber-200" role="alert">
+      {notice}
+    </p>
+  );
+}
+
+/** The change's toast, with Undo while it can, and room under the page so it never covers its end. */
+/**
+ * The toast, centred on the page's column. `inWizard`: above the pinned bar
+ * on phones, and from 640 px in the step's column, just above its buttons
+ * (the owner's 2026-12-30 test: floating, it sat on its own centre and
+ * could cover the buttons).
+ */
+/** The latest change's answer, for the headings' "Saved ✓". */
+export const SavedContext = createContext<Toast | undefined>(undefined);
+
+/** "Saved ✓" beside a group's heading for about two seconds after its change (screen readers hear the toast's words instead). */
+export function Saved({ name }: { name: string }) {
+  const toast = useContext(SavedContext);
+  return <SavedFlash when={toast?.quiet === name ? toast : undefined} />;
+}
+
+export function ToastBar({ toast, onClose, inWizard = false }: { toast: Toast | undefined; onClose: () => void; inWizard?: boolean }) {
+  const hold = useAutoClose(toast && !toast.quiet ? toast : undefined, onClose);
+  if (!toast) return null;
+  if (toast.quiet)
+    return (
+      <p role="status" className="sr-only">
+        {toast.message}
+      </p>
+    );
+  return (
+    <>
+      {/* Room below the page while a toast stays, so it never covers the end of the page. */}
+      <div aria-hidden="true" className={`h-20 shrink-0 ${inWizard ? "sm:hidden" : "lg:h-14"}`} />
+      <div
+        {...hold}
+        className={`fixed inset-x-3 z-30 mx-auto flex items-center gap-2 rounded-xl border border-line-strong bg-surface px-4 py-2 shadow-xl ${
+          inWizard ? "bottom-24 max-w-[600px] sm:static sm:mx-0 sm:max-w-none sm:shadow-none" : "bottom-20 max-w-[616px] lg:bottom-6"
+        }`}
+        role="status"
+      >
+        <p className="grow break-words">{toast.message}</p>
+        {toast.undo && (
+          <button
+            type="button"
+            className={ghostClass}
+            onClick={() => {
+              const undo = toast.undo;
+              onClose();
+              void undo?.();
+            }}
+          >
+            {T.undo}
+          </button>
+        )}
+        <button type="button" className={secondaryClass} onClick={onClose}>
+          {T.close}
+        </button>
+      </div>
+    </>
+  );
+}
+
 export function useApiRefusal(result: ApiResult<unknown> | undefined, control: GateControl) {
   useEffect(() => {
     if (result?.status === "signedOut") control.signedOut();
@@ -205,7 +211,7 @@ export function useApiRefusal(result: ApiResult<unknown> | undefined, control: G
 }
 
 /** Step 1's body: loading, a problem, none, the only server, or a picker. */
-function ServerPicker({
+export function ServerPicker({
   result,
   server,
   onPick,
@@ -218,7 +224,8 @@ function ServerPicker({
   if (result.status !== "ok") return <ApiProblem result={result} />;
   const { servers } = result.data;
   if (servers.length === 0) return <p className="text-zinc-300">{T.noServers}</p>;
-  if (servers.length === 1) return <p className="font-medium">{server?.name ?? text.unknownServer}</p>;
+  // One server: the guild form's server card names it, so nothing here (owner feedback, 2026-12-30: it read twice).
+  if (servers.length === 1) return null;
   return (
     <Select
       label={T.serverPicker}

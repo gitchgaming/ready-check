@@ -75,6 +75,17 @@ export function zoneAbbrev(date: Date, timezone: string): string {
   return when.isValid ? when.toFormat("ZZZZ") : timezone;
 }
 
+/** The zone's short DST-neutral name, for plain-text labels: `CT`, `ET`; falls back to `zoneAbbrev`. */
+export function zoneShort(date: Date, timezone: string): string {
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", { timeZone: timezone, timeZoneName: "shortGeneric" }).formatToParts(date);
+    const name = parts.find((p) => p.type === "timeZoneName")?.value;
+    return name && /^[A-Z]{1,4}$/.test(name) ? name : zoneAbbrev(date, timezone);
+  } catch {
+    return zoneAbbrev(date, timezone);
+  }
+}
+
 /** The zone's DST-neutral name, for weekly nights: `Central Time`, `Central European Time`. Falls back to the IANA name. */
 export function zoneGenericName(timezone: string): string {
   try {

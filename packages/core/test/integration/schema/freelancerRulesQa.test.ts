@@ -83,39 +83,3 @@ describe("RosterCharacter.guildId", () => {
     expect((row as unknown as { guildId: string }).guildId).toBe(w.guild.id);
   });
 });
-
-describe("GuildFreelancer", () => {
-  it("one active row per person and guild; ended rows stay; addedById may be null (Ready Check)", async () => {
-    const w = await world();
-    const add = (endedAt: Date | null) =>
-      prisma.$executeRaw`INSERT INTO "GuildFreelancer" ("id","guildId","personId","addedById","addedAt","endedAt") VALUES (gen_random_uuid(), ${w.guild.id}::uuid, ${w.thrall.id}::uuid, NULL, now(), ${endedAt})`;
-    await expect(add(new Date())).resolves.toBe(1);
-    await expect(add(null)).resolves.toBe(1);
-    await fails(add(null), /GuildFreelancer_active_key/);
-    await expect(prisma.$executeRaw`INSERT INTO "GuildFreelancer" ("id","guildId","personId","addedAt") VALUES (gen_random_uuid(), ${w.other.id}::uuid, ${w.thrall.id}::uuid, now())`).resolves.toBe(1);
-  });
-
-  it("goes with its guild", async () => {
-    const w = await world();
-    await prisma.$executeRaw`INSERT INTO "GuildFreelancer" ("id","guildId","personId","addedAt") VALUES (gen_random_uuid(), ${w.guild.id}::uuid, ${w.thrall.id}::uuid, now())`;
-    await prisma.guild.delete({ where: { id: w.guild.id } });
-    expect(await prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM "GuildFreelancer"`).toEqual([{ n: 0n }]);
-  });
-
-  it("has the (id, guildId) unique index for the team limit's key", async () => {
-    const rows = await prisma.$queryRaw<{ indexdef: string }[]>`SELECT indexdef FROM pg_indexes WHERE tablename = 'GuildFreelancer'`;
-    expect(rows.some((r) => /UNIQUE.*\("id", "guildId"\)|UNIQUE.*\(id, "guildId"\)/.test(r.indexdef))).toBe(true);
-  });
-});
-
-describe("the clean-up function", () => {
-  it("can't be called by the app's database user", async () => {
-    // The tests run as ready_check_app (test/databasePerFile.ts).
-    const fns = await prisma.$queryRaw<{ proname: string; ok: boolean }[]>`
-      SELECT p.proname, has_function_privilege(current_user, p.oid, 'EXECUTE') AS ok
-      FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-      WHERE n.nspname = current_schema() AND p.proname ILIKE '%freelancer%'`;
-    expect(fns.length).toBeGreaterThan(0);
-    for (const f of fns) expect(f.ok, f.proname).toBe(false);
-  });
-});

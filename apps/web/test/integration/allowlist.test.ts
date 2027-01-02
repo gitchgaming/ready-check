@@ -89,8 +89,16 @@ describe("GET /api/session", () => {
 
   it.each(["officer", "leader", "owner"] as const)("is open for the %s", async (who) => {
     const { body } = await get(site(), "/api/session", await cookieFor(people[who]));
-    expect(body).toEqual({ signedIn: true, person: { id: people[who].id, displayName: people[who].displayName }, access: "open", pages: expect.any(Array), waiting: expect.any(Number) });
+    expect(body).toEqual({ signedIn: true, person: { id: people[who].id, displayName: people[who].displayName }, me: { id: people[who].id, displayName: people[who].displayName }, viewing: null, canViewAs: false, access: "open", features: { multipleGuilds: true, multipleTeams: true, alts: true, raidersOnSite: false }, pages: expect.any(Array), waiting: expect.any(Number), pill: expect.any(String), setup: SETUP[who] });
   });
+
+  // The setup banner: the first guild whose required setup isn't saved, at a step this person may do.
+  const SETUP = {
+    officer: { guildId: "00000000-0000-4000-8003-000000000001", next: "team" },
+    leader: { guildId: "00000000-0000-4000-8003-000000000001", next: "team" },
+    // The owner can't add a team, so the banner skips to a guild with no Guild Leader role.
+    owner: { guildId: "00000000-0000-4000-8003-000000000003", next: "roles" },
+  };
 
   it.each(["member", "stranger"] as const)("is closed, not open yet, for a %s", async (who) => {
     const { body } = await get(site(), "/api/session", await cookieFor(people[who]));
@@ -168,21 +176,22 @@ describe("GET /api/home", () => {
     ]),
     canViewRoster,
     canDecide,
-    freelancersWithNoTeam: 0,
-    // Read only for those who can pick their teams; Guild One has no teams.
-    hasTeams: !canViewRoster,
+    // Guild One has no teams, so its setup isn't finished.
+    hasTeams: false,
   });
   const normalise = (body: Record<string, unknown>) => {
     const guilds = byId(body.guilds as { id: string; officerRoles: { id: string }[]; leaderRoles: { id: string }[] }[]).map(
       (g) => ({ ...g, officerRoles: byId(g.officerRoles), leaderRoles: byId(g.leaderRoles) }),
     );
-    return { ...body, guilds, ownedServersWithoutGuild: byId(body.ownedServersWithoutGuild as { id: string }[]) };
+    // Home's own view (`today`) has its own tests.
+    const { today: _today, ...rest } = body;
+    return { ...rest, guilds, rosterGuilds: byId(body.rosterGuilds as { id: string }[]), ownedServersWithoutGuild: byId(body.ownedServersWithoutGuild as { id: string }[]) };
   };
 
   it.each(["officer", "leader"] as const)("shows the %s their guild, with role names", async (who) => {
     const { res, body } = await get(site(), "/api/home", await cookieFor(people[who]));
     expect(res.status).toBe(200);
-    expect(normalise(body)).toEqual({ guilds: [guildOneCard(true)], ownedServersWithoutGuild: [] });
+    expect(normalise(body)).toEqual({ guilds: [guildOneCard(true)], rosterGuilds: [{ id: guildOne.id, name: guildOne.name }], ownedServersWithoutGuild: [] });
   });
 
   it("shows the server owner every guild on their listed server, and their listed server with no guild", async () => {
@@ -190,8 +199,10 @@ describe("GET /api/home", () => {
     expect(normalise(body)).toEqual({
       guilds: byId([
         guildOneCard(),
-        { id: guildThree.id, name: "Guild Three", serverName: "Main Server", leaderRoles: [], officerRoles: [], canViewRoster: false, canDecide: false, freelancersWithNoTeam: 0, hasTeams: true },
+        { id: guildThree.id, name: "Guild Three", serverName: "Main Server", leaderRoles: [], officerRoles: [], canViewRoster: false, canDecide: false, hasTeams: false },
       ]),
+      // The owner is no officer, so no roster opens for them.
+      rosterGuilds: [],
       ownedServersWithoutGuild: [{ id: S3, name: "New Server" }],
     });
   });
@@ -209,9 +220,9 @@ describe("GET /api/home", () => {
 
   it("names the menu's pages in the session: Roster only where roster.view passes (E6.1)", async () => {
     const pages = async (who: keyof typeof people) => (await get(site(), "/api/session", await cookieFor(people[who]))).body.pages;
-    expect(await pages("officer")).toEqual(["home", "roster", "requests", "setup"]);
-    expect(await pages("leader")).toEqual(["home", "roster", "requests", "setup"]);
-    expect(await pages("owner")).toEqual(["home", "setup"]);
+    expect(await pages("officer")).toEqual(["home", "schedule", "roster", "requests", "setup", "me"]);
+    expect(await pages("leader")).toEqual(["home", "schedule", "roster", "requests", "setup", "me"]);
+    expect(await pages("owner")).toEqual(["home", "setup", "me"]);
   });
 
   it("lets the owner of only a new server in, to see it", async () => {
@@ -219,7 +230,7 @@ describe("GET /api/home", () => {
     directory.join(S3, newOwner.discordId).setOwner(S3, newOwner.discordId);
     const { res, body } = await get(site(), "/api/home", await cookieFor(newOwner));
     expect(res.status).toBe(200);
-    expect(normalise(body)).toEqual({ guilds: [], ownedServersWithoutGuild: [{ id: S3, name: "New Server" }] });
+    expect(normalise(body)).toEqual({ guilds: [], rosterGuilds: [], ownedServersWithoutGuild: [{ id: S3, name: "New Server" }] });
   });
 
   it("never shows a guild from an unlisted server, even to its officer", async () => {
@@ -276,5 +287,24 @@ describe("the closed session", () => {
     const stranger = (await get(site(), "/api/session", await cookieFor(people.stranger))).body;
     expect(member).toMatchObject({ access: "closed", inAllowedServer: true });
     expect(stranger).toMatchObject({ access: "closed", inAllowedServer: false });
+  });
+
+  it("says why it's closed to them, about themselves only", async () => {
+    const why = async (p: Person) => ((await get(site(), "/api/session", await cookieFor(p))).body as { why?: string }).why;
+    // Approved, but their guild's raiders can't sign in.
+    expect(await why(people.member)).toBe("raiders_off");
+    // A request waiting.
+    await prisma.guildMember.updateMany({ where: { personId: people.member.id }, data: { status: "PENDING" } });
+    expect(await why(people.member)).toBe("waiting");
+    // Declined, left, removed or never joined all read the same.
+    for (const status of ["DECLINED", "LEFT", "WITHDRAWN"] as const) {
+      await prisma.guildMember.updateMany({ where: { personId: people.member.id }, data: { status } });
+      expect(await why(people.member)).toBe("not_member");
+    }
+    expect(await why(people.owner)).toBeUndefined(); // the owner gets in, so there's nothing to explain
+    // In no listed server; a membership in an unlisted server's guild doesn't count.
+    await makeGuildMember(guildTwo, people.stranger);
+    directory.join(S2, people.stranger.discordId);
+    expect(await why(people.stranger)).toBe("no_server");
   });
 });

@@ -38,8 +38,8 @@ const echo = (name: string): Command => ({
 });
 
 describe("routeInteraction: commands", () => {
-  it("registers /site, /join, /raidlead and /roster while the views are rebuilt (D5, E3, E6.2)", () => {
-    expect(commands.map((c) => c.data.name)).toEqual(["site", "join", "raidlead", "roster"]);
+  it("registers the first release's five: /join, /attendance, /character, /site and /help; officers' work is on the site", () => {
+    expect(commands.map((c) => c.data.name)).toEqual(["join", "attendance", "character", "site", "help", "results"]);
   });
 
   it("sends a slash command and its autocomplete to the command", async () => {
@@ -56,7 +56,7 @@ describe("routeInteraction: commands", () => {
 
   it("ignores unknown commands, and autocomplete for commands without it", async () => {
     const { client, guild } = setup();
-    const run = fakeChatInput({ commandName: "schedule", guild });
+    const run = fakeChatInput({ commandName: "nosuchcommand", guild });
     await routeInteraction(run, client);
     expect(run.replies).toHaveLength(0);
 
@@ -78,6 +78,10 @@ describe("routeInteraction: components from retired views", () => {
     "teamdelete:confirm:team-1",
     "raidlead:cancel:raid-1:1",
     "raidlead:att:raid-1:u-bob:out",
+    // /raidlead's own, retired with it: the requests list, its Approve, and an officer's call-out Undo.
+    "rc-reqlist:next:00000000-0000-4000-8000-000000000001:0",
+    "rc-req:approve:00000000-0000-4000-8000-000000000001:1767000000000:list:0",
+    "rc-att:of:00000000-0000-4000-8000-000000000001:00000000-0000-4000-8000-000000000002:out",
     "something:else",
   ];
   const OLD_SELECTS = ["attendance:pub:team-1", "attendance:help:team-1", "attendance:cal:team-1:0"];

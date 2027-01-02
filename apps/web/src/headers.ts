@@ -5,13 +5,14 @@
 /**
  * Only this site's own scripts, styles, images and connections; no inline
  * script or style, no plugins, no framing, and forms post only here. Images
- * may be data: URLs (small icons inlined by the build).
+ * may be data: URLs (small icons inlined by the build) and Discord server
+ * icons from its CDN (the wizard's server card; setup.ts's discordImage).
  */
 export const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
   "script-src 'self'",
   "style-src 'self'",
-  "img-src 'self' data:",
+  "img-src 'self' data: https://cdn.discordapp.com",
   "font-src 'self'",
   "connect-src 'self'",
   "object-src 'none'",

@@ -1,16 +1,180 @@
 @import "tailwindcss";
+/* Inter, self-hosted: the security policy only allows fonts from this site. */
+@import "@fontsource-variable/inter";
 
-/* Dark by default (the plan's site rule); a light theme can come with the
-   design check. */
+/* The site's look (the design spec's tokens): Tailwind's zinc and indigo,
+   named, so a page says what a colour is for, never a raw shade. */
+@theme {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --color-ground: var(--color-zinc-950);
+  --color-bar: #0c0c0e;
+  --color-surface: var(--color-zinc-900);
+  --color-line: var(--color-zinc-800);
+  --color-line-strong: var(--color-zinc-700);
+  --color-muted: var(--color-zinc-400);
+  /* Text on the front page's card for a feature still being built: dimmer than muted, still 4.5:1 on a surface. */
+  --color-faded: #86868e;
+  --color-accent: var(--color-indigo-600);
+  --color-accent-soft: var(--color-indigo-950);
+  --color-accent-line: var(--color-indigo-400);
+  --color-accent-text: var(--color-indigo-300);
+  --color-done: var(--color-green-600);
+  --color-warning-ground: #1c1407;
+}
+
+/* Dark by default (the plan's site rule). */
 :root {
   color-scheme: dark;
 }
 
+/* The scrollbar keeps its room, so a short page and a long one sit in the same place. Not on narrow screens, which have none to spare. */
+@media (min-width: 64rem) {
+  :root {
+    scrollbar-gutter: stable;
+  }
+}
+
 body {
-  @apply bg-zinc-950 text-zinc-100 antialiased;
+  @apply bg-ground text-[15px] leading-normal text-zinc-100 antialiased;
+}
+
+/* Inputs at 16 px, so phones don't zoom. */
+input,
+select,
+textarea {
+  font-size: 16px;
 }
 
 /* Focus is always visible, for keyboard users. */
 :focus-visible {
   @apply outline-2 outline-offset-2 outline-indigo-400;
 }
+
+/* Colour and border changes ease in; nothing moves under Reduce Motion. */
+a,
+button {
+  transition: color 150ms ease-out, background-color 150ms ease-out, border-color 150ms ease-out;
+}
+/* Switching between the Schedule's List and Calendar, where their widths differ. Not on phones: while it fades, a menu opened in it would sit under the tab bar. */
+@media (min-width: 64rem) {
+  .view-in {
+    animation: view-in 150ms ease-out;
+  }
+}
+@keyframes view-in {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  a,
+  button {
+    transition: none;
+  }
+  .view-in {
+    animation: none;
+  }
+}
+
+/* The lineup builder's name plates (the design canvas's night sheet). A plate is
+   tinted by the role it plays; with Class colors on, by its class instead
+   (22% of the class colour, its edge 42%). Each class sets --cc, as pages
+   can't set a style of their own (the security policy). */
+/* The grey default first, so a class on the same plate wins. */
+.plate { --cc: #52525b; }
+.cc-WARRIOR { --cc: #c69b6d; }
+.cc-PALADIN { --cc: #f48cba; }
+.cc-HUNTER { --cc: #aad372; }
+.cc-ROGUE { --cc: #fff468; }
+.cc-PRIEST { --cc: #ffffff; }
+.cc-SHAMAN { --cc: #2b8cff; }
+.cc-MAGE { --cc: #3fc7eb; }
+.cc-WARLOCK { --cc: #8788ee; }
+.cc-DRUID { --cc: #ff7c0a; }
+.plate.t-TANK { background: #2a1719; border-color: #45201f; }
+.plate.t-HEALER { background: #14261b; border-color: #1d3d27; }
+.plate.t-DAMAGE { background: #151d2e; border-color: #1f2c48; }
+.class-plates .plate:not(.picked):not(.stale) {
+  background: color-mix(in srgb, var(--cc) 22%, #141416);
+  border-color: color-mix(in srgb, var(--cc) 42%, #141416);
+}
+/* Class colors tints light classes brightly, so the small spec goes lighter to keep 4.5:1. */
+.class-plates .plate:not(.stale) .plate-spec { color: #e4e4e7; }
+/* Picked: a light, steady outline with a soft glow, so it pops among the class colours without dimming anyone (the owner). Unlike the moving ring (lit) or the gold OS ring. */
+.plate.picked { background: #312e81; border-color: #818cf8; outline: 2px solid #e0e7ff; outline-offset: 1px; box-shadow: 0 0 0 4px rgb(165 180 252 / 0.28), 0 0 14px 2px rgb(165 180 252 / 0.45); position: relative; z-index: 2; }
+/* Someone saved elsewhere keeps their red outline when picked; the picked rule above would otherwise paint over it. */
+.plate.picked[data-saved-elsewhere] { outline-color: #ef4444; }
+.plate.stale { background: #2a1515; border-color: #7f1d1d; border-style: dashed; }
+.plate.lifted { opacity: 0.35; border-style: dashed; }
+/* A Freelancer keeps the bench's dashed outline (owner, 2027-01-01). */
+.plate.free { border-style: dashed; border-color: #38bdf8; }
+.plate-bar { background: var(--cc); }
+.os-ring { box-shadow: 0 0 0 2px #facc15; }
+
+/* A selected pill (buff, debuff, utility, token, role or class): everyone who gives it wears a
+   3 px ring just outside their plate, flowing between white and their class colour with a soft
+   glow where it's white, two waves each moving half way round in 2.2 s; everyone else dims to
+   30% (the owner's pick, S3 with F's dimming, 2027-01-01). No blink. Priests are white, so their
+   ring's low point is a grey. Still under Reduce Motion. The ring is a masked conic gradient on
+   the plate's ::after, turned by one animated angle: no canvas, no script. */
+@property --ring-turn {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+@keyframes ring-turn {
+  to { --ring-turn: 360deg; }
+}
+.plate.lit { --ring-lo: var(--cc); position: relative; z-index: 1; overflow: visible; }
+.plate.lit.cc-PRIEST { --ring-lo: #8b8b96; }
+.plate.lit::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  padding: 3px;
+  border-radius: 8px;
+  pointer-events: none;
+  background: conic-gradient(from var(--ring-turn), #fff, var(--ring-lo), #fff, var(--ring-lo), #fff);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  filter: drop-shadow(0 0 3px rgb(255 255 255 / 0.45));
+  animation: ring-turn 4.4s linear infinite;
+}
+/* Under a lit role, someone whose other spec would play it keeps full strength with no plate ring:
+   that badge alone fills with the role's colour and wears the same moving ring, between white and
+   the role's light colour (the owner's pick, option B; UX, 2027-01-01). On ::before, as a small
+   badge's ::after is its wider tap area. */
+.plate.badge-lit-row { position: relative; z-index: 1; overflow: visible; }
+.badge-lit { color: #fff; border-color: transparent; }
+.badge-lit-TANK { background: #7f1d1d; --ring-lo: #f87171; }
+.badge-lit-HEALER { background: #14532d; --ring-lo: #4ade80; }
+.badge-lit-DAMAGE { background: #1e3a8a; --ring-lo: #60a5fa; }
+.badge-lit::before {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  padding: 3px;
+  border-radius: 8px;
+  pointer-events: none;
+  background: conic-gradient(from var(--ring-turn), #fff, var(--ring-lo), #fff, var(--ring-lo), #fff);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  filter: drop-shadow(0 0 3px rgb(255 255 255 / 0.45));
+  animation: ring-turn 4.4s linear infinite;
+}
+.focusing .plate:not(.lit, .badge-lit-row) { opacity: 0.3; transition: opacity 0.2s; }
+.buff-on { outline: 2px solid #fff; outline-offset: 1px; }
+@media (prefers-reduced-motion: reduce) {
+  .plate.lit::after, .badge-lit::before { animation: none; }
+  .focusing .plate:not(.lit, .badge-lit-row) { transition: none; }
+}
+/* While dragging, a spot under the pointer shows where it lands. */
+.drop-over { outline: 2px solid #818cf8; outline-offset: -1px; }
+.bench-over { outline: 2px dashed #818cf8; outline-offset: -2px; }
+
+/* The phone's bottom panels keep the card's top row in sight: --edge is that row's bottom, set by the page (CSSOM, not a style attribute). */
+.sheet-top { height: var(--edge, 0px); }
+.sheet-dim { top: var(--edge, 0px); }
+.sheet-panel { max-height: min(85dvh, calc(100dvh - var(--edge, 0px))); }

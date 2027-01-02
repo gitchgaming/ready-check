@@ -66,7 +66,8 @@ describe("PUT /api/guilds/:guildId/settings", () => {
     const { json } = await setup(leader);
     expect(json.settings).toEqual({
       autoApprove: true,
-      channel: { id: CH.officers, name: "officers", missing: [], everyoneCanView: false, hiddenFrom: [] },
+      raidersSignIn: false,
+      channel: { id: CH.officers, name: "officers", missing: [], everyoneCanView: false, embedLinks: true, category: null, hiddenFrom: [] },
     });
     expect(json.channels.map((c: { name: string }) => c.name)).toEqual(["officers", "general", "announcements"]);
     expect(await prisma.auditLog.count({ where: { action: "guild.settings" } })).toBe(2);
@@ -99,13 +100,14 @@ describe("PUT /api/guilds/:guildId/settings", () => {
     expect((await setup(leader)).json.settings.channel).toBeNull();
   });
 
-  it("refuses officers and the server owner; they see the settings but not the channel list", async () => {
+  it("refuses officers and the server owner; they see the settings, and only officers the channel list (for Discord posts)", async () => {
     for (const who of [officer, owner]) {
       expect((await put(who, { autoApprove: true })).status).toBe(403);
       const { json } = await setup(who);
       expect(json.can.editSettings).toBe(false);
-      expect(json.settings).toEqual({ autoApprove: false, channel: null });
-      expect(json.channels).toBeUndefined();
+      expect(json.settings).toEqual({ autoApprove: false, raidersSignIn: false, channel: null });
+      if (who === owner) expect(json.channels).toBeUndefined();
+      else expect(json.channels).toHaveLength(3);
     }
   });
 
@@ -205,5 +207,18 @@ describe("QA: the hidden-channel warning's edges", () => {
     directory.defineRole(S1, THEIRS, { position: 3 }).nameRole(S1, THEIRS, "Their officers").hideChannelFrom(S1, CH.officers, THEIRS);
     await makeGuildRole(other, leader, { roleId: THEIRS, level: "OFFICER" });
     expect(await hiddenFrom()).toEqual([]);
+  });
+});
+
+describe("a schedule post's channel without Embed Links", () => {
+  it("still passes for the schedule post, and says embedLinks false so Settings warns about the lineup posts", async () => {
+    const CH_NO_EMBED = "800000000000000804";
+    directory.defineChannel(S1, CH_NO_EMBED, { name: "raids", everyone: true, embed: false });
+    const team = await prisma.team.create({ data: { guildId: guild.id, name: "Main Raid", nameKey: "main raid", channelId: CH_NO_EMBED } });
+    const { json } = await setup(leader);
+    const teamPost = json.posts.teams.find((t: { id: string }) => t.id === team.id);
+    expect(teamPost.channel).toMatchObject({ name: "raids", missing: [], embedLinks: false });
+    expect(json.channels.find((c: { id: string }) => c.id === CH_NO_EMBED)).toMatchObject({ missing: [], embedLinks: false });
+    expect(json.channels.find((c: { id: string }) => c.id === CH.general)).toMatchObject({ embedLinks: true });
   });
 });

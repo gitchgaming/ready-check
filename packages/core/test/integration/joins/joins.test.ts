@@ -141,7 +141,8 @@ describe("requestToJoin", () => {
       data: { status: "DECLINED", decidedById: officer.id, decidedAt: new Date(), confirmedAsOfficerAt: new Date() },
     });
     const again = await ask(visitor, { character: undefined, note: "  " });
-    expect(again).toMatchObject({ status: "PENDING", decidedById: null, decidedAt: null, confirmedAsOfficerAt: null, joinNote: null });
+    expect(again).toMatchObject({ status: "PENDING", decidedById: null, decidedAt: null, joinNote: null });
+    expect(again.confirmedAsOfficerAt).not.toBeNull();
     await withdrawRequest(directory, as(visitor), guild.id);
     expect(await ask(visitor, { character: undefined })).toMatchObject({ status: "PENDING" });
     expect(await prisma.guildMember.count({ where: { personId: visitor.id } })).toBe(1);

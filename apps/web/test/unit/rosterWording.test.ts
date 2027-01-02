@@ -20,4 +20,4 @@ describe("alt line", () => {
     expect(altLine(alt, main, { className: "Warrior", fullMain: true })).toBe("Shieldy Shieldheart · Warrior, alt of Mirabel Dawnsong"));
 });
 
-it("calls the off-spec an off-spec", () => expect(text.roster.specs("Paladin", "Protection", "Holy")).toBe("Paladin · Protection · off-spec Holy"));
+it("calls the off-spec OS", () => expect(text.roster.specs("Paladin", "Protection", "Holy")).toBe("Paladin · Protection · OS Holy"));

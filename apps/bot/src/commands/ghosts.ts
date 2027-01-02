@@ -1,16 +1,17 @@
+import { escapeName } from "../lib/escape.js";
 import {
   MessageFlags,
-  escapeMarkdown,
   SlashCommandBuilder,
   type AutocompleteInteraction,
   type ChatInputCommandInteraction,
   type Client,
 } from "discord.js";
+import { featureOn } from "@ready-check/core/features.js";
 import { AccessDenied, type Actor } from "@ready-check/core/accessControl.js";
 import { prisma } from "@ready-check/core/db.js";
 import {
   GHOST_BATCH_LIMIT,
-  GHOST_PRESETS,
+  shownGhostPresets,
   GhostsNotAllowed,
   LeaderRoleNotHeld,
   NotAGhost,
@@ -40,7 +41,7 @@ const PRESET_LABELS: Record<GhostPreset, string> = {
   shortHealers: "40, short on healers",
   hybrids: "Hybrids with off-specs",
   alts: "Players with alts",
-  trialsFreelancers: "Trials and Free Lancers",
+  trialsFreelancers: "Trials and Freelancers",
 };
 
 export const data = new SlashCommandBuilder()
@@ -62,7 +63,7 @@ export const data = new SlashCommandBuilder()
           .setName("preset")
           .setDescription("Which kind of pool")
           .setRequired(true)
-          .addChoices(...GHOST_PRESETS.map((p) => ({ name: PRESET_LABELS[p], value: p }))),
+          .addChoices(...shownGhostPresets().map((p) => ({ name: PRESET_LABELS[p], value: p }))),
       )
       .addIntegerOption((o) =>
         o.setName("count").setDescription(`How many (the preset's size if left out)`).setMinValue(1).setMaxValue(GHOST_BATCH_LIMIT),
@@ -102,13 +103,16 @@ export const data = new SlashCommandBuilder()
       ),
   );
 
+/** A private answer; once deferred (every subcommand but be-me), it fills in the "thinking…" reply. */
 const reply = (interaction: ChatInputCommandInteraction, content: string) =>
-  interaction.reply({ content, flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
+  interaction.deferred || interaction.replied
+    ? interaction.editReply({ content, allowedMentions: { parse: [] } })
+    : interaction.reply({ content, flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
 
 /** What /ghosts setup did, naming the guild and team ghosts now go to. */
 export function setupReply(done: { guildName: string; teamName: string; madeGuild: boolean; madeTeam: boolean }): string {
-  const guild = `**${escapeMarkdown(done.guildName)}**`;
-  const team = `**${escapeMarkdown(done.teamName)}**`;
+  const guild = `**${escapeName(done.guildName)}**`;
+  const team = `**${escapeName(done.teamName)}**`;
   if (done.madeGuild) return `Made the guild ${guild} with the team ${team}. \`/ghosts add\` puts ghosts there.`;
   if (done.madeTeam) return `Added the team ${team} to ${guild}. \`/ghosts add\` puts ghosts there.`;
   return `${guild} already has a team, ${team}. \`/ghosts add\` can use it.`;
@@ -116,8 +120,9 @@ export function setupReply(done: { guildName: string; teamName: string; madeGuil
 
 /** What /ghosts seed did (E5): the counts, where the requests went, and the way back. */
 export function seedReply(result: SeedResult, officerChannelId: string | null): string {
-  const guild = `**${escapeMarkdown(result.guildName)}**`;
-  if (result.already) return `${guild} already has the test people. Nothing new to add.`;
+  const guild = `**${escapeName(result.guildName)}**`;
+  const signUps = result.signedUp ? ` Freelancers signed up for the next nights: ${result.signedUp} sign-up${result.signedUp === 1 ? "" : "s"}.` : "";
+  if (result.already) return `${guild} already has the test people.${signUps || " Nothing new to add."}`;
   const requests =
     result.pending === 0
       ? ""
@@ -125,15 +130,19 @@ export function seedReply(result: SeedResult, officerChannelId: string | null): 
         ? ` ${result.pending} join request${result.pending === 1 ? " was" : "s were"} posted in <#${officerChannelId}>.`
         : ` ${result.pending} join request${result.pending === 1 ? " is" : "s are"} waiting; set an officer channel on the site to get them posted.`;
   return (
-    `👻 Added ${result.added} test people to ${guild}: ${result.mainRaid} on Main Raid, ${result.altRaid} on Alt Raid, ${result.freelancers} guild Freelancers, ${result.noTeam} with no team.` +
-    `${requests} \`/ghosts remove\` takes it all away.`
+    `👻 Added ${result.added} test people to ${guild}: ${[
+      // With several teams off, everyone's on the guild's one team.
+      featureOn("multipleTeams") ? `${result.mainRaid} on Main Raid, ${result.altRaid} on Alt Raid` : `${result.mainRaid} on the team`,
+      `${result.freelancers} Freelancers`,
+    ].join(", ")}.` +
+    `${signUps}${requests} \`/ghosts remove\` takes it all away.`
   );
 }
 
 /** Why /ghosts add has no team to use. */
 export function noTeamReply(guild: { name: string; teams: unknown[] }, typed: string | null): string {
-  if (guild.teams.length === 0) return `**${escapeMarkdown(guild.name)}** has no team yet. Run \`/ghosts setup\` to add one.`;
-  if (typed) return `No team called **${escapeMarkdown(typed)}** in **${escapeMarkdown(guild.name)}**.`;
+  if (guild.teams.length === 0) return `**${escapeName(guild.name)}** has no team yet. Run \`/ghosts setup\` to add one.`;
+  if (typed) return `No team called **${escapeName(typed)}** in **${escapeName(guild.name)}**.`;
   return "Pick a team with `team:`.";
 }
 
@@ -154,6 +163,7 @@ const STATUS_LABELS: Record<string, string> = {
   APPROVED: "member",
   DECLINED: "declined",
   LEFT: "left",
+  ARCHIVED: "archived",
   WITHDRAWN: "withdrew",
   REMOVED: "removed",
 };
@@ -179,7 +189,7 @@ async function ghostAutocomplete(interaction: AutocompleteInteraction): Promise<
 
 /** What /ghosts be says: who they are now and how to stop. */
 export function beReply(name: string, fresh: boolean): string {
-  const who = fresh ? `a new ghost visitor, **${escapeMarkdown(name)}**, with no characters and no guild` : `**${escapeMarkdown(name)}**`;
+  const who = fresh ? `a new ghost visitor, **${escapeName(name)}**, with no characters and no guild` : `**${escapeName(name)}**`;
   return (
     `👻 You're now ${who}. \`/join\`, Ask to join buttons and other commands treat you as them. ` +
     "`/ghosts` still knows it's you. Run `/ghosts be-me` to be yourself again (a deploy does it too)."
@@ -192,6 +202,9 @@ export async function execute(interaction: ChatInputCommandInteraction, client: 
   const directory = memberDirectory(client);
   const actor: Actor = { kind: "person", person: await realPersonFor(interaction.user) };
   const sub = interaction.options.getSubcommand();
+  // Adding 40 ghosts, seeding or removing takes longer than Discord's 3 seconds
+  // to answer, so every subcommand that touches the database answers "thinking…" first.
+  if (sub !== "be-me") await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
   try {
     if (sub === "be-me") {
@@ -215,7 +228,7 @@ export async function execute(interaction: ChatInputCommandInteraction, client: 
       if (!target) return void (await reply(interaction, picked ? "That guild no longer exists." : "This server has more than one guild. Pick one with `guild:`."));
       const count = interaction.options.getInteger("count") ?? 3;
       const asked = await ghostsAskToJoin(directory, actor, { guildId: target.id, serverId, count });
-      const guildName = `**${escapeMarkdown(target.name)}**`;
+      const guildName = `**${escapeName(target.name)}**`;
       if (asked.length === 0) return void (await reply(interaction, `${guildName} already has as many requests waiting as it can hold.`));
       const short = asked.length < count ? ` (${guildName} is full, so ${count - asked.length} didn't ask)` : "";
       return void (await reply(interaction, `👻 ${asked.length} ghost${asked.length === 1 ? "" : "s"} asked to join ${guildName}${short}. Their requests are waiting for an officer.`));
@@ -227,8 +240,6 @@ export async function execute(interaction: ChatInputCommandInteraction, client: 
       const target = picked ? guilds.find((g) => g.id === picked) : guilds.length === 1 ? guilds[0] : undefined;
       if (guilds.length === 0) return void (await reply(interaction, "This server has no guild yet. Run `/ghosts setup` first."));
       if (!target) return void (await reply(interaction, picked ? "That guild no longer exists." : "This server has more than one guild. Pick one with `guild:`."));
-      // About 60 people take a few seconds: answer privately once, at the end.
-      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
       try {
         const result = await seedGuild(directory, actor, { guildId: target.id, serverId });
         const guild = await prisma.guild.findUnique({ where: { id: target.id }, select: { alertsChannelId: true } });
@@ -267,7 +278,7 @@ export async function execute(interaction: ChatInputCommandInteraction, client: 
         count: interaction.options.getInteger("count") ?? undefined,
         seed: interaction.options.getString("seed") ?? undefined,
       });
-      return void (await reply(interaction, `👻 Added ${people.length} ghost raiders to **${team.name}** (${PRESET_LABELS[preset]}).`));
+      return void (await reply(interaction, `👻 Added ${people.length} ghost raiders to **${escapeName(team.name)}** (${PRESET_LABELS[preset]}).`));
     }
 
     if (sub === "list") {
@@ -292,7 +303,7 @@ export async function execute(interaction: ChatInputCommandInteraction, client: 
     }
 
     if (sub === "remove") {
-      if (teamName && !team) return void (await reply(interaction, `No team called **${teamName}**.`));
+      if (teamName && !team) return void (await reply(interaction, `No team called **${escapeName(teamName)}**.`));
       const removed = await removeGhosts(directory, actor, { guildId: guild.id, teamId: team && teamName ? team.id : undefined });
       return void (await reply(interaction, removed ? `Removed ${removed} ghost raiders.` : "No ghost raiders to remove."));
     }

@@ -11,9 +11,14 @@ import {
   SessionRefused,
 } from "@ready-check/core/sessions.js";
 import type { AuthConfig } from "../config.js";
-import { checkAccess } from "@ready-check/core/accessControl.js";
+import { checkAccess, type Action } from "@ready-check/core/accessControl.js";
+import { SETUP_STEPS, type SetupStep } from "@ready-check/core/guilds.js";
 import { prisma } from "@ready-check/core/db.js";
-import { actorFor, currentSession, guardedRoute, siteContext, siteRefusal, type SignedIn } from "../access.js";
+import { features } from "@ready-check/core/features.js";
+import { actingFor, actorFor, currentSession, guardedRoute, siteContext, siteRefusal, type SignedIn } from "../access.js";
+import { ghostsAllowed } from "@ready-check/core/ghostSwitch.js";
+import { stopViewAs, viewAsSummary } from "@ready-check/core/viewAs.js";
+import { runViewingAs } from "@ready-check/core/viewAsScope.js";
 import { addressKey, clientAddress, createRateLimiter, type Limit } from "../rateLimit.js";
 import { clearSessionCookie, COOKIE_BASE, SESSION_COOKIE, sessionToken } from "./cookies.js";
 import { authorizeUrl, createPkce, type DiscordOAuth, randomState, safeReturnPath } from "./oauth.js";
@@ -172,34 +177,159 @@ export function authRoutes(
     if (found === "ended") return c.json({ signedIn: false, ended: true });
     if (!found) return c.json({ signedIn: false });
     const { directory, allowedServerIds } = siteContext(c);
-    const refusal = await siteRefusal(c, found);
-    if (refusal === undefined) return c.json({ signedIn: true, person: found.person, access: "open", ...(await menuPages(c, found)) });
+    const real = await siteRefusal(c, found);
+    // View as: once the real person is in, the page is drawn as the test person, with the bar (viewing).
+    if (real !== undefined && real !== "starting" && found.viewAs) await stopViewAs(found.sessionId, found.person.id);
+    const acting = real === undefined ? await actingFor(c, found) : found;
+    const viewing = acting.scope ? await viewAsSummary(acting.scope) : undefined;
+    const me = acting.real ? { id: acting.real.id, displayName: acting.real.displayName } : found.person;
+    const viewAs = { viewing: viewing ?? null, canViewAs: real === undefined && !acting.scope && (await canViewAs(c, found)) };
+    const refusal = await runViewingAs(acting.scope, async () => (acting.scope ? siteRefusal(c, acting) : real));
+    if (refusal === undefined)
+      return c.json({ signedIn: true, person: acting.person, me, ...viewAs, access: "open", features: features(), ...(await runViewingAs(acting.scope, () => menuPages(c, acting))) });
     // Whether mapping a role could help them: they're in a listed server.
-    const inAllowedServer = allowedServerIds.some((id) => directory.ready(id) && directory.isMember(id, found.discordId));
-    return c.json({ signedIn: true, person: found.person, access: "closed", reason: refusal, inAllowedServer });
+    const servers = allowedServerIds.filter((id) => directory.ready(id) && directory.isMember(id, acting.discordId));
+    const inAllowedServer = servers.length > 0;
+    const why = refusal === "starting" ? undefined : await closedWhy(acting.person.id, servers);
+    return c.json({ signedIn: true, person: acting.person, me, ...viewAs, access: "closed", reason: refusal, inAllowedServer, ...(why ? { why } : {}) });
   });
 }
 
 /**
- * E6.1: the menu's pages for someone let in. Home and Setup for everyone
- * (site.enter means an officer, guild leader or server owner of a listed
- * server, and Setup shows each what they may see); Roster where roster.view
- * passes for a guild in a listed server, and E6.3's Requests where
- * join.decide does, with the number waiting across those guilds.
+ * Why the site is closed to them, about themselves only, so the page can say
+ * what to do: approved in a guild whose raiders can't sign in, a request
+ * waiting, not a member of any guild in their servers (never joined, declined,
+ * left or removed alike), or in no server that uses Ready Check.
  */
-async function menuPages(c: Context, found: SignedIn): Promise<{ pages: MenuPage[]; waiting: number }> {
+export type ClosedWhy = "raiders_off" | "waiting" | "not_member" | "no_server";
+async function closedWhy(personId: string, serverIds: string[]): Promise<ClosedWhy> {
+  if (serverIds.length === 0) return "no_server";
+  const rows = await prisma.guildMember.findMany({
+    where: { personId, guild: { serverId: { in: serverIds } }, status: { in: ["APPROVED", "PENDING"] } },
+    select: { status: true },
+  });
+  if (rows.some((r) => r.status === "APPROVED")) return "raiders_off";
+  if (rows.some((r) => r.status === "PENDING")) return "waiting";
+  return "not_member";
+}
+
+/** Whether the account menu offers View as: ghosts allowed, and they lead a guild in a listed server (site.viewAs). */
+async function canViewAs(c: Context, found: SignedIn): Promise<boolean> {
+  if (!ghostsAllowed()) return false;
+  const { directory, allowedServerIds } = siteContext(c);
+  const guilds = await prisma.guild.findMany({ where: { serverId: { in: [...allowedServerIds] } }, select: { id: true } });
+  for (const g of guilds) if (await checkAccess(directory, actorFor(found), "site.viewAs", { guildId: g.id }, { allowedServerIds })) return true;
+  return false;
+}
+
+/**
+ * The menu's pages for someone let in: Home and My character for everyone;
+ * Schedule where raid.view or a team's night.view passes; Roster
+ * where roster.view passes for a guild in a listed server; Requests where
+ * join.decide does, with the number waiting across those guilds; Settings
+ * (the setup page) where guild.viewSetup does, or for the owner of a listed
+ * server, who sets the guild up there. Raiders (the switch) see Home,
+ * Schedule, Roster and My character.
+ */
+async function menuPages(c: Context, found: SignedIn): Promise<{ pages: MenuPage[]; waiting: number; pill: string | null; setup: SetupNext | null }> {
   const { directory, allowedServerIds } = siteContext(c);
   const actor = actorFor(found);
-  const guilds = await prisma.guild.findMany({ where: { serverId: { in: [...allowedServerIds] } }, select: { id: true } });
+  const guilds = await prisma.guild.findMany({ where: { serverId: { in: [...allowedServerIds] } }, select: { id: true }, orderBy: { createdAt: "asc" } });
   let roster = false;
+  let schedule = false;
+  let setup = allowedServerIds.some((id) => directory.ready(id) && directory.ownerId(id) === found.discordId);
   const deciding: string[] = [];
   for (const g of guilds) {
     roster ||= await checkAccess(directory, actor, "roster.view", { guildId: g.id });
+    schedule ||= await checkAccess(directory, actor, "raid.view", { guildId: g.id });
+    setup ||= await checkAccess(directory, actor, "guild.viewSetup", { guildId: g.id });
     if (await checkAccess(directory, actor, "join.decide", { guildId: g.id })) deciding.push(g.id);
   }
+  if (!schedule && guilds.length > 0) {
+    // Anyone approved in a guild, on a team or a Freelancer, sees its teams' schedules (night.view).
+    const teams = await prisma.team.findMany({ where: { removedAt: null, guild: { id: { in: guilds.map((g) => g.id) }, members: { some: { personId: found.person.id, status: "APPROVED" } } } }, select: { id: true } });
+    for (const t of teams) schedule ||= await checkAccess(directory, actor, "night.view", { teamId: t.id });
+  }
   const waiting = deciding.length ? await prisma.guildMember.count({ where: { guildId: { in: deciding }, status: "PENDING" } }) : 0;
-  const pages: MenuPage[] = ["home", ...(roster ? (["roster"] as const) : []), ...(deciding.length ? (["requests"] as const) : []), "setup"];
-  return { pages, waiting };
+  const pill = await pillFor(c, found, guilds.map((g) => g.id));
+  const pages: MenuPage[] = [
+    "home",
+    ...(schedule ? (["schedule"] as const) : []),
+    ...(roster ? (["roster"] as const) : []),
+    ...(deciding.length ? (["requests"] as const) : []),
+    ...(setup ? (["setup"] as const) : []),
+    "me",
+  ];
+  return { pages, waiting, pill, setup: await setupNext(c, found, guilds.map((g) => g.id)) };
 }
 
-export type MenuPage = "home" | "roster" | "requests" | "setup";
+/** The setup banner's next step: a required wizard step not saved yet. */
+export type SetupNext = { guildId: string | null; next: Exclude<SetupStep, "done"> };
+
+/** Who may do each step, so the banner only asks someone who can act on it. */
+const STEP_ACTION = {
+  guild: "guild.editBasics",
+  roles: "guild.mapLeaderRole",
+  team: "team.manage",
+  joins: "guild.settings",
+  posts: "raid.manage",
+  nights: "raid.manage",
+  raids: "raid.manage",
+} as const satisfies Record<Exclude<SetupStep, "done">, Action>;
+
+/**
+ * Every signed-in page's banner (owner, 2026-12-30): the first guild, oldest
+ * first, that hasn't reached the wizard's Done, or whose required setup
+ * (Roles, Team, Join requests) isn't saved, and whose next step this person may do;
+ * else, while no listed server has a guild, the owner of one.
+ */
+async function setupNext(c: Context, found: SignedIn, guildIds: string[]): Promise<SetupNext | null> {
+  const { directory, allowedServerIds } = siteContext(c);
+  const actor = actorFor(found);
+  for (const id of guildIds) {
+    const guild = await prisma.guild.findUniqueOrThrow({
+      where: { id },
+      select: { setupStep: true, alertsChannelId: true, roles: { where: { level: "GUILD_LEADER" }, select: { id: true }, take: 1 }, teams: { where: { removedAt: null }, select: { id: true }, take: 1 } },
+    });
+    // Where the wizard carries on (owner, 2026-12-30): the step they left off at, or an
+    // earlier required step still not saved; with Done reached (null), only an unsaved required step.
+    const unsaved = guild.roles.length === 0 ? "roles" : guild.teams.length === 0 ? "team" : !guild.alertsChannelId ? "joins" : null;
+    const stored = guild.setupStep as Exclude<SetupStep, "done"> | null;
+    const next = unsaved && (!stored || SETUP_STEPS.indexOf(unsaved) < SETUP_STEPS.indexOf(stored)) ? unsaved : stored;
+    if (next && (await checkAccess(directory, actor, STEP_ACTION[next], { guildId: id }))) return { guildId: id, next };
+  }
+  // A new owner, with no guild in any listed server yet; an owner who has one isn't asked about their other servers.
+  if (guildIds.length > 0) return null;
+  for (const serverId of allowedServerIds) {
+    if (!directory.ready(serverId) || directory.ownerId(serverId) !== found.discordId) continue;
+    if ((await prisma.guild.count({ where: { serverId } })) === 0) return { guildId: null, next: "guild" };
+  }
+  return null;
+}
+
+/**
+ * The top bar's pill, "Ascend · Main Raid": the guild they're on a team in
+ * (else the first they may see the setup of), and that team (else its first).
+ */
+async function pillFor(c: Context, found: SignedIn, guildIds: string[]): Promise<string | null> {
+  if (guildIds.length === 0) return null;
+  const { directory } = siteContext(c);
+  const actor = actorFor(found);
+  const place = await prisma.teamMember.findFirst({
+    where: { personId: found.person.id, endedAt: null, team: { removedAt: null, guildId: { in: guildIds } } },
+    orderBy: { addedAt: "asc" },
+    include: { team: { include: { guild: { select: { name: true } } } } },
+  });
+  if (place) return guildAndTeam(place.team.guild.name, place.team.name);
+  for (const id of guildIds) {
+    if (!(await checkAccess(directory, actor, "guild.viewSetup", { guildId: id }))) continue;
+    const guild = await prisma.guild.findUniqueOrThrow({ where: { id }, include: { teams: { where: { removedAt: null }, orderBy: { createdAt: "asc" }, take: 1 } } });
+    return guild.teams[0] ? guildAndTeam(guild.name, guild.teams[0].name) : guild.name;
+  }
+  return null;
+}
+
+/** "Ascend · Main Raid", or the name once when setup named the team after the guild. */
+const guildAndTeam = (guild: string, team: string) => (guild.toLocaleLowerCase("en") === team.toLocaleLowerCase("en") ? guild : `${guild} · ${team}`);
+
+export type MenuPage = "home" | "schedule" | "roster" | "requests" | "setup" | "me";

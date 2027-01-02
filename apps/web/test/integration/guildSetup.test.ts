@@ -4,7 +4,7 @@ import { prisma } from "@ready-check/core/db.js";
 import { createSession } from "@ready-check/core/sessions.js";
 import { createSite } from "../../src/app.js";
 import { ROUTE_ACTIONS } from "../../src/access.js";
-import { makeGuild, makeGuildMember, makeGuildRole, makePerson, resetForever } from "../../../../test/forever.js";
+import { makeForeverTeam, makeGuild, makeGuildMember, makeGuildRole, makePerson, resetForever } from "../../../../test/forever.js";
 import { FakeSiteDirectory } from "../siteDirectory.js";
 
 // D5 through the API: the setup page's routes. Each one is guarded (401,
@@ -162,7 +162,7 @@ describe("the route table", () => {
 });
 
 describe("GET /api/setup", () => {
-  type SetupServer = { id: string; name: string; youOwn: boolean; guilds: { id: string; name: string; yourStanding: string }[] };
+  type SetupServer = { id: string; name: string; icon: string | null; youOwn: boolean; guilds: { id: string; name: string; yourStanding: string }[] };
   const servers = async (who: Who, app = site()) => {
     const { status, json } = await call(app, "GET", "/api/setup", { who });
     expect(status).toBe(200);
@@ -171,23 +171,23 @@ describe("GET /api/setup", () => {
 
   it("shows the owner their listed servers, with guilds or none yet, but never an unlisted one", async () => {
     expect(await servers("owner")).toEqual([
-      { id: S1, name: "Main Server", youOwn: true, guilds: [{ id: one.id, name: "Guild One", yourStanding: "OWNER" }] },
-      { id: S3, name: "New Server", youOwn: true, guilds: [] },
+      { id: S1, name: "Main Server", icon: null, youOwn: true, guilds: [{ id: one.id, name: "Guild One", yourStanding: "OWNER" }] },
+      { id: S3, name: "New Server", icon: null, youOwn: true, guilds: [] },
     ]);
   });
 
   it("shows a guild leader and an officer their guild and standing", async () => {
     expect(await servers("leader")).toEqual([
-      { id: S1, name: "Main Server", youOwn: false, guilds: [{ id: one.id, name: "Guild One", yourStanding: "GUILD_LEADER" }] },
+      { id: S1, name: "Main Server", icon: null, youOwn: false, guilds: [{ id: one.id, name: "Guild One", yourStanding: "GUILD_LEADER" }] },
     ]);
     expect(await servers("officer")).toEqual([
-      { id: S1, name: "Main Server", youOwn: false, guilds: [{ id: one.id, name: "Guild One", yourStanding: "OFFICER" }] },
+      { id: S1, name: "Main Server", icon: null, youOwn: false, guilds: [{ id: one.id, name: "Guild One", yourStanding: "OFFICER" }] },
     ]);
   });
 
   it("shows an officer of another server only that server, not one they're merely a member of", async () => {
     expect(await servers("twoOfficer")).toEqual([
-      { id: S2, name: "Second Server", youOwn: false, guilds: [{ id: two.id, name: "Guild Two", yourStanding: "OFFICER" }] },
+      { id: S2, name: "Second Server", icon: null, youOwn: false, guilds: [{ id: two.id, name: "Guild Two", yourStanding: "OFFICER" }] },
     ]);
   });
 
@@ -222,8 +222,8 @@ describe("GET /api/guilds/:guildId/setup", () => {
   it("shows a guild leader the guild, what they can change, the mappings with counts, and the roles", async () => {
     const { status, body, raw } = await setup("leader");
     expect(status).toBe(200);
-    expect(body.guild).toEqual({ id: one.id, name: "Guild One", timezone: "America/Chicago", serverId: S1, serverName: "Main Server" });
-    expect(body.can).toEqual({ mapLeaderRoles: true, mapOfficerRoles: true, editSettings: true });
+    expect(body.guild).toEqual({ id: one.id, name: "Guild One", timezone: "America/Chicago", serverId: S1, serverName: "Main Server", setupStep: null });
+    expect(body.can).toEqual({ mapLeaderRoles: true, mapOfficerRoles: true, editSettings: true, manageTeams: true, editPosts: true, raiderSignIn: true });
     expect(body.mappings.leader).toEqual([{ roleId: ROLE.leader, name: "Guild Master", holders: 1 }]);
     expect(body.mappings.officer).toEqual([{ roleId: ROLE.officer, name: "Officer", holders: 1 }]);
     // Counts only: no member's name appears anywhere in it.
@@ -252,13 +252,13 @@ describe("GET /api/guilds/:guildId/setup", () => {
   it("tells the owner they can map leader roles but not officer roles", async () => {
     const { status, body } = await setup("owner");
     expect(status).toBe(200);
-    expect(body.can).toEqual({ mapLeaderRoles: true, mapOfficerRoles: false, editSettings: false });
+    expect(body.can).toEqual({ mapLeaderRoles: true, mapOfficerRoles: false, editSettings: false, manageTeams: false, editPosts: false, raiderSignIn: false });
   });
 
   it("lets an officer look, without changing anything", async () => {
     const { status, body } = await setup("officer");
     expect(status).toBe(200);
-    expect(body.can).toEqual({ mapLeaderRoles: false, mapOfficerRoles: false, editSettings: false });
+    expect(body.can).toEqual({ mapLeaderRoles: false, mapOfficerRoles: false, editSettings: false, manageTeams: true, editPosts: true, raiderSignIn: true });
   });
 
   it("shows a mapped role Discord has deleted with no name and no holders", async () => {
@@ -496,6 +496,17 @@ describe("PATCH /api/guilds/:guildId", () => {
     expect((await patch("leader", { timezone: "Mars/Olympus" })).json).toEqual({ error: "invalid", field: "timezone" });
     await makeGuild({ serverId: S1, name: "Taken" });
     expect((await patch("leader", { name: "taken" })).json).toEqual({ error: "name_taken" });
+  });
+
+  it("answers 409 nights_wont_move, saying which night, when a coming night can't keep its local time", async () => {
+    const team = await makeForeverTeam(one, { name: "Main Raid" });
+    // A one-off tomorrow at 10:00 AM Central would be in the past in Tokyo.
+    const soon = new Date(Date.now() + 2 * 3_600_000);
+    await prisma.raidNight.create({ data: { guildId: one.id, teamId: team.id, date: new Date(`${soon.toISOString().slice(0, 10)}T00:00:00Z`), startsAt: soon, weekStart: new Date(0) } });
+    const answer = await patch("leader", { timezone: "Pacific/Kiritimati" });
+    expect(answer.status).toBe(409);
+    expect(answer.json).toMatchObject({ error: "nights_wont_move", team: "Main Raid" });
+    expect((await prisma.guild.findUniqueOrThrow({ where: { id: one.id } })).timezone).toBe("America/Chicago");
   });
 
   it("answers 403 for a malformed or unknown guild id", async () => {

@@ -1,13 +1,13 @@
 import { ContainerBuilder, MessageFlags, TextDisplayBuilder, type Client, type Interaction } from "discord.js";
 import { commands, type Command } from "../commands/index.js";
 import * as join from "../commands/join.js";
-import * as roster from "../commands/roster.js";
+import * as callout from "../commands/callout.js";
+import * as character from "../commands/character.js";
+import * as help from "../commands/help.js";
+import * as results from "../commands/results.js";
 import { handleRequest } from "./joinRequests.js";
-import { REQ_LIST_PREFIX, handleRequestsList } from "./requestsList.js";
 import { REQ_PREFIX, outcomeNotices } from "../lib/joinPosts.js";
 import { waitingNotices } from "../lib/personNotices.js";
-import { MANAGE_PREFIX } from "../lib/manageView.js";
-import { handleManage } from "./manage.js";
 import { actingFooter } from "../lib/people.js";
 import { actingAs } from "../lib/actingAs.js";
 import { prisma } from "@ready-check/core/db.js";
@@ -22,7 +22,7 @@ const defaultCommandsByName = new Map(commands.map((c) => [c.data.name, c]));
 export const RETIRED_VIEW_REPLY =
   "This view was retired while Ready Check is being rebuilt. Its buttons no longer do anything.";
 
-/** Sends each interaction to its slash command, by command name; any component gets the retired reply, but /join's. */
+/** Sends each interaction to its slash command, by command name; a component of a retired view (/roster's, the old post's Status) gets the retired reply. */
 export async function routeInteraction(
   interaction: Interaction,
   client: Client,
@@ -58,25 +58,41 @@ export async function routeInteraction(
       return;
     }
 
-    // The officers' Approve and Decline, and their forms (E4).
-    if ((interaction.isMessageComponent() || interaction.isModalSubmit()) && interaction.customId.startsWith(REQ_PREFIX)) {
+    // The officers' Approve and Decline, and their forms (E4). Those from the
+    // old /raidlead requests list (marked :list:) are retired with it.
+    if ((interaction.isMessageComponent() || interaction.isModalSubmit()) && interaction.customId.startsWith(REQ_PREFIX) && !interaction.customId.includes(":list:")) {
       await handleRequest(interaction);
       return;
     }
 
-    // /raidlead requests' Previous, Next, Refresh and guild dropdown (E6.4).
-    if (interaction.isMessageComponent() && interaction.customId.startsWith(REQ_LIST_PREFIX)) {
-      await handleRequestsList(interaction);
+    // The schedule post's Call out, I'm in, Sign up and Future raids, their
+    // answers' Undos, and /attendance's dropdown. The old post's Status button
+    // (rc-att:status:) and /raidlead's officer Undo (rc-att:of:) are retired.
+    if (
+      (interaction.isButton() || interaction.isStringSelectMenu()) &&
+      interaction.customId.startsWith(callout.ATT_PREFIX) &&
+      !interaction.customId.startsWith(`${callout.ATT_PREFIX}of:`) &&
+      !interaction.customId.startsWith(`${callout.ATT_PREFIX}status:`)
+    ) {
+      await callout.handleComponent(interaction);
       return;
     }
 
-    // /roster's Previous, Next, Refresh and team dropdown (E6.2).
-    if ((interaction.isMessageComponent() || interaction.isModalSubmit()) && interaction.customId.startsWith(MANAGE_PREFIX)) {
-      await handleManage(interaction);
+    // /character's card, dropdowns and Rename form.
+    if ((interaction.isButton() || interaction.isStringSelectMenu() || interaction.isModalSubmit()) && interaction.customId.startsWith(character.CHAR_PREFIX)) {
+      await character.handleComponent(interaction);
       return;
     }
-    if (interaction.isMessageComponent() && interaction.customId.startsWith(roster.ROSTER_PREFIX)) {
-      await roster.handleComponent(interaction);
+
+    // /results' dropdowns and pages.
+    if ((interaction.isButton() || interaction.isStringSelectMenu()) && interaction.customId.startsWith(results.RESULTS_PREFIX)) {
+      await results.handleComponent(interaction);
+      return;
+    }
+
+    // The schedule post's How it works.
+    if (interaction.isButton() && interaction.customId === "rc-help:post") {
+      await help.handleComponent(interaction);
       return;
     }
 
@@ -93,6 +109,9 @@ export async function routeInteraction(
     console.error("Error handling interaction:", err);
     if (interaction.isRepliable() && !interaction.replied && !interaction.deferred) {
       await interaction.reply({ content: "Something went wrong handling that.", flags: MessageFlags.Ephemeral }).catch(() => null);
+    } else if (interaction.isRepliable() && interaction.deferred && !interaction.replied) {
+      // A deferred answer would otherwise stay on "thinking…" for good.
+      await interaction.editReply({ content: "Something went wrong handling that." }).catch(() => null);
     }
   }
 }

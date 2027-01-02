@@ -65,7 +65,7 @@ describe("server owner", () => {
 
   it("who also holds an officer role is an officer as well, and keeps the owner's fail-safe", async () => {
     world.directory.setOwner(SERVER, world.people.officer.discordId);
-    expect(await standingOf("officer")).toEqual({ standing: "OFFICER", serverOwner: true, cacheReady: true });
+    expect(await standingOf("officer")).toEqual({ standing: "OFFICER", serverOwner: true, cacheReady: true, membership: "MEMBER" });
     const actor = asPerson(world, "officer");
     const at = (action: string) => checkAccess(world.directory, actor, action, targetFor(world, action, "officer"), optionsFor(world));
     expect(await at("join.decide")).toBe(true);

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@ready-check/core/db.js";
-import { declineRequest, requestForPost, requestToJoin, resetJoinAttempts, withdrawRequest } from "@ready-check/core/joins.js";
+import { approveRequest, declineRequest, requestForPost, requestToJoin, resetJoinAttempts, withdrawRequest } from "@ready-check/core/joins.js";
+import { listArchived, reinstateMember } from "@ready-check/core/archive.js";
 import { updateGuildSettings } from "@ready-check/core/guilds.js";
 import { announce } from "@ready-check/core/changes.js";
 import { removeFromGuild } from "@ready-check/core/teams.js";
@@ -9,7 +10,7 @@ import type { Guild, GuildMember, Person, Team } from "@ready-check/core/generat
 import * as join from "../../src/commands/join.js";
 import { handleRequest } from "../../src/interactions/joinRequests.js";
 import { routeInteraction } from "../../src/interactions/router.js";
-import { drawPost, drawnCount, forgetDrawn, joinPostsIdle, noteDrawn, resetJoinPosts, startJoinPosts, sweepJoinPosts } from "../../src/lib/joinPosts.js";
+import { drawPost, drawnCount, forgetDrawn, joinPostsIdle, noteDrawn, redrawPost, resetJoinPosts, startJoinPosts, sweepJoinPosts } from "../../src/lib/joinPosts.js";
 import { makeForeverTeam, makeGuild, makeGuildMember, makeGuildRole, makePerson, resetForever } from "../../../../test/forever.js";
 import {
   dmsOf,
@@ -141,8 +142,8 @@ describe("the post", () => {
     const text = payloadText(latest());
     expect(text).toContain("## Join request · Ascend");
     expect(text).toContain("**Zul Ky**, Rogue");
-    expect(text).toContain("Subtlety (main), Combat (off-spec)");
-    expect(text).toContain("Wants to join as: Raider");
+    expect(text).toContain("**Zul Ky**, Rogue · Subtlety, OS Combat");
+    expect(text).toContain("Wants to join as a Raider");
     expect(text).toContain("OG \\*Lyra\\*");
     expect(text).toContain(`Discord: <@${ASKER}>`);
     expect((latest() as { allowedMentions: unknown }).allowedMentions).toEqual({ parse: [] });
@@ -151,12 +152,12 @@ describe("the post", () => {
     expect(row.requestMessageId).toBe(post().id);
   });
 
-  it("shows at most 5 lines of the note", async () => {
+  it("shows at most 10 lines of the note", async () => {
     await setup();
-    await ask(["one", "two", "three", "four", "five", "six", "seven"].join("\n"));
+    await ask(["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"].join("\n"));
     const text = payloadText(latest());
-    expect(text).toContain("> five");
-    expect(text).not.toContain("six");
+    expect(text).toContain("> ten");
+    expect(text).not.toContain("eleven");
     expect(text).toContain("> …");
   });
 
@@ -228,7 +229,7 @@ describe("the post", () => {
     await ask();
     await withdrawRequest(directory, as(asker), guild.id);
     await settle();
-    expect(payloadText(latest())).toContain("**They withdrew their request.**");
+    expect(payloadText(latest())).toContain("They withdrew their request.");
     expect(ids(latest()).filter((i) => i.startsWith("rc-req:"))).toHaveLength(0);
   });
 
@@ -240,7 +241,7 @@ describe("the post", () => {
     await removeFromGuild(directory, as(leader), { guildId: guild.id, personId: asker.id });
     await settle();
     expect(channel.sent).toHaveLength(1);
-    expect(payloadText(latest())).toContain(`**Removed from the guild** by <@${LEADER}>`);
+    expect(payloadText(latest())).toContain(`Removed from the guild by <@${LEADER}>`);
     expect((latest() as { allowedMentions: unknown }).allowedMentions).toEqual({ parse: [] });
     expect(ids(latest()).filter((i) => i.startsWith("rc-req:"))).toHaveLength(0);
   });
@@ -253,7 +254,7 @@ describe("the post", () => {
     await prisma.person.update({ where: { id: leader.id }, data: { forgottenAt: new Date() } });
     const r = await requestForPost((await prisma.guildMember.findFirstOrThrow({ where: { personId: asker.id } })).id);
     expect(r?.removedBy).toBeNull();
-    expect(payloadText(drawPost(r!) as never)).toContain("**No longer waiting**");
+    expect(payloadText(drawPost(r!) as never)).toContain("No longer waiting.");
     expect(payloadText(drawPost(r!) as never)).not.toContain(LEADER);
   });
 
@@ -317,8 +318,32 @@ describe("the post", () => {
     await prisma.guildMember.updateMany({ where: { personId: asker.id }, data: { status: "LEFT", leftAt: new Date() } });
     await sweepJoinPosts(client, SERVER);
     await settle();
-    expect(payloadText(latest())).toContain("**No longer waiting**");
+    expect(payloadText(latest())).toContain("No longer waiting.");
     expect(ids(latest()).filter((i) => i.startsWith("rc-req:"))).toHaveLength(0);
+  });
+
+  it("reinstating someone whose request from the Archive was declined never posts it again as an approval", async () => {
+    await setup();
+    const first = await ask();
+    await approveRequest(directory, as(officer), { memberId: first.id, requestedAt: first.requestedAt, type: "FREE_LANCER" });
+    await settle();
+    await removeFromGuild(directory, as(officer), { guildId: guild.id, personId: asker.id });
+    const again = await requestToJoin(directory, as(asker), { guildId: guild.id, fromServerId: SERVER, commitment: "EVERY_RAID" });
+    await settle();
+    await declineRequest(directory, as(officer), { memberId: again.id, requestedAt: again.requestedAt, askAgain: "now" });
+    await settle();
+    const posts = channel.sent.length;
+    const declined = payloadText(channel.sent.at(-1)!.payloads.at(-1) as never);
+    expect(declined).toContain("Declined");
+    const [archived] = await listArchived(directory, as(officer), guild.id);
+    await reinstateMember(directory, as(officer), { memberId: archived!.memberId, version: archived!.version, places: [] });
+    await settle();
+    // Within the hour, a press on that old post redraws it: nothing new is sent, and it still says Declined.
+    await redrawPost(client, again.id);
+    await sweepJoinPosts(client, SERVER);
+    await settle();
+    expect(channel.sent).toHaveLength(posts);
+    expect(payloadText(channel.sent.at(-1)!.payloads.at(-1) as never)).toBe(declined);
   });
 
   it("removing many at once edits each post once, one after another", async () => {
@@ -352,7 +377,7 @@ describe("the post", () => {
     announce({ kind: "record", action: "ghosts.remove", guildId: guild.id, targetIds: people.map((p) => p.id) });
     await new Promise((r) => setTimeout(r, 200));
     await settle();
-    for (const m of channel.sent) expect(payloadText(m.payloads.at(-1) as never)).toContain("**No longer waiting**");
+    for (const m of channel.sent) expect(payloadText(m.payloads.at(-1) as never)).toContain("No longer waiting.");
     expect(most).toBe(1);
   });
 
@@ -379,7 +404,6 @@ describe("the post", () => {
           removedBy: null,
           decidedType: null,
           decidedTeam: null,
-          decidedLimit: null,
           auto: false,
           mayAskAgainAt: null,
           reason: null,
@@ -402,7 +426,7 @@ describe("Approve and Decline", () => {
     await setup();
     await ask();
     const { button, view } = await approveVia(["Raider"]); // the only team stays selected from the start
-    expect(JSON.stringify(button.replies[0])).toContain("Decide later");
+    expect(payloadText(button.replies[0] as never)).toContain("Joins Main Raid as a Trial");
     expect(payloadText(view)).toContain("Zul Ky approved as Raider on Main Raid");
     expect(payloadText(latest())).toContain(`**Approved** by <@${OFFICER}> · Raider on Main Raid`);
     expect(payloadText(latest())).not.toContain("couldn't be reached");
@@ -412,15 +436,14 @@ describe("Approve and Decline", () => {
     expect(row).toMatchObject({ status: "APPROVED", outcomeUnseen: false });
   });
 
-  it("starts on Trial for a Raider request and Freelancer for a Freelancer one, with every team selected", async () => {
+  it("starts on Trial for a Raider request and Freelancer for a Freelancer one, with no team to pick", async () => {
     await setup();
     await ask(undefined, "WHEN_FREE");
     const button = await press("approve");
     const labels = buttonLabels(button.replies[0] as never).map((b) => b.label);
-    expect(labels).toEqual(["Raider", "Trial", "✓ Freelancer", "✓ Pick now", "Decide later", "✓ Main Raid", "Approve", "Cancel"]);
-    expect(payloadText(button.replies[0] as never)).toContain("Wants to join as Freelancer");
-    expect(payloadText(button.replies[0] as never)).toContain("At least one team stays selected.");
-    expect(buttonLabels(button.replies[0] as never).find((b) => b.label === "✓ Main Raid")!.disabled).toBe(true);
+    expect(labels).toEqual(["Raider", "Trial", "✓ Freelancer", "Approve Zul", "Cancel"]);
+    expect(payloadText(button.replies[0] as never)).toContain("Wants to join as a Freelancer");
+    expect(payloadText(button.replies[0] as never)).toContain("In the guild, on no team. They can sign up for any raid.");
     expect((button.replies[0] as { flags?: number }).flags! & 64).toBe(64);
   });
 
@@ -429,28 +452,27 @@ describe("Approve and Decline", () => {
     await ask();
     const before = post().payloads.length;
     const button = await press("approve");
-    // The only team starts selected; Decide later, then Pick now brings it back.
-    const tbd = fakeButton(buttonId(button.replies[0] as never, "Decide later"), base(OFFICER));
-    await handleRequest(tbd);
-    expect(buttonLabels(tbd.updates[0] as never).map((b) => b.label)).toContain("✓ Decide later");
-    const tap = fakeButton(buttonId(tbd.updates[0] as never, "Pick now"), base(OFFICER));
+    // Freelancer drops the guild's only team, and Trial brings it back.
+    const free = fakeButton(buttonId(button.replies[0] as never, "Freelancer"), base(OFFICER));
+    await handleRequest(free);
+    expect(buttonLabels(free.updates[0] as never).map((b) => b.label)).toContain("✓ Freelancer");
+    const tap = fakeButton(buttonId(free.updates[0] as never, "Trial"), base(OFFICER));
     await handleRequest(tap);
-    expect(buttonLabels(tap.updates[0] as never).map((b) => b.label)).toContain("✓ Main Raid");
-    expect(payloadText(tap.updates[0] as never)).toContain("Joins Main Raid as a Trial.");
+    expect(payloadText(tap.updates[0] as never)).toContain("Joins Main Raid as a Trial, up for review on <t:");
     await settle();
     expect(post().payloads.length).toBe(before);
     expect((await prisma.guildMember.findFirstOrThrow({ where: { personId: asker.id } })).status).toBe("PENDING");
   });
 
-  it("approves a Freelancer for any team: the post and DM say so", async () => {
+  it("approves a Freelancer, on no team: the post and DM say so", async () => {
     await setup();
     await ask(undefined, "WHEN_FREE");
     const { view } = await approveVia([]);
-    expect(payloadText(view)).toContain("Zul Ky approved as Freelancer for any team. We'll let them know.");
-    expect(await prisma.guildFreelancer.count({ where: { guildId: guild.id, personId: asker.id, endedAt: null, limited: false } })).toBe(1);
+    expect(payloadText(view)).toContain("Zul Ky approved as Freelancer. We'll let them know.");
     expect(await prisma.teamMember.count({ where: { personId: asker.id } })).toBe(0);
-    expect(payloadText(latest())).toContain(`**Approved** by <@${OFFICER}> · Freelancer for any team`);
-    expect(payloadText(dmsOf(client).get(ASKER)!.at(-1) as never)).toContain("You can sign up for any of the guild's teams.");
+    expect(payloadText(latest())).toContain(`**Approved** by <@${OFFICER}> · Freelancer`);
+    expect(payloadText(latest())).not.toMatch(/any team|to be decided/);
+    expect(payloadText(dmsOf(client).get(ASKER)!.at(-1) as never)).toContain("Sign up for any raid with /attendance.");
   });
 
   it("Cancel from the post says nothing was changed", async () => {

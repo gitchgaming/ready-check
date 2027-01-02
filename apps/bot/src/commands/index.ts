@@ -1,9 +1,11 @@
 import type { AutocompleteInteraction, ChatInputCommandInteraction, Client } from "discord.js";
 import { ghostsAllowed } from "@ready-check/core/ghosts.js";
+import * as callout from "./callout.js";
+import * as character from "./character.js";
 import * as ghosts from "./ghosts.js";
+import * as help from "./help.js";
 import * as join from "./join.js";
-import * as raidlead from "./raidlead.js";
-import * as roster from "./roster.js";
+import * as results from "./results.js";
 import * as site from "./site.js";
 
 export interface Command {
@@ -12,12 +14,11 @@ export interface Command {
   autocomplete?: (interaction: AutocompleteInteraction) => Promise<void>;
 }
 
-// Today's raid commands were removed in phase 0 of the Forever raiding rework;
-// phase 2 rebuilds them on the new model. /site (D5) links to the website,
-// /join (E3) asks to join a guild, /raidlead holds the officers'
-// commands and /roster (E6.2) shows a team's roster, everywhere; /ghosts (C6) exists only on staging.
+// The commands: the raiders' /join, /attendance, /character, /site and /help
+// (the Discord bot page of the canvas), and officers' one, /results; the rest
+// of their work is on the website. /ghosts exists only on staging.
 export function commandList(env: Record<string, string | undefined> = process.env): Command[] {
-  const everywhere: Command[] = [site, join, raidlead, roster];
+  const everywhere: Command[] = [join, callout, character, site, help, results];
   return ghostsAllowed(env) ? [...everywhere, ghosts] : everywhere;
 }
 

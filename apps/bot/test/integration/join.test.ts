@@ -3,9 +3,8 @@ import { prisma } from "@ready-check/core/db.js";
 import { resetJoinAttempts } from "@ready-check/core/joins.js";
 import type { Guild, Person } from "@ready-check/core/generated/prisma/client.js";
 import * as join from "../../src/commands/join.js";
-import * as raidlead from "../../src/commands/raidlead.js";
 import { routeInteraction, RETIRED_VIEW_REPLY } from "../../src/interactions/router.js";
-import { makeGuild, makeGuildMember, makeGuildRole, makePerson, resetForever } from "../../../../test/forever.js";
+import { makeForeverTeam, makeGuild, makeGuildMember, makeGuildRole, makePerson, resetForever } from "../../../../test/forever.js";
 import { fakeButton, fakeChannel, fakeChatInput, fakeClient, fakeGuild, fakeModalSubmit, fakeSelect, flattenComponents, payloadText } from "../../../../test/discord.js";
 import { FakeDirectory } from "../../../../packages/core/test/integration/access/directory.js";
 
@@ -48,9 +47,31 @@ async function stepOneFor(userId = USER) {
 }
 
 describe("/join", () => {
+  // UX, 2026-12-30: a Guild Leader or Officer by role joins at once, so the form says so.
+  it("tells an officer by role they're in at once, and lets them in as a Raider", async () => {
+    await makeForeverTeam(guild);
+    directory.join(SERVER, USER, [OFFICER_ROLE]);
+    let view = await stepOneFor();
+    expect(payloadText(view)).toContain("ASCEND · JOIN · STEP 1 OF 2");
+    expect(payloadText(view)).toContain("You're a leader or officer here, so you're in at once as a Raider.");
+    const cls = fakeSelect(idStarting(view, "cls"), [String(join.CLASSES.indexOf("ROGUE"))], base());
+    await join.handleComponent(cls);
+    const main = fakeSelect(idStarting(lastPayload(cls), "main"), ["2"], base());
+    await join.handleComponent(main);
+    view = lastPayload(main);
+    expect(payloadText(view)).toContain("ASCEND · JOIN · STEP 1 OF 2");
+    const next = fakeButton(idStarting(view, "next"), base());
+    await join.handleComponent(next);
+    const form = next.modals[0];
+    expect(JSON.stringify(form)).toContain("Join Ascend");
+    const submit = fakeModalSubmit(form.custom_id, { first: "zul", last: "ky", note: "" }, base());
+    await join.handleComponent(submit);
+    expect(payloadText(lastPayload(submit))).toContain("You're in Ascend as a Raider.");
+  });
+
   it("walks both steps and sends the request", async () => {
     let view = await stepOneFor();
-    expect(payloadText(view)).toContain("Join Ascend · step 1 of 2");
+    expect(payloadText(view)).toContain("ASCEND · ASK TO JOIN · STEP 1 OF 2");
     expect(payloadText(view)).toContain("Pick a class and a main spec to go on.");
     expect(payloadText(view)).toContain("✓ **Raider** (picked)");
     expect(payloadText(view)).toContain("Raiders get spots first. Freelancers fill the rest.");
@@ -150,6 +171,14 @@ describe("/join", () => {
     expect((await prisma.guildMember.findFirstOrThrow({ where: { person: { discordId: USER } } })).status).toBe("WITHDRAWN");
   });
 
+  it("asks an officer by role who never joined like anyone, not \"already in\" (owner, 2026-12-30)", async () => {
+    const NEW_OFFICER = "900000000000000009";
+    directory.join(SERVER, NEW_OFFICER, [OFFICER_ROLE]);
+    const text = payloadText(await stepOneFor(NEW_OFFICER));
+    expect(text).not.toContain("already in");
+    expect(text).toMatch(/Ask to join Ascend|character/i);
+  });
+
   it("says when they're already in, when the cache is cold, and when the server has no guild", async () => {
     expect(payloadText(await stepOneFor(OFFICER))).toContain("You're already in Ascend.");
     directory.setReady(SERVER, false);
@@ -166,56 +195,6 @@ describe("/join", () => {
   });
 });
 
-describe("/raidlead join-post", () => {
-  it("lets officers post a Join button with no pings, and refuses others", async () => {
-    const channel = fakeChannel();
-    const run = fakeChatInput({ commandName: "raidlead", subcommand: "join-post", userId: OFFICER, guild: discordGuild as never, channel });
-    await raidlead.execute(run, fakeClient());
-    expect(run.replies[0]).toMatchObject({ content: `${raidlead.TEXT.posted}\n${raidlead.TEXT.noOfficerChannel}` });
-    const post = channel.sent[0]!.payloads[0] as { allowedMentions: unknown };
-    expect(post.allowedMentions).toEqual({ parse: [] });
-    expect(ids(post)).toEqual([`${join.PREFIX}start:${guild.id}`]);
-
-    const refused = fakeChatInput({ commandName: "raidlead", subcommand: "join-post", userId: USER, guild: discordGuild as never, channel });
-    await raidlead.execute(refused, fakeClient());
-    expect(refused.replies[0]).toMatchObject({ content: raidlead.TEXT.notOfficer });
-  });
-});
-
-describe("/raidlead join-post's words", () => {
-  const post = async (options: Record<string, unknown> = {}) => {
-    const channel = fakeChannel();
-    const run = fakeChatInput({ commandName: "raidlead", subcommand: "join-post", userId: OFFICER, guild: discordGuild as never, channel, options });
-    await raidlead.execute(run, fakeClient());
-    return { run, channel, text: channel.sent[0] ? payloadText(channel.sent[0].payloads[0] as never) : "" };
-  };
-
-  it("says what the post is for and what people are joining", async () => {
-    const { text } = await post();
-    expect(text).toContain("## Join Ascend");
-    expect(text).toContain("Ascend keeps its raid roster on Ready Check.");
-    expect(text).toContain("Raider or a Freelancer");
-    expect(text).not.toContain("Trial");
-  });
-
-  it("shows the officer's optional message, and nothing pings", async () => {
-    const { channel, text } = await post({ message: "Recruiting **healers** for Tuesday nights. <@123>" });
-    expect(text).toContain("Recruiting **healers** for Tuesday nights.");
-    expect((channel.sent[0]!.payloads[0] as { allowedMentions: unknown }).allowedMentions).toEqual({ parse: [] });
-  });
-
-  it("refuses a message with hidden characters, posting nothing", async () => {
-    const { run, channel } = await post({ message: "Hi\u202Ethere" });
-    expect(run.replies[0]).toMatchObject({ content: raidlead.TEXT.badMessage });
-    expect(channel.sent).toHaveLength(0);
-  });
-
-  it("registers the message as optional, at most 500 characters", () => {
-    const sub = raidlead.data.toJSON().options![0] as { options: { name: string; required?: boolean; max_length?: number }[] };
-    expect(sub.options.find((o) => o.name === "message")).toMatchObject({ required: false, max_length: 500 });
-  });
-});
-
 describe("the router", () => {
   it("sends rc-join: ids to /join, and an old /trial button gets the retired reply", async () => {
     const press = fakeButton("trial:next", base());
@@ -223,6 +202,6 @@ describe("the router", () => {
     expect(press.replies[0]).toMatchObject({ content: RETIRED_VIEW_REPLY });
     const start = fakeButton(`${join.PREFIX}start:${guild.id}`, base());
     await routeInteraction(start, fakeClient());
-    expect(payloadText(start.replies[0] as never)).toContain("step 1 of 2");
+    expect(payloadText(start.replies[0] as never)).toContain("STEP 1 OF 2");
   });
 });

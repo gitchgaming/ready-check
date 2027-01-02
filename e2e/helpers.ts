@@ -1,7 +1,7 @@
 import { expect, type APIRequestContext, type Page } from "@playwright/test";
 import type { Seeded } from "../apps/web/src/testing/seed.js";
 import type { HookBody } from "../apps/web/src/testing/discordHook.js";
-import { PEOPLE, type Who } from "../apps/web/src/testing/world.js";
+import { FREELANCER, MEMBER, PEOPLE, type Who } from "../apps/web/src/testing/world.js";
 
 export * from "../apps/web/src/testing/world.js";
 
@@ -17,11 +17,29 @@ export async function reset(request: APIRequestContext, baseURL: string): Promis
   return (await discord(request, baseURL, { op: "reset" })) as Seeded;
 }
 
+/**
+ * Opens the fake sign-in from a blank page. Signing in ends the page's old
+ * session, so a call the old page still had in flight would answer "ended" and
+ * clear the cookie, now and then after the new one was set.
+ */
+async function testSignIn(page: Page, who: { discordId: string; name: string }, next: string): Promise<void> {
+  await page.goto("about:blank");
+  await page.goto(`/auth/test-signin?${new URLSearchParams({ discordId: who.discordId, name: who.name, next })}`);
+}
+
 /** Signs this page in as someone, through the fake sign-in, landing on `next`. */
 export async function signInAs(page: Page, who: Who, next = "/"): Promise<void> {
-  const p = PEOPLE[who];
-  const params = new URLSearchParams({ discordId: p.discordId, name: p.name, next });
-  await page.goto(`/auth/test-signin?${params}`);
+  await testSignIn(page, PEOPLE[who], next);
+}
+
+/** Signs in as the world's seeded Main Raid Raider (MEMBER), who gets in only where the guild lets raiders sign in. */
+export async function signInAsMember(page: Page, next = "/"): Promise<void> {
+  await testSignIn(page, MEMBER, next);
+}
+
+/** Signs in as the world's seeded Freelancer, where the guild lets raiders sign in. */
+export async function signInAsFreelancer(page: Page, next = "/"): Promise<void> {
+  await testSignIn(page, FREELANCER, next);
 }
 
 /**
@@ -41,4 +59,44 @@ export async function apiGet(page: Page, path: string): Promise<{ status: number
     }
     return { status: res.status, body };
   }, path);
+}
+
+/** A page's link in the menu: a tab or the side menu, or in More on a phone. */
+export async function menuLink(page: Page, name: string | RegExp) {
+  const nav = page.getByRole("navigation", { name: "Pages" });
+  await expect(nav.getByRole("link", { name: "Home" })).toBeVisible();
+  const link = nav.getByRole("link", { name });
+  if ((await link.count()) === 0) {
+    const more = nav.getByRole("button", { name: /^More/ });
+    if ((await more.count()) > 0 && (await more.getAttribute("aria-expanded")) !== "true") await more.click();
+  }
+  return link;
+}
+
+/** The waiting requests' list, oldest first. */
+export const requestItems = (page: Page) => page.getByRole("navigation", { name: "Waiting requests" }).getByRole("button");
+
+/** On a phone, goes from an open request back to the list (from 1024 px the list is always there). */
+export async function backToList(page: Page) {
+  const back = page.getByRole("button", { name: "Requests", exact: true });
+  if (await back.isVisible()) await back.click();
+}
+
+/** Opens a waiting request from the list (on a phone, the only way to it) and gives its card. */
+export async function openRequest(page: Page, index = 0) {
+  await requestItems(page).nth(index).click();
+  return page.getByRole("article");
+}
+
+/** A roster tile, by its word ("Trials"), with its count in its name ("5 Trials"). */
+export const tile = (page: Page, word: string) => page.getByRole("group", { name: "Show" }).getByRole("button", { name: new RegExp(`^\\d+ ?${word.replace(/s$/, "")}s?$`) });
+
+/** Opens the first player on the roster as shown, and gives their name. */
+export async function openPlayer(page: Page, group: "Tanks" | "Healers" | "Damage" = "Damage") {
+  const list = page.getByRole("list", { name: new RegExp(`^${group} · `) });
+  const row = list.getByRole("link").first();
+  const name = (await row.locator("span.font-semibold").first().textContent())!;
+  await row.click();
+  await expect(page.getByRole("heading", { name, level: 2 })).toBeVisible();
+  return name;
 }

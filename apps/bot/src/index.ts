@@ -4,6 +4,11 @@ import { BOT_INTENTS } from "./lib/intents.js";
 import { routeInteraction } from "./interactions/router.js";
 import { backupConfig, dailyKeys, runBackup } from "./lib/backup.js";
 import { loadAppEmojis } from "@ready-check/core/emojis.js";
+import { featureLines } from "@ready-check/core/featureChecks.js";
+import { retiredRaidsLine, syncAll as syncRaidNights } from "@ready-check/core/raidNights.js";
+import { startSchedulePosts } from "./lib/schedulePosts.js";
+import { startDiscordPosts } from "./lib/discordPosts.js";
+import { startLineupPosts } from "./lib/lineupPosts.js";
 import { assertNoGhostsOutsideStaging } from "@ready-check/core/ghosts.js";
 import { pruneExpiredSessions } from "@ready-check/core/sessions.js";
 import { describeGuild, describeGuilds } from "./lib/guilds.js";
@@ -40,6 +45,15 @@ const client = new Client({
 const directory = siteDirectory(client);
 const allowedServerIds = allowedServerIdsFromEnv(process.env);
 for (const warning of siteAccessWarnings(process.env)) console.warn(warning);
+// The plan's switches: say which are on, and warn (never stop) when one is off over data that has it.
+featureLines()
+  .then(async ({ info, warnings }) => {
+    console.log(info);
+    for (const warning of warnings) console.warn(warning);
+    const retired = await retiredRaidsLine();
+    if (retired) console.warn(retired);
+  })
+  .catch((err) => console.error("Couldn't check the switches against the database:", err));
 const site = await startSite({ directory, allowedServerIds });
 // Losing access in Discord ends their site sessions (D4).
 watchSiteAccess(client, { directory, allowedServerIds, endSessions: deleteSessionsFor });
@@ -48,6 +62,23 @@ announceServerChanges(client, { allowedServerIds, isWarm: membersCached });
 // Join requests reach their guild's officer channel, and decisions the person (E4).
 startJoinPosts(client);
 startPersonNotices(client);
+// Piece 5: each team's schedule post, redrawn on changes in its guild.
+startSchedulePosts(client);
+startDiscordPosts(client);
+startLineupPosts(client);
+const RAID_SYNC_INTERVAL_MS = 60 * 60 * 1000;
+startRaidSync();
+
+// Piece 4: the coming weeks' raid nights and raids, made at boot and every hour
+// (v0.7.0's sync). A team's own changes sync it straight away.
+function startRaidSync() {
+  const sync = () =>
+    syncRaidNights()
+      .then(({ nights, raids }) => (nights || raids) && console.log(`Raid sync made ${nights} night(s) and ${raids} raid(s)`))
+      .catch((err) => console.error("Raid sync failed:", err));
+  void sync();
+  setInterval(sync, RAID_SYNC_INTERVAL_MS);
+}
 // On a deploy, open pages are told the site is restarting (so they
 // reconnect calmly) before the process ends; never more than 3 seconds.
 process.once("SIGTERM", () => {

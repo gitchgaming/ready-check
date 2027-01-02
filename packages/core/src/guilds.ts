@@ -1,7 +1,12 @@
 import { prisma } from "./db.js";
+import { FeatureOff, featureOn } from "./features.js";
 import { AccessDenied, authorize, type AccessOptions, type Actor, type MemberDirectory } from "./accessControl.js";
+import { retimeNightsInTx } from "./raidNights.js";
 import { withAudit } from "./audit.js";
 import type { Guild } from "./generated/prisma/client.js";
+
+/** The advisory lock class for one server's guild creates (two-key form, apart from the person lock's). */
+const GUILD_SERVER_LOCK = 0x47_53_52_56; // "GSRV"
 
 // D5: creating a guild (the server owner, in a server the site lists) and
 // fixing its name and timezone (the owner or a guild leader). Access is
@@ -9,7 +14,7 @@ import type { Guild } from "./generated/prisma/client.js";
 
 /** A field that isn't valid; the value itself is never repeated. */
 export class InvalidGuildInput extends Error {
-  constructor(readonly field: "name" | "timezone" | "alertsChannelId" | "autoApprove") {
+  constructor(readonly field: "name" | "timezone" | "alertsChannelId" | "autoApprove" | "setupStep" | "raidersSignIn") {
     super(`The guild's ${field} isn't valid.`);
     this.name = "InvalidGuildInput";
   }
@@ -128,7 +133,17 @@ export async function createGuild(
         change: { serverId: guild.serverId, timezone: guild.timezone },
         texts: [{ kind: "guildName", text: guild.name }],
       }),
-      (tx) => tx.guild.create({ data: { serverId: input.serverId, name, timezone } }),
+      async (tx) => {
+        if (!featureOn("multipleGuilds")) {
+          // One guild per server while several guilds are switched off; the
+          // server's advisory lock makes two racing creates take turns.
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(${GUILD_SERVER_LOCK}::int, hashtext(${input.serverId}))`;
+          if ((await tx.guild.count({ where: { serverId: input.serverId } })) > 0) throw new FeatureOff("multipleGuilds");
+        }
+        // No team comes with it, even while several teams is off: the wizard's
+        // Team step names the one team (owner, 2026-12-30). Setup carries on at Roles.
+        return tx.guild.create({ data: { serverId: input.serverId, name, timezone, setupStep: "roles" } });
+      },
     );
   } catch (err) {
     nameRace(err);
@@ -167,7 +182,12 @@ export async function updateGuildBasics(
         },
         texts: nameChanged ? [{ kind: "guildName", text: name }] : [],
       },
-      (tx) => tx.guild.update({ where: { id: guild.id }, data: { name, timezone } }),
+      async (tx) => {
+        // The guild row first (lock order), then its coming nights keep their local times (piece 4's follow-up).
+        await tx.$queryRaw`SELECT "id" FROM "Guild" WHERE "id" = ${guild.id}::uuid FOR UPDATE`;
+        if (timezoneChanged) await retimeNightsInTx(tx, guild.id, guild.timezone, timezone);
+        return tx.guild.update({ where: { id: guild.id }, data: { name, timezone } });
+      },
     );
   } catch (err) {
     nameRace(err);
@@ -214,4 +234,53 @@ export async function updateGuildSettings(
     },
     (tx) => tx.guild.update({ where: { id: guild.id }, data: { alertsChannelId, autoApprove } }),
   );
+}
+
+/**
+ * Whether the guild's raiders may sign in to the site (owner, 2026-12-30;
+ * Settings' "Raiders on the website"). Officers and up, audited; off by
+ * default. The deployment's switch still has to be on too. Turning it off
+ * leaves ending sessions to the caller (the site), which knows the
+ * allowlist. Answers whether anything changed.
+ */
+export async function setRaiderSignIn(directory: MemberDirectory, actor: Actor, guildId: string, on: unknown): Promise<{ guild: Guild; changed: boolean }> {
+  await authorize(directory, actor, "guild.raiderSignIn", { guildId });
+  if (typeof on !== "boolean") throw new InvalidGuildInput("raidersSignIn");
+  const guild = await prisma.guild.findUnique({ where: { id: guildId } });
+  if (!guild) throw new AccessDenied("guild.raiderSignIn", "guild-missing");
+  if (guild.raidersSignIn === on) return { guild, changed: false };
+  const updated = await withAudit(
+    actor,
+    { action: "guild.raiderSignIn", guildId: guild.id, targetIds: [guild.id], change: { before: { raidersSignIn: guild.raidersSignIn }, after: { raidersSignIn: on } } },
+    (tx) => tx.guild.update({ where: { id: guild.id }, data: { raidersSignIn: on } }),
+  );
+  return { guild: updated, changed: true };
+}
+
+/** The setup wizard's steps in order (the site's WIZARD_STEPS); rule guild_setup_step holds the same list. */
+export const SETUP_STEPS = ["guild", "roles", "team", "joins", "posts", "nights", "raids", "done"] as const;
+export type SetupStep = (typeof SETUP_STEPS)[number];
+
+/**
+ * Records that the wizard opened a step (owner, 2026-12-30: setup carries on
+ * at the step they left off at). Only ever moves forward; reaching Done ends
+ * it (null), and a guild already done, or made before this was kept, stays
+ * as it is. Returns the stored step afterwards. A no-op writes nothing.
+ */
+export async function recordSetupStep(directory: MemberDirectory, actor: Actor, guildId: string, step: unknown): Promise<SetupStep | null> {
+  await authorize(directory, actor, "guild.setupProgress", { guildId });
+  if (typeof step !== "string" || !(SETUP_STEPS as readonly string[]).includes(step)) throw new InvalidGuildInput("setupStep");
+  const guild = await prisma.guild.findUnique({ where: { id: guildId }, select: { setupStep: true } });
+  if (!guild) throw new AccessDenied("guild.setupProgress", "guild-missing");
+  const now = guild.setupStep as SetupStep | null;
+  if (now === null || SETUP_STEPS.indexOf(step as SetupStep) <= SETUP_STEPS.indexOf(now)) return now;
+  const next = step === "done" ? null : (step as SetupStep);
+  const moved = await withAudit(
+    actor,
+    { action: "guild.setupStep", guildId, targetIds: [guildId], change: { before: { setupStep: now }, after: { setupStep: next } } },
+    // Only from the step read above, so two tabs never move it back.
+    async (tx) => (await tx.guild.updateMany({ where: { id: guildId, setupStep: now }, data: { setupStep: next } })).count,
+  );
+  if (moved === 0) return ((await prisma.guild.findUnique({ where: { id: guildId }, select: { setupStep: true } }))?.setupStep ?? null) as SetupStep | null;
+  return next;
 }

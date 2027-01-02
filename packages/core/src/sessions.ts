@@ -67,7 +67,7 @@ export async function createSession(
 export async function findSession(
   token: string,
   now: Date = new Date(),
-): Promise<{ sessionId: string; person: SignedInPerson; discordId: string } | null> {
+): Promise<{ sessionId: string; person: SignedInPerson; discordId: string; viewAs: { personId: string; guildId: string } | null } | null> {
   if (!TOKEN_PATTERN.test(token)) return null;
   const session = await prisma.session.findUnique({ where: { tokenHash: hashToken(token) }, include: { person: true } });
   if (!session) return null;
@@ -86,6 +86,8 @@ export async function findSession(
     sessionId: session.id,
     person: { id: session.person.id, displayName: session.person.displayName },
     discordId: session.person.discordId,
+    // View as's stored choice, checked by the site on every request (viewAs.ts), never trusted from here alone.
+    viewAs: session.viewAsPersonId && session.viewAsGuildId ? { personId: session.viewAsPersonId, guildId: session.viewAsGuildId } : null,
   };
 }
 
@@ -120,7 +122,8 @@ export async function liveSessions(sessionIds: readonly string[], now: Date = ne
  */
 export async function sessionAlive(sessionId: string, now: Date = new Date()): Promise<boolean> {
   const session = await prisma.session.findUnique({ where: { id: sessionId }, include: { person: true } });
-  if (!session) return false;
+  // A person deleted under a live stream (the browser tests' reset) reads as ended.
+  if (!session?.person) return false;
   if (now >= session.expiresAt || now.getTime() >= session.createdAt.getTime() + SESSION_MAX_MS) return false;
   return !session.person.forgottenAt && !session.person.isTest;
 }

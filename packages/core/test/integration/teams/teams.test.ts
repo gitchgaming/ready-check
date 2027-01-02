@@ -3,7 +3,6 @@ import { prisma } from "@ready-check/core/db.js";
 import { AccessDenied, type Actor } from "@ready-check/core/accessControl.js";
 import { createCharacter, removeCharacter } from "@ready-check/core/characters.js";
 import { GhostsNotAllowed } from "@ready-check/core/ghosts.js";
-import { addFreelancer } from "@ready-check/core/freelancers.js";
 import {
   InvalidPlaceType,
   AlreadyOnTeam,
@@ -117,6 +116,21 @@ describe("teams", () => {
     expect((results.find((r) => r.status === "rejected") as PromiseRejectedResult).reason).toBeInstanceOf(TeamNameTaken);
   });
 
+  // The rank badges: Guild Leader over Officer, from the guild's mapped roles only (owner, 2026-12-30).
+  it("rosters name who holds a mapped role", async () => {
+    const team = await createTeam(directory, as(officer), { guildId: guild.id, name: "Main Raid" });
+    const ch = await character(raider);
+    await addToTeam(directory, as(officer), { teamId: team.id, personId: raider.id, type: "RAIDER", characterIds: [ch.id], mainId: ch.id });
+    const lead = async () => (await getRoster(directory, as(officer), team.id))[0]!.lead;
+    expect(await lead()).toBeNull();
+    directory.join(SERVER, raider.discordId, ["999"]);
+    expect(await lead()).toBeNull();
+    directory.join(SERVER, raider.discordId, [OFFICER_ROLE]);
+    expect(await lead()).toBe("OFFICER");
+    directory.join(SERVER, raider.discordId, [OFFICER_ROLE, LEADER_ROLE]);
+    expect(await lead()).toBe("GUILD_LEADER");
+  });
+
   it("are removed softly, ending places, and restored with them", async () => {
     const team = await createTeam(directory, as(officer), { guildId: guild.id, name: "Main Raid" });
     const ch = await character(raider);
@@ -134,7 +148,7 @@ describe("teams", () => {
     expect(await refusal(restoreTeam(directory, as(officer), team.id))).toBeInstanceOf(TeamNameTaken);
     await renameTeam(directory, as(officer), clash.id, "Other");
     expect(await restoreTeam(directory, as(officer), team.id)).toMatchObject({ restored: 1, skipped: 0 });
-    expect((await getRoster(directory, as(officer), team.id)).map((p) => p.personId)).toEqual([raider.id]);
+    expect((await getRoster(directory, as(officer), team.id)).filter((p) => p.type !== "FREE_LANCER").map((p) => p.personId)).toEqual([raider.id]);
     await expectRostersValid();
   });
 
@@ -183,7 +197,7 @@ describe("places", () => {
     const days = (place.reviewBy!.getTime() - place.addedAt.getTime()) / 86_400_000;
     expect(Math.round(days)).toBe(TRIAL_REVIEW_DAYS);
     expect(await refusal(addToTeam(directory, as(officer), { teamId, personId: raider.id, type: "RAIDER", characterIds: [ch.id], mainId: ch.id }))).toBeInstanceOf(AlreadyOnTeam);
-    // Feature 3: a Freelancer belongs to the guild, so a team place is Raider or Trial; the main on the second team is another character.
+    // A Freelancer has no team, so a team place is Raider or Trial; the main on the second team is another character.
     expect(await refusal(addToTeam(directory, as(officer), { teamId: second.id, personId: raider.id, type: "FREE_LANCER", characterIds: [ch.id], mainId: ch.id }))).toBeInstanceOf(InvalidPlaceType);
     const alt = await character(raider, "Mor");
     await addToTeam(directory, as(officer), { teamId: second.id, personId: raider.id, type: "RAIDER", characterIds: [alt.id, ch.id], mainId: alt.id });
@@ -232,7 +246,7 @@ describe("places", () => {
 });
 
 describe("removeFromGuild", () => {
-  it("ends places, releases names, keeps who approved them, and refuses the agent", async () => {
+  it("ends places, archives them with their names kept, keeps who approved them, and refuses the agent", async () => {
     const team = await createTeam(directory, as(officer), { guildId: guild.id, name: "Main Raid" });
     const ch = await character(raider);
     await addToTeam(directory, as(officer), { teamId: team.id, personId: raider.id, type: "RAIDER", characterIds: [ch.id], mainId: ch.id });
@@ -240,7 +254,7 @@ describe("removeFromGuild", () => {
     const before = await prisma.guildMember.findUniqueOrThrow({ where: { guildId_personId: { guildId: guild.id, personId: raider.id } } });
     await removeFromGuild(directory, as(officer), { guildId: guild.id, personId: raider.id, reason: "Left for another guild" });
     const after = await prisma.guildMember.findUniqueOrThrow({ where: { id: before.id } });
-    expect(after).toMatchObject({ status: "LEFT", removedById: officer.id, decidedById: before.decidedById });
+    expect(after).toMatchObject({ status: "ARCHIVED", removedById: officer.id, decidedById: before.decidedById });
     const place = await prisma.teamMember.findFirstOrThrow({ where: { personId: raider.id } });
     expect(place).toMatchObject({ endReason: "REMOVED_FROM_GUILD", endedById: officer.id });
     const row = await prisma.auditLog.findFirstOrThrow({ where: { action: "member.remove" }, include: { texts: true } });
@@ -288,13 +302,13 @@ describe("getRoster", () => {
       await makeGuildMember(guild, p);
       directory.join(SERVER, p.discordId);
       const ch = await character(p, name);
-      // Feature 3: a Freelancer is the guild's, listed on every team after its Raiders and Trials.
-      if (type === "FREE_LANCER") await addFreelancer(directory, as(officer), { guildId: guild.id, personId: p.id });
-      else await addToTeam(directory, as(officer), { teamId: team.id, personId: p.id, type, characterIds: [ch.id], mainId: ch.id });
+      // Someone with no team is a Freelancer, listed on every team after its Raiders and Trials.
+      if (type !== "FREE_LANCER") await addToTeam(directory, as(officer), { teamId: team.id, personId: p.id, type, characterIds: [ch.id], mainId: ch.id });
       people.push(p);
     }
     const roster = await getRoster(directory, as(officer), team.id);
-    expect(roster.map((p) => p.characters[0]!.firstName)).toEqual(["Ann", "Zed", "Bob", "Amy"]);
+    // The guild's own officer and raider have no team or character here.
+    expect(roster.filter((p) => p.characters.length !== 0).map((p) => p.characters[0]!.firstName)).toEqual(["Ann", "Zed", "Bob", "Amy"]);
     // E6.1: a member is refused until E10.
     await expect(getRoster(directory, as(raider), team.id)).rejects.toThrow(AccessDenied);
   });

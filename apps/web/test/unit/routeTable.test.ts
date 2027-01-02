@@ -75,7 +75,7 @@ describe("guardedRoute", () => {
 
 describe("PAGE_PATHS", () => {
   it("lists the app's pages", () => {
-    expect([...PAGE_PATHS].sort()).toEqual(["/", "/requests", "/roster", "/setup", "/signin-failed"]);
+    expect([...PAGE_PATHS].sort()).toEqual(["/", "/guide", "/lineup", "/me", "/night", "/player", "/privacy", "/requests", "/roster", "/schedule", "/settings", "/setup", "/signin-failed", "/terms"]);
   });
 
   it("matches the client's own list of pages", () => {
