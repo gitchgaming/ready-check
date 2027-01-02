@@ -1877,6 +1877,7 @@ export const text = {
     placed: (n: number, of: number) => `${n}/${of} placed`,
     onBench: (n: number) => `${n} on bench`,
     offSpec: (n: number) => `${n} not on MS`,
+    offSpecShort: (n: number) => `${n} on OS`,
     // The Bench.
     bench: "Bench",
     benchLabel: (card: string) => `Bench for ${card}`,
