@@ -1,5 +1,5 @@
 import { prisma } from "./db.js";
-import { actingPerson, authorize, type Actor, type MemberDirectory } from "./accessControl.js";
+import { actingPerson, authorize, checkAccess, type Actor, type MemberDirectory } from "./accessControl.js";
 import type { Tx } from "./audit.js";
 import { audited, NothingToChange } from "./teams.js";
 import { bossTotal, raidNames } from "./raidInstances.js";
@@ -103,21 +103,24 @@ export async function playedAs(db: Db, guildId: string, teamId: string, personId
   return result;
 }
 
-/** The spots a raid's list reads on a night: its published rows there, or its draft while none are published. */
-async function listSpots(db: Db, raidNightId: string, raidId: string) {
+/**
+ * The spots a raid's list reads on a night: its published rows there, or its draft while none are published.
+ * `publishedOnly` (a raider reading it) never falls back to a draft, which only officers see.
+ */
+async function listSpots(db: Db, raidNightId: string, raidId: string, publishedOnly = false) {
   const spots = await db.lineupSpot.findMany({ where: { raidNightId, raidId }, select: { personId: true, published: true, group: true, slot: true }, orderBy: [{ group: "asc" }, { slot: "asc" }] });
   const published = spots.filter((s) => s.published);
-  return published.length > 0 ? published : spots;
+  return published.length > 0 || publishedOnly ? published : spots;
 }
 
 /** The people in a raid's lineup on a night (placed spots, group 1 and up; subs are group 0), published or else draft. */
-export async function lineupPeople(db: Db, raidNightId: string, raidId: string): Promise<string[]> {
-  return [...new Set((await listSpots(db, raidNightId, raidId)).filter((s) => s.group > 0).map((s) => s.personId))];
+export async function lineupPeople(db: Db, raidNightId: string, raidId: string, publishedOnly = false): Promise<string[]> {
+  return [...new Set((await listSpots(db, raidNightId, raidId, publishedOnly)).filter((s) => s.group > 0).map((s) => s.personId))];
 }
 
 /** A raid's subs on a night, in their order, from the same rows as lineupPeople: listed in Who was in, unticked. */
-export async function subPeople(db: Db, raidNightId: string, raidId: string): Promise<string[]> {
-  return [...new Set((await listSpots(db, raidNightId, raidId)).filter((s) => s.group === 0).map((s) => s.personId))];
+export async function subPeople(db: Db, raidNightId: string, raidId: string, publishedOnly = false): Promise<string[]> {
+  return [...new Set((await listSpots(db, raidNightId, raidId, publishedOnly)).filter((s) => s.group === 0).map((s) => s.personId))];
 }
 
 /** Why someone in a lineup wasn't there: called out, marked, or not in that night at all. */
@@ -335,17 +338,23 @@ async function loadRun(db: Db, raidId: string, raidNightId: string) {
   return { raid, night, run };
 }
 
-/** A raid's Who was in for one night it's on or ran on, with who could be added. Officers (raid.manage), once the night has started. */
+/**
+ * A raid's Who was in for one night it's on or ran on, once the night has started. Officers (raid.manage) also get
+ * who could be added, and the draft lineup while none is published. The guild's members who may see the night
+ * (night.view) read it too (the owner, 2027-01-02: attendance is the guild's to see), from the published lineup only
+ * and with no one to add.
+ */
 export async function whoWasIn(directory: MemberDirectory, actor: Actor, input: { raidId: unknown; raidNightId: unknown }): Promise<WhoWasIn> {
   const raidId = asUuid(input.raidId);
   const raidNightId = asUuid(input.raidNightId);
   const teamId = await teamOf("raid", raidId).catch(() => {
     throw new SaveRefused("not_found");
   });
-  await authorize(directory, actor, "raid.manage", { teamId });
+  const manage = await checkAccess(directory, actor, "raid.manage", { teamId });
+  if (!manage) await authorize(directory, actor, "night.view", { teamId });
   const { raid, night, run } = await loadRun(prisma, raidId, raidNightId);
-  const lineup = await lineupPeople(prisma, raidNightId, raidId);
-  const subs = (await subPeople(prisma, raidNightId, raidId)).filter((id) => !lineup.includes(id));
+  const lineup = await lineupPeople(prisma, raidNightId, raidId, !manage);
+  const subs = (await subPeople(prisma, raidNightId, raidId, !manage)).filter((id) => !lineup.includes(id));
   const { there, freelancers, away } = await thereOn(prisma, raidNightId);
   const usual = new Set(lineup.filter((id) => there.has(id)));
   const listed = run.whoSetAt ? run.players.map((p) => p.personId) : [...usual];
@@ -372,7 +381,7 @@ export async function whoWasIn(directory: MemberDirectory, actor: Actor, input: 
   };
   const people = [...lineup.map((id) => person(id, "LINEUP")), ...subs.map((id) => person(id, "SUB")), ...listed.filter((id) => !lineupSet.has(id)).map((id) => person(id, "ADDED"))].filter((p): p is WhoPerson => p !== null);
   const shown = new Set([...lineup, ...subs, ...listed]);
-  const others = team
+  const others = (manage ? team : [])
     .filter((id) => !shown.has(id))
     .map((id) => person(id, "TEAM"))
     .filter((p): p is WhoPerson => p !== null)

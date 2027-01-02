@@ -227,7 +227,7 @@ export function scheduleRoutes(app: Hono): void {
     return ok(c);
   }), { target: targets.raid });
 
-  // Who was in a raid on one of its nights (?night=), once its result is in: the lineup until an officer changes it.
+  // Who was in a raid on one of its nights (?night=), once it started: the lineup until an officer changes it. The guild sees it too; only officers change it.
   guardedRoute(app, "GET", "/api/dated-raids/:raidId/who", run(async (c) => {
     const { directory, actor } = ctx(c);
     return c.json(await whoWasIn(directory, actor, { raidId: idParam(c, "raidId"), raidNightId: c.req.query("night") }));

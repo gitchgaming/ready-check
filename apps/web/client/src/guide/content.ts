@@ -184,6 +184,7 @@ export const GUIDE_SECTIONS: Section[] = [
               shot("site-me", "My character on the website, with your coming nights."),
             ],
           ),
+          p("On the website, **My character** also shows your **attendance card**: the last four lockouts, night by night, and how often you showed up. Your guild can see everyone's attendance, but never officers' notes."),
           p("Names are 2 to 12 letters each, as the game shows them. Accents are fine. Your class can't change while you're on a roster; ask an officer if it's wrong."),
         ],
         related: ["join-a-guild", "ranks-and-badges"],
@@ -499,7 +500,7 @@ export const GUIDE_SECTIONS: Section[] = [
         roles: ["officer", "leader"],
         minutes: 2,
         body: [
-          p("A player's page shows their characters and specs, the teams they're on, their coming nights and their **attendance card**. Only officers can see it."),
+          p("A player's page shows their characters and specs, the teams they're on, their coming nights and their **attendance card**. Only officers can open it. Raiders see their own card on My character, and everyone's marks on each night that has started."),
           shot("site-player", "A player's page."),
           h("The attendance card"),
           p("The last four lockouts, and the time since they joined the team: every Mandatory night that ran, as **there**, **called out**, **excused** or **no-show**, and each Optional night where they signed up, were put in the lineup and didn't come (a dashed **NS**). **Showed up** is the nights they were there out of those nights, so coming to an Optional night never makes up for missing a Mandatory one."),

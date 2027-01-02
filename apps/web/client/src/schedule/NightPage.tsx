@@ -321,7 +321,7 @@ function LiveNight({ id, raid, who, guildId, control }: { id: string; raid: stri
         }
         actions={
           <>
-            {data.marks && !n.cancelled && expects && (
+            {data.can.attendance && data.marks && !n.cancelled && expects && (
               <button type="button" className={secondaryClass} onClick={() => setOpen({ kind: "after" })}>
                 {N.after.button}
               </button>

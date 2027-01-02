@@ -125,13 +125,13 @@ export const text = {
   // The public privacy page. Only what Ready Check does today.
   privacy: {
     title: "Privacy",
-    updated: "Last updated 1 January 2027",
+    updated: "Last updated 2 January 2027",
     intro: "Ready Check keeps a guild's raid roster, sign-ups and attendance for its officers. This is what it keeps about you, who sees it and for how long.",
     glanceHeading: "At a glance",
     glance: [
       "It knows you by your Discord account. It never sees your email, password, friends or messages.",
       "Today there are no ads, no analytics and no tracking cookies, and nothing is sold.",
-      "Your guild's officers see what's kept about you in their guild. Raiders never see officers' notes or attendance marks.",
+      "Your guild's officers see what's kept about you in their guild. Attendance is the guild's to see, but raiders never see officers' notes.",
       "What's kept stays until it's removed, and encrypted backups keep a copy for up to 12 months.",
     ],
     sections: [
@@ -172,9 +172,9 @@ export const text = {
         heading: "Who sees it",
         points: [
           "Your guild's officers and guild leaders see everything above for their guild, and nothing about you in other guilds.",
-          "Raiders never see officers' notes, join requests, decline reasons, attendance marks or who was in each raid.",
+          "Raiders never see officers' notes, join requests, decline reasons or a Trial's review date, nor who set an attendance mark.",
           "Anyone who can read the schedule channel sees who signed up for or called out of a raid night, and the posted lineup, by character name and class.",
-          "Each guild chooses whether its raiders can sign in to the website. Where they can, everyone in the guild sees its rosters, raid nights and sign-ups by character name, class and spec, and changes only their own.",
+          "Each guild chooses whether its raiders can sign in to the website. Where they can, everyone in the guild sees its rosters, raid nights, sign-ups and attendance (each raid night's marks, such as a no-show or excused, who was in each raid, and their own attendance record) by character name, class and spec, and changes only their own.",
           "Officers see your Discord name on your join request, on your player page, in the Archive and when they search the roster. Everyone else sees your character's name.",
           "Nobody else. Ready Check doesn't share or sell what it keeps.",
         ],
@@ -1441,7 +1441,7 @@ export const text = {
       DRUID: "Druid", HUNTER: "Hunter", MAGE: "Mage", PALADIN: "Paladin", PRIEST: "Priest", ROGUE: "Rogue", SHAMAN: "Shaman", WARLOCK: "Warlock", WARRIOR: "Warrior",
     } as Record<string, string>,
   },
-  // The attendance card (officers only), on the player page and My character.
+  // The attendance card, on the player page (officers) and My character (their own).
   attendance: {
     heading: "Attendance",
     headingFor: (team: string) => `Attendance on ${team}`,

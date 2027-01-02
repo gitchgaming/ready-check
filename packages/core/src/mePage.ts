@@ -7,8 +7,8 @@ import type { SpecRole, WowClass } from "./generated/prisma/client.js";
 
 // The site's My character page: the person's own characters with their
 // specs, and their next 4 nights on each team they're placed on (night.view),
-// or on every team of a guild where they're a Freelancer, with one button each. Only their own data; attendance history is the
-// officers' card. Only teams in the site's listed servers (ALLOWED_SERVER_IDS),
+// or on every team of a guild where they're a Freelancer, with one button each. Only their own data, with their own
+// attendance card on each team. Only teams in the site's listed servers (ALLOWED_SERVER_IDS),
 // so a guild in a server the site doesn't serve never shows.
 
 export const MY_NIGHTS = 4;
@@ -35,7 +35,7 @@ export interface MyTeamNights {
   /** Their mapped role in the team's guild (Guild Leader over Officer), shown as their rank in place of Raider. */
   lead: "GUILD_LEADER" | "OFFICER" | null;
   nights: PageNight[];
-  /** Officers only (attendance.manage on the team): their own attendance card. Never sent to a Raider, even about themselves. */
+  /** Their own attendance card (the owner, 2027-01-02: attendance is the guild's to see, their own above all). */
   attendance?: AttendanceCard;
 }
 
@@ -69,7 +69,7 @@ export async function mePage(
   const teams: MyTeamNights[] = [];
   for (const place of places) {
     if (!(await checkAccess(directory, actor, "night.view", { teamId: place.teamId }))) continue;
-    const card = (await checkAccess(directory, actor, "attendance.manage", { teamId: place.teamId })) ? await attendanceCard(place.id, now) : null;
+    const card = await attendanceCard(place.id, now);
     teams.push({
       teamId: place.teamId,
       teamName: place.team.name,

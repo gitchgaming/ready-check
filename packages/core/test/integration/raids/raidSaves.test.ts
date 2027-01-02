@@ -2,7 +2,8 @@
 // officer changes it, subs unticked), the saves a kill makes, per character
 // and across the guild's teams, and the refusal for someone saved to another
 // copy of the same raid.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { setFeatures } from "@ready-check/core/features.js";
 import { prisma } from "@ready-check/core/db.js";
 import { AccessDenied, type Actor } from "@ready-check/core/accessControl.js";
 import { addWeeklyNight, addWeeklyRaid } from "@ready-check/core/raidNights.js";
@@ -155,10 +156,22 @@ describe("Who was in", () => {
     expect(await setWho(h1, [0, 1, 2, 6]).then(() => "passed")).toBe("passed");
   });
 
-  it("is for officers only", async () => {
+  // The owner, 2027-01-02: attendance is the guild's to see. Only officers change the list.
+  it("is set by officers only, and read by the guild where raiders may sign in, from the published lineup with no one to add", async () => {
     await result(h1, 5);
-    expect(await refused(who(h1).then(() => whoWasIn(directory, as(people[0]!.person), { raidId: h1, raidNightId: wed.id })))).toBe("access");
-    expect(await refused(setWho(h1, [0], people[0]!.person))).toBe("access");
+    const rae = people[7]!.person;
+    expect(await refused(whoWasIn(directory, as(rae), { raidId: h1, raidNightId: wed.id }))).toBe("access");
+    await prisma.guild.update({ where: { id: guild.id }, data: { raidersSignIn: true } });
+    setFeatures({ raidersOnSite: true });
+    onTestFinished(() => setFeatures());
+    const read = await whoWasIn(directory, as(rae), { raidId: h1, raidNightId: wed.id });
+    expect(read.people.map((p) => [p.name, p.in])).toEqual((await who(h1)).people.map((p) => [p.name, p.in]));
+    expect(read.others).toEqual([]);
+    expect(await refused(setWho(h1, [0], rae))).toBe("access");
+    // A draft lineup is officers' only: unpublished, a raider reads nobody from it.
+    await prisma.lineupSpot.deleteMany({ where: { raidNightId: wed.id, raidId: h1, published: true } });
+    expect((await who(h1)).people.length).toBe(4);
+    expect((await whoWasIn(directory, as(rae), { raidId: h1, raidNightId: wed.id })).people).toEqual([]);
     expect(await refused(whoWasIn(directory, { kind: "agent", officer }, { raidId: h1, raidNightId: wed.id }))).toBe("passed");
     expect(await refused(whoWasIn(directory, as(officer), { raidId: "nope", raidNightId: wed.id }))).toBe("not_found");
   });
