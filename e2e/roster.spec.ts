@@ -4,7 +4,7 @@ import { apiGet, discord, menuLink, openFilters, reset, rosterOf, rosterPanel, s
 
 const isPhone = () => test.info().project.name === "phone";
 /** Every card on the page as shown. */
-const cards = (page: import("@playwright/test").Page) => page.getByRole("region", { name: /^(Tanks|Healers|Damage), \d+$/ }).getByRole("link");
+const cards = (page: import("@playwright/test").Page) => page.getByRole("region", { name: /^(Tanks|Healers|Damage), \d+$/ }).locator("[data-quick] > button");
 
 test("the menu opens Roster on Main Raid, a team can be picked, and a reload keeps it", async ({ page, request, baseURL }) => {
   await reset(request, baseURL!);
@@ -53,7 +53,11 @@ test("Freelancers are cards like anyone's, with either team, and their tile show
   await tile(page, "Freelancers").click();
   if (isPhone()) await page.getByRole("button", { name: "Show 7" }).click();
   await expect(cards(page)).toHaveCount(7);
-  for (const card of await cards(page).all()) await expect(card).toHaveAttribute("href", /\/player\?member=/);
+  // A Freelancer's quick look opens their page by their membership.
+  await cards(page).first().click();
+  await expect(page.getByRole("region", { name: "Quick look" }).getByRole("link", { name: "Open page →" })).toHaveAttribute("href", /\/player\?member=/);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
   await openFilters(page);
   await page.getByLabel("Team").selectOption({ label: "Alt Raid (9)" });
   await expect(rosterOf(page, "Alt Raid")).toBeVisible();
@@ -217,6 +221,6 @@ test("by Rank, Trials go by review date, soonest first, and those with none last
   const due = chips.filter((c) => c === "Review due").length;
   expect(chips.slice(0, due).every((c) => c === "Review due")).toBe(true);
   // A Trial with no review date comes last (UX): the world's Yara Thornbloom had hers cleared.
-  await expect(trials.getByRole("link").last()).toContainText("Yara Thornbloom");
-  await expect(trials.getByRole("link").first()).not.toContainText("Yara Thornbloom");
+  await expect(trials.locator("[data-quick] > button").last()).toContainText("Yara Thornbloom");
+  await expect(trials.locator("[data-quick] > button").first()).not.toContainText("Yara Thornbloom");
 });

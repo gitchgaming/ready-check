@@ -17,6 +17,8 @@ import { altLine } from "./wording.js";
 import { GroupBySwitch, RosterPanels, useGrouping, type PanelSection } from "../components/RosterPanels.js";
 import { useDismiss } from "../components/useDismiss.js";
 import { useMedia } from "../schedule/NightWho.js";
+import { focusOn, QuickLook, type QuickPerson } from "./QuickLook.js";
+import { StripSpace, type StripLevel } from "../components/BottomStrip.js";
 
 // E6.1: a team's roster, for officers (roster.view) until E10. The guild and
 // team live in the address bar; live updates refetch through the guild's
@@ -283,6 +285,29 @@ function TeamRoster({ guildId, teamId, control, teamChoice, view }: { guildId: s
   const searchId = useId();
   const foldIds = useId();
   const filterButton = useRef<HTMLButtonElement>(null);
+  // The quick look: who's picked, and how far its drawer is open (UX's drawer spec).
+  const [picked, setPicked] = useState<string | null>(null);
+  const [level, setLevel] = useState<StripLevel>("closed");
+  // The picked card stays in view above the drawer as the drawer takes its height (QA), but only just after a pick or
+  // a change of level: a live update later never pulls the page back to it (UX).
+  useEffect(() => {
+    const strip = document.querySelector(".bottom-strip");
+    if (!picked || !strip) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const watch = new ResizeObserver(() => {
+      revealCard(picked);
+      clearTimeout(timer);
+      timer = setTimeout(() => revealCard(picked), 320);
+    });
+    watch.observe(strip);
+    // Long enough for the quick look to load and slide.
+    const stop = setTimeout(() => watch.disconnect(), 1500);
+    return () => {
+      watch.disconnect();
+      clearTimeout(timer);
+      clearTimeout(stop);
+    };
+  }, [picked, level]);
   const roster = useQuery({ queryKey: ["guild", guildId, "roster", teamId], queryFn: () => getRoster(teamId) });
   useGateOn(roster.data, control, true);
   const result = roster.data;
@@ -341,6 +366,36 @@ function TeamRoster({ guildId, teamId, control, teamChoice, view }: { guildId: s
     });
   // A filter or search leaves out whoever it hides, and a panel with nobody goes.
   sections = sections.filter((s) => s.items.length > 0);
+  // The quick look steps through the roster as shown, section by section.
+  const titles = new Map<string, string>();
+  if (grouping === "role") ROLES.forEach((role) => titles.set(role, T.roleGroup[role]));
+  else if (grouping === "rank") RANKS.forEach((rank) => titles.set(rank, T.tiles[RANK_TILE[rank]](2)));
+  // A folded section has no cards to outline, so ‹ › skip it (UX).
+  const quickPeople: QuickPerson[] = sections.filter((sec) => !folded.includes(sec.key)).flatMap((sec) =>
+    sec.items
+      .filter((p) => p.teamMemberId || p.memberId)
+      .map((p) => ({
+        key: quickKey(p),
+        ref: p.teamMemberId ? { id: p.teamMemberId } : { member: p.memberId! },
+        memberId: p.memberId,
+        name: nameOf(p),
+        section: titles.get(sec.key) ?? (sec.key === "~" ? T.noCharacter : T.classPlural(className(sec.key))),
+      })),
+  );
+  const pick = (key: string | null, byKeyboard = false) => {
+    setPicked(key);
+    if (key === null) return;
+    if (level === "closed") setLevel("half");
+    // Opened from the keyboard: focus goes to the strip, or its buttons are 40 tabs away (UX).
+    if (byKeyboard) setTimeout(() => focusOn('[data-strip-button="more"], [data-strip-button="less"]'), 50);
+    requestAnimationFrame(() => revealCard(key));
+  };
+  const quick = placed.length > 0 && (
+    <>
+      <StripSpace />
+      <QuickLook guildId={guildId} people={quickPeople} picked={picked} level={level} onPick={pick} onLevel={setLevel} phone={phone} />
+    </>
+  );
   const toggle = (key: string) => setFolded((f) => (f.includes(key) ? f.filter((k) => k !== key) : [...f, key]));
   const groupBy = <GroupBySwitch choices={ROSTER_GROUPINGS.map((g) => ({ value: g, label: text.rosterPanels.grouping[g] }))} grouping={grouping} onChange={setGrouping} />;
   const search = (
@@ -368,7 +423,7 @@ function TeamRoster({ guildId, teamId, control, teamChoice, view }: { guildId: s
       sections={sections}
       shape={grouping === "role" ? "row" : grouping === "class" ? "rows" : RANK_SHAPE}
       least={1}
-      item={(place) => <RosterRow key={place.teamMemberId ?? place.personId} place={place} canManage={canManage} sharedFirstNames={sharedFirstNames} />}
+      item={(place) => <RosterRow key={place.teamMemberId ?? place.personId} place={place} sharedFirstNames={sharedFirstNames} picked={picked === quickKey(place)} onPick={(byKeyboard) => pick(quickKey(place), byKeyboard)} />}
       stackedList={ROSTER_CARDS}
       fold={{ closed: folded, toggle, ids: foldIds, always: true }}
       stickyHeads={phone}
@@ -426,6 +481,7 @@ function TeamRoster({ guildId, teamId, control, teamChoice, view }: { guildId: s
         {status}
         {panels}
         {canManage && <ArchiveCard guildId={guildId} className="flex" />}
+        {quick}
         {drawer && (
           <FilterDrawer
             onClose={() => {
@@ -515,6 +571,7 @@ function TeamRoster({ guildId, teamId, control, teamChoice, view }: { guildId: s
       </div>
       {status}
       {panels}
+      {quick}
     </section>
   );
 }
@@ -637,8 +694,29 @@ function specLine(place: RosterPlace): string {
  */
 const ROSTER_CARDS = "grid grid-cols-[repeat(auto-fill,minmax(min(100%,288px),1fr))] gap-2 *:max-w-[340px] max-[439px]:*:max-w-none";
 
-/** One person, as a card: a link to their player page for officers, plain for everyone else. */
-function RosterRow({ place, canManage, sharedFirstNames }: { place: RosterPlace; canManage: boolean; sharedFirstNames: Set<string> }) {
+/**
+ * Scrolls the page so a card sits between what covers the top (the top bar, and on a phone its section's sticky
+ * heading) and the strip's real top. Where it can't fit (320 px), its top stays in view, as the name is there (QA).
+ */
+function revealCard(key: string) {
+  const el = document.querySelector(`[data-quick="${key}"]`);
+  const card = el?.getBoundingClientRect();
+  if (!el || !card) return;
+  const stripTop = document.querySelector(".bottom-strip")?.getBoundingClientRect().top ?? innerHeight;
+  let coverBottom = document.querySelector("body header")?.getBoundingClientRect().bottom ?? 0;
+  const head = el.closest("section")?.querySelector("h4");
+  // Once the page scrolls to the card, its heading sticks under the top bar: count its height there, stuck or not yet.
+  if (head && getComputedStyle(head).position === "sticky") coverBottom += head.getBoundingClientRect().height;
+  const room = stripTop - coverBottom;
+  if (card.top < coverBottom + 8 || card.height + 16 > room) scrollBy({ top: card.top - coverBottom - 8 });
+  else if (card.bottom > stripTop - 8) scrollBy({ top: card.bottom - stripTop + 12 });
+}
+
+/** The quick look's name for a card: their place, else their membership. */
+const quickKey = (p: RosterPlace) => p.teamMemberId ?? p.memberId ?? p.personId;
+
+/** One person, as a card: pressing it opens the quick look (everyone who sees the Roster; officers reach the player page from there). */
+function RosterRow({ place, sharedFirstNames, picked, onPick }: { place: RosterPlace; sharedFirstNames: Set<string>; picked: boolean; onPick: (byKeyboard: boolean) => void }) {
   const main = mainOf(place);
   const name = nameOf(place);
   const alts = siteFeatures().alts && main ? place.characters.filter((c) => c !== main) : [];
@@ -667,13 +745,13 @@ function RosterRow({ place, canManage, sharedFirstNames }: { place: RosterPlace;
     </>
   );
   const due = place.type === "TRIAL" && place.reviewDue;
-  const card = `flex min-h-14 flex-wrap content-center items-center gap-x-3 gap-y-1 rounded-[10px] border px-3 py-2 ${due ? "border-amber-600" : "border-line"}`;
+  const card = `flex min-h-14 w-full flex-wrap content-center items-center gap-x-3 gap-y-1 rounded-[10px] border px-3 py-2 text-left ${due ? "border-amber-600" : "border-line"} ${picked ? "outline-2 outline-offset-1 outline-indigo-400 bg-zinc-900" : ""}`;
   return (
-    <li>
-      {canManage && (place.teamMemberId || place.memberId) ? (
-        <Link to={PAGES.player} search={place.teamMemberId ? { id: place.teamMemberId } : { member: place.memberId! }} className={`${card} hover:bg-zinc-900`}>
+    <li data-quick={quickKey(place)}>
+      {place.teamMemberId || place.memberId ? (
+        <button type="button" aria-pressed={picked} onClick={(e) => onPick(e.detail === 0)} className={`${card} cursor-pointer hover:bg-zinc-900`}>
           {inner}
-        </Link>
+        </button>
       ) : (
         <div className={card}>{inner}</div>
       )}

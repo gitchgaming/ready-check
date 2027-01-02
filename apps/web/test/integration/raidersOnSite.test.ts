@@ -268,3 +268,49 @@ describe("an officer", () => {
     expect(trialPage.reviewBy).toMatch(/^\d{4}-/);
   });
 });
+
+describe("the Roster's quick look", () => {
+  const officerId = async () => (await prisma.person.findFirstOrThrow({ where: { discordId: (await import("../../src/testing/world.js")).PEOPLE.officer.discordId } })).id;
+
+  it("shows a Raider anyone's attendance, never a note, a review date, the place history or who marked them", async () => {
+    const officer = await officerId();
+    const paths = [`/api/places/${raider.teamMemberId}/quick`, `/api/places/${trial.teamMemberId}/quick`];
+    for (const path of paths) {
+      const res = await get(path);
+      expect(res.status, path).toBe(200);
+      const raw = await res.text();
+      expect(raw, path).not.toContain(NOTE);
+      expect(raw, path).not.toMatch(/"reviewBy":"/);
+      expect(raw, path).not.toMatch(/"history":|markedBy|broughtInBy/);
+      expect(raw, path).not.toContain(officer);
+      const body = JSON.parse(raw) as { note: unknown; attendance?: unknown; can: { manage: boolean; note: boolean } };
+      expect(body.note).toBeNull();
+      expect(body.attendance, path).toBeDefined();
+      expect(body.can).toEqual({ manage: false, note: false });
+    }
+  });
+
+  it("shows an officer the note, a Trial's review date and the place history", async () => {
+    const officer = await officerId();
+    const mine = (await (await get(`/api/places/${raider.teamMemberId}/quick`, officer)).json()) as { note: { text: string } | null; history: unknown[]; can: { manage: boolean; note: boolean } };
+    expect(mine.note?.text).toBe(NOTE);
+    expect(mine.history.length).toBeGreaterThan(0);
+    expect(mine.can).toEqual({ manage: true, note: true });
+    const t = (await (await get(`/api/places/${trial.teamMemberId}/quick`, officer)).json()) as { reviewBy: string | null };
+    expect(t.reviewBy).toMatch(/^\d{4}-/);
+  });
+
+  it("is refused to a guild whose raiders can't sign in, and names nobody who isn't on the Roster", async () => {
+    const gone = await prisma.teamMember.findFirstOrThrow({ where: { teamId: mainRaid, endedAt: null, id: { notIn: [raider.teamMemberId, trial.teamMemberId] } } });
+    await prisma.teamMember.update({ where: { id: gone.id }, data: { endedAt: new Date(), endReason: "REMOVED_FROM_TEAM" } });
+    expect((await get(`/api/places/${gone.id}/quick`)).status).toBe(404);
+    await prisma.guild.update({ where: { id: seeded.guildIds.main }, data: { raidersSignIn: false } });
+    expect((await get(`/api/places/${raider.teamMemberId}/quick`)).status).toBe(403);
+  });
+
+  it("opens a Freelancer's by their membership", async () => {
+    const member = await prisma.guildMember.findFirstOrThrow({ where: { AND: [freelancerWhere(seeded.guildIds.main), { person: { discordId: { startsWith: "92000000000000" } } }] } });
+    const body = (await (await get(`/api/members/${member.id}/quick`)).json()) as { teamMemberId: string | null; memberId: string; type: string };
+    expect(body).toMatchObject({ teamMemberId: null, memberId: member.id, type: "FREE_LANCER" });
+  });
+});

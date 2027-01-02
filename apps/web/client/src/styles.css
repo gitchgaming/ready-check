@@ -197,3 +197,27 @@ button {
     transform: translateY(100%);
   }
 }
+
+/* The bottom strip (the Roster's quick look; the Lineup page's buffs strip is the same kind): along the foot of the
+   page, right of the side menu, above a phone's tab bar. Where it sits, and how tall its drawer is (what it shows,
+   up to its level's cap: measured, so the height itself slides), are set by the page through CSSOM. */
+.bottom-strip {
+  left: var(--strip-left, 0px);
+  bottom: var(--strip-bottom, 0px);
+}
+.bottom-strip-body {
+  height: var(--strip-body, 0px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.bottom-strip[data-ready] .bottom-strip-body {
+  transition: height 0.3s ease-out;
+}
+.strip-space {
+  height: var(--strip-space, 0px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .bottom-strip[data-ready] .bottom-strip-body {
+    transition: none;
+  }
+}

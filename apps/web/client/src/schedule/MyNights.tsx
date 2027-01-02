@@ -34,13 +34,22 @@ export async function toggleMine(night: PageNight, zone: string) {
   return done;
 }
 
-export function MyNightRow({ night, zone, onToggle, control }: { night: PageNight; zone: string; onToggle?: (night: PageNight) => void; /** An officer's button for someone else, under the state. */ control?: ReactNode }) {
+/** Their state on a night in words, with its colour: In, Called out, Signed up, On the bench or Not signed up. */
+export function nightStateOf(night: PageNight): { state: string; tone: string } {
   const off = night.kind === "OFF_NIGHT";
   const mine = night.mine ?? { out: false, signedUp: false, freelancer: false, broughtIn: false };
   const signsUp = off || mine.freelancer;
   const upWords = off ? M.states.up : mine.broughtIn ? M.states.in : M.states.bench;
   const state = signsUp ? (mine.signedUp ? upWords : M.states.notUp) : mine.out ? M.states.out : M.states.in;
   const tone = signsUp ? (mine.signedUp ? (off ? "text-indigo-300" : mine.broughtIn ? "text-green-300" : "text-sky-300") : "text-muted") : mine.out ? "text-amber-300" : "text-green-300";
+  return { state, tone };
+}
+
+export function MyNightRow({ night, zone, onToggle, control }: { night: PageNight; zone: string; onToggle?: (night: PageNight) => void; /** An officer's button for someone else, under the state. */ control?: ReactNode }) {
+  const off = night.kind === "OFF_NIGHT";
+  const mine = night.mine ?? { out: false, signedUp: false, freelancer: false, broughtIn: false };
+  const signsUp = off || mine.freelancer;
+  const { state, tone } = nightStateOf(night);
   const action = signsUp ? (mine.signedUp ? N.mine.cancelSignUp : N.mine.signUp) : mine.out ? N.mine.imIn : N.mine.callOut;
   const canChange = !night.cancelled && !night.started && night.raids.some((r) => !r.cancelled);
   return (

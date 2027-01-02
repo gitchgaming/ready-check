@@ -81,9 +81,11 @@ export const ROUTE_ACTIONS: Readonly<Record<string, RouteAction>> = Object.freez
   // The My character page: the person's own characters and nights.
   // The player page (officers): one place, and the officer note on their main.
   "GET /api/places/:teamMemberId/player": "roster.manage",
+  "GET /api/places/:teamMemberId/quick": "roster.view",
   "PUT /api/places/:teamMemberId/note": "note.write",
   // A Freelancer's, by their membership.
   "GET /api/members/:memberId/player": "roster.manage",
+  "GET /api/members/:memberId/quick": "roster.view",
   "PUT /api/members/:memberId/note": "note.write",
   "GET /api/me": "character.manageOwn",
   "PATCH /api/characters/:characterId": "character.manageOwn",
