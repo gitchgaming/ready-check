@@ -926,8 +926,11 @@ test("the lock publishes a raid, Undo takes it back, and ··· locks in and pos
   // Locking published it, and says so, with what's open and an Undo (UX).
   await expect(status).toHaveText("Published");
   if (phone) await expect(line).toHaveText("1 of 4 published");
-  const done = page.getByRole("status").filter({ hasText: /^Onyxia's Lair is locked in and published\. 40 spots open\. It posts to Discord / }).first();
+  const done = page.locator("[data-banner]").filter({ hasText: /^Onyxia's Lair is locked in and published\. 40 spots open\. It posts to Discord / }).first();
   await expect(done).toBeVisible();
+  // Said once (QA): the page's one live region reads it, and the message itself is no second live region.
+  await expect(done).not.toHaveAttribute("role", /.+/);
+  await expect(page.locator("p[aria-live]").first()).toContainText("Onyxia's Lair is locked in and published.");
   await expect(lock).toHaveAttribute("title", /^Locked in( by .+)?\. Press to unlock and edit\.$/);
   const after = (await page.getByRole("region", { name: /^Onyxia's Lair/ }).first().boundingBox())!;
   expect(after.width).toBe(before!.width);
@@ -946,8 +949,11 @@ test("the lock publishes a raid, Undo takes it back, and ··· locks in and pos
   const menuBox = (await page.getByRole("button", { name: "Onyxia's Lair options" }).first().boundingBox())!;
   expect((await lock.boundingBox())!.x).toBeGreaterThan(menuBox.x);
   // Undo really undoes: raiders see nothing again, and it's unlocked.
-  await page.getByRole("button", { name: "Undo locking in Onyxia's Lair" }).click();
+  // By keyboard, and focus goes back to the raid's lock, never the page's body (QA).
+  await page.getByRole("button", { name: "Undo locking in Onyxia's Lair" }).focus();
+  await page.keyboard.press("Enter");
   await expect(page.getByText(/^Onyxia's Lair is unlocked, and raiders see what they saw before\.$/).first()).toBeVisible();
+  await expect(lock).toBeFocused();
   await expect(status).toHaveText("Not published");
   await expect(ony.locator("[data-locked-in]")).toHaveCount(0);
   expect(Object.values(((await apiGet(page, `/api/raid-nights/${night}/lineup`)).body as { raidStatus: Record<string, string> }).raidStatus)).not.toContain("PUBLISHED");
@@ -1425,4 +1431,29 @@ test("Escape that closes a menu or a phone panel keeps what's picked or lit (eng
   // A second Escape, with nothing open, lets go.
   await page.keyboard.press("Escape");
   await expect(row).toHaveAttribute("aria-pressed", "false");
+});
+
+test("Save mine over it after a lock that met a newer save keeps the lock, so the raid still publishes (QA)", async ({ page, request, baseURL, browser }) => {
+  test.skip(isPhone(page), "The same handling at both sizes.");
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  const { night } = await lineupNight(page, guildIds.main);
+  // No live updates here, so the page only learns of the newer save when its lock is refused.
+  await page.route("**/api/events", (route) => route.abort());
+  await page.goto(`/lineup?night=${night}`);
+  const lock = page.getByRole("button", { name: "Lock in and publish Onyxia's Lair" }).first();
+  await expect(lock).toHaveAttribute("aria-pressed", "false");
+  const leader = await (await browser.newContext({ baseURL })).newPage();
+  await signInAs(leader, "leader");
+  const sheet = (await apiGet(leader, `/api/raid-nights/${night}/lineup`)).body as { version: number; raids: { id: string; instance: string }[]; people: { key: string }[] };
+  const hy = sheet.raids.find((r) => r.instance === "HYJAL")!;
+  expect(await send(leader, `/api/raid-nights/${night}/lineup`, "PUT", { version: sheet.version, order: sheet.raids.map((r) => r.id), spots: [{ raidId: hy.id, group: 1, slot: 1, key: sheet.people[0]!.key, spec: "MAIN" }], publish: false })).toBe(200);
+  await lock.click();
+  await page.getByRole("button", { name: "Save mine over it" }).click();
+  await expect(lock).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("[data-raid-status]").first()).toHaveText("Published");
+  const after = (await apiGet(page, `/api/raid-nights/${night}/lineup`)).body as { final: string[]; raidStatus: Record<string, string> };
+  const ony = sheet.raids.find((r) => r.instance === "ONY")!;
+  expect(after.final).toContain(ony.id);
+  expect(after.raidStatus[ony.id]).toBe("PUBLISHED");
 });
