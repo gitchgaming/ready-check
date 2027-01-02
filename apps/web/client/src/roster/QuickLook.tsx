@@ -227,6 +227,8 @@ export function QuickLook({
           onPerson={(w) => {
             const other = people.find((p) => p.key === w.memberId || w.placeIds.includes(p.key));
             if (other) onPick(other.key);
+            // The body is drawn again for them, so focus goes to the strip's Less (QA).
+            setFocusNext("less");
           }}
         />
       </div>
@@ -266,13 +268,13 @@ type BodyProps = {
 function Body({ personKey, data, level, phone, onEverything, open, drafts, shown, onPerson }: BodyProps) {
   if (level === "full")
     return (
-      <div className={`grid items-start gap-3 px-4 pb-4 ${phone ? "grid-cols-1" : "grid-cols-2 xl:grid-cols-4"}`}>
+      <div className={`grid items-start gap-3 px-4 pb-4 ${phone ? "grid-cols-1" : `grid-cols-2 ${data.history ? "xl:grid-cols-4" : "xl:grid-cols-3"}`}`}>
         <Who data={data} full open={open} />
         <Attendance data={data} full />
         <Saves data={data} full shown={shown} onPerson={onPerson} />
         {data.can.note && <Note key={data.teamMemberId ?? data.memberId} personKey={personKey} data={data} drafts={drafts} />}
         {/* From xl an officer's Coming nights take three columns, tiled, beside Place history: no empty half (UX). */}
-        <Nights data={data} wide={!!data.history && !phone} />
+        <Nights data={data} wide={!phone} />
         {data.history && <History data={data} />}
       </div>
     );
@@ -589,6 +591,13 @@ function Note({ personKey, data, drafts }: { personKey: string; data: QuickData;
   const [answer, setAnswer] = useState<{ words: string; problem: boolean }>();
   // After Save or Cancel, focus goes to Edit note, not the page (UX).
   const edit = useRef<HTMLButtonElement>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
+  const [intoBox, setIntoBox] = useState(false);
+  useEffect(() => {
+    if (!intoBox || !editing) return;
+    box.current?.focus();
+    setIntoBox(false);
+  }, [intoBox, editing]);
   const [backToEdit, setBackToEdit] = useState(false);
   useEffect(() => {
     if (!backToEdit || editing) return;
@@ -619,7 +628,7 @@ function Note({ personKey, data, drafts }: { personKey: string; data: QuickData;
           <label htmlFor={`${id}-t`} className="sr-only">
             {Q.note}
           </label>
-          <textarea id={`${id}-t`} rows={4} maxLength={1000} className="rounded-md border border-line-strong bg-zinc-900 p-3 text-base text-zinc-100" value={draft} onChange={(e) => setDraft(e.target.value)} />
+          <textarea ref={box} id={`${id}-t`} rows={4} maxLength={1000} className="rounded-md border border-line-strong bg-zinc-900 p-3 text-base text-zinc-100" value={draft} onChange={(e) => setDraft(e.target.value)} />
           <div className="flex flex-wrap gap-2">
             <button type="submit" className={secondaryClass}>
               {P.saveNote}
@@ -634,7 +643,7 @@ function Note({ personKey, data, drafts }: { personKey: string; data: QuickData;
         <>
           <p className={`text-[13px] whitespace-pre-wrap ${data.note ? "text-zinc-200" : "text-muted"}`}>{data.note?.text ?? P.noNote}</p>
           <div>
-            <button ref={edit} type="button" className={secondaryClass} onClick={() => (setEditing(true), setAnswer(undefined))}>
+            <button ref={edit} type="button" className={secondaryClass} onClick={() => (setEditing(true), setAnswer(undefined), setIntoBox(true))}>
               {P.editNote}
             </button>
           </div>

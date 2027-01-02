@@ -288,6 +288,26 @@ function TeamRoster({ guildId, teamId, control, teamChoice, view }: { guildId: s
   // The quick look: who's picked, and how far its drawer is open (UX's drawer spec).
   const [picked, setPicked] = useState<string | null>(null);
   const [level, setLevel] = useState<StripLevel>("closed");
+  // The picked card stays in view above the drawer as the drawer takes its height (QA), but only just after a pick or
+  // a change of level: a live update later never pulls the page back to it (UX).
+  useEffect(() => {
+    const strip = document.querySelector(".bottom-strip");
+    if (!picked || !strip) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const watch = new ResizeObserver(() => {
+      revealCard(picked);
+      clearTimeout(timer);
+      timer = setTimeout(() => revealCard(picked), 320);
+    });
+    watch.observe(strip);
+    // Long enough for the quick look to load and slide.
+    const stop = setTimeout(() => watch.disconnect(), 1500);
+    return () => {
+      watch.disconnect();
+      clearTimeout(timer);
+      clearTimeout(stop);
+    };
+  }, [picked, level]);
   const roster = useQuery({ queryKey: ["guild", guildId, "roster", teamId], queryFn: () => getRoster(teamId) });
   useGateOn(roster.data, control, true);
   const result = roster.data;
@@ -368,8 +388,7 @@ function TeamRoster({ guildId, teamId, control, teamChoice, view }: { guildId: s
     if (level === "closed") setLevel("half");
     // Opened from the keyboard: focus goes to the strip, or its buttons are 40 tabs away (UX).
     if (byKeyboard) setTimeout(() => focusOn('[data-strip-button="more"], [data-strip-button="less"]'), 50);
-    // The picked card scrolls into view above the drawer.
-    requestAnimationFrame(() => document.querySelector(`[data-quick="${key}"]`)?.scrollIntoView({ block: "nearest" }));
+    requestAnimationFrame(() => revealCard(key));
   };
   const quick = placed.length > 0 && (
     <>
@@ -675,6 +694,16 @@ function specLine(place: RosterPlace): string {
  */
 const ROSTER_CARDS = "grid grid-cols-[repeat(auto-fill,minmax(min(100%,288px),1fr))] gap-2 *:max-w-[340px] max-[439px]:*:max-w-none";
 
+/** Scrolls the page so a card sits between the top bar and the strip's real top. */
+function revealCard(key: string) {
+  const card = document.querySelector(`[data-quick="${key}"]`)?.getBoundingClientRect();
+  const stripTop = document.querySelector(".bottom-strip")?.getBoundingClientRect().top ?? innerHeight;
+  const headerBottom = document.querySelector("body header")?.getBoundingClientRect().bottom ?? 0;
+  if (!card) return;
+  if (card.bottom > stripTop - 8) scrollBy({ top: card.bottom - stripTop + 12 });
+  else if (card.top < headerBottom + 8) scrollBy({ top: card.top - headerBottom - 12 });
+}
+
 /** The quick look's name for a card: their place, else their membership. */
 const quickKey = (p: RosterPlace) => p.teamMemberId ?? p.memberId ?? p.personId;
 
@@ -710,7 +739,7 @@ function RosterRow({ place, sharedFirstNames, picked, onPick }: { place: RosterP
   const due = place.type === "TRIAL" && place.reviewDue;
   const card = `flex min-h-14 w-full flex-wrap content-center items-center gap-x-3 gap-y-1 rounded-[10px] border px-3 py-2 text-left ${due ? "border-amber-600" : "border-line"} ${picked ? "outline-2 outline-offset-1 outline-indigo-400 bg-zinc-900" : ""}`;
   return (
-    <li data-quick={quickKey(place)} className="scroll-mb-[62dvh]">
+    <li data-quick={quickKey(place)}>
       {place.teamMemberId || place.memberId ? (
         <button type="button" aria-pressed={picked} onClick={(e) => onPick(e.detail === 0)} className={`${card} cursor-pointer hover:bg-zinc-900`}>
           {inner}
