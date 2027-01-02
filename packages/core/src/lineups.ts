@@ -419,7 +419,8 @@ function nightState(lineup: StoredNight["lineup"], states: Record<string, RaidPu
 type StampJson = Record<string, { at: string; byId: string | null }>;
 /** NightLineup.lockUndo: what each raid's latest lock-in replaced for raiders, while it can still be undone. */
 type UndoSpot = { personId: string; group: number; slot: number; spec: SpotSpec };
-type LockUndoJson = Record<string, { at: string; byId: string | null; before: null | { spots: UndoSpot[]; stamp: { at: string; byId: string | null } | null } }>;
+/** `postNow`: an officer posted it now since, so Discord doesn't hold it (Security review 7). */
+export type LockUndoJson = Record<string, { at: string; byId: string | null; postNow?: true; before: null | { spots: UndoSpot[]; stamp: { at: string; byId: string | null } | null } }>;
 export const lockUndos = (raw: unknown): LockUndoJson => (raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as LockUndoJson) : {});
 const stamps = (raw: unknown): StampJson => (raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as StampJson) : {});
 /** A stamp map with names, for the raids given. */
@@ -902,7 +903,7 @@ export async function undoLock(directory: MemberDirectory, actor: Actor, input: 
     const clash = others.filter((x) => before?.spots.some((b) => b.personId === x.personId) && !already.has(x.personId));
     if (clash.length) {
       const names = await Promise.all([...new Set(clash.map((x) => x.personId))].map((p) => nameOf(team.guildId, p, tx)));
-      throw new LineupRefused("undo_clash", { names: names.map((n) => n ?? ""), raidIds: [...new Set(clash.map((x) => x.raidId))] });
+      throw new LineupRefused("undo_clash", { names: names.map((n) => n || "Someone"), raidIds: [...new Set(clash.map((x) => x.raidId))] });
     }
     await tx.lineupSpot.deleteMany({ where: { raidNightId: id, raidId, published: true } });
     if (before?.spots.length) {

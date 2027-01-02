@@ -700,7 +700,7 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
   // "Lock in both?" is a question, not an error, so it's amber, and it stays until it's answered.
   const bannerTone = banner?.retry ? "border-amber-500 bg-[#2a2212] text-amber-100" : banner?.tone === "problem" ? "border-red-500 bg-[#2a1515]" : banner?.tone === "done" ? "border-green-800 bg-[#0f2e1a] text-green-200" : "border-accent-line bg-[#1b1d3a]";
   const bannerLine = banner && (
-    <div role={banner.tone === "problem" && !banner.retry ? "alert" : "status"} data-banner className={`fixed z-40 flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2 text-sm shadow-[0_8px_28px_rgba(0,0,0,0.55)] ${desktop ? "bottom-6 left-1/2 w-max max-w-[min(760px,calc(100vw-2rem))] -translate-x-1/2" : "inset-x-3 bottom-[calc(8.25rem+env(safe-area-inset-bottom))]"} ${bannerTone}`}>
+    <div role={banner.tone === "problem" && !banner.retry ? "alert" : "status"} data-banner className={`z-40 flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2 text-sm shadow-[0_8px_28px_rgba(0,0,0,0.55)] ${desktop ? "fixed bottom-6 left-1/2 w-max max-w-[min(880px,calc(100vw-2rem))] -translate-x-1/2" : `absolute inset-x-3 bottom-full ${light ? "mb-[3.75rem]" : "mb-2"}`} ${bannerTone}`}>
       <span className="grow">{banner.words}</span>
       {banner.who && <WhoLink saved={banner.who} />}
       {banner.undoLock && (
@@ -791,7 +791,7 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
         {announce}
       </p>
       {header}
-      {bannerLine}
+      {desktop && bannerLine}
       {/* Always one line tall, so the sheet never jumps at the first change. */}
       {desktop && <p className="-mt-1 h-5 truncate text-right text-[13px] text-muted">{lastStep ? T.lastChange(lastStep.label) : ""}</p>}
       {leaving.status === "blocked" && <LeaveDialog T={T} btn={btn} primary={primary} onSave={() => void save().then((ok) => (ok ? leaving.proceed() : stay()))} onLeave={() => { keepUnsaved(data.night.id, me, version, null); leaving.proceed(); }} onStay={stay} />}
@@ -826,6 +826,8 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
       )}
       {!desktop && (
         <div className="fixed inset-x-0 bottom-0 z-30 flex flex-col gap-1.5 border-t border-line bg-ground px-4 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
+          {/* 8 px above the bar, or above the floating class chip when it shows (UX). */}
+          {bannerLine}
           {lockedLine}
           <div className="flex items-center gap-2 text-xs">
             {stateChip}

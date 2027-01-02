@@ -183,7 +183,7 @@ export function raidDue(l: DueLineup, raidId: string, startsAt: Date, now: Date)
   if (!l.publishedOrder.includes(raidId)) return false;
   if (l.postRaidIds.includes(raidId) || l.postedRaidIds.includes(raidId)) return true;
   const locked = lockUndos(l.lockUndo)[raidId];
-  if (locked && now.getTime() - new Date(locked.at).getTime() < LOCK_HOLD_MS) return false;
+  if (locked && !locked.postNow && now.getTime() - new Date(locked.at).getTime() < LOCK_HOLD_MS) return false;
   return l.finalRaidIds.includes(raidId) && (l.postNightAt !== null || now.getTime() >= startsAt.getTime() - POST_BEFORE_MS);
 }
 
@@ -241,7 +241,7 @@ export async function prepareLineupPosts(teamId: string, now = new Date()): Prom
   // A raid locked in again under a minute ago keeps showing what it showed before, so its Undo edits
   // nothing in Discord (Security review 7); the new version follows once the minute is up.
   const held = new Map(
-    Object.entries(lockUndos(lineup.lockUndo)).filter(([, u]) => u.before && now.getTime() - new Date(u.at).getTime() < LOCK_HOLD_MS).map(([raidId, u]) => [raidId, u.before!]),
+    Object.entries(lockUndos(lineup.lockUndo)).filter(([, u]) => u.before && !u.postNow && now.getTime() - new Date(u.at).getTime() < LOCK_HOLD_MS).map(([raidId, u]) => [raidId, u.before!]),
   );
   const fetched = await prisma.lineupSpot.findMany({ where: { raidNightId: night.id, raidId: { in: inOrder.map((r) => r.id) }, published: true }, select: { raidId: true, personId: true, group: true, slot: true, spec: true } });
   const spots = [...fetched.filter((s) => !held.has(s.raidId)), ...[...held].flatMap(([raidId, b]) => (inOrder.some((r) => r.id === raidId) ? b.spots.map((x) => ({ raidId, personId: x.personId, group: x.group, slot: x.slot, spec: x.spec })) : []))];
@@ -545,9 +545,11 @@ export async function postLineupNow(
     if (state?.blocker === "no_schedule_post") throw new PostNowRefused(state.blocker);
     await tx.nightLineup.update({
       where: { id: lineup.id },
-      data: raidId
-        ? { postRaidIds: lineup.postRaidIds.includes(raidId) ? lineup.postRaidIds : [...lineup.postRaidIds, raidId] }
-        : { postNightAt: lineup.postNightAt ?? now },
+      data: {
+        ...(raidId ? { postRaidIds: lineup.postRaidIds.includes(raidId) ? lineup.postRaidIds : [...lineup.postRaidIds, raidId] } : { postNightAt: lineup.postNightAt ?? now }),
+        // Posted now: no minute's hold after a lock, so the first post is the new lineup (Security review 7). Its Undo stays.
+        lockUndo: Object.fromEntries(Object.entries(lockUndos(lineup.lockUndo)).map(([r, u]) => [r, !raidId || r === raidId ? { ...u, postNow: true as const } : u])),
+      },
     });
     return {
       result: (await discordState(tx, id, now))!,

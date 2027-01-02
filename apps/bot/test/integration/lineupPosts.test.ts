@@ -541,6 +541,28 @@ describe("final raids and Post to Discord now", () => {
     expect(embedOf(posts()[1]!).fields.some((f: { name: string }) => f.name === "Bench for Hyjal")).toBe(true);
   });
 
+  it("posts a raid locked in and posted now with its new lineup, not the one before (Security review 7)", async () => {
+    const [h1, h2, b] = await raids();
+    const mine = [spot(h1!.id, 0, 1, 1), spot(h1!.id, 1, 1, 2), spot(h2!.id, 3, 1, 1), spot(b!.id, 4, 1, 1)];
+    await save(mine);
+    // Two days out, nothing is up; then Aldo's spot goes to Fenn, locked in and posted now.
+    const s = await sheet();
+    const order = s.cards.flatMap((c) => c.raidIds);
+    const open = await saveLineup(directory(), as(officer), { raidNightId: wed.id, version: s.version, order, spots: s.spots, finalOff: [h1!.id] });
+    const locked = await saveLineup(directory(), as(officer), { raidNightId: wed.id, version: open.version, order, spots: [spot(h1!.id, 5, 1, 1), ...mine.slice(1)], finalOn: [h1!.id] });
+    expect(locked.published).toEqual([h1!.id]);
+    await postLineupNow(directory(), as(officer), { raidNightId: wed.id, raidId: h1!.id });
+    await sweep();
+    const first = embedOf(posts()[0]!);
+    expect(JSON.stringify(first.fields)).toContain("Fenn");
+    expect(JSON.stringify(first.fields)).not.toContain("Aldo");
+    expect(first.description ?? "").not.toContain("Changed");
+    // Still itself once the minute is up.
+    vi.setSystemTime(new Date(Date.now() + LOCK_HOLD_MS + 1000));
+    await sweep();
+    expect(posts()[0]!.payloads).toHaveLength(1);
+  });
+
   it("never takes down a post when its raid stops being final", async () => {
     await save(await someSpots());
     at("2027-01-06T12:00:00Z");
