@@ -18,7 +18,8 @@ export type FitWidths = { full: number; first: number; spec: number; short: numb
  */
 export function fitLevel(w: FitWidths, room: number, specMayGo = true): FitLevel {
   const need: readonly number[] = [w.full + w.mark + w.spec, w.first + w.mark + w.spec, w.first + w.mark + w.short, w.first + w.short, ...(specMayGo ? [w.first] : [])];
-  const at = need.findIndex((n) => n <= room + 0.5);
+  // Half a pixel to spare: a name measured to just fit can still round over its box and get an ellipsis (UX, 1280).
+  const at = need.findIndex((n) => n <= room - 0.5);
   return (at < 0 ? need.length - 1 : at) as FitLevel;
 }
 

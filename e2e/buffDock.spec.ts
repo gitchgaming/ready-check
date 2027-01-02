@@ -6,8 +6,8 @@
 // ‹ › and ← → step; Esc steps back one thing at a time. Also the names on
 // plates: last names show on a card only where every plate there fits them.
 import { expect, test, type Page } from "@playwright/test";
-import { reset, signInAs } from "./helpers.js";
-import { bigNight } from "./lineupNights.js";
+import { apiGet, reset, signInAs } from "./helpers.js";
+import { bigNight, send } from "./lineupNights.js";
 
 const SHOTS = process.env.LINEUP_SHOTS;
 const shot = async (page: Page, name: string) => {
@@ -82,7 +82,7 @@ test("a raid's All buffs picks it: its card comes to the top of the cards with a
   const card4 = page.getByRole("region", { name: "Barrow Deeps 4 (10)" });
   await card4.getByRole("button", { name: /^All buffs, / }).click();
   const dock = dockOf(page);
-  await expect(dock.getByRole("radio", { name: /^Barrow Deeps 4 \(10\)/ })).toHaveAttribute("aria-checked", "true");
+  await expect(dock.getByRole("button", { name: /^Barrow Deeps 4 \(10\)/ })).toHaveAttribute("aria-pressed", "true");
   await expect(dock.locator("[data-dock-toggle]")).toHaveAttribute("aria-expanded", "true");
   await expect(card4).toHaveAttribute("data-picked", "");
   await page.waitForTimeout(900);
@@ -101,19 +101,25 @@ test("a raid's All buffs picks it: its card comes to the top of the cards with a
   expect(tones.length).toBeGreaterThan(0);
   expect(tones.join(",")).toMatch(/^(missing,)*(have,?)*$/);
   // The card's line names the same count the picker shows.
-  const picker = dock.getByRole("radio", { name: /^Barrow Deeps 4 \(10\)/ });
+  const picker = dock.getByRole("button", { name: /^Barrow Deeps 4 \(10\)/ });
   const missing = Number(((await picker.getAttribute("aria-label")) ?? "").match(/(\d+) missing/)?.[1] ?? 0);
   expect(await dock.locator('[data-dock-row][data-tone="missing"]').count()).toBeGreaterThanOrEqual(missing);
   // All raids drops the pick and the outline.
-  await dock.getByRole("radio", { name: "All raids" }).click();
+  await dock.getByRole("button", { name: "All raids" }).click();
   await expect(card4).not.toHaveAttribute("data-picked", "");
+  // With focus still on a raid in the strip, ← → step and Esc steps back (engineering).
+  await dock.getByRole("button", { name: /^Barrow Deeps 2 \(10\)/ }).click();
+  await page.keyboard.press("ArrowRight");
+  await expect(dock.locator("[data-dock-where]")).toHaveText(/· 1 of /);
+  await page.keyboard.press("Escape");
+  await expect(dock.getByRole("button", { name: "All raids" })).toHaveAttribute("aria-pressed", "true");
   // Picking again, then leaving the tab, drops it too.
-  await dock.getByRole("radio", { name: /^Barrow Deeps 2 \(10\)/ }).click();
+  await dock.getByRole("button", { name: /^Barrow Deeps 2 \(10\)/ }).click();
   await expect(page.getByRole("region", { name: "Barrow Deeps 2 (10)" })).toHaveAttribute("data-picked", "");
   await page.getByRole("button", { name: /^Hyjal Summit/ }).click();
-  await expect(dock.getByRole("radio", { name: "All raids" })).toHaveAttribute("aria-checked", "true");
-  await expect(dock.getByRole("radio", { name: /^Hyjal Summit 1/ })).toBeVisible();
-  await expect(dock.getByRole("radio", { name: /^Barrow/ })).toHaveCount(0);
+  await expect(dock.getByRole("button", { name: "All raids" })).toHaveAttribute("aria-pressed", "true");
+  await expect(dock.getByRole("button", { name: /^Hyjal Summit 1/ })).toBeVisible();
+  await expect(dock.getByRole("button", { name: /^Barrow/ })).toHaveCount(0);
 });
 
 test("pressing a buff lights who brings it and the panel stays; ‹ › and the arrow keys step and wrap; Esc steps back one thing at a time", async ({ page, request, baseURL }) => {
@@ -143,7 +149,7 @@ test("pressing a buff lights who brings it and the panel stays; ‹ › and the 
   await shot(page, "1440-stepping");
   // Esc: first the picked raid goes, then the panel, then the light.
   await page.keyboard.press("Escape");
-  await expect(dock.getByRole("radio", { name: "All raids" })).toHaveAttribute("aria-checked", "true");
+  await expect(dock.getByRole("button", { name: "All raids" })).toHaveAttribute("aria-pressed", "true");
   await expect(dock.locator("[data-dock-toggle]")).toHaveAttribute("aria-expanded", "true");
   await page.keyboard.press("Escape");
   await expect(dock.locator("[data-dock-toggle]")).toHaveAttribute("aria-expanded", "false");
@@ -162,7 +168,7 @@ test("the strip's controls take keyboard focus in reading order, and dragging fr
   test.skip(isPhone(page), "The computer's strip.");
   await open(page, request, baseURL!, { width: 1440, height: 900 });
   const dock = dockOf(page);
-  await dock.getByRole("radio", { name: "All raids" }).focus();
+  await dock.getByRole("button", { name: "All raids" }).focus();
   const order: string[] = [];
   for (let i = 0; i < 5; i++) {
     order.push(await page.evaluate(() => {
@@ -234,8 +240,30 @@ for (const w of [840, 1024, 1280, 1440, 2271]) {
         const full = levels.filter((l) => l === 0).length;
         expect(full === 0 || full === levels.length).toBe(true);
       }
-      const cut = await page.locator("[data-nm] > span:first-child").evaluateAll((els) => (els as unknown as { scrollWidth: number; clientWidth: number; textContent: string | null }[]).filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.textContent));
+      const cut = await page.locator("[data-nm] > span:first-child").evaluateAll((els) => (els as unknown as { scrollWidth: number; clientWidth: number; textContent: string | null }[]).filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent));
       expect(cut).toEqual([]);
+    }
+  });
+}
+
+// What everyone sees once it's published follows the same rule (engineering): one card, last names on every plate or none.
+for (const w of [390, 1440]) {
+  test(`at ${w}: a published lineup shows last names on a whole card or not at all`, async ({ page, request, baseURL }) => {
+    test.skip(isPhone(page) !== w < 820, "One size a project.");
+    const night = await open(page, request, baseURL!);
+    type S = { version: number; raids: { id: string }[]; spots: { raidId: string; group: number; slot: number; key: string; spec: string }[] };
+    const sheet = (await apiGet(page, `/api/raid-nights/${night}/lineup`)).body as S;
+    const spots = sheet.spots.map(({ raidId, group, slot, key, spec }) => ({ raidId, group, slot, key, spec }));
+    expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: sheet.version, order: sheet.raids.map((r) => r.id), spots, publishRaids: sheet.raids.map((r) => r.id) })).toBe(200);
+    await page.setViewportSize({ width: w, height: 900 });
+    for (const raid of sheet.raids) {
+      await page.goto(`/lineup?night=${night}&raid=${raid.id}`);
+      await expect(page.locator("[data-level]").first()).toBeVisible();
+      await page.waitForTimeout(150);
+      const levels = await page.locator("section [data-level]").evaluateAll((els) => els.map((el) => Number((el as unknown as { getAttribute(n: string): string | null }).getAttribute("data-level"))));
+      const full = levels.filter((l) => l === 0).length;
+      expect(levels.length).toBeGreaterThan(4);
+      expect(full === 0 || full === levels.length, `${raid.id}: ${levels.join(",")}`).toBe(true);
     }
   });
 }

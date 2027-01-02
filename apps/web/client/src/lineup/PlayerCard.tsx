@@ -61,6 +61,11 @@ export function PlayerCardBody({ person, teamId, raids, zone }: { person: Lineup
           </ol>
         </div>
       )}
+      {data && !att && data.signUps && (
+        <p className="text-zinc-300" data-pc-freelancer>
+          {T.freelancer(data.signUps.signedUp, data.signUps.noShows)}
+        </p>
+      )}
       {!less && (
         <>
           {att && (

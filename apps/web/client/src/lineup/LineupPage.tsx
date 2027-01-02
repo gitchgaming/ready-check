@@ -2256,6 +2256,7 @@ export function BottomSheet({ open, title, sub, aside, pinned, onClose, back, to
 }
 
 function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassColors: (on: boolean) => void; onMove: (k: string, by: -1 | 1) => void; reorder: boolean; setReorder: (on: boolean) => void }) {
+  const groupFit = useCardFitValue();
   const { data, sheet, cards, card, ctx, pick, setPick, apply, personOf, classColors, setClassColors } = props;
   const raids = card.raidIds.map((id) => data.raids.find((r) => r.id === id)!).filter(Boolean);
   const [raidId, setRaidId] = useState(raids[0]?.id ?? "");
@@ -2473,6 +2474,8 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
             </button>
           </div>
         </div>
+        {/* The group on screen is one card for names (engineering). */}
+        <CardFitContext.Provider value={groupFit}>
         {spots.map(({ slot, spot }) => {
           const p = spot ? personOf(spot.key) : undefined;
           if (!spot || !p) {
@@ -2497,6 +2500,7 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
             </div>
           );
         })}
+        </CardFitContext.Provider>
         {subView && nextSub !== undefined && (
           <button type="button" aria-haspopup="dialog" aria-label={T.addSubLabel(raid.name)} onClick={(e) => open({ kind: "bench", slot: nextSub }, e.currentTarget)} className="flex min-h-12 items-center gap-2 rounded-lg border border-dashed border-zinc-600 px-3 text-left text-sm text-zinc-300 hover:border-zinc-400">
             {T.addSub}

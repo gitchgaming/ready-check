@@ -92,6 +92,7 @@ export function stepOrder(raid: RaidBuffList | null): { order: Buff[]; missing: 
 }
 
 /** Keys the page keeps for itself: typing, tabs, pickers, dialogs and a drag. */
+// The raid picker is plain pressed buttons, not radios, so ← → and Esc work from it as anywhere in the strip (engineering).
 const keyBelongsElsewhere = (e: KeyboardEvent) => {
   if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return true;
   const el = e.target instanceof Element ? e.target : null;
@@ -192,7 +193,8 @@ export function BuffDock({ raids, bench, phone, dragging }: { raids: DockRaid[];
         <span className={`max-w-full truncate font-semibold ${lit && litMissing ? "text-[#ffe08a]" : "text-zinc-100"}`} data-dock-buff>
           {name}
         </span>
-        <span className="max-w-full truncate text-xs text-zinc-400" data-dock-where>
+        {/* Who goes without a Blessing wraps to a second line rather than being cut (UX). */}
+        <span className={`max-w-full text-xs text-zinc-400 ${short.length ? "line-clamp-2 text-center" : "truncate"}`} data-dock-where>
           {words}
         </span>
       </span>
@@ -214,7 +216,7 @@ export function BuffDock({ raids, bench, phone, dragging }: { raids: DockRaid[];
     </div>
   );
   const picker = (
-    <div role="radiogroup" aria-label={D.which} className="flex min-w-0 items-center gap-1.5 overflow-x-auto py-1">
+    <div role="group" aria-label={D.which} className="flex min-w-0 items-center gap-1.5 overflow-x-auto py-1">
       {[null, ...raids].map((r) => {
         const on = dock.raidId === (r?.id ?? null);
         const miss = r ? r.buffs.missing.filter(notUtility).length : 0;
@@ -222,8 +224,7 @@ export function BuffDock({ raids, bench, phone, dragging }: { raids: DockRaid[];
           <button
             key={r?.id ?? "all"}
             type="button"
-            role="radio"
-            aria-checked={on}
+            aria-pressed={on}
             aria-label={r ? r.label + (miss ? D.raidMissing(miss) : "") : D.allRaids}
             onClick={() => {
               dock.pick(r?.id ?? null);
