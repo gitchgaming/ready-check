@@ -156,6 +156,8 @@ test("on a phone, View and filter picks a rank or role and a class, and the line
   await expect(cards(page)).toHaveCount(n);
   await page.getByRole("button", { name: "Clear" }).click();
   await expect(cards(page)).toHaveCount(46);
+  // QA: the line goes with the filters, so focus goes to Filter rather than the page.
+  await expect(page.getByRole("button", { name: "Filter", exact: true })).toBeFocused();
   // Group by lives in the drawer too, and the line under the title follows it.
   await openFilters(page);
   await drawer.getByRole("button", { name: "Rank" }).click();

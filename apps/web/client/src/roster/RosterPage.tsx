@@ -332,12 +332,12 @@ function TeamRoster({ guildId, teamId, control, teamChoice, view }: { guildId: s
   if (grouping === "role") sections = ROLES.map((role) => section(role, T.roleGroup[role], ROLE_STYLE[role].words, shown.filter((p) => roleOf(p) === role).sort(byName)));
   else if (grouping === "class")
     sections = [...new Set(shown.map((p) => classOf(p) ?? "~"))]
-      .sort((a, b) => (a === "~" ? "~" : className(a)).localeCompare(b === "~" ? "~" : className(b), "en"))
+      .sort((a, b) => Number(a === "~") - Number(b === "~") || (a === "~" ? "" : className(a)).localeCompare(b === "~" ? "" : className(b), "en"))
       .map((c) => section(c, c === "~" ? T.noCharacter : T.classPlural(className(c)), c === "~" ? "text-muted" : classText(c), shown.filter((p) => (classOf(p) ?? "~") === c).sort(byRole)));
   else
     sections = RANKS.map((rank) => {
       const people = shown.filter((p) => rankOfPlace(p) === rank).sort(rank === "TRIAL" ? byReview : byRole);
-      return section(rank, T.tiles[RANK_TILE[rank]](2), RANK_STYLE[rank].words, people);
+      return section(rank, T.tiles[RANK_TILE[rank]](people.length), RANK_STYLE[rank].words, people);
     });
   // A filter or search leaves out whoever it hides, and a panel with nobody goes.
   sections = sections.filter((s) => s.items.length > 0);
@@ -410,7 +410,15 @@ function TeamRoster({ guildId, teamId, control, teamChoice, view }: { guildId: s
           <p className="flex min-h-11 items-center gap-2 text-sm">
             <span className="font-semibold">{filterWords}</span>
             <span className="text-muted">{T.ofTotal(shown.length, placed.length)}</span>
-            <button type="button" onClick={clear} className="ml-auto inline-flex min-h-11 items-center px-1 font-semibold text-indigo-300">
+            <button
+              type="button"
+              onClick={() => {
+                clear();
+                // The line goes with the filters, so focus goes to Filter rather than the page.
+                filterButton.current?.focus();
+              }}
+              className="ml-auto inline-flex min-h-11 items-center px-1 font-semibold text-indigo-300"
+            >
               {T.clear}
             </button>
           </p>
@@ -574,8 +582,9 @@ function FilterDrawer({ onClose, onClear, showing, of, children }: { onClose: ()
       }}
       className="fixed inset-x-0 top-auto bottom-0 m-0 flex max-h-[88dvh] w-full max-w-none flex-col rounded-t-[18px] border border-line bg-surface p-0 text-zinc-100 backdrop:bg-black/60 motion-safe:animate-[rc-sheet-up_180ms_ease-out]"
     >
+      {/* A swipe down closes it from the handle or the title row. */}
       <div
-        className="flex touch-none justify-center pt-2.5 pb-1"
+        className="touch-none"
         onPointerDown={(e) => {
           startY.current = e.clientY;
         }}
@@ -583,7 +592,11 @@ function FilterDrawer({ onClose, onClear, showing, of, children }: { onClose: ()
           if (startY.current !== null && e.clientY - startY.current > 60) close();
           startY.current = null;
         }}
+        onPointerCancel={() => {
+          startY.current = null;
+        }}
       >
+      <div className="flex justify-center pt-2.5 pb-1">
         <span aria-hidden="true" className="h-1 w-10 rounded-full bg-zinc-600" />
       </div>
       <div className="flex items-center justify-between gap-3 px-4 pb-2">
@@ -595,6 +608,7 @@ function FilterDrawer({ onClose, onClear, showing, of, children }: { onClose: ()
             ×
           </span>
         </button>
+      </div>
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-3">{children}</div>
       <div className="flex gap-2.5 border-t border-line px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">

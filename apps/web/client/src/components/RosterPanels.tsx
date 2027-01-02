@@ -141,7 +141,14 @@ export function RosterPanels<T>({
     const down = columns !== null && rows <= 80;
     const head = fold && (columns === null || fold.always) ? (
       <h4 className={stickyHeads && columns === null ? "sticky top-14 z-10 rounded-t-[14px] bg-surface" : ""}>
-        <button type="button" aria-expanded={!closed} aria-controls={listId} onClick={() => fold.toggle(s.key)} className={`flex min-h-11 w-full items-center gap-2 text-left ${columns === null ? "px-3 pt-1" : "px-3 pt-1.5"}`}>
+        <button type="button" aria-expanded={!closed} aria-controls={listId} onClick={(e) => {
+            const button = e.currentTarget;
+            fold.toggle(s.key);
+            // Folding from a stuck heading would leave it above the screen, or under the 56 px top bar: bring it back below the bar.
+            requestAnimationFrame(() => {
+              if (button.getBoundingClientRect().top < 56) button.scrollIntoView({ block: "start" });
+            });
+          }} className={`scroll-mt-14 flex min-h-11 w-full items-center gap-2 text-left ${columns === null ? "px-3 pt-1" : "px-3 pt-1.5"}`}>
           {s.heading}
           <span aria-hidden="true" className={`ml-auto text-muted transition-transform ${closed ? "-rotate-90" : ""}`}>
             ▾
