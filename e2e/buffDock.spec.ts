@@ -292,3 +292,38 @@ test("with the strip open, a notice and its Undo sit above it, and a low card's 
   await expect(item).toBeVisible();
   await item.click({ trial: true, timeout: 3000 });
 });
+
+// QA (PR 138): on a narrow phone every buff's name and where line shows whole, for every raid and all of them, and Hide and ✕ stay in reach.
+for (const w of [320, 360, 390]) {
+  test(`at ${w}: every buff's name and line fit the strip, with Hide and ✕ beside or below them`, async ({ page, request, baseURL }) => {
+    test.skip(!isPhone(page), "The phone's strip.");
+    await open(page, request, baseURL!, { width: w, height: 760 });
+    const dock = dockOf(page);
+    const where = dock.locator("[data-dock-where]");
+    const picks = dock.getByRole("group").getByRole("button");
+    const raids = await picks.count();
+    expect(raids).toBeGreaterThan(1);
+    for (let r = 0; r < raids; r++) {
+      await picks.nth(r).click();
+      await expect(picks.nth(r)).toHaveAttribute("aria-pressed", "true");
+      await dock.getByRole("button", { name: "Next buff" }).click();
+      await expect(where).toHaveText(/(^|· )1 of \d+$/);
+      const total = Number((await where.textContent())!.match(/of (\d+)$/)![1]);
+      for (let i = 1; i <= total; i++) {
+        await expect(where).toHaveText(new RegExp(`(^|· )${i} of ${total}$`));
+        const cut = await dock.locator("[data-dock-buff], [data-dock-where]").evaluateAll((els) =>
+          els.flatMap((el) => {
+            const e = el as unknown as { scrollWidth: number; clientWidth: number; scrollHeight: number; clientHeight: number; textContent: string | null };
+            return e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1 ? [e.textContent] : [];
+          }),
+        );
+        expect(cut, `raid ${r}, buff ${i} of ${total} at ${w}`).toEqual([]);
+        for (const name of ["Next buff", "Previous buff", "Turn off the light"]) await dock.getByRole("button", { name }).click({ trial: true, timeout: 3000 });
+        await dock.locator("[data-dock-toggle]").click({ trial: true, timeout: 3000 });
+        await dock.getByRole("button", { name: "Next buff" }).click();
+      }
+      await dock.getByRole("button", { name: "Turn off the light" }).click();
+    }
+    await shot(page, `${w}-narrow`);
+  });
+}

@@ -186,11 +186,12 @@ export function BuffDock({ raids, bench, phone, dragging }: { raids: DockRaid[];
   const arrow = "grid size-11 shrink-0 place-items-center rounded-full text-lg text-zinc-200 hover:bg-zinc-800";
   const stepper = (
     // On a computer the stepper keeps its width and the raid picker scrolls instead, so the lit buff's name always shows (QA).
-    <div className={`flex items-center gap-1 ${phone ? "min-w-0" : "shrink-0"}`} data-dock-stepper>
+    // On a narrow phone Hide and ✕ wrap to a row of their own, so the buff's name keeps at least 150 px (QA, 320 to 399 px).
+    <div className={`flex items-center gap-1 ${phone ? "min-w-0 flex-wrap" : "shrink-0"}`} data-dock-stepper>
       <button type="button" aria-label={D.previous} onClick={() => step(-1)} className={arrow}>
         ‹
       </button>
-      <span className={`flex min-w-0 flex-col items-center px-1 leading-tight ${phone ? "flex-1" : "w-[132px] min-[900px]:w-[180px] min-[1100px]:w-[220px]"}`}>
+      <span className={`flex min-w-0 flex-col items-center px-1 leading-tight ${phone ? "min-w-[150px] flex-1 basis-0" : "w-[132px] min-[900px]:w-[180px] min-[1100px]:w-[220px]"}`}>
         <span className={`max-w-full font-semibold ${phone ? "line-clamp-2 text-center break-words" : "truncate"} ${lit && litMissing ? "text-[#ffe08a]" : "text-zinc-100"}`} data-dock-buff>
           {name}
         </span>
@@ -205,15 +206,17 @@ export function BuffDock({ raids, bench, phone, dragging }: { raids: DockRaid[];
       <button type="button" aria-label={D.next} onClick={() => step(1)} className={arrow}>
         ›
       </button>
-      <span className="mx-1 h-6 w-px shrink-0 bg-zinc-700" aria-hidden="true" />
-      <button type="button" aria-expanded={dock.open} onClick={() => dock.setOpen(!dock.open)} className="min-h-11 shrink-0 rounded-full px-3 font-semibold whitespace-nowrap text-indigo-300 hover:bg-zinc-800" data-dock-toggle>
-        {dock.open ? D.hide : D.show}
-      </button>
-      {litId && (
-        <button type="button" aria-label={D.off} onClick={() => h?.toggle({ kind: "buff", id: litId })} className="grid size-11 shrink-0 place-items-center rounded-full text-zinc-300 hover:bg-zinc-800">
-          <span aria-hidden="true">✕</span>
+      <span className="ml-auto flex shrink-0 items-center gap-1" data-dock-controls>
+        <span className="mx-1 h-6 w-px shrink-0 bg-zinc-700" aria-hidden="true" />
+        <button type="button" aria-expanded={dock.open} onClick={() => dock.setOpen(!dock.open)} className="min-h-11 shrink-0 rounded-full px-3 font-semibold whitespace-nowrap text-indigo-300 hover:bg-zinc-800" data-dock-toggle>
+          {dock.open ? D.hide : D.show}
         </button>
-      )}
+        {litId && (
+          <button type="button" aria-label={D.off} onClick={() => h?.toggle({ kind: "buff", id: litId })} className="grid size-11 shrink-0 place-items-center rounded-full text-zinc-300 hover:bg-zinc-800">
+            <span aria-hidden="true">✕</span>
+          </button>
+        )}
+      </span>
     </div>
   );
   const picker = (
