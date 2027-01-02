@@ -764,7 +764,7 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
   // "Lock in both?" is a question, not an error, so it's amber, and it stays until it's answered.
   const bannerTone = banner?.retry ? "border-amber-500 bg-[#2a2212] text-amber-100" : banner?.tone === "problem" ? "border-red-500 bg-[#2a1515]" : banner?.tone === "done" ? "border-green-800 bg-[#0f2e1a] text-green-200" : "border-accent-line bg-[#1b1d3a]";
   const bannerLine = banner && (
-    <div role={banner.quiet ? undefined : banner.tone === "problem" && !banner.retry ? "alert" : "status"} data-banner className={`z-40 flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2 text-sm shadow-[0_8px_28px_rgba(0,0,0,0.55)] ${desktop ? "fixed bottom-[calc(var(--dock-space,0px)+1.5rem)] left-1/2 z-50 w-max max-w-[min(880px,calc(100vw-2rem))] -translate-x-1/2" : `absolute inset-x-3 bottom-full ${light ? "mb-[calc(var(--dock-space,0px)+3.75rem)]" : "mb-[calc(var(--dock-space,0px)+0.5rem)]"}`} ${bannerTone}`}>
+    <div role={banner.quiet ? undefined : banner.tone === "problem" && !banner.retry ? "alert" : "status"} data-banner className={`flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2 text-sm shadow-[0_8px_28px_rgba(0,0,0,0.55)] ${desktop ? "fixed bottom-[calc(var(--dock-space,0px)+1.5rem)] left-1/2 z-50 w-max max-w-[min(880px,calc(100vw-2rem))] -translate-x-1/2" : `absolute inset-x-3 bottom-full z-40 ${light ? "mb-[calc(var(--dock-space,0px)+3.75rem)]" : "mb-[calc(var(--dock-space,0px)+0.5rem)]"}`} ${bannerTone}`}>
       <span className="grow">{banner.words}</span>
       {banner.who && <WhoLink saved={banner.who} />}
       {banner.undoLock && (

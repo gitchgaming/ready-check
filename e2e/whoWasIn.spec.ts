@@ -174,4 +174,11 @@ test("someone saved elsewhere keeps the red outline when picked", async ({ page,
   await plate.locator("button").first().click();
   await expect(plate).toHaveClass(/picked/);
   expect(await plate.evaluate((el) => el.ownerDocument.defaultView!.getComputedStyle(el).outlineColor)).toBe("rgb(239, 68, 68)");
+  // "Saved: Hyjal 1" shortens to "Saved" before the name is ever cut (QA), at any width.
+  for (const w of [1024, 1280, 1366, 1440, 2560]) {
+    await page.setViewportSize({ width: w, height: 900 });
+    await page.waitForTimeout(200);
+    const cut = await page.locator("[data-saved-elsewhere] [data-nm] > span:first-child").evaluateAll((els) => (els as unknown as { scrollWidth: number; clientWidth: number; textContent: string | null }[]).filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent));
+    expect(cut, `${w}`).toEqual([]);
+  }
 });

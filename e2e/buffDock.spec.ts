@@ -292,3 +292,61 @@ test("with the strip open, a notice and its Undo sit above it, and a low card's 
   await expect(item).toBeVisible();
   await item.click({ trial: true, timeout: 3000 });
 });
+
+// QA (PR 138): on a narrow phone every buff's name and where line shows whole, for every raid and all of them, and Hide and ✕ stay in reach.
+for (const w of [320, 360, 390]) {
+  test(`at ${w}: every buff's name and line fit the strip, with Hide and ✕ beside or below them`, async ({ page, request, baseURL }) => {
+    test.skip(!isPhone(page), "The phone's strip.");
+    test.setTimeout(180_000); // every buff of every raid, one step at a time
+    await open(page, request, baseURL!, { width: w, height: 760 });
+    const dock = dockOf(page);
+    const where = dock.locator("[data-dock-where]");
+    const picks = dock.getByRole("group").getByRole("button");
+    // A phone's picker holds All raids and the raid on screen, so each raid's tab in turn.
+    const tabs = page.getByRole("tab", { name: /^(Onyxia|Hyjal|Barrow)/ });
+    const tabCount = await tabs.count();
+    expect(tabCount).toBeGreaterThan(1);
+    let benchLines = 0;
+    for (let t = 0; t < tabCount; t++) {
+    await tabs.nth(t).click();
+    for (let r = t ? 1 : 0; r < (await picks.count()); r++) {
+      await picks.nth(r).click();
+      await expect(picks.nth(r)).toHaveAttribute("aria-pressed", "true");
+      // A short Blessing's line names who goes without in place of the count, so step until the first buff comes round again.
+      const buff = dock.locator("[data-dock-buff]");
+      await dock.getByRole("button", { name: "Next buff" }).click();
+      await expect(buff).not.toHaveText("Pick a buff");
+      const first = await buff.textContent();
+      for (let i = 1; i <= 60; i++) {
+        if (i > 1 && (await buff.textContent()) === first) break;
+        expect(i, "the stepper comes round").toBeLessThan(60);
+        const cut = await dock.locator("[data-dock-buff], [data-dock-where]").evaluateAll((els) =>
+          els.flatMap((el) => {
+            const e = el as unknown as { scrollWidth: number; clientWidth: number; scrollHeight: number; clientHeight: number; textContent: string | null };
+            return e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1 ? [e.textContent] : [];
+          }),
+        );
+        expect(cut, `tab ${t}, pick ${r}, buff ${i} at ${w}`).toEqual([]);
+        // The lit buff's box in the list never covers who on the Bench brings it (QA).
+        const lit = dock.locator("[data-dock-row]:has(> button[aria-pressed=true])");
+        if (await lit.locator("[data-bench-givers]").count()) {
+          benchLines++;
+          const box = (await lit.locator("> button").boundingBox())!;
+          expect((await lit.locator("[data-bench-givers]").boundingBox())!.y).toBeGreaterThanOrEqual(box.y + box.height - 0.5);
+        }
+        // Hide and ✕ beside or below the name, never off the screen: checked on the first buff of each pick.
+        if (i === 1) {
+          for (const name of ["Next buff", "Previous buff", "Turn off the light"]) await dock.getByRole("button", { name }).click({ trial: true, timeout: 3000 });
+          await dock.locator("[data-dock-toggle]").click({ trial: true, timeout: 3000 });
+        }
+        const was = await buff.textContent();
+        await dock.getByRole("button", { name: "Next buff" }).click();
+        await expect(buff).not.toHaveText(was!);
+      }
+      await dock.getByRole("button", { name: "Turn off the light" }).click();
+    }
+    }
+    expect(benchLines).toBeGreaterThan(0);
+    await shot(page, `${w}-narrow`);
+  });
+}
