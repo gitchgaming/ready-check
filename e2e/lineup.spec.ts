@@ -155,10 +155,11 @@ test("on a phone, a placed person's panel swaps them, moves them to another grou
   await expect(page.getByRole("button", { name: `Select ${other}` })).toBeVisible();
   await expect(page.getByRole("button", { name: "Group 2", pressed: true })).toBeVisible();
   await expect(open).toHaveCount(4);
-  // Take out.
+  // Take out: focus goes back to their spot, never the page's top (QA).
   await page.getByRole("button", { name: `Select ${other}` }).click();
   await dialog.getByRole("button", { name: /^Take out of/ }).click();
   await expect(open).toHaveCount(5);
+  await expect.poll(() => page.evaluate(() => { const el = (globalThis as unknown as { document: { activeElement: { tagName: string; getAttribute(n: string): string | null } | null } }).document.activeElement; return el ? `${el.tagName}:${el.getAttribute("aria-label") ?? el.getAttribute("data-group-tab") ?? ""}` : ""; })).toMatch(/^BUTTON:(Open spot|Group|\S)/);
   // A grey OS badge on the Bench adds them playing their OS; focus goes back to the open spot's place.
   await page.getByRole("button", { name: "Group 1" }).click();
   await open.first().click();
@@ -955,6 +956,23 @@ test("each raid publishes by itself, locks in and unlocks, and Publish night pub
   await page.reload();
   await expect(page.locator("[data-raid-controls]").first().locator("[data-locked-in]")).toBeVisible();
   await expect(page.locator("[data-raid-status]").first()).toHaveText("Published");
+});
+
+test("on a phone, a locked-in raid opens no choices for a person, only the line with Unlock (QA)", async ({ page, request, baseURL }) => {
+  test.skip(!isPhone(page), "The phone's panels.");
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  const { night } = await lineupNight(page, guildIds.main);
+  type S = { raids: { id: string; instance: string }[]; people: { key: string; name: string }[] };
+  const sheet = (await apiGet(page, `/api/raid-nights/${night}/lineup`)).body as S;
+  const ony = sheet.raids.find((r) => r.instance === "ONY")!;
+  const spots = sheet.people.slice(0, 5).map((p, i) => ({ raidId: ony.id, group: 1, slot: i + 1, key: p.key, spec: "MAIN" }));
+  expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: 0, order: sheet.raids.map((r) => r.id), spots, finalOn: [ony.id] })).toBe(200);
+  await page.goto(`/lineup?night=${night}`);
+  await page.getByRole("tab", { name: /^Onyxia/ }).first().click();
+  await page.getByRole("button", { name: /^Select / }).first().click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.locator("[data-locked-note]")).toContainText("Onyxia's Lair is locked in.");
 });
 
 test("a raider can't open the sheet", async ({ page, request, baseURL }) => {
