@@ -1988,6 +1988,44 @@ export const text = {
     utilityCount: (n: number) => (n ? `${n} in the raid` : "None yet"),
     missing: (n: number) => `${n} missing`,
     allCovered: "All covered",
+    // One line per raid under its groups, and All buffs at its right (the fluid layout, the owner, 2027-01-02).
+    buffsLine: {
+      nobody: "Nobody placed yet",
+      none: "No buffs missing",
+      missing: "Missing",
+      list: (names: string, more: number) => (more > 0 ? `${names} and ${more} more` : names),
+      open: "All buffs",
+      openLabel: (raid: string) => `All buffs, ${raid}`,
+    },
+    // The buffs strip along the foot of the page, which slides up into the list (the owner, 2027-01-02).
+    buffsDock: {
+      title: "Buffs",
+      region: "Buffs",
+      which: "Which raid",
+      allRaids: "All raids",
+      raidMissing: (n: number) => `, ${n} missing`,
+      previous: "Previous buff",
+      next: "Next buff",
+      show: "Show ▴",
+      hide: "Hide ▾",
+      off: "Turn off the light",
+      hint: "Light up who brings each one",
+      pickBuff: "Pick a buff",
+      missingCount: (n: number) => (n === 0 ? "No buffs missing" : `${n} missing`),
+      missingAt: (at: number, of: number) => `Missing · ${at} of ${of}`,
+      coveredAt: (at: number, of: number) => `Covered · ${at} of ${of}`,
+      at: (at: number, of: number) => `${at} of ${of}`,
+      covered: "covered",
+      resistances: "Resistances",
+      groups: "Group buffs",
+      // On the phone the Bench isn't in sight, so each missing buff names who there could bring it.
+      bench: (names: string, more: number) => `Bench: ${names}${more > 0 ? ` +${more}` : ""}`,
+      benchNobody: "Nobody on the Bench",
+      blessingsLabel: "Greater Blessings: one row per class, one column per Paladin",
+      lit: (buff: string) => `Lit: ${buff}`,
+      // After the buff's own name, for screen readers, so the name starts with what shows (WCAG 2.5.3).
+      givers: (n: number) => `: light everyone who can bring it (${n === 0 ? "nobody tonight" : `${n} tonight`})`,
+    },
     nobodyPlaced: "Nobody placed",
     more: (n: number) => `+${n} more`,
     present: "Present",
@@ -2020,6 +2058,8 @@ export const text = {
     roleWord: { TANK: "Tank", HEALER: "Healer", DAMAGE: "Damage" },
     noName: "Someone who left",
     noSpec: "No spec set",
+    // A spec's short name, for a plate too narrow for the whole one (the owner: "Resto short for Restoration"). Feral is always Bear or Cat.
+    specShort: { "Feral (bear)": "Bear", "Feral (cat)": "Cat", Restoration: "Resto", "Beast Mastery": "BM", Marksmanship: "MM", Survival: "Surv", Protection: "Prot", Retribution: "Ret", Discipline: "Disc", Assassination: "Assa", Elemental: "Ele", Enhancement: "Enh", Affliction: "Affli", Demonology: "Demo", Destruction: "Destro" } as Record<string, string>,
     // What changed (Undo's line and the announcements).
     step: {
       place: (name: string, raid: string, group: number) => (group === 0 ? `${name} is a sub for ${raid}` : `${name} into ${raid}, group ${group}`),

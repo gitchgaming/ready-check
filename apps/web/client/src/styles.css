@@ -77,7 +77,7 @@ button {
 }
 
 /* The lineup builder's name plates (the design canvas's night sheet). A plate is
-   tinted by the role it plays; with Class colors on, by its class instead
+   plain grey; with Class colors on, tinted by its class
    (22% of the class colour, its edge 42%). Each class sets --cc, as pages
    can't set a style of their own (the security policy). */
 /* The grey default first, so a class on the same plate wins. */
@@ -91,9 +91,8 @@ button {
 .cc-MAGE { --cc: #3fc7eb; }
 .cc-WARLOCK { --cc: #8788ee; }
 .cc-DRUID { --cc: #ff7c0a; }
-.plate.t-TANK { background: #2a1719; border-color: #45201f; }
-.plate.t-HEALER { background: #14261b; border-color: #1d3d27; }
-.plate.t-DAMAGE { background: #151d2e; border-color: #1f2c48; }
+/* No role tint behind rows (the owner, 2027-01-02): the role is on the badges; Class colors still tints. */
+.plate { background: #1c1c20; border-color: #1c1c20; }
 .class-plates .plate:not(.picked):not(.stale) {
   background: color-mix(in srgb, var(--cc) 22%, #141416);
   border-color: color-mix(in srgb, var(--cc) 42%, #141416);
@@ -178,3 +177,20 @@ button {
 .sheet-top { height: var(--edge, 0px); }
 .sheet-dim { top: var(--edge, 0px); }
 .sheet-panel { max-height: min(85dvh, calc(100dvh - var(--edge, 0px))); }
+
+/* The buffs strip along the foot of the Lineup page: only its top shows until Show slides the whole panel up (300 ms).
+   Where it sits is set by the page through CSSOM (--dock-left, --dock-bottom, --dock-head). */
+.buffs-dock {
+  left: var(--dock-left, 0px);
+  bottom: var(--dock-bottom, 0px);
+  transform: translateY(calc(100% - var(--dock-head, 56px)));
+}
+.buffs-dock[data-ready] { transition: transform 0.3s ease-out; }
+.buffs-dock[data-open] { transform: none; }
+/* A raid picked in it: two soft pulses, then an outline drawn inside its border, so the cards' scrolling edge never clips it (the owner). */
+@keyframes buffs-pulse { 50% { box-shadow: inset 0 0 0 8px rgb(129 140 248 / 0.4); } }
+.buffs-picked { outline: 2px solid #818cf8; outline-offset: -2px; scroll-margin-top: 4px; animation: buffs-pulse 0.65s ease-in-out 0.25s 2; }
+@media (prefers-reduced-motion: reduce) {
+  .buffs-dock[data-ready] { transition: none; }
+  .buffs-picked { animation: none; }
+}

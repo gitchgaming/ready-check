@@ -308,7 +308,8 @@ test("a picked person's card sits above the Bench, never moves it, and always sh
   // It fills the player card's space: 98 px where the Bench column is under 420 px wide (the build spec).
   const mine = (await picked.boundingBox())!;
   expect(Math.round(mine.height)).toBe(98);
-  expect(mine.width).toBeGreaterThan(300);
+  // As wide as the Bench's one-plate column (267 px under 1800, the fluid layout).
+  expect(mine.width).toBeGreaterThanOrEqual(260);
 });
 
 test("the Bench and the raids never move when someone is picked, switched or let go, at every desktop size", async ({ page, request, baseURL }) => {
@@ -358,7 +359,7 @@ test("the Bench is only as tall as what's on it, and still takes a drop anywhere
   const few = (await bench.boundingBox())!;
   expect(few.y).toBe(full.y);
   // Called out stays at its foot, even when empty (the owner), so it shrinks a little less.
-  expect(few.height).toBeLessThan(full.height - 50);
+  expect(few.height).toBeLessThan(full.height - 30);
   // Place one, then drag them back into the empty space under the Bench.
   const rows = bench.locator("[data-bench-row]");
   const n = await rows.count();
@@ -402,7 +403,7 @@ test("class pills narrow the Bench together with the role filters", async ({ pag
   expect(await rows.count()).toBeGreaterThanOrEqual(healers);
 });
 
-test("selecting a buff pill lights everyone who can bring it, on the Bench and in every raid, until it's pressed again", async ({ page, request, baseURL }) => {
+test("selecting a buff in the buffs strip lights everyone who can bring it, on the Bench and in every raid, until it's pressed again", async ({ page, request, baseURL }) => {
   test.skip(isPhone(page), "The desktop's buffs.");
   const { guildIds } = await reset(request, baseURL!);
   await signInAs(page, "officer");
@@ -414,15 +415,20 @@ test("selecting a buff pill lights everyone who can bring it, on the Bench and i
     await page.keyboard.press("Enter");
   }
   await expect(page.getByText("3/40", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Show buffs" }).click();
-  // Show buffs opens all three sections of the raid's buffs (the owner).
+  // No Show buffs any more: the raid's All buffs opens the strip's panel on that raid (the owner, 2027-01-02).
+  await expect(page.getByRole("button", { name: /Show buffs/ })).toHaveCount(0);
   const raid = page.getByRole("region", { name: /^\w.* \(\d+\)$/ }).first();
-  for (const name of [/^Raid buffs/, /^Boss debuffs/, /^Utility/]) await expect(raid.getByRole("button", { name }).first()).toHaveAttribute("aria-expanded", "true");
-  const pill = raid.getByRole("button", { name: /^Power Word: Fortitude: light everyone/ }).first();
-  await expect(pill).toHaveAttribute("aria-label", /\d+ tonight\)$/);
+  await raid.getByRole("button", { name: /^All buffs, / }).click();
+  const dock = page.getByRole("region", { name: "Buffs", exact: true });
+  await expect(dock.getByRole("button", { name: /^Hide/ })).toHaveAttribute("aria-expanded", "true");
+  for (const name of ["Raid buffs", "Boss debuffs", "Utility"]) await expect(dock.locator(`[data-dock-section="${name}"]`)).toBeVisible();
+  const pill = dock.getByRole("button", { name: /^Power Word: Fortitude: light everyone/ }).first();
+  await expect(pill).toHaveAccessibleName(/\d+ tonight\)$/);
   await pill.click();
   await expect(pill).toHaveAttribute("aria-pressed", "true");
-  await expect(raid.getByText(/^· \d+ can bring Power Word: Fortitude$/).first()).toBeVisible();
+  // The panel stays open, and the strip names the lit buff.
+  await expect(dock.locator("[data-dock-buff]")).toHaveText("Power Word: Fortitude");
+  await expect(dock.getByRole("button", { name: /^Hide/ })).toBeVisible();
   // Every Priest on the Bench is lit, and nobody else.
   const priests = bench.locator("[data-bench-row]").filter({ hasText: /Priest|Holy|Discipline|Shadow/ });
   await expect(bench.locator("[data-bench-row].lit").first()).toBeVisible();
@@ -647,7 +653,9 @@ test("each class has its own stripe, and Class colors tints plates by class", as
   await expect.poll(tints).toBeGreaterThan(3);
 });
 
-test("a plate never stretches past 340 px, whatever the raid's size or the window's width", async ({ page, request, baseURL }) => {
+// The fluid layout (the owner, 2027-01-02) replaced the 340 px cap: cards fill the row, so a plate is as wide as its group
+// column, never narrower than 203 px, and every plate in a card is the same width.
+test("every plate in a card is the same width, never narrower than a group column's 203 px", async ({ page, request, baseURL }) => {
   test.skip(isPhone(page), "A phone shows one group at a time.");
   const { guildIds } = await reset(request, baseURL!);
   await signInAs(page, "officer");
@@ -657,8 +665,13 @@ test("a plate never stretches past 340 px, whatever the raid's size or the windo
     await page.goto(`/lineup?night=${night}`);
     for (const card of [/^Onyxia's Lair/, /^Hyjal Summit/, /^Barrow Deeps/]) {
       await page.getByRole("button", { name: card }).first().click();
-      const widths = await page.getByRole("button", { name: /^(Place |Open spot )/ }).evaluateAll((els) => els.map((e) => (e as unknown as { getBoundingClientRect(): { width: number } }).getBoundingClientRect().width));
-      expect(Math.max(...widths), `${card} at ${width}`).toBeLessThanOrEqual(340);
+      const cards = page.locator("[data-raid-card]");
+      for (let i = 0; i < (await cards.count()); i++) {
+        const widths = await cards.nth(i).locator("[data-groups] [data-spot], [data-groups] button[aria-label^='Open spot']").evaluateAll((els) => els.map((e) => Math.round((e as unknown as { getBoundingClientRect(): { width: number } }).getBoundingClientRect().width)));
+        expect(widths.length, `${card} at ${width}`).toBeGreaterThan(0);
+        expect(Math.max(...widths) - Math.min(...widths), `${card} at ${width}`).toBeLessThanOrEqual(1);
+        expect(Math.min(...widths), `${card} at ${width}`).toBeGreaterThanOrEqual(203 - 12);
+      }
     }
   }
 });
@@ -907,7 +920,9 @@ test("the lock publishes a raid, Undo takes it back, and ··· locks in and pos
   // The phone writes the status under the raid's name (the owner's v3), the desktop in its controls.
   const status = page.locator("[data-raid-status]").first();
   const line = page.locator("[data-publish-line]");
-  await expect(status).toHaveText("Not published");
+  // The desktop card has no "Not published" chip (the fluid layout): the open lock and the tab's "0/2 published" say it. The phone keeps its words.
+  if (phone) await expect(status).toHaveText("Not published");
+  else await expect(page.locator("[data-raid-card] [data-raid-status]")).toHaveCount(0);
   if (phone) await expect(line).toHaveText("Lock a raid to publish it");
   else await expect(line).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^Publish/ })).toHaveCount(0);
@@ -954,7 +969,8 @@ test("the lock publishes a raid, Undo takes it back, and ··· locks in and pos
   await page.keyboard.press("Enter");
   await expect(page.getByText(/^Onyxia's Lair is unlocked, and raiders see what they saw before\.$/).first()).toBeVisible();
   await expect(lock).toBeFocused();
-  await expect(status).toHaveText("Not published");
+  if (phone) await expect(status).toHaveText("Not published");
+  else await expect(page.locator("[data-raid-card] [data-raid-status]")).toHaveCount(0);
   await expect(ony.locator("[data-locked-in]")).toHaveCount(0);
   expect(Object.values(((await apiGet(page, `/api/raid-nights/${night}/lineup`)).body as { raidStatus: Record<string, string> }).raidStatus)).not.toContain("PUBLISHED");
   await lock.click();
@@ -1034,7 +1050,7 @@ test("screenshots for review", async ({ page, request, baseURL }) => {
     await page.screenshot({ path: `${SHOTS}/${s.n}-hyjal.png`, fullPage: isPhone(page) });
     if (!isPhone(page)) {
       await page.getByRole("region", { name: /^Bench for/ }).locator("[data-bench-row]").nth(1).click();
-      await page.getByRole("button", { name: "Show buffs" }).click();
+      await page.locator("[data-dock-toggle]").click();
       await page.waitForTimeout(200);
       await page.screenshot({ path: `${SHOTS}/${s.n}-picked-buffs.png` });
       await page.getByRole("button", { name: /^Onyxia's Lair/ }).first().click();
@@ -1187,7 +1203,7 @@ test("screenshots of publishing per raid and Locked in, for review", async ({ pa
   if (!isPhone(page)) {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`/lineup?night=${night}`);
-    await page.getByRole("button", { name: "Show buffs" }).click();
+    await page.locator("[data-dock-toggle]").click();
     await page.getByRole("button", { name: /^Power Word: Fortitude: light everyone/ }).first().click();
     await page.waitForTimeout(700);
     await shot("1440-highlight-fortitude");
@@ -1377,7 +1393,8 @@ test("on a phone, a Bench row under Can play healer (OS) is placed on its OS, as
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: /^Healers/ }).click();
   const osRow = dialog.locator(".plate.badge-lit-row").first();
-  const name = ((await osRow.locator(".font-semibold").first().textContent()) ?? "").trim();
+  // The first name: the placed plate may drop the last name where it doesn't fit.
+  const name = ((await osRow.locator(".font-semibold").first().textContent()) ?? "").trim().split(" ")[0]!;
   // Its OS badge rings, with no gold ring as well.
   await expect(osRow.locator(".badge-lit")).toHaveCount(1);
   await expect(osRow.locator(".os-ring")).toHaveCount(0);
