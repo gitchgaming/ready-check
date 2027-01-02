@@ -74,6 +74,8 @@ test("a Raider sees anyone's attendance, never their note or history, and no pla
   await expect(s.getByText("Review due")).toHaveCount(0);
 });
 
+/** The page's document, in code that runs in the browser (the tests' types have no DOM). */
+type PageDoc = { document: { elementFromPoint: (x: number, y: number) => unknown } };
 const keyOf = async (card: ReturnType<typeof cardsIn>) => (await card.locator("xpath=..").getAttribute("data-quick"))!;
 const quickOf = async (page: Page, key: string) => (await apiGet(page, `/api/places/${key}/quick`)).body as { note: { text: string } | null };
 
@@ -166,8 +168,8 @@ test("the picked card, even the last one, ends up above the drawer, not under it
       // Above the strip where it fits; where it can't (a small phone), its top, with the name, in view.
       const onTop = await card.evaluate((el) => {
         const r = el.getBoundingClientRect();
-        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + 3);
-        return !!hit && el.contains(hit);
+        const hit = (globalThis as unknown as PageDoc).document.elementFromPoint(r.left + r.width / 2, r.top + 3);
+        return !!hit && el.contains(hit as typeof el);
       });
       expect(onTop, `${size.width}px`).toBe(true);
       if (size.height >= 780) expect(box.y + box.height, `${size.width}px`).toBeLessThanOrEqual(top + 1);
@@ -195,8 +197,8 @@ test("stepping back on a phone never leaves the card under its sticky heading (Q
       // The top edge of the card, where the name is, is the card itself, not a heading or the strip.
       const onTop = await card.evaluate((el) => {
         const r = el.getBoundingClientRect();
-        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + 3);
-        return !!hit && el.contains(hit);
+        const hit = (globalThis as unknown as PageDoc).document.elementFromPoint(r.left + r.width / 2, r.top + 3);
+        return !!hit && el.contains(hit as typeof el);
       });
       expect(onTop, `${size.width}px, step ${i + 1}`).toBe(true);
     }
