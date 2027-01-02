@@ -358,7 +358,8 @@ test("the Bench is only as tall as what's on it, and still takes a drop anywhere
   await page.getByRole("group", { name: "Show one class on the bench" }).getByRole("button").filter({ hasText: /^Priest/ }).click();
   const few = (await bench.boundingBox())!;
   expect(few.y).toBe(full.y);
-  expect(few.height).toBeLessThan(full.height - 100);
+  // Called out stays at its foot, even when empty (the owner), so it shrinks a little less.
+  expect(few.height).toBeLessThan(full.height - 50);
   // Place one, then drag them back into the empty space under the Bench.
   const rows = bench.locator("[data-bench-row]");
   const n = await rows.count();
