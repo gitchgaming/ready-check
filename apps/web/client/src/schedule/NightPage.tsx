@@ -372,9 +372,12 @@ function LiveNight({ id, raid, who, guildId, control }: { id: string; raid: stri
 }
 
 /** Your own card's words: a set width beside the switch, so it's near your name and a press never moves it (owner, 2027-01-01). */
-const mineWords = "flex min-w-0 flex-1 flex-col lg:flex-none lg:flex-row lg:items-center lg:gap-3";
+// Never narrower than the name's longest word (the rows' rule): where it doesn't fit, the button goes under, full width.
+const mineWords = "flex flex-[1000_1_0] flex-col lg:flex-none lg:flex-row lg:items-center lg:gap-3";
+/** The button's place: it takes none of the row beside the words, and the whole line once it wraps. */
+const mineButton = "flex grow justify-end lg:grow-0";
 /** Your own card: one row with the switch at the right (UX), one line on a wide screen as tall as the raid chips. */
-const MINE = "flex items-center gap-x-3 rounded-lg border border-accent-line px-3 py-2 lg:py-[3px]";
+const MINE = "flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-accent-line px-3 py-2 lg:py-[3px]";
 /** The state's own width beside the name on a wide screen, so a press never moves the switch. */
 const mineState = "text-sm lg:w-[190px]";
 
@@ -385,15 +388,15 @@ function MyFreelancerRow({ data, onSettle }: { data: NightData; onSettle: Settle
   return (
     <div className={MINE}>
       <div className={mineWords}>
-        <span className="min-w-0 font-medium">
+        <span className="font-medium">
           <RankedName rank="FREELANCER" className={classText(data.notUp?.wowClass ?? null)}>
             {data.notUp?.name ? `${data.notUp.name} · ${N.you}` : N.you}
           </RankedName>
         </span>
         <span className={`${mineState} text-muted`}>{N.mine.notUp}</span>
       </div>
-      <div className="shrink-0">
-        <MySignUp data={data} signedUp={false} onSettle={onSettle} fill={false} />
+      <div className={mineButton}>
+        <MySignUp data={data} signedUp={false} onSettle={onSettle} fill />
       </div>
     </div>
   );
@@ -412,15 +415,15 @@ function MyRow({ person, data, onSettle }: { person: NightPerson; data: NightDat
     <div className={MINE}>
       <RoleBadge role={person.role} off={person.offRole} />
       <div className={mineWords}>
-        <span className="min-w-0">
+        <span>
           <RankedName rank={rankOf(person.type, person.lead)} className={`font-medium ${classText(person.wowClass)}`}>{`${nameOf(person)} · ${N.you}`}</RankedName>
         </span>
         <span role="status" className={`${mineState} ${waiting ? "text-sky-300" : yes ? "text-green-300" : off ? "text-muted" : "text-amber-300"}`}>{state}</span>
       </div>
       {canChange && (
         // Inside the card, full width under the words on phones, never pinned over the page (UX).
-        <div className="shrink-0">
-          {signsUp ? <MySignUp data={data} signedUp={yes} onSettle={onSettle} fill={false} /> : <StateSwitch person={person} data={data} onSettle={onSettle} mine />}
+        <div className={mineButton}>
+          {signsUp ? <MySignUp data={data} signedUp={yes} onSettle={onSettle} fill /> : <StateSwitch person={person} data={data} onSettle={onSettle} mine />}
         </div>
       )}
     </div>

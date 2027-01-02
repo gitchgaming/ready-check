@@ -272,6 +272,26 @@ test("a long name never breaks inside a word, whatever the width", async ({ page
   }
 });
 
+test("your own card never breaks your name inside a word: where it doesn't fit, Cancel sign-up goes under it", async ({ page, request, baseURL }) => {
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "leader");
+  expect(await send(page, `/api/guilds/${guildIds.main}/raider-sign-in`, "PUT", { on: true })).toBe(200);
+  const night = await nightWithBench(page, guildIds.main, "OFF_NIGHT", 0, 4);
+  const [first, last] = ["Wwwwwwwwwwww", "Mmmmmmmmmmmm"];
+  await page.route("**/api/raid-nights/*", async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const response = await route.fetch();
+    await route.fulfill({ response, body: (await response.text()).replace(/"name":"[^"]+ [^"]+"(?=,"wowClass")/g, `"name":"${first} ${last}"`) });
+  });
+  await signInAsMember(page, `/night?id=${night}`);
+  await page.getByRole("button", { name: "Sign up", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Cancel sign-up", exact: true })).toBeVisible();
+  for (const width of [320, 360, 390, 430, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(async () => expect(await splitWords(page, [first, last]), `at ${width} px`).toEqual([])).toPass({ timeout: 5000 });
+  }
+});
+
 test("a long name never breaks inside a word on the Roster, beside a Trial's review date either", async ({ page, request, baseURL }) => {
   await reset(request, baseURL!);
   await signInAs(page, "officer");
