@@ -1061,7 +1061,11 @@ Vite 8 with Tailwind 4, in the bot's own process.
   past dates through `seedMemberInTx` (only in `seed.ts`; refuses real
   people outside a local test database), and only its 6 pending people ask
   through `requestToJoin`, so only they post; the browser tests' world
-  seeds the same pool as ordinary members. `docs/releasing.md` → Ghost test raiders.
+  seeds the same pool as ordinary members. `/ghosts scenario` (core's
+  `scenarios.ts`) loads one manual test at a time into the server's guild:
+  it clears the last (every ghost, and nights with a `scenario.night` audit
+  row), seeds without the pending six, and sets up its own night through
+  core's functions, leaving the guild's own setup alone. `docs/releasing.md` → Ghost test raiders.
   **View as** (staging only; the MVP canvas's "View as (staging)" page and
   Security's conditions): a guild leader sees the site as one of the guild's
   test people. The choice is only `Session.viewAsPersonId`/`viewAsGuildId`

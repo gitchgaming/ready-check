@@ -228,6 +228,20 @@ one. The browser tests' world gets the same people as ordinary members. Ghosts a
 mentioned, pinged or messaged, and a removed ghost is forgotten like a real
 "forget me".
 
+`/ghosts scenario name:` (officers) sets the server's guild up for one manual
+test at a time (core's `scenarios.ts`; the list is `SCENARIOS`). Each load
+first clears the last: it forgets every ghost in the guild (as `/ghosts
+remove` does) and removes the nights an earlier scenario made (each carries a
+`scenario.night` audit row). Then it seeds the pool above without the 6 who
+ask, so nothing posts in the officer channel, and makes its own one-off night
+with three titled raids (Main group: Hyjal Summit, Team A and Team B: Barrow
+Deeps) on the team the seed filled, moving a day at a time past the team's own
+nights. Call-outs, sign-ups, bringing in and lineups go through core's own
+functions; only a night that has already started is written as if added the
+day before. The guild, its teams, settings, weekly nights and real people stay
+as they are. `name: Clear` takes the scenario away without loading another.
+The reply names the night and links to its Lineup and Night pages.
+
 To try both sides of a workflow from one Discord account (officers of a
 guild in the server):
 

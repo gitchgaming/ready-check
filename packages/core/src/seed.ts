@@ -247,7 +247,7 @@ const running = new Set<string>();
 export async function seedGuild(
   directory: MemberDirectory,
   actor: Actor,
-  input: { guildId: string; serverId: string; mode?: SeedMode },
+  input: { guildId: string; serverId: string; mode?: SeedMode; asks?: boolean; signUps?: boolean },
   env: Env = process.env,
   lockPath: string = GHOST_LOCK_PATH,
 ): Promise<SeedResult> {
@@ -264,7 +264,9 @@ export async function seedGuild(
     const discordIdFor = (key: string) => (mode.kind === "ghosts" ? seedGhostId(guild.id, key) : mode.discordIdFor(key));
     const teams = await seedTeams(actor, guild.id);
     let added = 0;
-    for (const planned of SEED_PLAN) {
+    // A scenario (scenarios.ts) leaves out the people who'd ask, so loading one posts no requests.
+    const asks = input.asks !== false;
+    for (const planned of SEED_PLAN.filter((p) => asks || p.status !== "PENDING")) {
       const plan = plannedWithSwitches(planned);
       const discordId = discordIdFor(plan.key);
       try {
@@ -287,7 +289,7 @@ export async function seedGuild(
     // that stopped before they asked is finished by the next.
     const asking = mode.kind === "ghosts" ? withGhosts(directory, env) : directory;
     let asked = 0;
-    for (const plan of SEED_PLAN.filter((p) => p.status === "PENDING")) {
+    for (const plan of SEED_PLAN.filter((p) => asks && p.status === "PENDING")) {
       const person = await prisma.person.findUnique({ where: { discordId: discordIdFor(plan.key) } });
       if (!person || (await prisma.guildMember.findUnique({ where: { guildId_personId: { guildId: guild.id, personId: person.id } } }))) continue;
       try {
@@ -303,7 +305,7 @@ export async function seedGuild(
       }
       asked++;
     }
-    const signedUp = mode.kind === "ghosts" ? await seedSignUps(asking, guild.id, discordIdFor) : 0;
+    const signedUp = mode.kind === "ghosts" && input.signUps !== false ? await seedSignUps(asking, guild.id, discordIdFor) : 0;
     if (added === 0 && asked === 0) return { already: true, guildName: guild.name, signedUp };
     return { already: false, guildName: guild.name, added, signedUp, ...(await seedCounts(guild.id, teams, SEED_PLAN.map((p) => discordIdFor(p.key)))) };
   } finally {

@@ -27,7 +27,11 @@ import {
 } from "@ready-check/core/ghosts.js";
 import { RoleNotMappable } from "@ready-check/core/guildRoles.js";
 import { SeedNameTaken, SeedRunning, seedGuild, type SeedResult } from "@ready-check/core/seed.js";
+import { clearScenario, loadScenario, SCENARIOS, SCENARIO_NAMES, isScenario, type ScenarioResult } from "@ready-check/core/scenarios.js";
+import { raidTime } from "@ready-check/core/time.js";
+import { RaidRefused } from "@ready-check/core/raidNights.js";
 import { memberDirectory } from "../lib/memberDirectory.js";
+import { frontPage } from "./site.js";
 import { realPersonFor } from "../lib/people.js";
 import { startActing, stopActing } from "../lib/actingAs.js";
 import { autocomplete as guildAutocomplete, serverGuilds } from "./join.js";
@@ -93,6 +97,19 @@ export const data = new SlashCommandBuilder()
       .setDescription("Fill this guild with about 60 test people: Main Raid, Alt Raid and 6 requests waiting")
       .addStringOption((o) => o.setName("guild").setDescription("Which guild (only needed when this server has several)").setAutocomplete(true)),
   )
+  .addSubcommand((sub) =>
+    sub
+      .setName("scenario")
+      .setDescription("Clear the last test scenario and set this guild up for another, with ghosts")
+      .addStringOption((o) =>
+        o
+          .setName("name")
+          .setDescription("Which scenario, or Clear to take the last one away")
+          .setRequired(true)
+          .addChoices(...SCENARIO_NAMES.map((n) => ({ name: SCENARIOS[n].title, value: n })), { name: "Clear (take the last scenario away)", value: "clear" }),
+      )
+      .addStringOption((o) => o.setName("guild").setDescription("Which guild (only needed when this server has several)").setAutocomplete(true)),
+  )
   .addSubcommand((sub) => sub.setName("list").setDescription("List this server's ghost raiders"))
   .addSubcommand((sub) =>
     sub
@@ -137,6 +154,26 @@ export function seedReply(result: SeedResult, officerChannelId: string | null): 
     ].join(", ")}.` +
     `${signUps}${requests} \`/ghosts remove\` takes it all away.`
   );
+}
+
+/** What /ghosts scenario did: the scenario, its night and where to start. */
+export function scenarioReply(result: ScenarioResult, site = frontPage()): string {
+  const scenario = SCENARIOS[result.scenario];
+  const kind = result.night.kind === "MANDATORY" ? "Raid night" : "Optional night";
+  const links = site
+    ? `\n[Open the lineup](${site}lineup?night=${result.night.id}) · [Open the night](${site}night?id=${result.night.id})`
+    : "";
+  const before = result.cleared.nights || result.cleared.ghosts ? `-# Cleared the last one first: ${result.cleared.nights} night${result.cleared.nights === 1 ? "" : "s"}, ${result.cleared.ghosts} ghosts.\n` : "";
+  return (
+    `${before}👻 **${scenario.title}** is ready in **${escapeName(result.guildName)}**, on **${escapeName(result.teamName)}**, with ${result.ghosts} ghosts.\n` +
+    `${scenario.summary}\n${kind}: ${raidTime(result.night.startsAt)}${links}\n` +
+    "-# `/ghosts scenario` again gives a fresh one. Clear takes it away and leaves your own setup as it was."
+  );
+}
+
+function clearReply(cleared: { nights: number; ghosts: number }): string {
+  if (!cleared.nights && !cleared.ghosts) return "Nothing to clear: no scenario nights or ghosts here.";
+  return `Cleared ${cleared.nights} scenario night${cleared.nights === 1 ? "" : "s"} and ${cleared.ghosts} ghosts. Your own setup is as it was.`;
 }
 
 /** Why /ghosts add has no team to use. */
@@ -251,6 +288,21 @@ export async function execute(interaction: ChatInputCommandInteraction, client: 
       }
     }
 
+    if (sub === "scenario") {
+      const guilds = await serverGuilds(serverId);
+      const picked = interaction.options.getString("guild");
+      const target = picked ? guilds.find((g) => g.id === picked) : guilds.length === 1 ? guilds[0] : undefined;
+      if (guilds.length === 0) return void (await reply(interaction, "This server has no guild yet. Set one up on the site, or run `/ghosts setup`."));
+      if (!target) return void (await reply(interaction, picked ? "That guild no longer exists." : "This server has more than one guild. Pick one with `guild:`."));
+      const name = interaction.options.getString("name", true);
+      if (name === "clear") {
+        const cleared = await clearScenario(directory, actor, { guildId: target.id });
+        return void (await reply(interaction, clearReply(cleared)));
+      }
+      if (!isScenario(name)) return void (await reply(interaction, "No such scenario. Pick one from the list."));
+      return void (await reply(interaction, scenarioReply(await loadScenario(directory, actor, { guildId: target.id, serverId, scenario: name }))));
+    }
+
     if (sub === "setup") {
       const role = interaction.options.getRole("leader-role", true);
       const done = await setUpTestGuild(directory, actor, { serverId, leaderRoleId: role.id });
@@ -325,5 +377,6 @@ function errorReply(err: unknown): string | undefined {
   if (err instanceof SeedRunning) return err.message;
   if (err instanceof SeedNameTaken) return err.message;
   if (err instanceof RangeError) return err.message;
+  if (err instanceof RaidRefused && err.code === "overlap") return "Your team has nights at every time this scenario tried over the next week. Move one of them, or clear the scenario, then try again.";
   return undefined;
 }
