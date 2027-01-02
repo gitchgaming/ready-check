@@ -91,6 +91,7 @@ test("a half-written note stays with its person, across ‹ ›, until it's save
   await expect(a).toHaveAttribute("aria-pressed", "true");
   await s.getByRole("button", { name: "Show everything" }).first().click();
   await s.getByRole("button", { name: "Edit note" }).click();
+  await expect(s.getByRole("textbox", { name: "Officer note" })).toBeFocused();
   await s.getByRole("textbox", { name: "Officer note" }).fill("Only for the first one");
   // On to B: their own note, not A's draft.
   await s.getByRole("button", { name: "Next person" }).click();
@@ -138,6 +139,7 @@ test("a Saved with name opens that person, and a change elsewhere reaches the op
   const otherName = ((await other.getAttribute("aria-label")) ?? "").replace("Quick look at ", "");
   await other.click();
   await expect(s.locator("[aria-live]").getByText(otherName)).toBeVisible();
+  await expect(s.getByRole("button", { name: "Show less" })).toBeFocused();
   // Another officer writes a note on them: the open quick look shows it.
   const key = (await page.locator('[data-quick] > button[aria-pressed="true"]').locator("xpath=..").getAttribute("data-quick"))!;
   const leader = await browser.newContext({ baseURL });
@@ -146,4 +148,25 @@ test("a Saved with name opens that person, and a change elsewhere reaches the op
   expect(await send(theirs, `/api/places/${key}/note`, "PUT", { text: "Written by the leader" })).toBe(200);
   await expect(s.getByText("Written by the leader")).toBeVisible({ timeout: 10_000 });
   await leader.close();
+});
+
+test("the picked card, even the last one, ends up above the drawer, not under it (QA)", async ({ page, request, baseURL }) => {
+  await reset(request, baseURL!);
+  await signInAs(page, "officer", "/roster");
+  const sizes = phone() ? [{ width: 320, height: 640 }, { width: 412, height: 900 }] : [{ width: 820, height: 800 }, { width: 1440, height: 900 }];
+  for (const size of sizes) {
+    await page.setViewportSize(size);
+    await page.goto("/roster");
+    for (const card of [cardsIn(page, "Damage").last(), cardsIn(page, "Tanks").first()]) {
+      await card.click();
+      await expect(strip(page).getByRole("heading", { name: "Attendance" })).toBeVisible();
+      await page.waitForTimeout(500);
+      const box = (await card.boundingBox())!;
+      const top = (await strip(page).boundingBox())!.y;
+      expect(box.y + box.height, `${size.width}px`).toBeLessThanOrEqual(top + 1);
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Escape");
+    }
+  }
 });
