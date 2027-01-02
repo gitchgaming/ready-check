@@ -205,3 +205,27 @@ for (const w of [1024, 1100, 1180, 1280, 1440]) {
     await shot(page, `${w}-long-team-unsaved`);
   });
 }
+
+// Called out is always under the Bench on a raid night, empty or not, so the column looks the same every night (the owner).
+test("Called out always shows under the Bench, with a line when nobody has", async ({ page, request, baseURL }) => {
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  const night = await bigNight(page, guildIds.main);
+  await page.setViewportSize({ width: 2271, height: 1267 });
+  await page.goto(`/lineup?night=${night}`);
+  await page.getByRole("button", { name: /^Hyjal Summit/ }).click();
+  const out = page.locator("[data-called-out]");
+  await expect(out).toBeVisible();
+  await expect(out).toContainText("Called out · 0");
+  await expect(out).toContainText("Nobody has called out.");
+  await shot(page, "2271-hyjal-nobody-out");
+  // Four call out: their names replace the line.
+  const { people } = (await apiGet(page, `/api/raid-nights/${night}`)).body as { people: { teamMemberId: string | null }[] };
+  for (const p of people.filter((x) => x.teamMemberId).slice(-4)) expect(await send(page, `/api/raid-nights/${night}/people/${p.teamMemberId}`, "PUT", { out: true })).toBe(200);
+  await page.reload();
+  await page.getByRole("button", { name: /^Hyjal Summit/ }).click();
+  await expect(out).toContainText("Called out · 4");
+  await expect(out).not.toContainText("Nobody has called out.");
+  await expect(out.getByRole("listitem")).toHaveCount(4);
+  await shot(page, "2271-hyjal-four-out");
+});

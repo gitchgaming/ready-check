@@ -1899,6 +1899,7 @@ export const text = {
     benchNobody: "Nobody has signed up yet.",
     calledOut: (n: number) => `Called out · ${n}`,
     calledOutNote: "Called out for the night, so out of everything tonight.",
+    calledOutNone: "Nobody has called out.",
     calledOutList: "Called out, tanks first, then healers and damage",
     waiting: (n: number) => `${n} Freelancer${n === 1 ? "" : "s"} waiting to be brought in.`,
     waitingLink: "Open the night",

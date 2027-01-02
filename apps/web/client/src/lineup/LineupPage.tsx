@@ -1267,7 +1267,7 @@ function BenchPanel(props: Shared & { filter: BenchFilter; cls: string | null; p
         {list.total === 0 && <p className="text-xs text-muted">{data.night.kind !== "MANDATORY" && !data.people.some((p) => p.state === "IN") ? T.benchNobody : T.benchEmpty(card.short)}</p>}
         <SavedFold people={list.saved} card={card} />
       </div>
-      <CalledOutList outPeople={outPeople} />
+      <CalledOutList outPeople={outPeople} optional={data.night.kind !== "MANDATORY"} />
     </section>
     </div>
   );
@@ -1330,11 +1330,18 @@ function WhoLink({ saved }: { saved: SavedTo }) {
 }
 
 /** Who called out: tanks, then healers, then damage, each name in its class colour with its role's badge (the owner). */
-function CalledOutList({ outPeople }: { outPeople: LineupPerson[] }) {
+/** Always there on a raid night, empty or not, so the Bench looks the same every night (the owner). Optional nights have no call-outs. */
+function CalledOutList({ outPeople, optional }: { outPeople: LineupPerson[]; optional: boolean }) {
   return (
     <>
+      {!optional && outPeople.length === 0 && (
+        <div className="flex flex-col gap-0.5 border-t border-line pt-2" data-called-out>
+          <h4 className="text-[11px] font-semibold tracking-[0.06em] text-zinc-400 uppercase">{T.calledOut(0)}</h4>
+          <span className="text-xs text-muted">{T.calledOutNone}</span>
+        </div>
+      )}
       {outPeople.length > 0 && (
-        <div className="flex flex-col gap-0.5 border-t border-line pt-2">
+        <div className="flex flex-col gap-0.5 border-t border-line pt-2" data-called-out>
           <h4 className="text-[11px] font-semibold tracking-[0.06em] text-zinc-400 uppercase">{T.calledOut(outPeople.length)}</h4>
           {/* Tanks, then healers, then damage, each name in its class colour with its role's badge, so what's missing shows at a glance (the owner). */}
           <ul className="flex flex-wrap gap-x-2.5 gap-y-0.5 text-[13px]" aria-label={T.calledOutList}>
@@ -1903,7 +1910,7 @@ function PhoneBenchPanel(props: PanelProps & { panel: { slot: number; swap?: boo
               </Link>
             </p>
           )}
-          <CalledOutList outPeople={outPeople} />
+          <CalledOutList outPeople={outPeople} optional={data.night.kind !== "MANDATORY"} />
         </>
       )}
     </BottomSheet>
