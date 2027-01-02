@@ -3,7 +3,7 @@ import { featureOn } from "./features.js";
 import { authorize, type Actor, type MemberDirectory } from "./accessControl.js";
 import type { Tx } from "./audit.js";
 import { audited } from "./teams.js";
-import { isSub, lineupCards, loadNight, nameOf, nightPeople, POST_BEFORE_MS, sheetRaids } from "./lineups.js";
+import { isSub, LOCK_HOLD_MS, lineupCards, loadNight, lockUndos, nameOf, nightPeople, POST_BEFORE_MS, sheetRaids } from "./lineups.js";
 import { endsAt, lockTeamForRaids, nightOver } from "./raidNights.js";
 import type { NightKind, SpecRole, SpecSlot, WowClass } from "./generated/prisma/client.js";
 
@@ -183,6 +183,8 @@ interface DueLineup {
   postNightAt: Date | null;
   postRaidIds: string[];
   postedRaidIds: string[];
+  /** Raids just locked in (and so published), which wait LOCK_HOLD_MS for an Undo before going up by themselves. */
+  lockUndo?: unknown;
 }
 
 /**
@@ -194,10 +196,12 @@ interface DueLineup {
 export function raidDue(l: DueLineup, raidId: string, startsAt: Date, now: Date): boolean {
   if (!l.publishedOrder.includes(raidId)) return false;
   if (l.postRaidIds.includes(raidId) || l.postedRaidIds.includes(raidId)) return true;
+  const locked = lockUndos(l.lockUndo)[raidId];
+  if (locked && !locked.postNow && now.getTime() - new Date(locked.at).getTime() < LOCK_HOLD_MS) return false;
   return l.finalRaidIds.includes(raidId) && (l.postNightAt !== null || now.getTime() >= startsAt.getTime() - POST_BEFORE_MS);
 }
 
-const DUE_SELECT = { publishedOrder: true, finalRaidIds: true, postNightAt: true, postRaidIds: true, postedRaidIds: true } as const;
+const DUE_SELECT = { publishedOrder: true, finalRaidIds: true, postNightAt: true, postRaidIds: true, postedRaidIds: true, lockUndo: true } as const;
 
 /** The nights a team's channel shows now, soonest first: each with a raid due (and someone placed in it) that isn't over. */
 async function nightsToShow(teamId: string, now: Date, db: Tx | typeof prisma = prisma) {
@@ -252,7 +256,13 @@ export async function prepareLineupPosts(teamId: string, now = new Date()): Prom
     // Cards as the whole night groups them, drafts included: a card's bench waits for all of them.
     const fullCards = lineupCards(sheetRaids(night), lineup.raidOrder);
     const due = new Set(inOrder.map((r) => r.id).filter((id) => raidDue(lineup, id, night.startsAt, now)));
-    const spots = await prisma.lineupSpot.findMany({ where: { raidNightId: night.id, raidId: { in: inOrder.map((r) => r.id) }, published: true } });
+    // A raid locked in again under a minute ago keeps showing what it showed before, so its Undo edits
+    // nothing in Discord (Security review 7); the new version follows once the minute is up.
+    const held = new Map(
+      Object.entries(lockUndos(lineup.lockUndo)).filter(([, u]) => u.before && !u.postNow && now.getTime() - new Date(u.at).getTime() < LOCK_HOLD_MS).map(([raidId, u]) => [raidId, u.before!]),
+    );
+    const fetched = await prisma.lineupSpot.findMany({ where: { raidNightId: night.id, raidId: { in: inOrder.map((r) => r.id) }, published: true }, select: { raidId: true, personId: true, group: true, slot: true, spec: true } });
+    const spots = [...fetched.filter((s) => !held.has(s.raidId)), ...[...held].flatMap(([raidId, b]) => (inOrder.some((r) => r.id === raidId) ? b.spots.map((x) => ({ raidId, personId: x.personId, group: x.group, slot: x.slot, spec: x.spec })) : []))];
     // A raid published with nobody placed in it has nothing to post (subs alone aren't a lineup).
     const ordered = cards.flatMap((c) => c.raidIds).filter((id) => due.has(id) && spots.some((s) => s.raidId === id && !isSub(s)));
     const planned = new Set(ordered);
@@ -271,12 +281,13 @@ export async function prepareLineupPosts(teamId: string, now = new Date()): Prom
       if (!row) {
         const made = await prisma.lineupPost.upsert({
           where: { raidNightId_raidId: { raidNightId: night.id, raidId } },
-          create: { guildId: team.guildId, teamId, raidNightId: night.id, raidId, serverId: team.guild.serverId, channelId: team.channelId!, version, spots: snap as never },
+          // Made while held, it takes the new version once the minute is up.
+          create: { guildId: team.guildId, teamId, raidNightId: night.id, raidId, serverId: team.guild.serverId, channelId: team.channelId!, version: held.has(raidId) ? -1 : version, spots: snap as never },
           update: {},
         });
         kept.set(made.id, made);
         byRaid.set(raidId, made);
-      } else if (row.version !== version) {
+      } else if (row.version !== version && !held.has(raidId)) {
         const diff = lineupChanges(readSnap(row.spots), snap);
         // A publish that left this raid as it was keeps the Changed line it had.
         const moved = await prisma.lineupPost.update({ where: { id: row.id }, data: { version, spots: snap as never, ...(diff.length ? { changes: diff as never } : {}) } });
@@ -299,6 +310,7 @@ export async function prepareLineupPosts(teamId: string, now = new Date()): Prom
     const nameIfHere = (personId: string) => (stillHere.has(personId) ? nameFor(personId) : null);
     const raidById = new Map(inOrder.map((r) => [r.id, r]));
     const publishedOf = raidPublished(lineup.raidPublished);
+    for (const [raidId, b] of held) if (b.stamp) publishedOf.set(raidId, { at: new Date(b.stamp.at), byId: b.stamp.byId });
     for (const raidId of ordered) {
       const row = byRaid.get(raidId);
       if (!row) continue;
@@ -545,9 +557,11 @@ export async function postLineupNow(
     if (state?.blocker === "no_schedule_post") throw new PostNowRefused(state.blocker);
     await tx.nightLineup.update({
       where: { id: lineup.id },
-      data: raidId
-        ? { postRaidIds: lineup.postRaidIds.includes(raidId) ? lineup.postRaidIds : [...lineup.postRaidIds, raidId] }
-        : { postNightAt: lineup.postNightAt ?? now },
+      data: {
+        ...(raidId ? { postRaidIds: lineup.postRaidIds.includes(raidId) ? lineup.postRaidIds : [...lineup.postRaidIds, raidId] } : { postNightAt: lineup.postNightAt ?? now }),
+        // Posted now: no minute's hold after a lock, so the first post is the new lineup (Security review 7). Its Undo stays.
+        lockUndo: Object.fromEntries(Object.entries(lockUndos(lineup.lockUndo)).map(([r, u]) => [r, !raidId || r === raidId ? { ...u, postNow: true as const } : u])),
+      },
     });
     return {
       result: (await discordState(tx, id, now))!,

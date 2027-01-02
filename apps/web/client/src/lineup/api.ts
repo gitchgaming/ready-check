@@ -123,10 +123,19 @@ export type SaveMode = { publish?: boolean; publishRaids?: string[]; finalOn?: s
 
 /** Save draft, Publish night, one raid's Publish, Lock in or Unlock: the refusal keeps core's detail (who's in the way, who saved). */
 export async function saveSheet(nightId: string, guildId: string, body: { version: number; order: string[]; spots: Spot[] } & SaveMode): Promise<SaveAnswer> {
+  return sendSheet(`/api/raid-nights/${nightId}/lineup`, "PUT", guildId, body);
+}
+
+/** Undo a lock-in, for a few minutes after it: raiders see what they saw before, and the raid is unlocked (UX). */
+export async function undoLockSheet(nightId: string, guildId: string, body: { version: number; raidId: string }): Promise<SaveAnswer> {
+  return sendSheet(`/api/raid-nights/${nightId}/lineup/undo-lock`, "POST", guildId, body);
+}
+
+async function sendSheet(url: string, method: "PUT" | "POST", guildId: string, body: unknown): Promise<SaveAnswer> {
   let res: Response;
   try {
-    res = await fetch(`/api/raid-nights/${nightId}/lineup`, {
-      method: "PUT",
+    res = await fetch(url, {
+      method,
       credentials: "same-origin",
       headers: { Accept: "application/json", "Content-Type": "application/json" },
       body: JSON.stringify(body),

@@ -50,8 +50,8 @@ test("an officer opens the lineup from the Night page, places people, saves a dr
   await page.getByRole("link", { name: "Open lineup" }).click();
   await expect(page).toHaveURL(new RegExp(`/lineup\\?night=${night}`));
   await expect(page.getByText("Nothing saved yet")).toBeVisible();
-  // By Publish night, always: when it posts in Discord (the owner).
-  await expect(page.locator("[data-discord-hint]").first()).toContainText(/Discord it posts below the schedule post (24 hours before the night|as soon as you publish)/);
+  // Always: when a locked-in raid posts in Discord (the owner).
+  await expect(page.locator("[data-discord-hint]").first()).toContainText(/Discord it posts below the schedule post (24 hours before the night|a minute after you lock it in)/);
   if (isPhone(page)) {
     await page.getByRole("tab", { name: /^Hyjal/ }).first().click();
     // An open spot opens the Bench; it stays open and moves on to the next spot (the owner).
@@ -772,29 +772,33 @@ test("removing one of two Hyjals while the sheet is open says the other was renu
   await expect(page.getByRole("status").filter({ hasText: "The others were renumbered." })).toBeVisible();
 });
 
-test("on a phone Publish is fully on screen at every width, and pressing it publishes", async ({ page, request, baseURL }) => {
+test("on a phone the bottom bar fits at every width, and locking a raid in publishes it (the owner)", async ({ page, request, baseURL }) => {
   test.skip(!isPhone(page), "The phone's bottom bar.");
   const { guildIds } = await reset(request, baseURL!);
   await signInAs(page, "officer");
   const { night } = await lineupNight(page, guildIds.main);
   await page.goto(`/lineup?night=${night}`);
-  const publish = page.getByRole("button", { name: "Publish", exact: true });
+  const save = page.getByRole("button", { name: "Save draft", exact: true });
+  const line = page.locator("[data-publish-line]");
   const fits = async () => {
     for (const width of [320, 360, 390, 430]) {
       await page.setViewportSize({ width, height: 800 });
-      const box = (await publish.boundingBox())!;
-      expect(box.x + box.width, `${width}px`).toBeLessThanOrEqual(width);
+      for (const el of [save, line]) {
+        const box = (await el.boundingBox())!;
+        expect(box.x + box.width, `${width}px`).toBeLessThanOrEqual(width);
+        expect(box.x, `${width}px`).toBeGreaterThanOrEqual(0);
+      }
     }
   };
+  await expect(line).toHaveText("Lock a raid to publish it");
   await fits();
   await phoneAdd(page);
   await expect(page.getByText("Unsaved changes")).toBeVisible();
   await fits();
-  // Publish night publishes the locked-in raids (the owner): lock Onyxia in from its own menu on the raid's heading.
-  await page.getByRole("button", { name: "Lock in Onyxia's Lair" }).click();
+  await page.getByRole("button", { name: "Lock in and publish Onyxia's Lair" }).click();
   await expect(page.locator("[data-locked-in]")).toBeVisible();
-  await publish.click();
-  await expect(page.getByRole("status").filter({ hasText: /^Published Onyxia's Lair\. Not locked in, so left out: / }).first()).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: /^Onyxia's Lair is locked in and published\./ }).first()).toBeVisible();
+  await expect(line).toHaveText("1 of 4 published");
   await page.getByRole("tab", { name: /^Hyjal/ }).first().click();
   await phoneAdd(page);
   await fits();
@@ -803,7 +807,7 @@ test("on a phone Publish is fully on screen at every width, and pressing it publ
   expect(Object.values(sheet.raidStatus).filter((x) => x === "PUBLISHED")).toHaveLength(1);
 });
 
-test("on a phone nothing covers Undo, Save draft or Publish as the page scrolls (UX)", async ({ page, request, baseURL }) => {
+test("on a phone nothing covers Undo or Save draft as the page scrolls (UX)", async ({ page, request, baseURL }) => {
   test.skip(!isPhone(page), "The phone's bottom bar.");
   test.setTimeout(120_000);
   const { guildIds } = await reset(request, baseURL!);
@@ -822,7 +826,7 @@ test("on a phone nothing covers Undo, Save draft or Publish as the page scrolls 
   for (let y = 0; y <= height; y += 40) {
     await page.mouse.wheel(0, 40);
     await page.waitForTimeout(50);
-    for (const name of ["Undo", "Save draft", "Publish"]) {
+    for (const name of ["Undo", "Save draft"]) {
       const button = page.getByRole("button", { name, exact: true });
       const box = (await button.boundingBox())!;
       // The button itself is what's on top at its top edge and its middle.
@@ -888,7 +892,7 @@ test("someone else's save since is refused, keeps this sheet, and Use theirs sho
   await expect(page.getByText("Draft saved", { exact: true })).toBeVisible();
 });
 
-test("each raid publishes by itself, locks in and unlocks, and Publish night publishes only locked-in raids (the owner)", async ({ page, request, baseURL }) => {
+test("the lock publishes a raid, Undo takes it back, and ··· locks in and posts now; there's no Publish button (the owner)", async ({ page, request, baseURL }) => {
   const { guildIds } = await reset(request, baseURL!);
   await signInAs(page, "officer");
   const { night } = await lineupNight(page, guildIds.main);
@@ -901,21 +905,15 @@ test("each raid publishes by itself, locks in and unlocks, and Publish night pub
   const ony = page.locator("[data-raid-controls]").first();
   // The phone writes the status under the raid's name (the owner's v3), the desktop in its controls.
   const status = page.locator("[data-raid-status]").first();
+  const line = page.locator("[data-publish-line]");
   await expect(status).toHaveText("Not published");
-  // Publish night with nothing locked in says why nothing happened (UX).
-  await page.getByRole("button", { name: phone ? "Publish" : "Publish night" }).click();
-  await expect(page.getByRole("alert")).toContainText("No raids are locked in yet");
-  // One raid, published by itself.
-  await menu(/Onyxia's Lair/, "Publish and post now");
-  await expect(status).toHaveText("Published");
-  if (!phone) {
-    await expect(page.locator("[data-card-status]").first()).toHaveText("Published");
-    await expect(page.locator("[data-card-status]").nth(1)).toHaveText("0/2 published");
-  }
-  // Locked in: its open spots stay Open, a press says so with Unlock, and it unlocks.
+  if (phone) await expect(line).toHaveText("Lock a raid to publish it");
+  else await expect(line).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Publish/ })).toHaveCount(0);
   // The lock, last in the heading: a toggle, and the card doesn't move (the owner's L1).
-  const lock = page.getByRole("button", { name: "Lock in Onyxia's Lair" }).first();
+  const lock = page.getByRole("button", { name: "Lock in and publish Onyxia's Lair" }).first();
   await expect(lock).toHaveAttribute("aria-pressed", "false");
+  await expect(lock).toHaveAttribute("title", "Lock in and publish Onyxia's Lair");
   const before = await page.getByRole("region", { name: /^Onyxia's Lair/ }).first().boundingBox();
   // Measured against the raid's own heading, which shares its row (the phone's row is sticky, so the page may shift under it).
   const title = page.getByRole("heading", { name: /^Onyxia/ }).first();
@@ -924,16 +922,40 @@ test("each raid publishes by itself, locks in and unlocks, and Publish night pub
   await lock.click();
   await expect(lock).toHaveAttribute("aria-pressed", "true");
   await expect(ony.locator("[data-locked-in]")).toBeVisible();
-  // The lock stays where it was in the card's heading (a save clears the banner above the card, so the card itself may shift).
+  // Locking published it, and says so, with what's open and an Undo (UX).
+  await expect(status).toHaveText("Published");
+  if (phone) await expect(line).toHaveText("1 of 4 published");
+  const done = page.getByRole("status").filter({ hasText: /^Onyxia's Lair is locked in and published\. 40 spots open\. It posts to Discord / }).first();
+  await expect(done).toBeVisible();
+  await expect(lock).toHaveAttribute("title", /^Locked in( by .+)?\. Press to unlock and edit\.$/);
   const after = (await page.getByRole("region", { name: /^Onyxia's Lair/ }).first().boundingBox())!;
   expect(after.width).toBe(before!.width);
   const lockNow = (await lock.boundingBox())!;
   const titleNow = (await title.boundingBox())!;
   expect([lockNow.x, Math.round(lockNow.y - titleNow.y)]).toEqual([lockAt.x, Math.round(lockAt.y - titleAt.y)]);
+  // The message floats and takes no space, so the lock stays under the press, and it covers neither the lock nor the bottom bar (UX).
+  if (!phone) expect(Math.round(lockNow.y)).toBe(Math.round(lockAt.y));
+  const float = (await page.locator("[data-banner]").boundingBox())!;
+  expect(float.y >= lockNow.y + lockNow.height || float.y + float.height <= lockNow.y).toBe(true);
+  if (phone) {
+    const undoBox = (await page.getByRole("button", { name: "Undo", exact: true }).boundingBox())!;
+    expect(float.y + float.height).toBeLessThanOrEqual(undoBox.y);
+  }
   // It sits after the ···.
   const menuBox = (await page.getByRole("button", { name: "Onyxia's Lair options" }).first().boundingBox())!;
   expect((await lock.boundingBox())!.x).toBeGreaterThan(menuBox.x);
+  // Undo really undoes: raiders see nothing again, and it's unlocked.
+  await page.getByRole("button", { name: "Undo locking in Onyxia's Lair" }).click();
+  await expect(page.getByText(/^Onyxia's Lair is unlocked, and raiders see what they saw before\.$/).first()).toBeVisible();
+  await expect(status).toHaveText("Not published");
+  await expect(ony.locator("[data-locked-in]")).toHaveCount(0);
+  expect(Object.values(((await apiGet(page, `/api/raid-nights/${night}/lineup`)).body as { raidStatus: Record<string, string> }).raidStatus)).not.toContain("PUBLISHED");
+  await lock.click();
+  await expect(status).toHaveText("Published");
   if (!phone) {
+    await expect(page.locator("[data-card-status]").first()).toHaveText("Published");
+    await expect(page.locator("[data-card-status]").nth(1)).toHaveText("0/2 published");
+    // Locked in: its open spots stay Open, a press says so with Unlock, and it unlocks.
     await page.getByRole("region", { name: /^Bench for/ }).locator("[data-bench-row]").first().click();
     const open = page.getByRole("button", { name: /^Open spot 1, Onyxia's Lair, group 1$/ });
     await expect(open).toHaveText("Open");
@@ -946,12 +968,24 @@ test("each raid publishes by itself, locks in and unlocks, and Publish night pub
     await expect(page.getByText("0/40", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Unlock", exact: true }).click();
     await expect(ony.locator("[data-locked-in]")).toHaveCount(0);
+    // Unlocked, raiders keep what was published; an edit says Changes not published until it's locked in again.
+    await expect(status).toHaveText("Published");
+    const bench = page.getByRole("region", { name: /^Bench for/ }).locator("[data-bench-row]").first();
+    if ((await bench.getAttribute("aria-pressed")) !== "true") await bench.click();
+    await page.getByRole("button", { name: /^Place / }).first().click();
+    await expect(status).toHaveText("Changes not published");
     await lock.click();
-    await expect(ony.locator("[data-locked-in]")).toBeVisible();
+    await expect(status).toHaveText("Published");
   }
-  // Publish night: Onyxia is locked in and already up to date, so nothing new; the rest are left out.
-  await page.getByRole("button", { name: phone ? "Publish" : /^Publish (night|changes)$/ }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Nothing new to publish" }).first()).toBeVisible();
+  // Locked, ··· posts it to Discord; unlocked, it locks in and posts now.
+  await page.getByRole("button", { name: "Onyxia's Lair options" }).first().click();
+  await expect(page.getByRole("menuitem", { name: /^Post to Discord now/ })).toBeVisible();
+  await page.keyboard.press("Escape");
+  if (!phone) await page.getByRole("button", { name: /^Barrow Deeps/ }).click();
+  else await page.getByRole("tab", { name: /^Barrow/ }).first().click();
+  await menu(/Barrow Deeps/, "Lock in and post now");
+  if (phone) await expect(line).toHaveText("2 of 4 published");
+  else await expect(page.locator("[data-card-status]").last()).toHaveText("Published");
   await page.reload();
   await expect(page.locator("[data-raid-controls]").first().locator("[data-locked-in]")).toBeVisible();
   await expect(page.locator("[data-raid-status]").first()).toHaveText("Published");
@@ -1155,23 +1189,15 @@ test("screenshots of publishing per raid and Locked in, for review", async ({ pa
     await shot("1440-highlight-fortitude-class-colors");
     await page.getByRole("button", { name: "Role colors" }).click();
   }
-  // Publish night: what it published and left out.
+  // What the lock says once it publishes (the owner: the lock does what Publish did).
   await page.goto(`/lineup?night=${night}`);
-  await page.getByRole("button", { name: isPhone(page) ? "Publish" : /^Publish (night|changes)$/ }).click();
-  await expect(page.getByRole("status").filter({ hasText: /^Published|Nothing new/ }).first()).toBeVisible();
-  await shot(`${isPhone(page) ? "390" : "1440"}-publish-night-some-locked`);
-  // Nothing locked in.
+  if (!isPhone(page)) await page.getByRole("button", { name: /^Hyjal Summit/ }).click();
+  else await page.getByRole("tab", { name: /^Hyjal 1,/ }).click();
+  await page.getByRole("button", { name: /^Lock in and publish Hyjal Summit 1/ }).first().click();
+  await expect(page.getByRole("status").filter({ hasText: /is locked in and published/ }).first()).toBeVisible();
+  await shot(`${isPhone(page) ? "390" : "1440"}-locked-published`);
   sheet = await read();
-  expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: sheet.version, order, spots: changed, finalOff: [barrows[0]!.id] })).toBe(200);
-  await page.goto(`/lineup?night=${night}`);
-  await page.getByRole("button", { name: isPhone(page) ? "Publish" : /^Publish (night|changes)$/ }).click();
-  await expect(page.getByRole("alert")).toBeVisible();
-  await shot(`${isPhone(page) ? "390" : "1440"}-publish-night-none-locked`);
-  if (isPhone(page)) {
-    await page.setViewportSize({ width: 360, height: 740 });
-    await shot("360-publish-night-none-locked");
-    await page.setViewportSize({ width: 390, height: 844 });
-  }
+  expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: sheet.version, order, spots: changed, finalOff: [h1!.id] })).toBe(200);
   // Publish both: Hyjal 1's published person moved to Hyjal 2.
   sheet = await read();
   const moved = spots.find((s) => s.raidId === h1!.id)!;
@@ -1181,9 +1207,8 @@ test("screenshots of publishing per raid and Locked in, for review", async ({ pa
   if (!isPhone(page)) await page.getByRole("button", { name: /^Hyjal Summit/ }).click();
   else await page.getByRole("tab", { name: /^Hyjal/ }).first().click();
   if (isPhone(page)) await page.getByRole("tab", { name: /^Hyjal 2,/ }).click();
-  await page.getByRole("button", { name: /^Hyjal Summit 2 options$/ }).first().click();
-  await page.getByRole("menuitem", { name: /^Publish and post now/ }).click();
-  await expect(page.getByRole("alert")).toContainText("Publish both?");
+  await page.getByRole("button", { name: /^Lock in and publish Hyjal Summit 2/ }).first().click();
+  await expect(page.locator("[data-banner]")).toContainText("Lock in both?");
   await shot(`${isPhone(page) ? "390" : "1440"}-publish-both`);
 });
 

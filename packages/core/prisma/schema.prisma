@@ -970,6 +970,9 @@ model NightLineup {
   /// Saved by the first publish after the start (empty if nothing was published by then), so a
   /// later edit never changes whose no-show counts (countedNoShows.ts). Null until then.
   startSpots     Json?
+  /// Locking a raid in publishes it; for a short while Undo puts back what raiders saw before:
+  /// raidId → { at, byId, before: null (never published) | { spots, stamp } } (lineups.ts, LOCK_UNDO_MS).
+  lockUndo       Json      @default("{}")
 
   guild Guild     @relation(fields: [guildId], references: [id], onDelete: Cascade)
   team  Team      @relation(fields: [teamId, guildId], references: [id, guildId], onDelete: Cascade)

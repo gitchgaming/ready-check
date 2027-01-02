@@ -52,8 +52,10 @@ export const LINEUP_REFUSALS = {
   final: "That raid is final, so its spots can't change. Allow changes first.",
   none_final: "No raid is final yet, so Publish night has nothing to publish. Mark a raid as final, or publish it by itself.",
   published_clash: "Someone would be in two raids of one card for raiders.",
+  undo_clash: "Undoing it would put someone in two raids of one card for raiders.",
   saved_elsewhere: "Someone is saved to another copy of that raid this lockout, so the game won't let them in. Take them out first.",
   no_subs: "A raid with one boss doesn't take subs.",
+  undo_gone: "That lock can't be undone any more: it's been too long, or the raid changed since. Unlock it to edit.",
 } as const;
 export type LineupRefusalCode = keyof typeof LINEUP_REFUSALS;
 
@@ -73,6 +75,10 @@ export class LineupRefused extends Error {
 
 /** A Discord lineup post would go up this long before the night starts (the spec's 24 hours). */
 export const POST_BEFORE_MS = 24 * 60 * 60 * 1000;
+/** How long a lock's Undo puts back what raiders saw before (UX: a slip on one small icon must be reversible). */
+export const LOCK_UNDO_MS = 10 * 60 * 1000;
+/** How long a raid just locked in waits before it goes up in Discord by itself, so an Undo inside the 24 hours never posts (UX). */
+export const LOCK_HOLD_MS = 60 * 1000;
 /** The selection box's attendance window, in lockout weeks (the attendance card's). */
 export const SIT_WEEKS = 4;
 /** The most raids a night holds is 12; twelve 40s. */
@@ -419,6 +425,11 @@ function nightState(lineup: StoredNight["lineup"], states: Record<string, RaidPu
 }
 
 type StampJson = Record<string, { at: string; byId: string | null }>;
+/** NightLineup.lockUndo: what each raid's latest lock-in replaced for raiders, while it can still be undone. */
+type UndoSpot = { personId: string; group: number; slot: number; spec: SpotSpec };
+/** `postNow`: an officer posted it now since, so Discord doesn't hold it (Security review 7). */
+export type LockUndoJson = Record<string, { at: string; byId: string | null; postNow?: true; before: null | { spots: UndoSpot[]; stamp: { at: string; byId: string | null } | null } }>;
+export const lockUndos = (raw: unknown): LockUndoJson => (raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as LockUndoJson) : {});
 const stamps = (raw: unknown): StampJson => (raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as StampJson) : {});
 /** A stamp map with names, for the raids given. */
 async function namedStamps(guildId: string, raw: unknown, raidIds: readonly string[]): Promise<Record<string, RaidStamp>> {
@@ -634,9 +645,11 @@ function readSpots(raw: unknown): SpotInput[] {
  * sheet was opened at (0 for none saved yet): a save in between is refused as
  * stale, naming who saved and when, so the officer's sheet stays on screen.
  *
- * In the same save: `finalOn` marks raids final and `finalOff` allows changes
- * to them again (a final raid's spots must come back exactly as stored, or the
- * save is refused as `final`); `publish` (Publish night) publishes the final
+ * In the same save: `finalOn` locks raids in and publishes them (the owner:
+ * the lock does what Publish did), and `finalOff` allows changes to them again
+ * while raiders keep what was published (a final raid's spots must come back
+ * exactly as stored, or the save is refused as `final`); `publish` (the old
+ * Publish night, no longer offered) publishes the final
  * raids whose draft differs from what raiders see, and `publishRaids`
  * publishes those raids whether final or not (the owner's "forced
  * individually"). Publishing copies a raid's draft to what raiders see and
@@ -755,7 +768,8 @@ export async function saveLineup(
     // What this save publishes: Publish night's final raids that differ from what raiders see, and any raid named.
     const oldPublished = storedRows.filter((x) => x.published);
     const upToDate = (r: string) => lineup.publishedOrder.includes(r) && sameSpots(asRows.filter((x) => x.raidId === r), oldPublished.filter((x) => x.raidId === r));
-    const toPublish = new Set([...publishRaids, ...(publish ? [...nowFinal].filter((r) => !upToDate(r)) : [])]);
+    // Locking a raid in publishes it (the owner, 2027-01-01: the lock does what Publish did).
+    const toPublish = new Set([...publishRaids, ...finalOn.filter((r) => !upToDate(r)), ...(publish ? [...nowFinal].filter((r) => !upToDate(r)) : [])]);
     if (publish && nowFinal.size === 0 && publishRaids.length === 0) throw new LineupRefused("none_final");
     // Nor published or locked in with one of them still in it.
     const savedIn = spots.filter((s) => (toPublish.has(s.raidId) || finalOn.includes(s.raidId)) && blocked(s));
@@ -809,6 +823,15 @@ export async function saveLineup(
       if (pub.length) await tx.lineupSpot.createMany({ data: pub.map((r) => ({ ...r, published: true })) });
     }
     const stamp = { at: now.toISOString(), byId: person?.id ?? null };
+    // What each raid locked in here replaced for raiders, for its Undo; older entries lapse.
+    const oldStamps = stamps(lineup.raidPublished);
+    const lockUndo = Object.fromEntries(
+      Object.entries(lockUndos(lineup.lockUndo)).filter(([r, u]) => !toPublish.has(r) && !finalOff.includes(r) && now.getTime() - new Date(u.at).getTime() < LOCK_UNDO_MS),
+    ) as LockUndoJson;
+    for (const r of published.filter((x) => finalOn.includes(x) && !publishRaids.includes(x))) {
+      const was = lineup.publishedOrder.includes(r);
+      lockUndo[r] = { ...stamp, before: was ? { spots: oldPublished.filter((x) => x.raidId === r).map((x) => ({ personId: x.personId, group: x.group, slot: x.slot, spec: x.spec as SpotSpec })), stamp: oldStamps[r] ?? null } : null };
+    }
     const raidPublished = { ...stamps(lineup.raidPublished), ...Object.fromEntries(published.map((r) => [r, stamp])) };
     const raidFinal = Object.fromEntries(Object.entries({ ...stamps(lineup.raidFinal), ...Object.fromEntries(finalOn.filter((r) => !wasFinal.includes(r)).map((r) => [r, stamp])) }).filter(([r]) => nowFinal.has(r) || (!known.has(r) && lineup.finalRaidIds.includes(r))));
     // A locked raid that's off the sheet now (closed, cancelled) keeps its lock for when it's back (QA review 7).
@@ -823,6 +846,7 @@ export async function saveLineup(
         finalRaidIds: final,
         raidFinal,
         ...(startSpots ? { startSpots } : {}),
+        lockUndo,
         ...(published.length
           ? { publishedOrder: finalOrder.filter((r) => publishedNow.has(r)), raidPublished, publishedAt: now, publishedById: person?.id ?? null, publishedVersion: lineup.version + 1 }
           : {}),
@@ -849,6 +873,88 @@ export async function saveLineup(
           ...(markedOff.length ? { allowChanges: markedOff } : {}),
         },
       },
+    };
+  });
+}
+
+/**
+ * Undoes a lock-in (lineup.manage), for LOCK_UNDO_MS after it: raiders see
+ * again what they saw before it, nothing if it had never been published, and
+ * the raid is unlocked with its draft as it is (UX). Refused as `undo_gone`
+ * once that time is up, or once the raid was unlocked or published again.
+ */
+export async function undoLock(directory: MemberDirectory, actor: Actor, input: { raidNightId: unknown; raidId: unknown; version: unknown }, now = new Date()): Promise<SaveResult> {
+  const id = asUuid(input.raidNightId);
+  const raidId = asUuid(input.raidId);
+  const found = await prisma.raidNight.findUnique({ where: { id }, select: { teamId: true } });
+  if (!found) throw new LineupRefused("not_found");
+  await authorize(directory, actor, "lineup.manage", { teamId: found.teamId });
+  if (!Number.isInteger(input.version) || (input.version as number) < 0) throw new LineupRefused("bad_request");
+  const person = actingPerson(actor);
+  return audited(actor, async (tx) => {
+    const team = await lockTeamForRaids(tx, found.teamId);
+    await tx.$queryRaw`SELECT "id" FROM "NightLineup" WHERE "raidNightId" = ${id}::uuid FOR UPDATE`;
+    const night = await loadNight(tx, id);
+    if (!night || night.removedAt || !night.lineup) throw new LineupRefused("not_found");
+    // A cancelled night's lineup can't change, as saveLineup says (engineering review).
+    if (night.cancelledAt) throw new LineupRefused("cancelled");
+    const lineup = night.lineup;
+    if (lineup.version !== input.version) {
+      throw new LineupRefused("stale", { savedBy: await nameOf(team.guildId, lineup.savedById, tx), savedAt: lineup.savedAt, version: lineup.version });
+    }
+    const undos = lockUndos(lineup.lockUndo);
+    const entry = undos[raidId];
+    const published = stamps(lineup.raidPublished)[raidId];
+    const fresh = !!entry && now.getTime() - new Date(entry.at).getTime() < LOCK_UNDO_MS;
+    if (!entry || !fresh || !lineup.finalRaidIds.includes(raidId) || published?.at !== entry.at) throw new LineupRefused("undo_gone");
+    const before = entry.before;
+    // Nobody may end up in two raids of one card for raiders (Security review 7): the raid's earlier
+    // spots against what the card's other published raids show now. A clash raiders already see is kept.
+    const sheetList = sheetRaids(night);
+    const card = cardOf(lineupCards(sheetList, lineup.raidOrder));
+    const mine = card.get(raidId);
+    const others = await tx.lineupSpot.findMany({ where: { raidNightId: id, published: true, raidId: { in: lineup.publishedOrder.filter((r) => r !== raidId && card.get(r) === mine) } }, select: { raidId: true, personId: true } });
+    const nowIn = await tx.lineupSpot.findMany({ where: { raidNightId: id, raidId, published: true }, select: { personId: true } });
+    const already = new Set(nowIn.map((x) => x.personId));
+    const clash = others.filter((x) => before?.spots.some((b) => b.personId === x.personId) && !already.has(x.personId));
+    if (clash.length) {
+      const names = await Promise.all([...new Set(clash.map((x) => x.personId))].map((p) => nameOf(team.guildId, p, tx)));
+      throw new LineupRefused("undo_clash", { names: names.map((n) => n || "Someone"), raidIds: [...new Set(clash.map((x) => x.raidId))] });
+    }
+    await tx.lineupSpot.deleteMany({ where: { raidNightId: id, raidId, published: true } });
+    if (before?.spots.length) {
+      await tx.lineupSpot.createMany({ data: before.spots.map((x) => ({ guildId: team.guildId, teamId: team.id, raidNightId: id, raidId, personId: x.personId, group: x.group, slot: x.slot, spec: x.spec, published: true })) });
+    }
+    const { [raidId]: _gone, ...restUndo } = undos;
+    const { [raidId]: _stamp, ...restPublished } = stamps(lineup.raidPublished);
+    const raidPublished = before?.stamp ? { ...restPublished, [raidId]: before.stamp } : restPublished;
+    const publishedOrder = before ? lineup.publishedOrder : lineup.publishedOrder.filter((r) => r !== raidId);
+    const latest = Object.values(raidPublished).map((x) => new Date(x.at)).sort((a, b) => b.getTime() - a.getTime())[0] ?? null;
+    const { [raidId]: _final, ...raidFinal } = stamps(lineup.raidFinal);
+    const updated = await tx.nightLineup.update({
+      where: { id: lineup.id },
+      data: {
+        finalRaidIds: lineup.finalRaidIds.filter((r) => r !== raidId),
+        raidFinal,
+        lockUndo: restUndo,
+        raidPublished,
+        publishedOrder,
+        publishedAt: latest,
+        // Discord follows the Undo: a raid put back is a new publish of it, and a raid raiders no longer see
+        // forgets it was posted, so locking it in again waits like a first post (Security review 7).
+        publishedVersion: lineup.version + 1,
+        ...(before ? {} : { postRaidIds: lineup.postRaidIds.filter((r) => r !== raidId), postedRaidIds: lineup.postedRaidIds.filter((r) => r !== raidId) }),
+        version: lineup.version + 1,
+        savedAt: now,
+        savedById: person?.id ?? null,
+      },
+    });
+    const raids = sheetList.map((r) => r.id);
+    const rows = await tx.lineupSpot.findMany({ where: { raidNightId: id, raidId: { in: raids } }, select: { raidId: true, personId: true, group: true, slot: true, spec: true, published: true } });
+    const raidStatus = raidStates(raids, updated.publishedOrder, rows.filter((r) => !r.published), rows.filter((r) => r.published));
+    return {
+      result: { version: updated.version, state: nightState(updated, raidStatus), savedAt: now, publishedAt: updated.publishedAt, published: [], raidStatus, final: updated.finalRaidIds.filter((r) => raids.includes(r)) },
+      entry: { action: "lineup.undoLock", guildId: team.guildId, teamId: team.id, subjectIds: [], targetIds: [id, lineup.id, raidId], change: { raid: raidId, restored: before ? "earlier" : "none", version: updated.version } },
     };
   });
 }
