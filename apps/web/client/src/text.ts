@@ -2020,6 +2020,8 @@ export const text = {
     roleWord: { TANK: "Tank", HEALER: "Healer", DAMAGE: "Damage" },
     noName: "Someone who left",
     noSpec: "No spec set",
+    /** Short spec names for plates (the owner): the full name stays in the tooltip and for screen readers. */
+    specShort: { Affliction: "Affli", Assassination: "Assa", "Beast Mastery": "BM", Demonology: "Demo", Destruction: "Destro", Discipline: "Disc", Elemental: "Ele", Enhancement: "Enh", "Feral (bear)": "Bear", "Feral (cat)": "Cat", Marksmanship: "MM", Protection: "Prot", Restoration: "Resto", Retribution: "Ret", Survival: "Surv" } as Record<string, string>,
     // What changed (Undo's line and the announcements).
     step: {
       place: (name: string, raid: string, group: number) => (group === 0 ? `${name} is a sub for ${raid}` : `${name} into ${raid}, group ${group}`),

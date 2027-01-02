@@ -80,7 +80,7 @@ export function GroupBuffs({ buffs, open: forced, onShow }: { buffs: BuffCount[]
 }
 
 /** One foldable section of a raid's buffs: "1 missing · Leader of the Pack", open to see them all. Utility counts nothing as missing. */
-function BuffSection({ title, missing, present, placed, open: forced, onShow, blessings, utility = false }: { title: string; missing: Buff[]; present: BuffCount[]; placed: number; open: boolean; onShow?: ShowGivers; blessings?: BlessingPlan; utility?: boolean }) {
+function BuffSection({ title, missing, present, placed, open: forced, onShow, blessings, utility = false, beside = false }: { title: string; missing: Buff[]; present: BuffCount[]; placed: number; open: boolean; onShow?: ShowGivers; blessings?: BlessingPlan; utility?: boolean; beside?: boolean }) {
   const [mine, setMine] = useState<boolean | null>(null);
   const open = mine ?? forced;
   const id = useId();
@@ -92,7 +92,7 @@ function BuffSection({ title, missing, present, placed, open: forced, onShow, bl
   const picked = focus?.focus ? [...missing, ...present.map((c) => c.buff)].find((b) => b.id === focus.focus!.id || alternatives(b).some((o) => o.id === focus.focus!.id)) : undefined;
   return (
     <div className="border-t border-line pt-1.5 text-xs">
-      <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setMine(!open)} className={`flex min-h-7 pointer-coarse:min-h-11 w-full cursor-pointer items-center gap-1.5 text-left text-zinc-300 hover:text-zinc-100 ${open || picked ? "flex-wrap" : "flex-nowrap whitespace-nowrap"}`}>
+      <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setMine(!open)} className={`flex min-h-7 pointer-coarse:min-h-11 w-full cursor-pointer items-center gap-1.5 text-left text-zinc-300 hover:text-zinc-100 ${open || picked || beside ? "flex-wrap" : "flex-nowrap whitespace-nowrap"}`}>
         <Caret open={open} />
         <span className="shrink-0 font-semibold">{title}</span>
         <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs ${chip}`}>{words}</span>
@@ -104,7 +104,8 @@ function BuffSection({ title, missing, present, placed, open: forced, onShow, bl
           </span>
         )}
         {!open && placed > 0 && missing.length > 0 && (
-          <span className="min-w-0 truncate text-zinc-400">
+          // Beside the groups the names go on their own line and wrap, never cut (UX).
+          <span className={beside ? "basis-full pl-4 text-zinc-400" : "min-w-0 truncate text-zinc-400"}>
             {firstTwo}
             {missing.length > 2 ? ` ${T.more(missing.length - 2)}` : ""}
           </span>
@@ -136,13 +137,14 @@ function BuffSection({ title, missing, present, placed, open: forced, onShow, bl
 }
 
 /** A raid's buffs in foldable sections (the owner): raid buffs, boss debuffs and utility (tier tokens are in the card's heading, TokenLine.tsx); Show buffs opens them all. */
-export function RaidBuffs({ missing, present, placed, open, onShow, blessings }: { missing: Buff[]; present: BuffCount[]; placed: number; open: boolean; onShow?: ShowGivers; blessings?: BlessingPlan }) {
+/** `beside`: in the panel beside a card's groups, where the missing names wrap on their own line. */
+export function RaidBuffs({ missing, present, placed, open, onShow, blessings, beside = false }: { missing: Buff[]; present: BuffCount[]; placed: number; open: boolean; onShow?: ShowGivers; blessings?: BlessingPlan; beside?: boolean }) {
   const of = (scopes: string[]) => ({ missing: missing.filter((b) => scopes.includes(b.scope)), present: present.filter((c) => scopes.includes(c.buff.scope)) });
   return (
     <div className="flex flex-col">
-      <BuffSection title={T.raidBuffs} {...of(["raid", "resist"])} placed={placed} open={open} onShow={onShow} blessings={blessings} />
-      <BuffSection title={T.bossDebuffs} {...of(["boss"])} placed={placed} open={open} onShow={onShow} />
-      <BuffSection title={T.utility} {...of(["target"])} placed={placed} open={open} onShow={onShow} utility />
+      <BuffSection title={T.raidBuffs} {...of(["raid", "resist"])} placed={placed} open={open} onShow={onShow} blessings={blessings} beside={beside} />
+      <BuffSection title={T.bossDebuffs} {...of(["boss"])} placed={placed} open={open} onShow={onShow} beside={beside} />
+      <BuffSection title={T.utility} {...of(["target"])} placed={placed} open={open} onShow={onShow} utility beside={beside} />
     </div>
   );
 }

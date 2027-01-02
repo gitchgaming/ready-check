@@ -866,7 +866,7 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
           <Cards cards={cards} current={card!.key} onPick={(k) => { setCardKey(k); setPick(null); setBenchPick({ filter: "ALL", cls: null }); setLight((l) => (l?.kind === "bench" ? null : l)); }} reorder={reorder} setReorder={setReorder} onMove={(k, by) => apply(moveCard(sheet, data.cards, k, by))} sheet={sheet} ctx={ctx}
             statusFor={(id) => statusOf({ data, sheet, base }, id)}
             classColors={classColors} setClassColors={(on) => { setClassColors(on); localStorage.setItem(COLORS_KEY, on ? "1" : "0"); }} showBuffs={showBuffs} setShowBuffs={setShowBuffs} />
-          <div className="grid min-h-0 flex-1 grid-cols-[324px_minmax(0,1fr)] items-stretch gap-3 min-[2200px]:grid-cols-[560px_minmax(0,1fr)] min-[3000px]:grid-cols-[820px_minmax(0,1fr)]">
+          <div className="grid min-h-0 flex-1 grid-cols-[267px_minmax(0,1fr)] items-stretch gap-3 min-[2200px]:grid-cols-[511px_minmax(0,1fr)] min-[3000px]:grid-cols-[820px_minmax(0,1fr)]">
             <div className="@container flex min-h-0 flex-col gap-3">
               <div className="h-[98px] shrink-0 @[420px]:h-[68px]" data-player-card>
                 {playerCard}
@@ -1234,7 +1234,7 @@ function BenchPanel(props: Shared & { filter: BenchFilter; cls: string | null; p
   return (
     // The column takes drops all the way down; the Bench itself is only as tall as what's on it, up to the column, then scrolls (the owner).
     <div ref={setNodeRef} data-bench-drop className="flex min-h-0 flex-1 flex-col">
-    <section aria-label={T.benchLabel(card.short)} className={`flex max-h-full min-h-0 flex-col gap-2.5 overflow-hidden rounded-[14px] border border-line bg-surface p-3 ${isOver && props.dragging?.at ? "bench-over" : ""}`}>
+    <section aria-label={T.benchLabel(card.short)} className={`flex max-h-full min-h-0 flex-col gap-2.5 overflow-hidden rounded-[14px] border border-line bg-surface p-2 ${isOver && props.dragging?.at ? "bench-over" : ""}`}>
       <div className="flex items-baseline justify-between gap-2">
         <h3 className="text-[15px] font-bold">{T.bench}</h3>
         <span className="text-[13px] text-muted">{list.total}</span>
@@ -1280,8 +1280,8 @@ function BenchPanel(props: Shared & { filter: BenchFilter; cls: string | null; p
         {list.groups.map((g) => (
           <div key={`${g.role}${g.os}`} className="flex flex-col gap-[3px]">
             <h4 className="mt-1.5 mb-0.5 text-[11px] font-semibold tracking-[0.06em] text-zinc-400 uppercase">{g.os ? T.benchOs(T.roleWord[g.role], g.people.length) : T.benchMs(T.filter[g.role], g.people.length)}</h4>
-            {/* A wide bench gets more columns of plates, never wider plates. */}
-            <div className="grid gap-[3px] [grid-template-columns:repeat(auto-fill,minmax(250px,1fr))]">
+            {/* A wide bench gets more columns of plates, never wider plates: every plate is the same 241 px (UX). */}
+            <div className="grid gap-[3px] [grid-template-columns:repeat(auto-fill,241px)]">
               {g.people.map((p) => (
                 <BenchRow key={p.key} person={p} shared={props} />
               ))}
@@ -1480,7 +1480,7 @@ function CardArea(props: Shared) {
       {/* Cards keep their size by raid (the owner): a column per group, every column the same width; spare room stays at the right. */}
       <div ref={area} className="flex flex-wrap content-start items-start gap-2.5" data-raid-cards>
         {raids.map((raid) => (
-          <RaidCard key={`${raid.id}${showBuffs}`} raid={raid} cols={columnsFor(raid.groups, width)} {...props} />
+          <RaidCard key={`${raid.id}${showBuffs}`} raid={raid} cols={columnsFor(raid.groups, width, raids.length === 1)} beside={panelBeside(raid.groups, columnsFor(raid.groups, width, raids.length === 1), width, raids.length === 1)} {...props} />
         ))}
       </div>
     </section>
@@ -1517,7 +1517,7 @@ function BuffsButton({ showBuffs, setShowBuffs, compact = false }: { showBuffs: 
 }
 
 /** Each group column's width, the same on every card (the owner: a 10 is 2 columns, a 20 is 4, a 40 is 8). */
-const GROUP_COL = 232;
+const GROUP_COL = 249;
 const GROUP_GAP = 6;
 /** A card's padding and border, both sides. */
 const CARD_EDGE = 22;
@@ -1525,12 +1525,20 @@ const cardWidth = (cols: number) => cols * GROUP_COL + (cols - 1) * GROUP_GAP + 
 /** A card that doesn't fit halves its columns (8, then 4 + 4, then 2 × 4), never 6 + 2 or sideways scrolling.
  * A 20 always takes 2 columns (2 over 2), so two sit side by side where a 20 of 4 would leave space at the right (the owner, 2027-01-01). */
 export const MAX_COLS: Record<number, number> = { 4: 2 };
-export function columnsFor(groups: number, room: number): number {
-  let cols = Math.min(groups, MAX_COLS[groups] ?? groups);
+export function columnsFor(groups: number, room: number, lone = false): number {
+  // A 20 alone on its card takes 4 columns with its panel beside them, like a 40, so half the page isn't empty (UX).
+  let cols = lone ? groups : Math.min(groups, MAX_COLS[groups] ?? groups);
   while (room > 0 && cols > 2 && cols % 2 === 0 && cardWidth(cols) > room) cols /= 2;
   return cols;
 }
-const GROUP_COLS: Record<number, string> = { 1: "grid-cols-[232px]", 2: "grid-cols-[repeat(2,232px)]", 4: "grid-cols-[repeat(4,232px)]", 8: "grid-cols-[repeat(8,232px)]" };
+/** Whether Subs and buffs go beside the groups (UX, 2027-01-02): a 20 beside another when half the area holds its 2
+ * columns plus 260 px, a 40 or a lone 20 when the area holds its columns plus 400 px; never a 10, and never on a phone. */
+export function panelBeside(groups: number, cols: number, room: number, lone: boolean): boolean {
+  if (room <= 0 || groups < 4) return false;
+  if (groups === 4 && !lone) return (room - 10) / 2 >= cardWidth(2) + 260;
+  return room >= cardWidth(cols) + 400;
+}
+const GROUP_COLS: Record<number, string> = { 1: "grid-cols-[249px]", 2: "grid-cols-[repeat(2,249px)]", 4: "grid-cols-[repeat(4,249px)]", 8: "grid-cols-[repeat(8,249px)]" };
 
 /** The small role symbol before a raid card's role count: UX recommends it, the owner's pick is pending. Flip to true to show it. */
 const ROLE_SYMBOL_ON_COUNTS = false;
@@ -1586,14 +1594,17 @@ function TakeOutSavedChip({ raid, sheet, data, apply, large = false }: { sheet: 
 /** Placed spots in a raid that count: in tonight, not subs, not saved to another copy of it. */
 const countedIn = (sheet: Sheet, people: readonly LineupPerson[], raid: LineupRaid) => sheet.spots.filter((s) => s.raidId === raid.id && counted(people, s, [raid])).length;
 
-function RaidCard(props: Shared & { raid: LineupRaid; cols: number }) {
+function RaidCard(props: Shared & { raid: LineupRaid; cols: number; beside?: boolean }) {
   const { raid, sheet, data, showBuffs, cols } = props;
+  const beside = !!props.beside;
+  // Beside: a 20 next to another takes half the row, a 40 or a lone 20 all of it, with Subs and buffs to the right of the groups.
+  const width = !beside ? "w-max" : raid.groups === 4 && cols === 2 ? "w-[calc(50%-5px)]" : "w-full";
   const count = countedIn(sheet, data.people, raid);
   const buffs = buffsOf(sheet, data.people, raid);
   const twice = clashes(sheet, data.cards, props.card);
   return (
     // As wide as its groups, and no wider: everything else takes the card's width (w-0 min-w-full), so a long line wraps or is cut, never widening it.
-    <section aria-label={raid.label} className="flex w-max max-w-full flex-col gap-1.5 rounded-[14px] border border-line bg-surface px-2.5 py-2" data-raid-card={raid.id} data-cols={cols}>
+    <section aria-label={raid.label} className={`flex ${width} max-w-full flex-col gap-1.5 rounded-[14px] border border-line bg-surface px-2.5 py-2`} data-raid-card={raid.id} data-cols={cols} data-beside={beside ? "" : undefined}>
       <div className="flex w-0 min-w-full flex-wrap items-center justify-between gap-1.5">
         <h3 className="text-[15px] font-bold">{raid.label}</h3>
         <span className="ml-auto flex items-center gap-1.5">
@@ -1615,10 +1626,11 @@ function RaidCard(props: Shared & { raid: LineupRaid; cols: number }) {
       <div className="w-0 min-w-full">
         <RaidHeadRow roles={<RoleCounts raid={raid} sheet={sheet} people={data.people} />} {...tokensOf(sheet, data.people, raid)} />
       </div>
+      <div className={beside ? "flex items-start gap-3" : "contents"}>
       {/* Groups read across, then down (1 to 4, then 5 to 8). */}
-      <div className={`grid gap-1.5 ${GROUP_COLS[cols] ?? GROUP_COLS[2]}`}>
+      <div className={`grid shrink-0 gap-1.5 ${GROUP_COLS[cols] ?? GROUP_COLS[2]}`}>
         {Array.from({ length: raid.groups }, (_, g) => (
-          <div key={g} className="flex min-w-0 flex-col gap-[3px] rounded-lg border border-line bg-bar p-[5px]">
+          <div key={g} className="flex min-w-0 flex-col gap-[3px] rounded-lg border border-line bg-bar p-[3px]">
             <h4 className="mb-px text-[10px] font-semibold tracking-[0.06em] text-zinc-400 uppercase">{T.group(g + 1)}</h4>
             {[1, 2, 3, 4, 5].map((slot) => (
               <Slot key={slot} {...props} at={{ raidId: raid.id, group: g + 1, slot }} raid={raid} clash={twice} />
@@ -1627,13 +1639,17 @@ function RaidCard(props: Shared & { raid: LineupRaid; cols: number }) {
           </div>
         ))}
       </div>
-      {raid.subs && (
+      {/* Beside the groups: Subs (stacked), then Raid buffs, Boss debuffs and Utility; a 40's lists start open (UX). */}
+      <div className={beside ? "flex min-w-0 flex-1 flex-col gap-2 border-l border-line pl-3" : "contents"} data-side-panel={beside ? "" : undefined}>
+        {raid.subs && (
+          <div className="w-0 min-w-full">
+            <SubsStrip {...props} clash={twice} />
+          </div>
+        )}
         <div className="w-0 min-w-full">
-          <SubsStrip {...props} clash={twice} />
+          <RaidBuffs missing={buffs.missing} present={buffs.present} placed={buffs.placed} blessings={buffs.blessings} open={showBuffs || (beside && raid.groups === 8)} beside={beside} />
         </div>
-      )}
-      <div className="w-0 min-w-full">
-        <RaidBuffs missing={buffs.missing} present={buffs.present} placed={buffs.placed} blessings={buffs.blessings} open={showBuffs} />
+      </div>
       </div>
     </section>
   );
@@ -1657,12 +1673,12 @@ function SubsStrip(props: Shared & { raid: LineupRaid; clash: Set<string> }) {
         <span className="sr-only">{`, ${T.subsNote}`}</span>
       </h4>
       {subs.map((s) => (
-        <div key={s.slot} className="w-[190px] min-w-0">
+        <div key={s.slot} className="w-[241px] min-w-0">
           <Slot {...props} at={{ raidId: raid.id, group: SUB_GROUP, slot: s.slot }} raid={raid} clash={props.clash} />
         </div>
       ))}
       {next !== undefined && (
-        <div className={subs.length ? "w-[190px] min-w-0" : "min-w-0 flex-1"}>
+        <div className={subs.length ? "min-w-[110px] flex-1" : "min-w-0 flex-1"}>
           <Slot {...props} at={{ raidId: raid.id, group: SUB_GROUP, slot: next }} raid={raid} clash={props.clash} />
         </div>
       )}
@@ -1767,7 +1783,7 @@ function Slot(props: Shared & { at: At; raid: LineupRaid; clash: Set<string> }) 
         type="button"
         onClick={() => pick && props.placeAt(at)}
         aria-label={isSub(at) ? (offer ? T.addSubHere(firstName(picked)) : T.addSubLabel(raid.name)) : offer ? T.placeHere(firstName(picked)) : T.openSpot(raid.name, at.group, at.slot)}
-        className={`flex min-h-[30px] w-full items-center rounded-[5px] border border-dashed px-2 text-left text-xs ${offer ? "border-indigo-400 text-indigo-200" : "border-zinc-700 text-zinc-400"} ${drop.isOver && !held ? "drop-over" : ""}`}
+        className={`flex min-h-[34px] w-full items-center rounded-[5px] border border-dashed px-2 text-left text-xs ${offer ? "border-indigo-400 text-indigo-200" : "border-zinc-700 text-zinc-400"} ${drop.isOver && !held ? "drop-over" : ""}`}
       >
         {isSub(at) ? (offer ? T.addSubHere(firstName(picked)) : T.addSub) : offer ? T.placeHere(firstName(picked)) : T.open}
       </button>

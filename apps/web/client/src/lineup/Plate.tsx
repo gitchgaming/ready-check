@@ -74,30 +74,46 @@ export function PlateBody({ person: p, spec, stale, onSpec, large = false, clash
   const os = spec === "OFF" && !!p.offSpec;
   const role = os ? p.offRole! : p.role;
   const specName = (os ? p.offSpec : p.spec) ?? T.noSpec;
-  // "Protection Warrior", as the canvas writes it.
-  // The class word goes first when a plate is narrow; its stripe says the class anyway.
+  // Short, so every plate has the same slots (the owner, UX): "Resto", with "Restoration Druid" on hover and for screen readers.
   const classWord = p.wowClass && T.classes[p.wowClass] ? T.classes[p.wowClass] : null;
-  const specLine = (
-    <>
-      {specName}
-      {classWord && <span className="hidden @[270px]:inline">{` ${classWord}`}</span>}
-    </>
-  );
+  const short = T.specShort[specName] ?? specName;
+  const fullSpec = classWord ? `${specName} ${classWord}` : specName;
   const rank = rankOf(p.type, p.lead);
   const mark = whole && !!clash && !(stale && p.state !== "IN");
+  // A line in place of the spec ("Called out", "Saved: Hyjal 2") is read whole; the name gives way to it.
+  const said = (stale && p.state !== "IN") || !!clash;
   return (
     <>
       <span className="plate-bar w-1 shrink-0 self-stretch" aria-hidden="true" />
-      <span className={`min-w-0 truncate font-semibold ${mark ? "min-w-[5ch] shrink" : "shrink-0"} ${large ? "max-w-[55%] text-base" : "max-w-[55%]"}`}>{firstName(p)}</span>
-      {/* On a red "Saved: …" row the rank mark gives way first on a narrow plate, so the name fits (UX). */}
-      {p.name && (mark ? <span className="hidden shrink-0 @[300px]:inline-flex"><RankMark rank={rank} /></span> : <RankMark rank={rank} />)}
-      <span className={`plate-spec ${mark ? "shrink-0 whitespace-nowrap" : "min-w-0 flex-1 truncate"} ${large ? "text-sm" : "text-[11px]"} ${stale ? "text-red-300" : "text-zinc-400"}`}>
-        {stale && p.state !== "IN" ? T.plateState[p.state] : clash ? clash : specLine}
+      {large ? (
+        <>
+          <span className={`min-w-0 truncate font-semibold ${mark ? "min-w-[5ch] shrink" : "shrink-0"} max-w-[55%] text-base`} data-plate-name>{firstName(p)}</span>
+          {/* On a red "Saved: …" row the rank mark gives way first on a narrow plate, so the name fits (UX). */}
+          {p.name && (mark ? <span className="hidden shrink-0 @[300px]:inline-flex"><RankMark rank={rank} /></span> : <RankMark rank={rank} />)}
+        </>
+      ) : (
+        // The name slot takes what's left: the name, then its rank mark, which wraps out of sight when both don't fit, so the name is never cut (UX).
+        <span className="flex h-5 min-w-0 flex-1 flex-wrap items-center gap-x-[5px] overflow-hidden" data-plate-name-slot>
+          <span className="max-w-full truncate leading-5 font-semibold" title={firstName(p)} data-plate-name>{firstName(p)}</span>
+          {p.name && (
+            <span className="inline-flex h-5 items-center" data-plate-rank>
+              <RankMark rank={rank} />
+            </span>
+          )}
+        </span>
+      )}
+      <span title={said ? undefined : fullSpec} data-plate-spec className={`plate-spec ${said ? "shrink-0 whitespace-nowrap" : large ? "min-w-0 flex-1 truncate" : "w-[47px] shrink-0 truncate"} ${large ? "text-sm" : "text-xs"} ${stale ? "text-red-300" : "text-zinc-400"}`}>
+        {stale && p.state !== "IN" ? T.plateState[p.state] : clash ? clash : (
+          <>
+            {short}
+            {large && classWord && <span className="hidden @[270px]:inline">{` ${classWord}`}</span>}
+          </>
+        )}
       </span>
       {extra}
-      <span className="relative z-[1] ml-auto inline-flex shrink-0 items-center gap-[3px]">
+      <span className={`relative z-[1] ml-auto inline-flex shrink-0 items-center ${large ? "gap-[3px]" : "gap-[2px]"}`}>
         <Badge role={p.role} on={!os} os={false} large={large} ring={ringed === "MAIN"} label={T.msBadge(p.spec ?? T.noSpec, T.roleWord[p.role], !os)} onPick={onSpec ? () => onSpec("MAIN") : undefined} />
-        <span className={`text-[11px] ${p.offRole ? "text-zinc-600" : "invisible"}`} aria-hidden="true">
+        <span className={`text-[11px] ${large ? "" : "hidden"} ${p.offRole ? "text-zinc-600" : "invisible"}`} aria-hidden="true">
           /
         </span>
         {p.offRole ? (
@@ -106,7 +122,7 @@ export function PlateBody({ person: p, spec, stale, onSpec, large = false, clash
           <span className={`invisible ${large ? "size-11" : "size-6"}`} aria-hidden="true" />
         )}
       </span>
-      <span className="sr-only">{T.plate(firstName(p), specName, T.roleWord[role]) + (os ? `, ${T.plateOs}` : "")}</span>
+      <span className="sr-only">{T.plate(firstName(p), fullSpec, T.roleWord[role]) + (os ? `, ${T.plateOs}` : "")}</span>
     </>
   );
 }
@@ -116,8 +132,9 @@ export function plateClass({ person: p, spec, stale, picked, lifted, lit, large,
   const os = spec === "OFF" && !!p.offSpec;
   const role = os ? p.offRole! : p.role;
   return [
-    "plate @container flex w-full items-center gap-1.5 overflow-hidden rounded-[5px] border pr-1.5 text-left text-zinc-100 select-none",
-    large ? "min-h-12 text-sm" : "min-h-[30px] text-xs",
+    "plate @container flex w-full items-center overflow-hidden rounded-[5px] border text-left text-zinc-100 select-none",
+    // One plate everywhere on a computer (UX, 2027-01-02): 34 px tall, 5 px between parts, 14 px names.
+    large ? "min-h-12 gap-1.5 pr-1.5 text-sm" : "min-h-[34px] gap-[5px] pr-[5px] text-sm",
     `t-${role}`,
     p.wowClass ? `cc-${p.wowClass}` : "",
     p.type === "FREE_LANCER" ? "free" : "",

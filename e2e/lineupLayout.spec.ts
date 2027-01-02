@@ -11,7 +11,7 @@ const send = (page: Page, path: string, method: string, body: unknown) =>
   page.evaluate(async ([p, m, b]) => (await fetch(p as string, { method: m as string, headers: { "content-type": "application/json" }, body: JSON.stringify(b) })).status, [path, method, body] as const);
 
 /** Each group column, a group's gap, and a card's padding and border: the page's own numbers. */
-const COL = 232;
+const COL = 249;
 const GAP = 6;
 const EDGE = 22;
 const width = (cols: number) => cols * COL + (cols - 1) * GAP + EDGE;
@@ -103,7 +103,10 @@ for (const size of [
     const onyCols = Number(await ony.getAttribute("data-cols"));
     expect([2, 4, 8]).toContain(onyCols);
     const onyBox = (await ony.boundingBox())!;
-    expect(Math.round(onyBox.width)).toBe(width(onyCols));
+    // With room, its Subs and buffs go beside the groups and the card takes the row (UX, 2027-01-02).
+    const onyBeside = (await ony.getAttribute("data-beside")) !== null;
+    expect(onyBeside).toBe(area.width >= width(onyCols) + 400);
+    expect(Math.round(onyBox.width)).toBe(onyBeside ? Math.round(area.width) : width(onyCols));
     expect(onyBox.width).toBeLessThanOrEqual(area.width + 1);
     if (onyCols < 8) expect(width(onyCols * 2)).toBeGreaterThan(area.width);
     if (size.w === 2271) {
@@ -117,7 +120,10 @@ for (const size of [
     const hyjal = page.locator("[data-raid-card]").first();
     const hCols = Number(await hyjal.getAttribute("data-cols"));
     expect(hCols).toBe(2);
-    expect(Math.round((await hyjal.boundingBox())!.width)).toBe(width(2));
+    // Beside: each 20 takes half the row, with Subs and buffs to the right of its groups.
+    const hyBeside = (area.width - 10) / 2 >= width(2) + 260;
+    expect((await hyjal.getAttribute("data-beside")) !== null).toBe(hyBeside);
+    expect(Math.round((await hyjal.boundingBox())!.width)).toBe(hyBeside ? Math.round((area.width - 10) / 2) : width(2));
     const [hy1, hy2] = [(await hyjal.boundingBox())!, (await page.locator("[data-raid-card]").nth(1).boundingBox())!];
     if (2 * width(2) + 10 <= area.width) expect(Math.round(hy2.y)).toBe(Math.round(hy1.y));
     else expect(hy2.y).toBeGreaterThan(hy1.y + hy1.height - 1);
@@ -134,10 +140,10 @@ for (const size of [
     const barrows = page.locator("[data-raid-card]");
     await expect(barrows).toHaveCount(4);
     for (let i = 0; i < 4; i++) expect(Math.round((await barrows.nth(i).boundingBox())!.width)).toBe(width(2));
-    // Subs on one line: the label, the three subs and the next box share a row where they fit.
+    // Subs are plates like any other, 241 px wide (UX).
     const subs = page.locator("[data-subs]").first();
     await expect(subs.getByRole("heading")).toHaveAttribute("title", "not in counts, tokens or buffs");
-    expect((await subs.boundingBox())!.height).toBeLessThanOrEqual(90);
+    expect(Math.round((await subs.locator(".plate").first().boundingBox())!.width)).toBe(241);
     await shot(page, `${n}-barrow-nobody-picked`);
 
     // Picking someone placed: the Bench doesn't move, and the name always shows (QA: 0 px at 1100 and 1280).
