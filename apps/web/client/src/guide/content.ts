@@ -432,17 +432,18 @@ export const GUIDE_SECTIONS: Section[] = [
       {
         slug: "roster",
         title: "The roster",
-        summary: "Everyone on a team, by role, with filters.",
+        summary: "Everyone on a team, by role, class or rank, with filters.",
         roles: ["officer", "leader"],
         minutes: 2,
         body: [
-          p("**Roster** shows one team at a time: its Raiders and Trials, then the guild's Freelancers. Everyone is grouped into Tanks, Healers and Damage, with their class, specs and rank."),
+          p("**Roster** shows one team at a time: its Raiders and Trials, then the guild's Freelancers, each with their class, specs and rank. It's laid out like a raid night's page."),
           shot("site-roster", "The Roster page."),
           list(
-            "The tiles at the top filter by rank or role, with how many are in each.",
-            "The class chips and the search box narrow it further.",
-            "A Trial shows their review date. One that's due is edged in amber.",
-            "On a wide screen, a side rail lists Trial reviews and who's waiting to join.",
+            "**Group by** shows them by Role (Tanks, Healers and Damage side by side), by Class, or by Rank (Guild Leader, Officers, Raiders, Trials and Freelancers). It remembers your choice on this device.",
+            "The tiles at the top filter by rank or role, with how many are in each. Press the one that's on again to show everyone.",
+            "The class pills and the search box narrow it further.",
+            "A Trial shows their review date. One that's due is edged in amber. By Rank, Trials are listed soonest review first.",
+            "On a phone, press **Filter** for the team, Group by, the tiles and classes in one sheet. A line above the list says what's on, with **Clear**.",
           ),
           p("Press anyone to open their [player page](player-page)."),
         ],
@@ -515,9 +516,9 @@ export const GUIDE_SECTIONS: Section[] = [
         roles: ["officer", "leader"],
         minutes: 2,
         body: [
-          p("When an officer removes an approved member, they go to the **Archive**, at the foot of the Roster. Their names stay claimed, so nobody else can take them."),
+          p("When an officer removes an approved member, they go to the **Archive**, on the Roster (the **Archive** button at the top, or at the foot on a phone). Their names stay claimed, so nobody else can take them."),
           steps(
-            "On the Roster, open the **Archive** card and pick them.",
+            "On the Roster, open the **Archive** and pick them.",
             "Their old places are listed, ticked. Untick any they shouldn't go back to, and pick Raider or Trial for each.",
             "Press **Reinstate**. Nothing changes until you do. With nothing ticked, they come back as a Freelancer.",
           ),

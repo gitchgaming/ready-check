@@ -2,7 +2,7 @@
 // teams (as staging has): nothing breaks, and the pages show no main to
 // choose and no Add a team. Freelancers have no switch.
 import { expect, test } from "@playwright/test";
-import { apiGet, discord, openRequest, reset, signInAs, tile } from "./helpers.js";
+import { apiGet, discord, openRequest, reset, signInAs, tile, rosterOf, openFilters } from "./helpers.js";
 
 test.beforeEach(async ({ request, baseURL }) => {
   await reset(request, baseURL!);
@@ -11,7 +11,8 @@ test.beforeEach(async ({ request, baseURL }) => {
 
 test("the roster shows the Freelancers, and setup offers no second team", async ({ page }) => {
   await signInAs(page, "officer", "/roster");
-  await expect(page.getByText("Main Raid", { exact: true }).first()).toBeVisible();
+  await expect(rosterOf(page, "Main Raid")).toBeVisible();
+  await openFilters(page);
   await expect(tile(page, "Trials")).toHaveAccessibleName("5 Trials");
   await expect(tile(page, "Freelancers")).toHaveAccessibleName("7 Freelancers");
   // The three switches only; raiders on the site stays as the browser tests run it (on).
@@ -48,7 +49,7 @@ test("Add player takes their oldest free character, with no main to choose", asy
 
 test("no page mentions alts, and auto-approve says who still waits", async ({ page }) => {
   await signInAs(page, "officer", "/roster");
-  await expect(page.getByText("Main Raid", { exact: true }).first()).toBeVisible();
+  await expect(rosterOf(page, "Main Raid")).toBeVisible();
   await expect(page.getByText(/, alt of /)).toHaveCount(0);
 
   await signInAs(page, "leader", "/setup?step=joins");

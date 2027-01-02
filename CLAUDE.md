@@ -938,16 +938,28 @@ Vite 8 with Tailwind 4, in the bot's own process.
   `WizardSteps.tsx`), grouped by who can see each channel from Discord's
   permissions (`channelList.ts`: join requests start with officers' own,
   the posts with everyone's; can't-post last, disabled with the reason).
-- **The Roster page** (the canvas's Roster boards, option A, role
-  columns): nine tiles (Everyone, Guild Leader, Officers, Raiders, Trials,
-  Freelancers, Tanks, Healers, Damage), class chips and a name search filter one list,
-  grouped Tanks, Healers, Damage, each person a card (name with rank mark,
-  "Restoration Druid · OS Damage", a Trial's review chip; review due edged
-  amber). From 1280 px (`Gate wide`) a rail holds Trial reviews (soonest
-  first, officers only) and the waiting-to-join card beside the roles; below that the roles have a sticky Tanks,
-  Healers, Damage jump bar, and each folds. Each role's cards (`ROSTER_CARDS`) take as
-  many columns of at least 320 px as fit and fill the row (1 on phones, 2 at 1280 px, 5 at
-  2560, 8 at 3440; owner, 2027-01-01), and a long name or spec wraps rather than being cut.
+- **The Roster page** (UX's Roster spec, in the Night page's spirit; owner,
+  2027-01-02; `/mnt/project-files/reviews/ux-roster-match/build-spec.md`):
+  a header line with the team picker, Add player, the waiting line and
+  Archive ▾ (hidden while empty); nine tiles (Everyone, Guild Leader,
+  Officers, Raiders, Trials, Freelancers, Tanks, Healers, Damage; Raiders
+  counts the Raider mark only), class pills (one class at a time, with a
+  tile), a search, then Group by Role, Class or Rank (remembered per device,
+  `rc-roster-group`) over the Night page's `RosterPanels`: by Role the three
+  roles side by side, by Class a panel per class in class colour, by Rank
+  Guild Leader and Officers stacked, then Raiders with every spare column,
+  Trials (by review date, soonest first) and Freelancers (`RANK_SHAPE`,
+  `stacksLayout`; a laptop puts the others in one column beside the
+  Raiders). Each person is a card, 288 to 340 px (`ROSTER_CARDS`), one link
+  to their player page: name with rank mark, "Restoration Druid · OS
+  Damage", a Trial's review chip (due edged amber; officers only, as the
+  server holds the dates back). The old Trial reviews rail went (owner: the
+  Trials panel shows them). Phones: "Main Raid · by role" under the title,
+  search and Filter, whose View and filter sheet (a `<dialog>`, sliding up)
+  holds the team, Group by, the tiles and classes with Show N and Clear; a
+  filter on shows a line ("Healers · Druids", "4 of 46", Clear). Headings
+  stick while their people scroll and still fold; no jump bar; the Archive
+  is a card at the foot.
 - **Undo only where a change is hard to put back** (UX's rule,
   2026-12-30): cancelling a night or raid, and Take off.
   Everything else that saves at once shows "Saved ✓" beside
@@ -979,7 +991,7 @@ Vite 8 with Tailwind 4, in the bot's own process.
   Freelancer too; a list that is all one rank (Home's Trials due) needn't repeat it. Leader and officer come only
   from the guild's mapped roles (core's `mappedLevels`, Guild Leader over
   Officer; `RosterEntry.lead`, `PlayerPage.lead`, `WaitingRequest.lead`),
-  replace the Raider pill, count as Raiders, and have their own Roster tiles (Guild Leader, Officers).
+  replace the Raider pill, count as Raiders (except on the Roster's Raiders tile and Rank panel), and have their own Roster tiles (Guild Leader, Officers).
   Someone holding a mapped role starts as a Raider on Approve (both doors)
   and is always approved at once when they ask (read from the cache as they
   ask, none while it's cold; `byRole: true` in the audit row); asking again keeps `confirmedAsOfficerAt`.

@@ -57,12 +57,17 @@ export function shareColumns(sizes: number[], total: number): number[] {
 }
 
 export type PanelRow = { sections: number[]; columns: number[]; rows: number };
-export type PanelLayout = { stacked: true } | { stacked: false; rows: PanelRow[] };
+/** A column of panels one under another (the Roster's Guild Leader and Officers), with the columns they share. */
+export type PanelStack = { sections: number[]; columns: number };
+export type PanelLayout = { stacked: true } | { stacked: false; rows: PanelRow[] } | { stacked: false; stacks: PanelStack[] };
 
-/** Role grouping: the sections in one row, sharing what fits in `width`; stacked below MIN_SIDE_BY_SIDE columns. */
-export function roleLayout(sizes: number[], width: number): PanelLayout {
+/**
+ * Role grouping: the sections in one row, sharing what fits in `width`; stacked below `least` columns (the night
+ * page's 5; the Roster keeps its roles side by side down to one column each).
+ */
+export function roleLayout(sizes: number[], width: number, least = MIN_SIDE_BY_SIDE): PanelLayout {
   const total = columnsThatFit(width, sizes.length);
-  if (total < Math.max(MIN_SIDE_BY_SIDE, sizes.length)) return { stacked: true };
+  if (total < Math.max(least, sizes.length)) return { stacked: true };
   const columns = shareColumns(sizes, total);
   return { stacked: false, rows: [{ sections: sizes.map((_, i) => i), columns, rows: Math.max(...sizes.map((s, i) => rowsOf(s, columns[i]!))) }] };
 }
@@ -95,4 +100,27 @@ export function classLayout(sizes: number[], width: number): PanelLayout {
   consider([row(0, sizes.length)]);
   for (let split = 1; split < sizes.length; split++) consider([row(0, split), row(split, sizes.length)]);
   return best ? { stacked: false, rows: best } : { stacked: true };
+}
+
+/**
+ * Stacks of panels side by side (the Roster's Rank, UX 2027-01-01): every stack one column, and `grow`'s stack (the
+ * Raiders) every spare one. Too narrow for that, the other stacks become one column beside `grow`'s (a laptop); too
+ * narrow for even two columns, everything stacks. Empty stacks should be left out by the caller.
+ */
+export function stacksLayout(stacks: number[][], grow: number, sizes: number[], width: number): PanelLayout {
+  const growSize = (stacks[grow] ?? []).reduce((sum, i) => sum + sizes[i]!, 0);
+  const spread = (list: number[][], at: number): PanelLayout | null => {
+    const total = columnsThatFit(width, list.length);
+    if (total < Math.max(list.length, list.length === 1 ? 1 : MIN_SIDE_BY_SIDE)) return null;
+    const extra = Math.max(0, Math.min(total - list.length, Math.min(growSize, MAX_PANEL_COLUMNS) - 1));
+    return { stacked: false, stacks: list.map((sections, i) => ({ sections, columns: i === at ? 1 + extra : 1 })) };
+  };
+  const wide = spread(stacks, grow);
+  if (wide) return wide;
+  if (stacks.length < 2 || grow < 0 || grow >= stacks.length) return { stacked: true };
+  // A laptop: the others in one column at the left, then the Raiders in the rest.
+  const others = stacks.filter((_, i) => i !== grow).flat();
+  const total = columnsThatFit(width, 2);
+  if (total < 2) return { stacked: true };
+  return { stacked: false, stacks: [{ sections: others, columns: 1 }, { sections: stacks[grow]!, columns: Math.max(1, Math.min(total - 1, Math.min(growSize, MAX_PANEL_COLUMNS))) }] };
 }

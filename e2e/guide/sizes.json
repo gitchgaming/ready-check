@@ -44,7 +44,7 @@
     "h": 373,
     "phone": {
       "w": 380,
-      "h": 491
+      "h": 472
     }
   },
   "discord-my-attendance": {
@@ -73,10 +73,10 @@
   },
   "discord-schedule-post": {
     "w": 640,
-    "h": 693,
+    "h": 714,
     "phone": {
       "w": 380,
-      "h": 1161
+      "h": 1181
     }
   },
   "site-add-raid": {

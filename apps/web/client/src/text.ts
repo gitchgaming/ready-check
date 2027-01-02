@@ -512,20 +512,37 @@ export const text = {
       healers: (n: number) => (n === 1 ? "Healer" : "Healers"),
       damage: (_n: number) => "Damage",
     },
-    /** The roster panel's heading where only the team's own are listed: "Trials on Main Raid". The rest list Freelancers too. */
-    panelTitle: (label: string, team: string) => `${label} on ${team}`,
-    jumpLabel: "Jump to a role",
-    trialReviews: "Trial reviews",
-    trialReviewsNote: "Soonest first. Pick someone to keep, promote or let go.",
+    /** A class panel's title and the filter line's words: "Druids". */
+    classPlural: (cls: string) => `${cls}s`,
+    /** The page's region, for screen readers: "Main Raid roster". */
+    regionLabel: (team: string) => `${team} roster`,
+    /** A panel's name for screen readers: "Healers, 11". */
+    sectionLabel: (title: string, n: number) => `${title}, ${n}`,
+    /** Phones, under the title: "Main Raid · by role". */
+    teamBy: (team: string, grouping: string) => `${team} · by ${String(grouping).toLowerCase()}`,
+    /** With a filter on: "4 of 55". */
+    ofTotal: (n: number, of: number) => `${n} of ${of}`,
+    /** Read out as the filters or the search change. */
+    matchCount: (n: number, of: number) => `${n} of ${of} shown`,
+    clear: "Clear",
+    filter: "Filter",
+    filterCount: (n: number) => `Filter ${n}`,
+    /** Phones: "View and filter", sliding up from Filter (owner, 2027-01-01). */
+    drawer: {
+      title: "View and filter",
+      close: "Close",
+      rank: "Rank",
+      role: "Role",
+      classes: "Class",
+      show: (n: number) => `Show ${n}`,
+      showAll: (n: number) => `Show all ${n}`,
+    },
     waitingCard: (n: number) => `${n} waiting to join`,
-    waitingVia: "Asked through /join",
     altsLabel: "Alt:",
     tile: (n: number, label: string) => `${n} ${label}`,
-    search: "Search by name",
+    search: "Find someone by name",
     // Class quick filters (owner, 2026-12-30): one class at a time, with the tiles and the search.
     classes: { label: "Class", short: "CLASS", all: "All classes" },
-    withClass: (label: string, cls: string) => (label === "Everyone" ? `${cls}s` : `${label}, ${cls}s`),
-    pickSomeone: "pick someone to change their place",
     noMatch: "No one matches.",
     reviewOn: (date: string) => `Review ${date}`,
     roleGroup: { TANK: "Tanks", HEALER: "Healers", DAMAGE: "Damage" } as const,
@@ -1463,7 +1480,7 @@ export const text = {
   // Roster panels (components/RosterPanels.tsx): the Night page's Group by, and the Roster page's to come.
   rosterPanels: {
     groupBy: "Group by",
-    grouping: { role: "Role", class: "Class" },
+    grouping: { role: "Role", class: "Class", rank: "Rank" },
   },
   // The attendance card (officers only), on the player page and My character.
   attendance: {
