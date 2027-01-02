@@ -202,7 +202,8 @@ function LiveNight({ id, raid, who, guildId, control }: { id: string; raid: stri
           ...(!n.weekly && data.can.removeOffNight ? [{ label: N.removeNight, danger: true, onPick: () => void removeNightCall(n.id).then((r) => settle(r, N.done.removed)) }] : []),
         ];
   const title = `${dayOf(n.startsAt, zone)}`;
-  const ran = n.started && !n.cancelled && n.raids.length !== 0;
+  // A started night with a raid still on it; with every raid cancelled there's nothing to mark (QA).
+  const ran = n.started && !n.cancelled && n.raids.some((r) => !r.cancelled);
   // Once it has started: who was in each raid, with everyone's mark, in place of who's coming (UX's started-night spec).
   const started = ran ? <StartedNight data={data} settle={settle} controls={controls} at={raid} onAt={cameAt} phone={phone} /> : null;
   const freelancing = n.mine?.freelancer && <MyFreelancerRow data={data} onSettle={settle} />;
@@ -290,7 +291,7 @@ function LiveNight({ id, raid, who, guildId, control }: { id: string; raid: stri
             </div>
           )}
           {attendanceButton}
-          <LineupNotes data={data} />
+          <LineupNotes data={data} warningsOnly={ran} />
         </header>
         {started ?? (
           <>
@@ -344,7 +345,7 @@ function LiveNight({ id, raid, who, guildId, control }: { id: string; raid: stri
               {menu}
             </div>
           </div>
-          <LineupNotes data={data} />
+          <LineupNotes data={data} warningsOnly={ran} />
         </header>
         {started ?? (
           <>

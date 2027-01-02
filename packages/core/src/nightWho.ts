@@ -6,8 +6,8 @@ import { raidOff } from "./raidState.js";
 import { countedPlaces } from "./nightRoster.js";
 import { lockNights, lockRaid, lockTeamForRaids, teamOf } from "./raidNights.js";
 import { startLineupOf } from "./countedNoShows.js";
-import { setAttendanceFor } from "./callOuts.js";
-import { killRuns, lineupPeople, loadRun, playedAs, SaveRefused, savedByPerson, subPeople, thereOn, WHO_MAX, writeListInTx, type Db } from "./raidSaves.js";
+import { writeAudit, type AuditEntry } from "./audit.js";
+import { killRuns, lineupPeople, loadRun, lockoutSaves, playedAs, SaveRefused, savedByPerson, subPeople, thereOn, WHO_MAX, writeListInTx, type Db } from "./raidSaves.js";
 import type { WowClass } from "./generated/prisma/client.js";
 
 // A started night's page (UX's started-night build spec, the owner 2027-01-01
@@ -203,16 +203,10 @@ export async function changeNightWho(
     throw new SaveRefused("not_found");
   });
   await authorize(directory, actor, "raid.manage", { teamId });
-  // Filled from Called out ends the call-out first, as the officer's own change (the spec: "Adding them marks them there").
-  let endedCallOut = false;
-  if (to) {
-    const member = await prisma.guildMember.findUnique({ where: { id: key }, select: { personId: true, guildId: true } });
-    const callOut = member && (await prisma.callOut.findFirst({ where: { raidNightId, personId: member.personId, endedAt: null, night: { kind: "MANDATORY" } }, select: { teamMemberId: true } }));
-    if (callOut) {
-      await setAttendanceFor(directory, actor, { raidNightId, teamMemberId: callOut.teamMemberId, out: false });
-      endedCallOut = true;
-    }
-  }
+  // Filled from Called out ends the call-out too, as the officer's own change (the spec: "Adding them marks them
+  // there"), in the same transaction, so a refusal keeps it (Security, PR 136).
+  if (to) await authorize(directory, actor, "attendance.manage", { teamId });
+  let endedCallOut: AuditEntry | null = null;
   await audited(actor, async (tx) => {
     const team = await lockTeamForRaids(tx, teamId);
     await lockNights(tx, [raidNightId]);
@@ -220,6 +214,11 @@ export async function changeNightWho(
     for (const r of raidIds) await lockRaid(tx, r);
     const member = await tx.guildMember.findUnique({ where: { id: key }, select: { guildId: true, personId: true, status: true } });
     if (!member || member.guildId !== team.guildId) throw new SaveRefused("not_member");
+    const callOut = to ? await tx.callOut.findFirst({ where: { raidNightId, personId: member.personId, endedAt: null, night: { kind: "MANDATORY" } }, select: { id: true } }) : null;
+    if (callOut) {
+      await tx.callOut.update({ where: { id: callOut.id }, data: { endedAt: new Date() } });
+      endedCallOut = { action: "attendance.in", guildId: team.guildId, teamId, subjectIds: [member.personId], targetIds: [raidNightId, callOut.id], change: { byOfficer: true } };
+    }
     const changes: { raidId: string; count: number }[] = [];
     for (const [raidId, adding] of [
       [from, false],
@@ -236,13 +235,26 @@ export async function changeNightWho(
       if (adding && has && endedCallOut) continue;
       if (has === adding) throw new SaveRefused("stale");
       if (adding && member.status !== "APPROVED") throw new SaveRefused("not_member");
+      // Never in two copies of one raid on a night (Engineering, PR 136): a move from one is the way.
+      if (adding) {
+        const copies = await tx.raid.findMany({ where: { id: { notIn: [raidId, ...(from ? [from] : [])] }, instance: raid.instance, removedAt: null, cancelledAt: null, OR: [{ raidNightId }, { runs: { some: { raidNightId } } }] }, select: { id: true } });
+        for (const c of copies) {
+          const loaded = await loadRun(tx, c.id, raidNightId).catch(() => null);
+          if (!loaded) continue;
+          const listed = loaded.run.whoSetAt ? loaded.run.players.map((p) => p.personId) : await listedOf(tx, raidNightId, c.id);
+          if (listed.includes(member.personId)) throw new SaveRefused("other_copy");
+        }
+      }
       const next = adding ? [...list, member.personId] : list.filter((id) => id !== member.personId);
       if (next.length > WHO_MAX) throw new SaveRefused("too_many");
       await writeListInTx(tx, actor, raid, raidNightId, night.startsAt, run, next);
       changes.push({ raidId, count: next.length });
     }
-    // Nothing more to store (the call-out's end was the change): rolls back quietly.
-    if (changes.length === 0) throw new NothingToChange(null);
+    // Nothing more to store: rolls back quietly, unless the call-out's end was the change (its own audit row).
+    if (changes.length === 0 && !endedCallOut) throw new NothingToChange(null);
+    // Back in from a call-out and already in the list: that's the one change.
+    if (changes.length === 0) return { result: null, entry: endedCallOut! };
+    if (endedCallOut) await writeAudit(tx, actor, endedCallOut);
     return {
       result: null,
       entry: {
@@ -294,8 +306,13 @@ export async function fillRaidFromNight(directory: MemberDirectory, actor: Actor
     }
     const { there } = await thereOn(tx, raidNightId);
     const played = await playedAs(tx, raid.guildId, raid.teamId, [...there], night.startsAt);
+    // Nor anyone saved to another copy this lockout: they're left out rather than refusing the rest (QA, PR 136).
+    const savedTo = new Set(
+      (await lockoutSaves(tx, raid.guildId, raid.weekStart, { instance: raid.instance, forTeamId: raid.teamId })).filter((s) => s.raidId !== raid.id).map((s) => s.characterId),
+    );
     const adding = [...there]
       .filter((id) => !list.includes(id) && !elsewhere.has(id))
+      .filter((id) => !savedTo.has(played.get(id)?.characterId ?? ""))
       .sort((a, b) => (played.get(a)?.name ?? "\uffff").localeCompare(played.get(b)?.name ?? "\uffff"));
     if (adding.length === 0) throw new NothingToChange(null);
     const next = [...list, ...adding].slice(0, WHO_MAX);

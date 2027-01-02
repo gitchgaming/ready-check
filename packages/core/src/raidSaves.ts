@@ -35,6 +35,7 @@ export const SAVE_REFUSALS = {
   too_many: "That's more people than one raid can have had.",
   bad_request: "That list couldn't be read.",
   stale: "Someone changed that since. The page now shows who's in.",
+  other_copy: "They're in another copy of this raid that night. Move them from there.",
 } as const;
 export type SaveRefusalCode = keyof typeof SAVE_REFUSALS;
 
@@ -462,9 +463,11 @@ export async function writeListInTx(tx: Tx, actor: Actor, raid: LoadedRun["raid"
   const elsewhere = new Map(
     (await lockoutSaves(tx, raid.guildId, raid.weekStart, { instance: raid.instance, forTeamId: raid.teamId })).filter((s) => s.raidId !== raid.id).map((s) => [s.characterId, s.raidName]),
   );
+  // Someone marked No-show or Excused that night is never saved by this list, so they can't clash (Security, PR 136).
+  const marked = new Set((await tx.nightMark.findMany({ where: { raidNightId }, select: { personId: true } })).map((m) => m.personId));
   const clashes = personIds.filter((id) => {
     const c = characterOf(id);
-    return c !== null && elsewhere.has(c);
+    return c !== null && !marked.has(id) && elsewhere.has(c);
   });
   if (clashes.length > 0) throw new SaveRefused("saved_elsewhere", clashes.map((id) => `${played.get(id)?.name ?? "Someone"}: ${elsewhere.get(characterOf(id)!)}`));
   const same = run.whoSetAt !== null && run.players.length === personIds.length && personIds.every((id) => kept.has(id));

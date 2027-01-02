@@ -35,6 +35,8 @@ export function Menu({ label, items, trigger, triggerClass, small = false, named
   }, [open]);
   useDismiss(open, () => setOpen(false), list, button);
   if (items.length === 0) return null;
+  // Where any item has a check, every item keeps its column, so the words line up (UX).
+  const checks = items.some((i) => i.checked !== undefined);
   return (
     <div className="relative">
       <button
@@ -94,12 +96,12 @@ export function Menu({ label, items, trigger, triggerClass, small = false, named
               }}
               className={`flex min-h-11 shrink-0 flex-col justify-center rounded-md px-3 py-1 text-left ${item.disabled ? "cursor-default text-muted" : `hover:bg-zinc-800 ${item.danger ? "text-red-300" : "text-zinc-100"}`}`}
             >
-              {item.checked === undefined && !item.hint ? (
+              {!checks && !item.hint ? (
                 item.label
               ) : (
                 <span className="flex items-center gap-2">
-                  {item.checked !== undefined && (
-                    <span aria-hidden="true" className="w-4 text-indigo-300">
+                  {checks && (
+                    <span aria-hidden="true" className="w-4 text-green-400">
                       {item.checked ? "✓" : ""}
                     </span>
                   )}

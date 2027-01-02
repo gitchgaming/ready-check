@@ -41,7 +41,7 @@ test("an officer checks who was in a raid, with a sub and someone saved elsewher
   // A kill saves who was in: the panel says so, with its count.
   await expect(h2Panel.getByText("2 in · saved")).toBeVisible();
   // The sub who came in after all is Filled; C, who didn't play, is taken out.
-  await h2Panel.getByRole("button", { name: `Filled: put ${d!.name} in a raid` }).click();
+  await h2Panel.getByRole("button", { name: `Filled: ${d!.name}` }).click();
   await page.getByRole("menuitem", { name: "Filled into Hyjal Summit 2 (20)" }).click();
   await expect(h2Panel.getByText("3 in · saved")).toBeVisible();
   await h2Panel.getByRole("button", { name: `${c!.name}, Hyjal Summit 2: was there` }).click();

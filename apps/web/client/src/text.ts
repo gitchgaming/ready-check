@@ -1296,6 +1296,8 @@ export const text = {
           return "Someone changed that since. The page now shows who's in.";
         case "saved_elsewhere":
           return "They're saved to another copy of this raid this lockout, so they can't have been in this one.";
+        case "other_copy":
+          return "They're in another copy of this raid that night. Move them from there.";
         case "too_many":
           return "That's more people than one raid can have had.";
         case "not_member":
@@ -1470,7 +1472,7 @@ export const text = {
       takeOut: "Take out of this raid",
       filled: "Filled",
       filledInto: (raid: string) => `Filled into ${raid}`,
-      filledLabel: (name: string) => `Filled: put ${name} in a raid`,
+      filledLabel: (name: string) => `Filled: ${name}`,
       inRaids: (raids: string) => `In ${raids}`,
       add: "+ Add someone",
       addTitle: (raid: string) => `Add someone to ${raid}`,
@@ -1485,14 +1487,16 @@ export const text = {
       nobodyToAdd: "Nobody else to add.",
       moved: (name: string, raid: string) => `Moved ${name} to ${raid}.`,
       tookOut: (name: string, raid: string) => `Took ${name} out of ${raid}.`,
-      added: (name: string, raid: string) => `Put ${name} in ${raid}.`,
-      marked: (name: string, mark: string) => `${name} is ${String(mark).toLowerCase()} for the night.`,
+      added: (name: string, raid: string) => `${name} filled in ${raid}.`,
+      marked: (name: string, mark: "THERE" | "NO_SHOW" | "EXCUSED") => (mark === "THERE" ? `${name} was there.` : mark === "NO_SHOW" ? `${name} is a no-show for the night.` : `${name} is excused for the night.`),
       stale: "Someone changed that since. The page now shows who's in.",
       noRaidTab: "No raid",
       and: (first: string, last: string) => `${first} and ${last}`,
       view: "View",
       mine: {
-        inRaids: (raids: string, saved: boolean) => `You were in ${raids}.${saved ? " You're saved." : ""}`,
+        inRaids: (raids: string, saved: string | null) => `You were in ${raids}.${saved ? ` You're saved to ${saved}.` : ""}`,
+        savedBoth: "both",
+        savedAll: "all of them",
         noRaid: "You weren't in a raid this night.",
         calledOut: "You called out.",
         noShow: "You're marked as a no-show for this night. If that's wrong, tell an officer.",
@@ -1556,9 +1560,9 @@ export const text = {
   attendance: {
     heading: "Attendance",
     headingFor: (team: string) => `Attendance on ${team}`,
-    officersOnly: "Officers only. Raiders never see this, even about themselves.",
     window: "Last 4 lockout weeks",
-    tag: "Officers only · last 4 lockout weeks",
+    // The guild's to see (the owner, 2027-01-02), so no "Officers only" on it.
+    tag: "Last 4 lockout weeks",
     legend: "✓ was there · CO called out · NS no-show (dashed: Optional night) · Ex excused",
     sinceLine: (line: string) => `Since joining: ${line}.`,
     wasThere: "Was there",
@@ -1697,7 +1701,7 @@ export const text = {
     freelancerLine: "In the guild, on no team. They can sign up for any raid.",
     addTo: (team: string) => `Add to ${team}`,
     signUps: "Sign-ups",
-    signUpsTag: "Officers only · last 4 lockout weeks",
+    signUpsTag: "Last 4 lockout weeks",
     signedUp: "Signed up",
     noShows: "No-shows",
     noSignUps: "Nothing signed up for in the last 4 lockout weeks.",

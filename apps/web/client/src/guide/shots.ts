@@ -48,7 +48,7 @@ export const SHOTS: Record<string, { w: number; h: number; phone?: { w: number; 
     "h": 373,
     "phone": {
       "w": 380,
-      "h": 491
+      "h": 452
     }
   },
   "discord-my-attendance": {

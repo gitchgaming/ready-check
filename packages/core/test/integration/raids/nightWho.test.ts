@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { setFeatures } from "@ready-check/core/features.js";
 import { prisma } from "@ready-check/core/db.js";
 import { AccessDenied, type Actor } from "@ready-check/core/accessControl.js";
-import { addWeeklyNight, addWeeklyRaid, cancelNight, cancelRaid } from "@ready-check/core/raidNights.js";
+import { addRaid, addWeeklyNight, addWeeklyRaid, cancelNight, cancelRaid } from "@ready-check/core/raidNights.js";
 import { setRaidResult } from "@ready-check/core/raidResults.js";
 import { lineupSheet, LineupRefused, saveLineup, SUB_GROUP, type SheetSpot } from "@ready-check/core/lineups.js";
 import { savesOf, SaveRefused, setWhoWasIn, whoWasIn } from "@ready-check/core/raidSaves.js";
@@ -129,7 +129,7 @@ describe("the night's Who was in", () => {
     await result(h2, 3);
     // This night's own lists aren't saves against it (the page reads them from the lists).
     expect((await night()).people[key(4)]!.saves).toEqual([]);
-    expect(await refused(change(4, null, h1))).toBe("saved_elsewhere");
+    expect(await refused(change(4, null, h1))).toBe("other_copy");
     await change(4, h2, h1);
     expect(namesIn(await night(), h1)).toContain("Elia Vale");
   });
@@ -143,11 +143,57 @@ describe("the night's Who was in", () => {
     expect(await prisma.auditLog.count({ where: { action: "attendance.in", actorPersonId: officer.id } })).toBe(1);
   });
 
+  it("never lists someone in two copies of a raid on a night, kill or none, and a refusal keeps their call-out (Engineering, PR 136)", async () => {
+    // No kills yet: Elia is in Hyjal 2's lineup, so Hyjal 1 can't take her as well.
+    expect(await refused(change(4, null, h1))).toBe("other_copy");
+    // She calls out; filling her into Hyjal 1 is still refused, and she stays called out.
+    await prisma.callOut.create({ data: { guildId: guild.id, teamId: team.id, raidNightId: wed.id, teamMemberId: people[4]!.place.id, personId: people[4]!.person.id } });
+    // An officer had kept her in Hyjal 2's list by hand.
+    await setWhoWasIn(directory, as(officer), { raidId: h2, raidNightId: wed.id, keys: [key(4), key(5)] });
+    expect(await refused(change(4, null, h1))).toBe("other_copy");
+    expect(await prisma.callOut.count({ where: { raidNightId: wed.id, endedAt: null } })).toBe(1);
+  });
+
+  it("keeps the call-out when the change is refused (Security, PR 136)", async () => {
+    await prisma.callOut.create({ data: { guildId: guild.id, teamId: team.id, raidNightId: wed.id, teamMemberId: people[2]!.place.id, personId: people[2]!.person.id } });
+    vi.setSystemTime(BEFORE);
+    await cancelRaid(directory, as(officer), h2);
+    vi.setSystemTime(AFTER);
+    expect(await refused(change(2, null, h2))).toBe("raid_cancelled");
+    expect(await prisma.callOut.count({ where: { raidNightId: wed.id, endedAt: null } })).toBe(1);
+    expect(await prisma.auditLog.count({ where: { action: "attendance.in" } })).toBe(0);
+  });
+
+  it("lets a list change when someone marked in it was saved to another copy since (Security, PR 136)", async () => {
+    // Thursday morning, Aldo is saved to another Hyjal.
+    vi.setSystemTime(BEFORE);
+    const { raid, night: thu } = await addRaid(directory, as(officer), { teamId: team.id, kind: "MANDATORY", date: "2027-01-07", hour: 8, minute: 0, instance: "HYJAL" });
+    vi.setSystemTime(AFTER);
+    await setNightMark(directory, as(officer), { raidNightId: wed.id, teamMemberId: people[0]!.place.id, mark: "NO_SHOW" });
+    await setRaidResult(directory, as(officer), { raidId: raid.id, raidNightId: thu.id, bossesDown: 13 });
+    await setWhoWasIn(directory, as(officer), { raidId: raid.id, raidNightId: thu.id, keys: [key(0)] });
+    await result(h1, 13);
+    // Wednesday's Hyjal 1 still has Aldo (marked), and its list can still change.
+    await change(1, h1, null);
+    expect(namesIn(await night(), h1)).toEqual(["Aldo Vale", "Cedra Vale"]);
+  });
+
   it("fills a raid with no lineup from everyone there who isn't in another raid", async () => {
     await prisma.lineupSpot.deleteMany({ where: { raidNightId: wed.id, raidId: h1 } });
     expect((await night()).raids[0]).toMatchObject({ lineup: false, in: [] });
     const w = await fillRaidFromNight(directory, as(officer), { raidNightId: wed.id, raidId: h1 });
     expect(namesIn(w, h1)).toEqual(["Aldo Vale", "Brumm Vale", "Cedra Vale", "Dorn Vale", "Garo Vale", "Hilda Vale"]);
+  });
+
+  it("leaves out of a fill anyone saved to another copy, rather than refusing the rest (QA, PR 136)", async () => {
+    vi.setSystemTime(BEFORE);
+    const { raid, night: thu } = await addRaid(directory, as(officer), { teamId: team.id, kind: "MANDATORY", date: "2027-01-07", hour: 8, minute: 0, instance: "HYJAL" });
+    vi.setSystemTime(AFTER);
+    await setRaidResult(directory, as(officer), { raidId: raid.id, raidNightId: thu.id, bossesDown: 13 });
+    await setWhoWasIn(directory, as(officer), { raidId: raid.id, raidNightId: thu.id, keys: [key(7)] });
+    await prisma.lineupSpot.deleteMany({ where: { raidNightId: wed.id, raidId: h1 } });
+    const w = await fillRaidFromNight(directory, as(officer), { raidNightId: wed.id, raidId: h1 });
+    expect(namesIn(w, h1)).toEqual(["Aldo Vale", "Brumm Vale", "Cedra Vale", "Dorn Vale", "Garo Vale"]);
   });
 
   it("is changed by officers only; the guild reads it from the published lineup, with nothing of subs, saves or excuses", async () => {
