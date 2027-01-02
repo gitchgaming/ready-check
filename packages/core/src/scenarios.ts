@@ -35,7 +35,7 @@ export const SCENARIOS = {
   },
   "lineup-half-done": {
     title: "Lineup half done",
-    summary: "The same night, part built: Main group (Hyjal) locked in, Team A published then changed, Team B a draft of 6, and someone in Main group called out since the lock.",
+    summary: "A Mandatory night, part built: Main group (Hyjal) locked in, Team A published then changed, Team B a draft of 6, and someone in Main group called out since the lock.",
   },
   "night-started": {
     title: "Raid night under way",
@@ -50,7 +50,7 @@ export const SCENARIOS = {
 /** The team's own nights take every time the scenario tried: nothing was loaded (what it had made is cleared again). */
 export class ScenarioBlocked extends Error {
   constructor() {
-    super("Your team's own nights are in the way, so nothing was loaded. Move one, then try again.");
+    super("Your team's own nights are in the way, so nothing was loaded, and the last setup was removed. Move one, then try again.");
     this.name = "ScenarioBlocked";
   }
 }
