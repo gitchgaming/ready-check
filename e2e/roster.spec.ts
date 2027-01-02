@@ -203,7 +203,7 @@ test("cards stay 280 to 340 px wide at any width, with no sideways scroll", asyn
   }
 });
 
-test("by Rank, Trials go by review date, soonest first", async ({ page, request, baseURL }) => {
+test("by Rank, Trials go by review date, soonest first, and those with none last", async ({ page, request, baseURL }) => {
   await reset(request, baseURL!);
   await signInAs(page, "officer", "/roster");
   await page.evaluate(() => (globalThis as unknown as { localStorage: { setItem(k: string, v: string): void } }).localStorage.setItem("rc-roster-group", "rank"));
@@ -214,4 +214,7 @@ test("by Rank, Trials go by review date, soonest first", async ({ page, request,
   expect(chips.length).toBeGreaterThan(1);
   const due = chips.filter((c) => c === "Review due").length;
   expect(chips.slice(0, due).every((c) => c === "Review due")).toBe(true);
+  // A Trial with no review date comes last (UX): the world's Yara Thornbloom had hers cleared.
+  await expect(trials.getByRole("link").last()).toContainText("Yara Thornbloom");
+  await expect(trials.getByRole("link").first()).not.toContainText("Yara Thornbloom");
 });

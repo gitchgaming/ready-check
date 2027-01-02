@@ -312,7 +312,8 @@ function TeamRoster({ guildId, teamId, control, teamChoice, view }: { guildId: s
   const byName = (a: RosterPlace, b: RosterPlace) => nameOf(a).localeCompare(nameOf(b), "en");
   const byRole = (a: RosterPlace, b: RosterPlace) => ROLES.indexOf(roleOf(a)) - ROLES.indexOf(roleOf(b)) || byName(a, b);
   // Trials by review date, soonest first, then those with none (the dates only reach officers).
-  const byReview = (a: RosterPlace, b: RosterPlace) => (a.reviewBy ?? "~").localeCompare(b.reviewBy ?? "~") || byRole(a, b);
+  const byReview = (a: RosterPlace, b: RosterPlace) =>
+    Number(a.reviewBy === null) - Number(b.reviewBy === null) || (a.reviewBy ?? "").localeCompare(b.reviewBy ?? "") || byRole(a, b);
   const heading = (title: string, tone: string, n: number) => (
     <>
       <span className={`text-xs font-bold tracking-[0.05em] uppercase ${tone}`}>{title}</span>
@@ -375,7 +376,7 @@ function TeamRoster({ guildId, teamId, control, teamChoice, view }: { guildId: s
   );
   const addForm = (
     <>
-      <div id={addPanel}>{canManage && adding && <AddForm guildId={guildId} teamId={team.id} teamName={team.name} close={() => setAdding(false)} onChange={setLast} />}</div>
+      <div id={addPanel} className="empty:hidden">{canManage && adding && <AddForm guildId={guildId} teamId={team.id} teamName={team.name} close={() => setAdding(false)} onChange={setLast} />}</div>
       {last && <UndoLine key={`${last.kind}-${last.at}`} guildId={guildId} change={last} onDone={() => undefined} />}
     </>
   );
