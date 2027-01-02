@@ -191,3 +191,9 @@ button {
   grid-template-rows: repeat(--value(integer), auto);
 }
 @source inline("panel-cols-{1..12} read-down-{1..80} grid-cols-{1..12}");
+/* The Roster's View and filter sheet slides up from the bottom (motion-safe only). */
+@keyframes rc-sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+}

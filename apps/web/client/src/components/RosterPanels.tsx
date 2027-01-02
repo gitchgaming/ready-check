@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { useWidth } from "./useWidth.js";
 import { text } from "../text.js";
-import { classLayout, roleLayout, rowsOf, type PanelLayout } from "./rosterPanels.js";
+import { classLayout, MIN_SIDE_BY_SIDE, roleLayout, rowsOf, stacksLayout, type PanelLayout } from "./rosterPanels.js";
 
 // A roster's sections as panels (the Night page's layout B, owner and UX,
 // 2027-01-01; meant for the Roster page too): by role, panels side by side;
@@ -11,8 +11,11 @@ import { classLayout, roleLayout, rowsOf, type PanelLayout } from "./rosterPanel
 // and may add a side column (the Night page's Bench) at the right. Too narrow
 // for 5 columns, the panels stack full width, one under another.
 
-/** How panels are laid out: side by side in one row ("row", as Role), or across and then down in two ("rows", as Class). */
-export type PanelShape = "row" | "rows";
+/**
+ * How panels are laid out: side by side in one row ("row", as Role), across and then down in two ("rows", as Class),
+ * or in stacks side by side, one of them taking the spare columns (the Roster's Rank: `stacks` are section keys).
+ */
+export type PanelShape = "row" | "rows" | { stacks: string[][]; grow: number };
 
 export type PanelSection<T> = {
   key: string;
@@ -94,6 +97,8 @@ export function RosterPanels<T>({
   fold,
   headClass = "px-3 pt-3 pb-2",
   bare = false,
+  least = MIN_SIDE_BY_SIDE,
+  stickyHeads = false,
 }: {
   sections: PanelSection<T>[];
   shape: PanelShape;
@@ -101,10 +106,15 @@ export function RosterPanels<T>({
   item: (t: T) => ReactNode;
   stackedList: string;
   side?: { label: string; node: ReactNode } | undefined;
-  fold?: { closed: readonly string[]; toggle: (key: string) => void; ids: string } | undefined;
+  /** Each heading folds its panel: stacked only (the night page's phones), or `always` (the Roster). */
+  fold?: { closed: readonly string[]; toggle: (key: string) => void; ids: string; always?: boolean } | undefined;
   headClass?: string;
   /** Sections without their own edge, inside a box that has one (an Optional night's Signed up and Not signed up). */
   bare?: boolean;
+  /** Role side by side down to this many columns (the Roster: one each). */
+  least?: number;
+  /** Stacked, each heading sticks under the top bar while its people scroll (the Roster on phones). */
+  stickyHeads?: boolean;
 }) {
   const [outer, width] = useWidth<HTMLDivElement>();
   // The side column (the Bench) keeps 312 px and a gap, as long as the roster keeps 1000 px beside it.
@@ -112,16 +122,26 @@ export function RosterPanels<T>({
   const sideBeside = side !== undefined && width - SIDE >= 1000;
   const main = sideBeside ? width - SIDE : width;
   const sizes = sections.map((s) => s.columnsBy ?? s.size);
-  const layout: PanelLayout = width === 0 ? { stacked: true } : shape === "row" ? roleLayout(sizes, main) : classLayout(sizes, main);
+  const index = (key: string) => sections.findIndex((s) => s.key === key);
+  let layout: PanelLayout;
+  if (width === 0) layout = { stacked: true };
+  else if (shape === "row") layout = roleLayout(sizes, main, least);
+  else if (shape === "rows") layout = classLayout(sizes, main);
+  else {
+    // An empty stack has no column; the Raiders' stack keeps its spare columns wherever it lands.
+    const kept = shape.stacks.map((keys, i) => ({ i, at: keys.map(index).filter((n) => n >= 0) })).filter((st) => st.at.length > 0);
+    layout = stacksLayout(kept.map((st) => st.at), kept.findIndex((st) => st.i === shape.grow), sizes, main);
+  }
 
-  const panel = (s: PanelSection<T>, columns: number | null, rows: number) => {
+  /** `columns` null: stacked, full width. `width` false: a panel inside a stack, which sizes the stack instead. */
+  const panel = (s: PanelSection<T>, columns: number | null, rows: number, sized = true) => {
     const closed = fold?.closed.includes(s.key) ?? false;
     const listId = fold ? `${fold.ids}-${s.key}` : undefined;
     // Past 80 rows the CSS has no class: it fills across instead (a huge team on one column, never seen).
     const down = columns !== null && rows <= 80;
-    const head = fold && columns === null ? (
-      <h4>
-        <button type="button" aria-expanded={!closed} aria-controls={listId} onClick={() => fold.toggle(s.key)} className="flex min-h-11 w-full items-center gap-2 px-3 pt-1 text-left">
+    const head = fold && (columns === null || fold.always) ? (
+      <h4 className={stickyHeads && columns === null ? "sticky top-14 z-10 rounded-t-[14px] bg-surface" : ""}>
+        <button type="button" aria-expanded={!closed} aria-controls={listId} onClick={() => fold.toggle(s.key)} className={`flex min-h-11 w-full items-center gap-2 text-left ${columns === null ? "px-3 pt-1" : "px-3 pt-1.5"}`}>
           {s.heading}
           <span aria-hidden="true" className={`ml-auto text-muted transition-transform ${closed ? "-rotate-90" : ""}`}>
             ▾
@@ -136,7 +156,7 @@ export function RosterPanels<T>({
         key={s.key}
         aria-label={s.label}
         data-role={s.dataRole}
-        className={`${bare ? "flex min-w-0 flex-col" : PANEL} scroll-mt-28 ${columns !== null ? `panel-cols-${columns}` : ""}`}
+        className={`${bare ? "flex min-w-0 flex-col" : PANEL} scroll-mt-28 ${columns !== null && sized ? `panel-cols-${columns}` : ""}`}
       >
         {s.heading === null ? <div className="pt-3" /> : head}
         {!closed && !(s.items.length === 0 && s.empty === null) && (
@@ -161,12 +181,22 @@ export function RosterPanels<T>({
   let body: ReactNode;
   // Bare sections sit closer, about 20 px from one list to the next heading (UX).
   if (layout.stacked) body = <div className={`flex min-w-0 flex-col ${bare ? "" : "gap-3"}`}>{sections.map((s) => panel(s, null, rowsOf(s.size, 1)))}</div>;
+  else if ("stacks" in layout)
+    body = (
+      <div className="flex min-w-0 items-start gap-3">
+        {layout.stacks.map((stack) => (
+          <div key={stack.sections.join()} className={`flex min-w-0 flex-col gap-3 panel-cols-${stack.columns}`}>
+            {stack.sections.map((i) => panel(sections[i]!, stack.columns, rowsOf(sections[i]!.size, stack.columns), false))}
+          </div>
+        ))}
+      </div>
+    );
   else
     body = (
       <div className="flex min-w-0 flex-col gap-3">
         {layout.rows.map((row) => (
-          // Panels in a row share a top and a bottom edge.
-          <div key={row.sections.join()} className="flex min-w-0 items-stretch gap-3">
+          // Class's two rows: panels in a row share a top and a bottom edge. Role's panels end with their people.
+          <div key={row.sections.join()} className={`flex min-w-0 gap-3 ${shape === "rows" ? "items-stretch" : "items-start"}`}>
             {row.sections.map((i, n) => panel(sections[i]!, row.columns[n]!, rowsOf(sections[i]!.size, row.columns[n]!)))}
           </div>
         ))}

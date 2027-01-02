@@ -1,7 +1,7 @@
 // D7 test 6: the seed and the fake Discord's hook. The seed runs through
 // core's audited functions as the world's own people; reset puts it all back.
 import { expect, test } from "@playwright/test";
-import { GUILD, PEOPLE, ROLE, ROLE_NAME, SERVER, apiGet, discord, reset, signInAs } from "./helpers.js";
+import { GUILD, PEOPLE, ROLE, ROLE_NAME, SERVER, apiGet, discord, reset, signInAs, rosterOf } from "./helpers.js";
 
 type HomeGuild = { id: string; name: string; leaderRoles: { id: string }[]; officerRoles: { id: string }[] };
 const guildsIn = (body: unknown): HomeGuild[] => {
@@ -99,5 +99,5 @@ test("reset gives the main guild the seeded pool every time", async ({ page, req
   }
   const { guildIds } = await reset(request, baseURL!);
   await signInAs(page, "officer", `/roster?guild=${guildIds.main}`);
-  await expect(page.getByText("Main Raid", { exact: true }).first()).toBeVisible();
+  await expect(rosterOf(page, "Main Raid")).toBeVisible();
 });

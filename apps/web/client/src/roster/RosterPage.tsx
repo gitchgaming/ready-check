@@ -1,5 +1,5 @@
 import { CLASS_TINT, classBg, classText } from "../components/classColors.js";
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Gate, type GateControl } from "../App.js";
@@ -14,6 +14,9 @@ import { PageHeader } from "../components/PageHeader.js";
 import { getRequests } from "../requests/api.js";
 import { AddButton, AddForm, UndoLine, type LastChange } from "./Manage.js";
 import { altLine } from "./wording.js";
+import { GroupBySwitch, RosterPanels, useGrouping, type PanelSection } from "../components/RosterPanels.js";
+import { useDismiss } from "../components/useDismiss.js";
+import { useMedia } from "../schedule/NightWho.js";
 
 // E6.1: a team's roster, for officers (roster.view) until E10. The guild and
 // team live in the address bar; live updates refetch through the guild's
@@ -23,7 +26,7 @@ const T = text.roster;
 const selectClass = "min-h-11 rounded-md border border-line-strong bg-zinc-900 px-3 text-zinc-100";
 
 export function RosterPage() {
-  return <Gate wide open={(person, control) => <Roster person={person} control={control} />} />;
+  return <Gate wide tight open={(person, control) => <Roster person={person} control={control} />} />;
 }
 
 function Loading() {
@@ -89,11 +92,11 @@ function Roster({ person, control }: { person: Person; control: GateControl }) {
   return <>{body}</>;
 }
 
-function Picker({ label, value, options, onChange }: { label: string; value: string; options: { value: string; label: string }[]; onChange: (v: string) => void }) {
+function Picker({ label, value, options, onChange, hideLabel = false }: { label: string; value: string; options: { value: string; label: string }[]; onChange: (v: string) => void; hideLabel?: boolean }) {
   const id = useId();
   return (
     <div className="flex items-center gap-2">
-      <label htmlFor={id} className="text-sm text-zinc-300">
+      <label htmlFor={id} className={hideLabel ? "sr-only" : "text-sm text-zinc-300"}>
         {label}
       </label>
       <select id={id} className={`${selectClass} max-w-full min-w-0 font-semibold`} value={value} onChange={(e) => onChange(e.target.value)}>
@@ -132,26 +135,21 @@ function GuildRoster({ guildId, teamId, control }: { guildId: string; teamId: st
   const people = (c: { raiders: number; trials: number; freelancers: number }) => c.raiders + c.trials;
   // With one team there's no switcher (the spec); several teams get one under the header.
   const showPicker = data.teams.length > 1 || !known;
-  const picker = showPicker ? (
-      <Picker
-        label={T.teamLabel}
-        value={known ? picked : ""}
-        options={[...(known ? [] : [{ value: "", label: T.pickTeam }]), ...data.teams.map((t) => ({ value: t.id, label: T.teamOption(t.name, people(t.counts)) }))]}
-        onChange={(team) => void navigate({ search: { guild: guildId, team } })}
-      />
-    ) : null;
-  return (
+  const teamChoice: TeamChoice = showPicker
+    ? {
+        value: known ? picked : "",
+        options: [...(known ? [] : [{ value: "", label: T.pickTeam }]), ...data.teams.map((t) => ({ value: t.id, label: T.teamOption(t.name, people(t.counts)) }))],
+        onChange: (team) => void navigate({ search: { guild: guildId, team } }),
+      }
+    : null;
+  return known ? (
+    <TeamRoster key={picked} guildId={guildId} teamId={picked} control={control} teamChoice={teamChoice} />
+  ) : (
     <>
-      {known ? (
-        <TeamRoster key={picked} guildId={guildId} teamId={picked} control={control} picker={picker} />
-      ) : (
-        <>
-          {header}
-          {picker}
-          <TeamGone guildId={guildId} firstTeamId={first.id} />
-        </>
-      )}
-      {!known && <WaitingList guildId={guildId} />}
+      {header}
+      {teamChoice && <Picker label={T.teamLabel} value={teamChoice.value} options={teamChoice.options} onChange={teamChoice.onChange} />}
+      <TeamGone guildId={guildId} firstTeamId={first.id} />
+      <WaitingList guildId={guildId} />
     </>
   );
 }
@@ -186,15 +184,17 @@ const TILE_TINT: Record<Exclude<Tile, "everyone">, { rest: string; on: string }>
   damage: { rest: "border-[#243d68] bg-[#1a1f2a] hover:bg-[#1c2535]", on: "border-[#93c5fd] bg-[#1f2d47] ring-1 ring-[#93c5fd] ring-inset" },
 };
 const ROLES: SpecRole[] = ["TANK", "HEALER", "DAMAGE"];
+const rankOfPlace = (p: RosterPlace) => rankOf(p.type, p.lead);
 const roleOf = (p: RosterPlace): SpecRole => mainOf(p)?.mainRole ?? "DAMAGE";
+// The rank tiles go by the rank mark, so each matches its Rank panel: Raiders no longer
+// counts the Guild Leader and Officers (UX's Roster build spec, 2027-01-01).
 const TILE_TEST: Record<Tile, (p: RosterPlace) => boolean> = {
   everyone: () => true,
-  leaders: (p) => p.type !== "TRIAL" && p.lead === "GUILD_LEADER",
-  officers: (p) => p.type !== "TRIAL" && p.lead === "OFFICER",
-  // Guild leaders and officers count as Raiders too (rank badges' rule).
-  raiders: (p) => p.type === "RAIDER",
-  trials: (p) => p.type === "TRIAL",
-  freelancers: (p) => p.type === "FREE_LANCER",
+  leaders: (p) => rankOfPlace(p) === "GUILD_LEADER",
+  officers: (p) => rankOfPlace(p) === "OFFICER",
+  raiders: (p) => rankOfPlace(p) === "RAIDER",
+  trials: (p) => rankOfPlace(p) === "TRIAL",
+  freelancers: (p) => rankOfPlace(p) === "FREELANCER",
   tanks: (p) => roleOf(p) === "TANK",
   healers: (p) => roleOf(p) === "HEALER",
   damage: (p) => roleOf(p) === "DAMAGE",
@@ -210,18 +210,67 @@ function ReviewChip({ place }: { place: RosterPlace }) {
   );
 }
 
-function TeamRoster({ guildId, teamId, control, picker }: { guildId: string; teamId: string; control: GateControl; picker: ReactNode }) {
+/** The Roster's groupings (Role to start), remembered apart from the night page's. */
+const ROSTER_GROUPINGS = ["role", "class", "rank"] as const;
+type RosterGrouping = (typeof ROSTER_GROUPINGS)[number];
+const RANKS: Rank[] = ["GUILD_LEADER", "OFFICER", "RAIDER", "TRIAL", "FREELANCER"];
+const RANK_TILE: Record<Rank, Tile> = { GUILD_LEADER: "leaders", OFFICER: "officers", RAIDER: "raiders", TRIAL: "trials", FREELANCER: "freelancers" };
+/** Rank's stacks (UX, 2027-01-01): Guild Leader over Officers, then Raiders with the spare columns, Trials, Freelancers. */
+const RANK_SHAPE = { stacks: [["GUILD_LEADER", "OFFICER"], ["RAIDER"], ["TRIAL"], ["FREELANCER"]], grow: 1 };
+
+/** The team picker's choices, drawn beside the title on a wide screen and in the drawer on a phone. */
+type TeamChoice = { value: string; options: { value: string; label: string }[]; onChange: (team: string) => void } | null;
+
+/** One filter tile: its count, its word and its icon, in its own tint. */
+function TileButton({ tile: t, count: n, on, onPress }: { tile: Tile; count: number; on: boolean; onPress: () => void }) {
+  const role = TILE_ROLE[t];
+  const rank = TILE_RANK[t];
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      onClick={onPress}
+      className={`@container relative flex min-h-16 min-w-0 flex-col items-start justify-center rounded-xl border px-2.5 py-2 text-left sm:px-3 ${t === "everyone" ? (on ? "border-indigo-400 bg-indigo-950 ring-1 ring-indigo-400 ring-inset" : "border-line bg-surface hover:bg-zinc-900") : TILE_TINT[t][on ? "on" : "rest"]}`}
+    >
+      <span className="text-xl leading-tight font-semibold sm:text-2xl">{n}</span>{" "}
+      <span className={`max-w-full text-xs leading-tight sm:text-[13px] ${role ? ROLE_STYLE[role].words : rank ? RANK_STYLE[rank].words : "text-muted"}`}>{T.tiles[t](n)}</span>
+      {(role || rank) && <span className={ICON_LARGE_SPOT}>{role ? <RoleIcon role={role} large /> : <RankIcon rank={rank!} large />}</span>}
+    </button>
+  );
+}
+
+/** One class pill (All classes with `c` null), in the class's tint. `tight` closes it up so nine fit on one line at 1440. */
+function ClassPill({ c, count: n, on, onPress, fill = false }: { c: string | null; count: number; on: boolean; onPress: () => void; fill?: boolean }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      onClick={onPress}
+      className={`inline-flex h-11 shrink-0 items-center gap-2 rounded-full border text-sm whitespace-nowrap ${fill ? "justify-center px-3" : "px-3.5 max-[1599px]:gap-1.5 max-[1599px]:px-[9px] max-[1599px]:text-[13px]"} ${c === null || !CLASS_TINT[c] ? (on ? "border-[#818cf8] bg-[#1e1b4b] ring-1 ring-[#818cf8] ring-inset" : "border-line-strong bg-surface hover:bg-zinc-900") : CLASS_TINT[c][on ? "on" : "rest"]}`}
+    >
+      {c !== null && <span aria-hidden="true" className={`size-2.5 rounded-full ${classBg(c)}`} />}
+      <span className={c === null ? "text-zinc-100" : classText(c)}>{c === null ? T.classes.all : className(c)}</span> <span className="text-muted">{n}</span>
+    </button>
+  );
+}
+
+function TeamRoster({ guildId, teamId, control, teamChoice }: { guildId: string; teamId: string; control: GateControl; teamChoice: TeamChoice }) {
   const [adding, setAdding] = useState(false);
   const addPanel = useId();
   const [last, setLast] = useState<LastChange | null>(null);
   const [tile, setTile] = useState<Tile>("everyone");
   const [query, setQuery] = useState("");
   const [cls, setCls] = useState<string | null>(null);
-  const [folded, setFolded] = useState<Partial<Record<SpecRole, boolean>>>({});
+  const [folded, setFolded] = useState<string[]>([]);
+  const [grouping, setGrouping] = useGrouping("rc-roster-group", ROSTER_GROUPINGS);
+  const [drawer, setDrawer] = useState(false);
+  const phone = !useMedia("(min-width: 1024px)");
   const searchId = useId();
+  const foldIds = useId();
   const roster = useQuery({ queryKey: ["guild", guildId, "roster", teamId], queryFn: () => getRoster(teamId) });
   useGateOn(roster.data, control, true);
   const result = roster.data;
+  const picker = teamChoice && <Picker label={T.teamLabel} value={teamChoice.value} options={teamChoice.options} onChange={teamChoice.onChange} />;
   const header = <PageHeader title={T.title} />;
   if (!result) return <>{header}{picker}<Loading /></>;
   if (result.status === "notFound" || (result.status === "closed" && result.reason === "not_allowed")) return <>{header}{picker}<p className="text-zinc-300">{T.teamGone}</p></>;
@@ -236,18 +285,49 @@ function TeamRoster({ guildId, teamId, control, picker }: { guildId: string; tea
   // Classes on the team, A to Z; one with nobody isn't offered.
   const classes = [...new Set(placed.map(classOf).filter((c): c is string => c !== null))].sort((a, b) => className(a).localeCompare(className(b), "en"));
   const pickedClass = cls && classes.includes(cls) ? cls : null;
-  const shown = placed.filter(TILE_TEST[tile]).filter(matches).filter((p) => !pickedClass || classOf(p) === pickedClass);
-  const tileLabel = pickedClass ? T.withClass(T.tiles[tile](2), className(pickedClass)) : T.tiles[tile](2);
-  // Trials with a review date, soonest first (the date is only sent to officers).
-  const reviews = placed.filter((p) => p.type === "TRIAL" && p.reviewBy).sort((a, b) => a.reviewBy!.localeCompare(b.reviewBy!));
-  const groups = ROLES.map((role) => ({ role, people: shown.filter((p) => roleOf(p) === role).sort((a, b) => nameOf(a).localeCompare(nameOf(b), "en")) })).filter((g) => g.people.length > 0);
-  const sectionId = (role: SpecRole) => `role-${team.id}-${role}`;
-  const jump = (role: SpecRole) => {
-    setFolded((f) => ({ ...f, [role]: false }));
-    document.getElementById(sectionId(role))?.scrollIntoView({ block: "start" });
+  const filtered = placed.filter(TILE_TEST[tile]).filter((p) => !pickedClass || classOf(p) === pickedClass);
+  const shown = filtered.filter(matches);
+  const picks = Number(tile !== "everyone") + Number(pickedClass !== null);
+  const filterWords = [tile !== "everyone" ? T.tiles[tile](2) : null, pickedClass ? T.classPlural(className(pickedClass)) : null].filter((w) => w !== null).join(" · ");
+  const clear = () => {
+    setTile("everyone");
+    setCls(null);
   };
+  const byName = (a: RosterPlace, b: RosterPlace) => nameOf(a).localeCompare(nameOf(b), "en");
+  const byRole = (a: RosterPlace, b: RosterPlace) => ROLES.indexOf(roleOf(a)) - ROLES.indexOf(roleOf(b)) || byName(a, b);
+  // Trials by review date, soonest first, then those with none (the dates only reach officers).
+  const byReview = (a: RosterPlace, b: RosterPlace) => (a.reviewBy ?? "~").localeCompare(b.reviewBy ?? "~") || byRole(a, b);
+  const heading = (title: string, tone: string, n: number) => (
+    <>
+      <span className={`text-xs font-bold tracking-[0.05em] uppercase ${tone}`}>{title}</span>
+      <span className="text-xs text-muted">{n}</span>
+    </>
+  );
+  const section = (key: string, title: string, tone: string, people: RosterPlace[]): PanelSection<RosterPlace> => ({
+    key,
+    label: T.sectionLabel(title, people.length),
+    heading: heading(title, tone, people.length),
+    items: people,
+    size: people.length,
+    empty: T.noMatch,
+  });
+  let sections: PanelSection<RosterPlace>[];
+  if (grouping === "role") sections = ROLES.map((role) => section(role, T.roleGroup[role], ROLE_STYLE[role].words, shown.filter((p) => roleOf(p) === role).sort(byName)));
+  else if (grouping === "class")
+    sections = [...new Set(shown.map((p) => classOf(p) ?? "~"))]
+      .sort((a, b) => (a === "~" ? "~" : className(a)).localeCompare(b === "~" ? "~" : className(b), "en"))
+      .map((c) => section(c, c === "~" ? T.noCharacter : T.classPlural(className(c)), c === "~" ? "text-muted" : classText(c), shown.filter((p) => (classOf(p) ?? "~") === c).sort(byRole)));
+  else
+    sections = RANKS.map((rank) => {
+      const people = shown.filter((p) => rankOfPlace(p) === rank).sort(rank === "TRIAL" ? byReview : byRole);
+      return section(rank, T.tiles[RANK_TILE[rank]](2), RANK_STYLE[rank].words, people);
+    });
+  // A filter or search leaves out whoever it hides, and a panel with nobody goes.
+  sections = sections.filter((s) => s.items.length > 0);
+  const toggle = (key: string) => setFolded((f) => (f.includes(key) ? f.filter((k) => k !== key) : [...f, key]));
+  const groupBy = <GroupBySwitch choices={ROSTER_GROUPINGS.map((g) => ({ value: g, label: text.rosterPanels.grouping[g] }))} grouping={grouping} onChange={setGrouping} />;
   const search = (
-    <div className="flex min-w-0 grow flex-col max-xl:basis-full xl:max-w-64">
+    <div className={`flex min-w-0 flex-col ${phone ? "flex-1" : "w-64 min-[2200px]:w-80"}`}>
       <label htmlFor={searchId} className="sr-only">
         {T.search}
       </label>
@@ -255,178 +335,244 @@ function TeamRoster({ guildId, teamId, control, picker }: { guildId: string; tea
         id={searchId}
         type="search"
         placeholder={T.search}
-        className="min-h-11 rounded-[10px] border border-line-strong bg-ground px-3.5 text-base text-zinc-100 placeholder:text-zinc-500"
+        className="min-h-11 rounded-[10px] border border-line-strong bg-ground px-3.5 text-base text-zinc-100 placeholder:text-zinc-500 lg:text-sm"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         autoComplete="off"
       />
     </div>
   );
-  return (
-    <section className="flex flex-col gap-4" aria-labelledby={`team-${team.id}`}>
-      <PageHeader
-        id={`team-${team.id}`}
-        eyebrow={team.name}
-        title={T.title}
-        intro={<UpdatedJustNow guildId={guildId} />}
-        actions={canManage && <AddButton open={adding} panelId={addPanel} onToggle={() => setAdding(!adding)} />}
-      />
-      {picker}
+  const count = (t: Tile) => placed.filter(TILE_TEST[t]).length;
+  const classCount = (c: string) => placed.filter((p) => classOf(p) === c).length;
+  const nobody = placed.length === 0 && <p className="rounded-xl border border-dashed border-line-strong p-5 text-center text-muted">{T.empty(team.name)}</p>;
+  const noMatch = sections.length === 0 && <p className="text-muted">{T.noMatch}</p>;
+  const panels = nobody || noMatch || (
+    <RosterPanels
+      sections={sections}
+      shape={grouping === "role" ? "row" : grouping === "class" ? "rows" : RANK_SHAPE}
+      least={1}
+      item={(place) => <RosterRow key={place.teamMemberId ?? place.personId} place={place} canManage={canManage} sharedFirstNames={sharedFirstNames} />}
+      stackedList={ROSTER_CARDS}
+      fold={{ closed: folded, toggle, ids: foldIds, always: true }}
+      stickyHeads={phone}
+    />
+  );
+  const addForm = (
+    <>
       <div id={addPanel}>{canManage && adding && <AddForm guildId={guildId} teamId={team.id} teamName={team.name} close={() => setAdding(false)} onChange={setLast} />}</div>
       {last && <UndoLine key={`${last.kind}-${last.at}`} guildId={guildId} change={last} onDone={() => undefined} />}
-      <div role="group" aria-label={T.tiles.label} className="grid grid-cols-3 gap-2 lg:grid-cols-5 xl:grid-cols-9">
-        {TILES.map((t) => {
-          const n = placed.filter(TILE_TEST[t]).length;
-          const on = tile === t;
-          const role = TILE_ROLE[t];
-          const rank = TILE_RANK[t];
-          return (
-            <button
-              key={t}
-              type="button"
-              aria-pressed={on}
-              onClick={() => setTile(on ? "everyone" : t)}
-              className={`@container relative flex min-h-16 min-w-0 flex-col items-start justify-center rounded-xl border px-2.5 py-2 text-left sm:px-3 ${t === "everyone" ? (on ? "border-indigo-400 bg-indigo-950 ring-1 ring-indigo-400 ring-inset" : "border-line bg-surface hover:bg-zinc-900") : TILE_TINT[t][on ? "on" : "rest"]}`}
-            >
-              <span className="text-xl leading-tight font-semibold sm:text-2xl">{n}</span>{" "}
-              <span className={`max-w-full text-xs leading-tight sm:text-[13px] ${role ? ROLE_STYLE[role].words : rank ? RANK_STYLE[rank].words : "text-muted"}`}>{T.tiles[t](n)}</span>
-              {(role || rank) && (
-                <span className={ICON_LARGE_SPOT}>
-                  {role ? <RoleIcon role={role} large /> : <RankIcon rank={rank!} large />}
-                </span>
-              )}
+    </>
+  );
+  const add = canManage && <AddButton open={adding} panelId={addPanel} onToggle={() => setAdding(!adding)} />;
+
+  if (phone)
+    return (
+      <section className="flex flex-col gap-3" aria-label={T.regionLabel(team.name)}>
+        <header className="flex items-start justify-between gap-3">
+          <div className="flex min-w-0 flex-col">
+            <h2 id={`team-${team.id}`} className="text-[24px] leading-tight font-bold">
+              {T.title}
+            </h2>
+            <p className="text-[13px] text-muted">{T.teamBy(team.name, text.rosterPanels.grouping[grouping])}</p>
+            <UpdatedJustNow guildId={guildId} />
+          </div>
+          {add}
+        </header>
+        {addForm}
+        <div className="flex gap-2">
+          {search}
+          <FilterButton picks={picks} open={drawer} onOpen={() => setDrawer(true)} />
+        </div>
+        {picks > 0 && (
+          <p className="flex min-h-11 items-center gap-2 text-sm" aria-live="polite">
+            <span className="font-semibold">{filterWords}</span>
+            <span className="text-muted">{T.ofTotal(filtered.length, placed.length)}</span>
+            <button type="button" onClick={clear} className="ml-auto inline-flex min-h-11 items-center px-1 font-semibold text-indigo-300">
+              {T.clear}
             </button>
-          );
-        })}
-      </div>
-      {classes.length > 1 && (
-        <div role="group" aria-label={T.classes.label} className="flex items-center gap-2 max-lg:-mx-4 max-lg:overflow-x-auto max-lg:px-4 max-lg:[mask-image:linear-gradient(to_right,black_85%,transparent)] lg:flex-wrap">
-          <span aria-hidden="true" className="mr-1 text-xs font-bold tracking-[0.05em] text-muted max-lg:hidden">
-            {T.classes.short}
-          </span>
-          {[null, ...classes].map((c) => {
-            const on = pickedClass === c;
-            const n = c === null ? placed.length : placed.filter((p) => classOf(p) === c).length;
-            const name = c === null ? T.classes.all : className(c);
-            return (
-              <button
-                key={c ?? "all"}
-                type="button"
-                aria-pressed={on}
-                onClick={() => setCls(c)}
-                className={`inline-flex h-11 shrink-0 items-center gap-2 rounded-full border px-3.5 text-sm whitespace-nowrap ${c === null || !CLASS_TINT[c] ? (on ? "border-[#818cf8] bg-[#1e1b4b] ring-1 ring-[#818cf8] ring-inset" : "border-line-strong bg-surface hover:bg-zinc-900") : CLASS_TINT[c][on ? "on" : "rest"]}`}
-              >
-                {c !== null && <span aria-hidden="true" className={`size-2.5 rounded-full ${classBg(c)}`} />}
-                <span className={c === null ? "text-zinc-100" : classText(c)}>{name}</span>{" "}
-                <span className="text-muted">{n}</span>
-              </button>
-            );
-          })}
-        </div>
-      )}
-      {/* From 1280 px: a rail (Trial reviews, waiting requests) beside the role sections in two columns (the canvas's Roster boards). */}
-      <div className="flex flex-col gap-4 xl:grid xl:grid-cols-[20rem_minmax(0,1fr)] xl:items-start xl:gap-5">
-        <div className="flex flex-col gap-4">
-          {canManage && reviews.length > 0 && <TrialReviews reviews={reviews} />}
-          <WaitingCard guildId={guildId} />
-          {canManage && <ArchiveCard guildId={guildId} className="hidden xl:flex" />}
-        </div>
-        <div className="flex min-w-0 flex-col gap-3">
-          {!placed.length && <p className="rounded-xl border border-dashed border-line-strong p-5 text-center text-muted">{T.empty(team.name)}</p>}
-          {placed.length !== 0 && (
-            <>
-              {/* Phones and narrow windows: jump to a role. */}
-              <nav aria-label={T.jumpLabel} className="sticky top-14 z-10 -mx-4 grid grid-cols-3 gap-1 border-b border-line bg-ground px-4 py-2 lg:top-16 xl:hidden">
-                {ROLES.map((role) => (
-                  <button key={role} type="button" onClick={() => jump(role)} className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg text-sm font-medium hover:bg-zinc-900 ${ROLE_STYLE[role].words}`}>
-                    <RoleIcon role={role} />
-                    {T.roleGroup[role]}
-                  </button>
+          </p>
+        )}
+        {panels}
+        {canManage && <ArchiveCard guildId={guildId} className="flex" />}
+        {drawer && (
+          <FilterDrawer onClose={() => setDrawer(false)} onClear={clear} showing={filtered.length} of={placed.length}>
+            {teamChoice && (
+              <label className="flex items-center justify-between gap-3 text-sm text-zinc-300">
+                {T.teamLabel}
+                <select className={`${selectClass} min-w-0 flex-1 font-semibold`} value={teamChoice.value} onChange={(e) => teamChoice.onChange(e.target.value)}>
+                  {teamChoice.options.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {groupBy}
+            <div role="group" aria-label={T.tiles.label} className="flex flex-col gap-4">
+              <DrawerGroup label={T.drawer.rank}>
+                {RANKS.map((r) => RANK_TILE[r]).map((t) => (
+                  <TileButton key={t} tile={t} count={count(t)} on={tile === t} onPress={() => setTile(tile === t ? "everyone" : t)} />
                 ))}
-              </nav>
-              <div className="flex flex-col gap-3 xl:rounded-[14px] xl:border xl:border-line xl:bg-surface xl:p-4">
-                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-                  <div className="flex flex-wrap items-baseline gap-x-1.5">
-                    <h3 className="text-[15px] font-semibold" aria-live="polite">
-                      {tile === "raiders" || tile === "trials" ? T.panelTitle(tileLabel, team.name) : tileLabel} <span className="font-normal text-muted">{shown.length}</span>
-                    </h3>
-                    {canManage && <span className="text-[13px] text-muted max-sm:hidden">{`· ${T.pickSomeone}`}</span>}
-                  </div>
-                  {search}
-                </div>
-                {!shown.length && <p className="text-muted">{T.noMatch}</p>}
-                {groups.map(({ role, people }) => {
-                  const headingId = `${sectionId(role)}-h`;
-                  const open = !folded[role];
-                  return (
-                    <section key={role} id={sectionId(role)} aria-labelledby={headingId} className="flex scroll-mt-32 flex-col gap-2 max-xl:rounded-[14px] max-xl:border max-xl:border-line max-xl:bg-surface max-xl:p-3">
-                      <h4 id={headingId} className="m-0">
-                        <button
-                          type="button"
-                          aria-expanded={open}
-                          onClick={() => setFolded((f) => ({ ...f, [role]: open }))}
-                          className={`flex min-h-11 w-full items-center gap-2 text-[11px] font-semibold tracking-[0.04em] uppercase ${ROLE_STYLE[role].words}`}
-                        >
-                          <span>
-                            {T.roleGroup[role]}
-                            <span className="sr-only">{T.groupDot}</span>
-                          </span>
-                          <span className="text-muted">{people.length}</span>
-                          <span className={`h-px grow ${ROLE_STYLE[role].line}`} aria-hidden="true" />
-                          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" className={`shrink-0 text-muted ${open ? "rotate-180" : ""}`} aria-hidden="true">
-                            <path d="m6 9 6 6 6-6" />
-                          </svg>
-                        </button>
-                      </h4>
-                      {open && (
-                        <ul className={ROSTER_CARDS} aria-labelledby={headingId}>
-                          {people.map((place) => (
-                            <RosterRow key={place.teamMemberId ?? place.personId} place={place} canManage={canManage} sharedFirstNames={sharedFirstNames} />
-                          ))}
-                        </ul>
-                      )}
-                    </section>
-                  );
-                })}
-              </div>
-            </>
-          )}
-          {canManage && <ArchiveCard guildId={guildId} className="flex xl:hidden" />}
+              </DrawerGroup>
+              <DrawerGroup label={T.drawer.role}>
+                {(["tanks", "healers", "damage"] as const).map((t) => (
+                  <TileButton key={t} tile={t} count={count(t)} on={tile === t} onPress={() => setTile(tile === t ? "everyone" : t)} />
+                ))}
+              </DrawerGroup>
+              {classes.length > 1 && (
+                <DrawerGroup label={T.drawer.classes}>
+                  {classes.map((c) => (
+                    <ClassPill key={c} c={c} count={classCount(c)} on={pickedClass === c} onPress={() => setCls(pickedClass === c ? null : c)} fill />
+                  ))}
+                </DrawerGroup>
+              )}
+            </div>
+          </FilterDrawer>
+        )}
+      </section>
+    );
+
+  return (
+    <section className="flex flex-col gap-3" aria-label={T.regionLabel(team.name)}>
+      <header className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-2">
+        <h2 id={`team-${team.id}`} className="text-[21px] leading-7 font-bold">
+          {T.title}
+        </h2>
+        {teamChoice ? (
+          <Picker label={T.teamLabel} value={teamChoice.value} options={teamChoice.options} onChange={teamChoice.onChange} hideLabel />
+        ) : (
+          <span className="text-sm font-semibold text-zinc-300">{team.name}</span>
+        )}
+        <UpdatedJustNow guildId={guildId} />
+        {canManage && (
+          <div className="ml-auto flex flex-wrap items-center gap-2.5">
+            <WaitingBit guildId={guildId} />
+            <ArchiveButton guildId={guildId} />
+            {add}
+          </div>
+        )}
+      </header>
+      {addForm}
+      <div role="group" aria-label={T.tiles.label} className="grid grid-cols-5 gap-2 xl:grid-cols-9">
+        {TILES.map((t) => (
+          <TileButton key={t} tile={t} count={count(t)} on={tile === t} onPress={() => setTile(tile === t ? "everyone" : t)} />
+        ))}
+      </div>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        {classes.length > 1 && (
+          <div role="group" aria-label={T.classes.label} className="flex flex-wrap items-center gap-2 max-[1599px]:gap-1.5">
+            <span aria-hidden="true" className="mr-1 text-xs font-bold tracking-[0.05em] text-muted">
+              {T.classes.short}
+            </span>
+            {[null, ...classes].map((c) => (
+              <ClassPill key={c ?? "all"} c={c} count={c === null ? placed.length : classCount(c)} on={pickedClass === c} onPress={() => setCls(c)} />
+            ))}
+          </div>
+        )}
+        <div className="ml-auto flex flex-wrap items-center gap-3">
+          {groupBy}
+          {search}
         </div>
       </div>
+      {panels}
     </section>
   );
 }
 
-/** Trials with a review date, soonest first: each opens their player page to keep, promote or let go. */
-function TrialReviews({ reviews }: { reviews: RosterPlace[] }) {
+/** Phones: Filter, indigo with the number of picks once there are any. */
+function FilterButton({ picks, open, onOpen }: { picks: number; open: boolean; onOpen: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-haspopup="dialog"
+      aria-expanded={open}
+      onClick={onOpen}
+      className={`inline-flex min-h-11 shrink-0 items-center gap-2 rounded-[10px] border px-3.5 text-sm font-semibold ${picks > 0 ? "border-indigo-400 bg-indigo-950 text-indigo-100" : "border-line-strong text-zinc-100 hover:bg-zinc-900"}`}
+    >
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+        <path d="M4 7h16M7 12h10M10 17h4" />
+      </svg>
+      {picks > 0 ? T.filterCount(picks) : T.filter}
+    </button>
+  );
+}
+
+function DrawerGroup({ label, children }: { label: string; children: ReactNode }) {
   const id = useId();
   return (
-    <section aria-labelledby={id} className="flex flex-col rounded-[14px] border border-line bg-surface">
-      <h3 id={id} className="flex items-center gap-2 border-b border-line px-3 py-2.5 text-sm font-semibold">
-        <RankIcon rank="TRIAL" />
-        <span className="grow">{T.trialReviews}</span>
-        <span className="font-normal text-muted">{reviews.length}</span>
+    <div role="group" aria-labelledby={id} className="flex flex-col gap-2">
+      <h3 id={id} className="text-xs font-bold tracking-[0.05em] text-muted uppercase">
+        {label}
       </h3>
-      <ul className="flex flex-col">
-        {reviews.map((place) => {
-          const main = mainOf(place);
-          return (
-            <li key={place.teamMemberId ?? place.personId} className="border-b border-line last:border-b-0">
-              <Link to={PAGES.player} search={{ id: place.teamMemberId! }} className="flex min-h-12 flex-wrap content-center items-center gap-x-2.5 gap-y-1 px-3 py-1.5 hover:bg-zinc-900">
-                <RoleBadge role={roleOf(place)} off={null} />
-                <span className="flex flex-[1_1_0] flex-col">
-                  <span className={`text-sm leading-snug font-semibold break-words ${classText(main?.class)}`}>{nameOf(place)}</span>
-                  <span className="text-xs text-muted max-xl:hidden">{specLine(place)}</span>
-                </span>
-                <ReviewChip place={place} />
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
-      <p className="border-t border-line px-3 py-2 text-xs text-muted max-xl:hidden">{T.trialReviewsNote}</p>
-    </section>
+      <div className="grid grid-cols-3 gap-2">{children}</div>
+    </div>
+  );
+}
+
+/**
+ * "View and filter" (the owner's drawer, 2027-01-01): a modal sheet from the bottom. It closes by the cross, a tap
+ * outside, Escape or a swipe down, and the browser gives focus back to Filter. Clear and Show stay put while the rest
+ * scrolls. The list behind updates with every pick; Show closes it.
+ */
+function FilterDrawer({ onClose, onClear, showing, of, children }: { onClose: () => void; onClear: () => void; showing: number; of: number; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  const startY = useRef<number | null>(null);
+  useEffect(() => {
+    const dialog = ref.current;
+    if (dialog && !dialog.open) dialog.showModal();
+  }, []);
+  const close = () => {
+    ref.current?.close();
+    onClose();
+  };
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby={titleId}
+      onCancel={(e) => {
+        e.preventDefault();
+        close();
+      }}
+      onClick={(e) => {
+        // A tap on the backdrop lands on the dialog itself.
+        if (e.target === ref.current) close();
+      }}
+      className="fixed inset-x-0 top-auto bottom-0 m-0 flex max-h-[88dvh] w-full max-w-none flex-col rounded-t-[18px] border border-line bg-surface p-0 text-zinc-100 backdrop:bg-black/60 motion-safe:animate-[rc-sheet-up_180ms_ease-out]"
+    >
+      <div
+        className="flex touch-none justify-center pt-2.5 pb-1"
+        onPointerDown={(e) => {
+          startY.current = e.clientY;
+        }}
+        onPointerUp={(e) => {
+          if (startY.current !== null && e.clientY - startY.current > 60) close();
+          startY.current = null;
+        }}
+      >
+        <span aria-hidden="true" className="h-1 w-10 rounded-full bg-zinc-600" />
+      </div>
+      <div className="flex items-center justify-between gap-3 px-4 pb-2">
+        <h2 id={titleId} className="text-lg font-bold">
+          {T.drawer.title}
+        </h2>
+        <button type="button" aria-label={T.drawer.close} onClick={close} className="inline-flex size-11 items-center justify-center rounded-lg text-zinc-300 hover:bg-zinc-800">
+          <span aria-hidden="true" className="text-xl">
+            ×
+          </span>
+        </button>
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-3">{children}</div>
+      <div className="flex gap-2.5 border-t border-line px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+        <button type="button" onClick={onClear} className="inline-flex min-h-12 items-center justify-center rounded-[10px] border border-line-strong px-4 text-sm font-semibold text-zinc-100 hover:bg-zinc-800">
+          {T.clear}
+        </button>
+        <button type="button" onClick={close} className="inline-flex min-h-12 flex-1 items-center justify-center rounded-[10px] bg-accent px-4 text-sm font-semibold text-white hover:bg-indigo-500">
+          {showing === of ? T.drawer.showAll(of) : T.drawer.show(showing)}
+        </button>
+      </div>
+    </dialog>
   );
 }
 
@@ -439,10 +585,10 @@ function specLine(place: RosterPlace): string {
 }
 
 /**
- * A wider browser gets more columns, not wider cards (owner, 2027-01-01): as many of at least 320 px as fit, sharing
- * the row so none of it is left empty. Two from 1280 px, where the rail leaves each a little less.
+ * Stacked panels (a laptop or phone): cards 288 to 340 px, as many as fit, as on the night page; a phone's take the
+ * whole width.
  */
-const ROSTER_CARDS = "grid grid-cols-[repeat(auto-fill,minmax(min(100%,320px),1fr))] gap-2 xl:max-[1439px]:grid-cols-2";
+const ROSTER_CARDS = "grid grid-cols-[repeat(auto-fill,minmax(min(100%,288px),1fr))] gap-2 *:max-w-[340px] max-[439px]:*:max-w-none";
 
 /** One person, as a card: a link to their player page for officers, plain for everyone else. */
 function RosterRow({ place, canManage, sharedFirstNames }: { place: RosterPlace; canManage: boolean; sharedFirstNames: Set<string> }) {
@@ -496,21 +642,49 @@ const nameOf = (place: RosterPlace) => {
   return main ? T.characterName(main.firstName, main.lastName) : (place.displayName ?? T.someone);
 };
 
-/** Beside the roster: how many are waiting to join, with Review requests (only where join.decide passes). */
-function WaitingCard({ guildId }: { guildId: string }) {
+/** The header's "6 waiting to join" and Review requests (only where join.decide passes, and only while anyone waits). */
+function WaitingBit({ guildId }: { guildId: string }) {
   const query = useQuery({ queryKey: ["guild", guildId, "requests"], queryFn: () => getRequests(guildId) });
   if (query.data?.status !== "ok") return null;
   const n = query.data.data.waiting.length;
   if (n === 0) return null;
   return (
-    <div className="flex items-center justify-between gap-3 rounded-[14px] border border-line bg-surface px-3 py-3">
-      <span className="flex flex-col">
-        <span className="text-sm font-semibold">{T.waitingCard(n)}</span>
-        <span className="text-xs text-muted">{T.waitingVia}</span>
-      </span>
-      <Link to={PAGES.requests} search={{ guild: guildId }} className="inline-flex min-h-11 shrink-0 items-center rounded-lg border border-line-strong px-3 text-sm font-semibold hover:bg-zinc-900">
+    <>
+      <span className="text-[13px] text-muted">{T.waitingCard(n)}</span>
+      <Link to={PAGES.requests} search={{ guild: guildId }} className="inline-flex min-h-11 shrink-0 items-center rounded-[10px] border border-line-strong px-3.5 text-sm font-semibold hover:bg-zinc-900">
         {T.reviewRequests}
       </Link>
+    </>
+  );
+}
+
+/** The header's Archive with its count: opens the Archive's list under it (hidden while it's empty). */
+function ArchiveButton({ guildId }: { guildId: string }) {
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const id = useId();
+  useDismiss(open, () => setOpen(false), panel, button);
+  const query = useQuery({ queryKey: ["guild", guildId, "archive"], queryFn: () => getArchive(guildId) });
+  if (query.data?.status !== "ok" || query.data.data.people.length === 0) return null;
+  return (
+    <div className="relative">
+      <button
+        ref={button}
+        type="button"
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={() => setOpen((o) => !o)}
+        className="inline-flex min-h-11 items-center gap-1.5 rounded-[10px] border border-line-strong px-3.5 text-sm font-semibold hover:bg-zinc-900"
+      >
+        {text.archive.title} <span className="font-normal text-muted">{query.data.data.people.length}</span>
+        <span aria-hidden="true" className={`text-muted ${open ? "rotate-180" : ""}`}>
+          ▾
+        </span>
+      </button>
+      <div ref={panel} id={id} hidden={!open} className="absolute top-full right-0 z-20 mt-1.5 w-80 shadow-xl">
+        {open && <ArchiveCard guildId={guildId} className="flex" />}
+      </div>
     </div>
   );
 }
