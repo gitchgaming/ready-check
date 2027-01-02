@@ -1970,7 +1970,8 @@ function PhonePersonPanel(props: PanelProps & { slot: number | null; swap: (slot
               </button>
             )}
             {props.full && <p role="status" className="pb-2 text-sm text-amber-200">{props.full}</p>}
-            <button type="button" className={row} onClick={() => { apply(takeOut(sheet, ctx, spot)); props.close(); }}>
+            {/* Focus goes back to their spot, never the page's top (QA). */}
+            <button type="button" className={row} onClick={() => { apply(takeOut(sheet, ctx, spot)); props.close(); focusBack(props.back); }}>
               <span className="font-semibold text-[#fca5a5]">{T.takeOut(card.raidIds.length > 1 ? shortRaid(raid.name, card.short) : card.short)}</span>
               <span className="text-sm text-muted">{T.backToBench}</span>
             </button>
@@ -2200,8 +2201,8 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
     setFull(null);
     setMoving(false);
     if (from) opener.current = from;
-    // A locked-in raid keeps today's rule: one line says so, with Unlock.
-    if (held && next.kind === "bench") return props.hitLocked(raid.id);
+    // A locked-in raid opens no choices, for the Bench or a person: one line says so, with Unlock (QA).
+    if (held) return props.hitLocked(raid.id);
     setPanel(next);
   };
   /** Puts someone in the Bench panel's spot, then moves on to the group's next open spot, or closes when it's full. */
