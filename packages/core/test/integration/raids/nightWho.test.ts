@@ -9,6 +9,7 @@ import { setRaidResult } from "@ready-check/core/raidResults.js";
 import { lineupSheet, LineupRefused, saveLineup, SUB_GROUP, type SheetSpot } from "@ready-check/core/lineups.js";
 import { savesOf, SaveRefused, setWhoWasIn, whoWasIn } from "@ready-check/core/raidSaves.js";
 import { changeNightWho, fillRaidFromNight, nightWho } from "@ready-check/core/nightWho.js";
+import { setNightMark } from "@ready-check/core/nightMarks.js";
 import type { Character, Guild, GuildMember, Person, RaidNight, Team, TeamMember } from "@ready-check/core/generated/prisma/client.js";
 import { makeCharacter, makeForeverTeam, makeGuild, makeGuildMember, makeGuildRole, makePerson, makeRosterCharacter, makeTeamMember, resetForever } from "../../../../../test/forever.js";
 import { FakeDirectory } from "../access/directory.js";
@@ -91,6 +92,19 @@ describe("the night's Who was in", () => {
     expect(w.raids[0]!.subs.map((k) => w.people[k]!.name)).toEqual(["Dorn Vale"]);
     // Hilda sits out but could be added.
     expect(w.people[key(7)]).toMatchObject({ name: "Hilda Vale", excusable: true, saves: [] });
+  });
+
+  it("keeps someone marked where they are, though they're never saved, and saves them again once they're back to Was there", async () => {
+    await result(h1, 1);
+    await setNightMark(directory, as(officer), { raidNightId: wed.id, teamMemberId: people[1]!.place.id, mark: "NO_SHOW" });
+    expect(namesIn(await night(), h1)).toEqual(["Aldo Vale", "Brumm Vale", "Cedra Vale"]);
+    expect(await savedNames(h1)).toEqual(["Aldo", "Cedra"]);
+    // A change to the list keeps them in it, and still doesn't save them.
+    await change(0, h1, null);
+    expect(namesIn(await night(), h1)).toEqual(["Brumm Vale", "Cedra Vale"]);
+    expect(await savedNames(h1)).toEqual(["Cedra"]);
+    await setNightMark(directory, as(officer), { raidNightId: wed.id, teamMemberId: people[1]!.place.id, mark: "THERE" });
+    expect(await savedNames(h1)).toEqual(["Brumm", "Cedra"]);
   });
 
   it("moves, takes out and adds one person, and refuses a change made from an old page", async () => {

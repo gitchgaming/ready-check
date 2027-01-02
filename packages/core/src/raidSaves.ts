@@ -55,7 +55,7 @@ export const WHO_MAX = 80;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NIL = "00000000-0000-0000-0000-000000000000";
 const asUuid = (id: unknown): string => (typeof id === "string" && UUID.test(id) ? id.toLowerCase() : NIL);
-type Db = Tx | typeof prisma;
+export type Db = Tx | typeof prisma;
 
 /** The character someone played on a team's night: their roster main then, or for a Freelancer, their character claimed in the guild. */
 export interface Played {
