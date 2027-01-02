@@ -389,7 +389,8 @@ function BuffRow({ buff, tone, bench, count }: { buff: Buff; tone: "missing" | "
         )}
       </button>
       {givers && (
-        <span className="-mt-1 block pb-1 text-xs text-zinc-400" data-bench-givers>
+        // Tucked under its buff, but below a lit buff's box so the box never covers it (QA).
+        <span className={`${on ? "mt-0.5" : "-mt-1"} block pb-1 text-xs text-zinc-400`} data-bench-givers>
           {givers.length
             ? D.bench(
                 givers
