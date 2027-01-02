@@ -450,7 +450,7 @@ export const GUIDE_SECTIONS: Section[] = [
             "A Trial shows their review date. One that's due is edged in amber. By Rank, Trials are listed soonest review first.",
             `On a phone, press **Filter** for ${f.multipleTeams ? "the team, " : ""}Group by, the tiles and classes in one sheet. A line above the list says what's on, with **Clear**.`,
           ),
-          p("Press anyone to open their [player page](player-page)."),
+          p("Press anyone to open their **Quick look** at the foot of the page: who they are, their attendance, what they're saved to this lockout and your officer note. **More** shows everything, **Open page** their [player page](player-page), and ‹ › or the arrow keys step to the next person. Everyone who sees the Roster can look at anyone's attendance; notes, review dates and place history are only for officers."),
         ],
         related: ["add-and-take-off", "player-page"],
       },

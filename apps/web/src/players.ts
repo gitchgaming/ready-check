@@ -2,6 +2,7 @@ import type { Context, Hono } from "hono";
 import { z } from "zod";
 import { prisma } from "@ready-check/core/db.js";
 import { AccessDenied, type Target } from "@ready-check/core/accessControl.js";
+import { quickLook } from "@ready-check/core/quickLook.js";
 import { InvalidNote, notedCharacter, PlayerNotFound, playerPage, setOfficerNote, type PlayerRef } from "@ready-check/core/players.js";
 import { actorFor, guardedRoute, signedIn, siteContext, siteReason } from "./access.js";
 
@@ -68,6 +69,21 @@ export function playerRoutes(app: Hono): void {
           const page = await playerPage(directory, actorFor(signedIn(c)), ref(c));
           const answer: PlayerPageResponse = { ...page, member: directory.memberName(page.guild.serverId, page.discordId) ?? null };
           return c.json(answer);
+        } catch (err) {
+          return refusal(c, err);
+        }
+      },
+      { target },
+    );
+
+    // The Roster's quick look: whoever may see the Roster (roster.view); core holds back what's officers' only.
+    guardedRoute(
+      app,
+      "GET",
+      `${path}/quick`,
+      async (c) => {
+        try {
+          return c.json(await quickLook(siteContext(c).directory, actorFor(signedIn(c)), ref(c)));
         } catch (err) {
           return refusal(c, err);
         }

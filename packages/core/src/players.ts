@@ -64,7 +64,7 @@ export interface PlayerPage {
 /** A membership may name a team (the Lineup page's): their place on it comes first. */
 export type PlayerRef = { teamMemberId: unknown } | { memberId: unknown; teamId?: unknown };
 
-interface Found {
+export interface Found {
   guildId: string;
   personId: string;
   /** What the access check names, so another guild's officer is refused. */
@@ -73,7 +73,7 @@ interface Found {
 }
 
 /** The record named: a place, or a membership, which means their place on a team while they have one. */
-async function find(ref: PlayerRef): Promise<Found> {
+export async function find(ref: PlayerRef): Promise<Found> {
   if ("memberId" in ref) {
     const memberId = asUuid(ref.memberId);
     const member = await prisma.guildMember.findUnique({ where: { id: memberId }, select: { guildId: true, personId: true, status: true } });
@@ -92,7 +92,7 @@ async function find(ref: PlayerRef): Promise<Found> {
 }
 
 /** Whose character the page shows: a place's roster main, or a Freelancer's oldest live character claimed in this guild. */
-async function characterOf({ placeId, personId, guildId }: Found) {
+export async function characterOf({ placeId, personId, guildId }: Found) {
   if (placeId) {
     const main = await prisma.rosterCharacter.findFirst({ where: { teamMemberId: placeId, endedAt: null, isMain: true }, include: { character: { include: { specs: true } } } });
     return main?.character ?? null;

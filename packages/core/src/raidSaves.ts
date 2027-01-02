@@ -164,6 +164,12 @@ export async function thereOn(db: Db, raidNightId: string): Promise<{ there: Set
   return { there, freelancers: freelancers.filter((id) => !marked.has(id)), away };
 }
 
+/** As `defaultWho`, from the published lineup only: what raiders may read, so a draft never shows through. */
+async function defaultWhoPublished(db: Db, raidNightId: string, raidId: string): Promise<string[]> {
+  const { there } = await thereOn(db, raidNightId);
+  return (await lineupPeople(db, raidNightId, raidId, true)).filter((id) => there.has(id));
+}
+
 /** Who was in a raid on a night until an officer says otherwise: its lineup, less anyone who wasn't there. */
 export async function defaultWho(db: Db, raidNightId: string, raidId: string): Promise<string[]> {
   const { there } = await thereOn(db, raidNightId);
@@ -193,7 +199,7 @@ export function killRuns<R extends { bossesDown: number | null; night: { startsA
 }
 
 /** Who was in each run, as people with the character they played: stored rows once an officer set them, else the lineup then. */
-async function whoOf(db: Db, guildId: string, teamId: string, runs: readonly RunForSaves[]): Promise<Map<string, { personId: string; characterId: string | null }[]>> {
+async function whoOf(db: Db, guildId: string, teamId: string, runs: readonly RunForSaves[], publishedOnly = false): Promise<Map<string, { personId: string; characterId: string | null }[]>> {
   const result = new Map<string, { personId: string; characterId: string | null }[]>();
   for (const run of runs) {
     if (run.whoSetAt) {
@@ -202,7 +208,7 @@ async function whoOf(db: Db, guildId: string, teamId: string, runs: readonly Run
       result.set(run.id, run.players.filter((p) => !marked.has(p.personId)));
       continue;
     }
-    const people = await defaultWho(db, run.raidNightId, run.raidId);
+    const people = publishedOnly ? await defaultWhoPublished(db, run.raidNightId, run.raidId) : await defaultWho(db, run.raidNightId, run.raidId);
     const played = await playedAs(db, guildId, teamId, people, run.night.startsAt);
     result.set(run.id, people.map((personId) => ({ personId, characterId: played.get(personId)?.characterId ?? null })));
   }
@@ -228,7 +234,7 @@ export interface Save {
  * saves nobody. `forTeamId` is the team asking, so another team's raids say
  * whose they are.
  */
-export async function lockoutSaves(db: Db, guildId: string, weekStart: Date, opts: { instance?: string; forTeamId?: string; lineupOf?: string } = {}): Promise<Save[]> {
+export async function lockoutSaves(db: Db, guildId: string, weekStart: Date, opts: { instance?: string; forTeamId?: string; lineupOf?: string; /** Raiders: lists from published lineups only (or set by hand). */ publishedOnly?: boolean } = {}): Promise<Save[]> {
   const raids = await db.raid.findMany({
     where: { guildId, weekStart, removedAt: null, ...(opts.instance ? { instance: opts.instance } : {}), runs: { some: { bossesDown: { gt: 0 } } } },
     select: {
@@ -246,7 +252,7 @@ export async function lockoutSaves(db: Db, guildId: string, weekStart: Date, opt
   const saves: Save[] = [];
   for (const raid of raids) {
     const kills = killRuns(raid.runs);
-    const who = await whoOf(db, guildId, raid.teamId, kills);
+    const who = await whoOf(db, guildId, raid.teamId, kills, opts.publishedOnly);
     const seen = new Set<string>();
     const name = `${named.get(raid.id)!}${opts.forTeamId && raid.teamId !== opts.forTeamId ? ` · ${raid.team.name}` : ""}`;
     for (const run of kills) {
