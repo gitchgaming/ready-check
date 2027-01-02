@@ -94,6 +94,15 @@ test("an officer marks, moves and fills people on a night that has started", asy
   if (phone) await expect(hyjal.getByRole("button", { name: /, Hyjal Summit 1: was there$/ }).first()).toBeFocused();
   else await expect(hyjal2.getByRole("button", { name: `${p[0]!.name}, Hyjal Summit 2: was there` })).toBeFocused();
   await expect(hyjal.getByText(p[0]!.name)).toHaveCount(0);
+  if (phone) {
+    // Taken out from the middle of the list: focus stays on the person who was after them (UX).
+    const there = hyjal.getByRole("button", { name: /, Hyjal Summit 1: was there$/ });
+    const labels = await there.evaluateAll((els) => els.map((e) => e.getAttribute("aria-label") ?? ""));
+    await there.nth(2).click();
+    await page.getByRole("menuitem", { name: "Take out of this raid" }).click();
+    await expect(hyjal.getByRole("button", { name: labels[2]! })).toHaveCount(0);
+    await expect(hyjal.getByRole("button", { name: labels[3]! })).toBeFocused();
+  }
 
   // Filled: the sub who played after all.
   await hyjal.getByRole("button", { name: `Filled: ${p[n]!.name}` }).click();

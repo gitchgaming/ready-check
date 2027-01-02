@@ -165,17 +165,18 @@ export function StartedNight({ data, settle, controls, at, onAt, phone }: { data
   // A phone's one column: cards fill the panel (UX, PR 136).
   const cards = phone ? "grid grid-cols-1 gap-2" : PEOPLE_CARDS;
   // After a move: focus follows the person to their new place.
-  const follow = useRef<{ key: string; raidId: string; from: string } | null>(null);
+  const follow = useRef<{ key: string; raidId: string; from: string; near: string | null } | null>(null);
   const w = who.data?.status === "ok" ? who.data.data : undefined;
   const m = useMemo(() => (w ? model(data, w) : undefined), [data, w]);
 
   useEffect(() => {
     if (!m || !follow.current) return;
-    const { key, raidId, from } = follow.current;
+    const { key, raidId, from, near } = follow.current;
     follow.current = null;
     const there = page.current?.querySelector<HTMLElement>(`[data-card="${raidId}:${key}"] button`);
-    // In another tab on a phone: the next person's button where they were, else that panel's + Add someone.
-    const next = there ?? page.current?.querySelector<HTMLElement>(`[data-card^="${from}:"] button`) ?? page.current?.querySelector<HTMLElement>(`[data-add="${from}"]`);
+    // In another tab on a phone: the person who was next to them (UX), else that panel's first, else its + Add someone.
+    const beside = near ? page.current?.querySelector<HTMLElement>(`[data-card="${near}"] button`) : null;
+    const next = there ?? beside ?? page.current?.querySelector<HTMLElement>(`[data-card^="${from}:"] button`) ?? page.current?.querySelector<HTMLElement>(`[data-add="${from}"]`);
     next?.focus();
   }, [m]);
   // `/night?id=&raid=`: to that raid's panel, ringed for 2 s (a phone opens its tab).
@@ -219,7 +220,12 @@ export function StartedNight({ data, settle, controls, at, onAt, phone }: { data
       return settle(await markCall(n.id, x.person, mark), St.marked(name(x), mark), undefined, true);
     },
     move: async (x: Who, from: Raid | null, to: Raid | null) => {
-      follow.current = { key: x.key, raidId: to?.raidId ?? "none", from: from?.raidId ?? "none" };
+      const fromId = from?.raidId ?? "none";
+      // Who's after them where they are now (before them if they're last), remembered before the page redraws (UX).
+      const around = [...(page.current?.querySelectorAll(`[data-card^="${fromId}:"]`) ?? [])].map((e) => e.getAttribute("data-card"));
+      const at = around.indexOf(`${fromId}:${x.key}`);
+      const near = at < 0 ? null : (around[at + 1] ?? around[at - 1] ?? null);
+      follow.current = { key: x.key, raidId: to?.raidId ?? "none", from: fromId, near };
       // A filled person counts as there (UX, PR 136): a mark goes first, as its own change.
       if (!from && to && x.mark !== "THERE") {
         const back = await markCall(n.id, x.person, "THERE");
@@ -482,6 +488,8 @@ function RaidRow({ raids, boxes, panel, side }: { raids: Raid[]; boxes: boolean;
     ? shareColumns(
         raids.map((r) => Math.max(1, r.in.length)),
         total - (boxes ? 1 : 0),
+        // Two columns each before any raid gets a third, so every heading fits on one line (UX, PR 136).
+        2,
       )
     : [];
   return (
@@ -916,7 +924,7 @@ function PhoneTabs({ tabs, tab, onTab, children }: { tabs: { id: string; label: 
             onClick={() => onTab(t.id)}
             className={`flex min-h-12 shrink-0 items-center gap-1.5 border-b-2 px-3 text-[15px] font-semibold whitespace-nowrap ${tabs.length <= 4 ? "flex-1 justify-center" : ""} ${tab === t.id ? "border-indigo-400 text-zinc-100" : "border-transparent text-muted"}`}
           >
-            {t.label} <span className="text-muted">{t.count}</span>
+            {t.label} <span className="rounded-full bg-zinc-800 px-1.5 text-xs leading-5 text-zinc-300">{t.count}</span>
           </button>
         ))}
       </div>
