@@ -1747,7 +1747,6 @@ export const text = {
       not_published: "It isn't published yet, so it can't go to Discord.",
       nothing_final: "None of this night's published raids are locked in yet.",
       no_schedule_post: "Published, but it can't go to Discord: this team has no schedule post. Choose a channel in Settings.",
-      other_night_up: "Published. It goes to Discord once the earlier night's lineup comes down.",
       nobody_placed: "Published, but there's nobody in it to post.",
       cancelled: "This night is cancelled.",
       over: "This night is over.",

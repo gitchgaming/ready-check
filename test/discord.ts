@@ -115,6 +115,8 @@ export interface FakeMessage {
   /** Every payload this message has held: the send, then each edit. */
   payloads: unknown[];
   deleted: boolean;
+  /** Deleted in Discord while discord.js still caches it (no message intent): a cached fetch still finds it, a forced one, edit and delete get 10008. */
+  vanished?: boolean;
   flags: MessageFlagsBitField;
   edit(payload: unknown): Promise<FakeMessage>;
   delete(): Promise<FakeMessage>;
@@ -128,11 +130,13 @@ function fakeMessage(payload: unknown, id: string = snowflake()): FakeMessage {
     deleted: false,
     flags: flagsOf(payload),
     async edit(next) {
+      if (message.vanished) throw Object.assign(new Error(`Unknown Message ${id}`), { code: 10008 });
       message.payloads.push(next);
       message.flags = flagsOf(next);
       return message;
     },
     async delete() {
+      if (message.vanished) throw Object.assign(new Error(`Unknown Message ${id}`), { code: 10008 });
       message.deleted = true;
       return message;
     },
@@ -146,7 +150,7 @@ export interface FakeChannel {
   guildId: string | null;
   /** Messages posted with `send`, oldest first. */
   sent: FakeMessage[];
-  messages: { cache: Map<string, FakeMessage>; fetch(id: string): Promise<FakeMessage> };
+  messages: { cache: Map<string, FakeMessage>; fetch(id: string | { message: string; force?: boolean }): Promise<FakeMessage> };
   isTextBased(): boolean;
   send(payload: unknown): Promise<FakeMessage>;
   /** Seeds an existing message, e.g. one posted before Components V2 (`v2: false`). */
@@ -161,10 +165,12 @@ export function fakeChannel(id: string = CHANNEL_ID, { guildId = null }: { guild
     sent: [],
     messages: {
       cache,
-      async fetch(messageId) {
+      async fetch(arg) {
+        const messageId = typeof arg === "string" ? arg : arg.message;
         const message = cache.get(messageId);
         // As Discord's API error: code 10008, Unknown Message.
-        if (!message || message.deleted) throw Object.assign(new Error(`Unknown Message ${messageId}`), { code: 10008 });
+        const forced = typeof arg !== "string" && arg.force === true;
+        if (!message || message.deleted || (forced && message.vanished)) throw Object.assign(new Error(`Unknown Message ${messageId}`), { code: 10008 });
         return message;
       },
     },

@@ -284,7 +284,7 @@ export const GUIDE_SECTIONS: Section[] = [
             [
               p("From 24 hours before the night, the bot posts each published raid's lineup below your team's schedule post: the raid, its groups, and a tank or healer mark beside those playing one. If an officer publishes a raid early, it goes up straight away."),
               shot("discord-lineup-post", "A raid's lineup post, below the schedule post."),
-              p("A raid's subs are on a **Subs** line. If officers change a published lineup, the post is edited in place with a **Changed** line. The posts come down after the night."),
+              p("A raid's subs are on a **Subs** line. If officers change a published lineup, the post is edited in place with a **Changed** line. When more than one night is published, each night's posts stay up, in the order the raids happen, and come down after their night."),
             ],
             [
               p(`Open the night from **Schedule** and press **Open lineup**, ${SITE_RAIDERS}. The **Full lineup** button on a Discord lineup post opens it too.`),
@@ -628,7 +628,7 @@ export const GUIDE_SECTIONS: Section[] = [
           p("**Save draft** keeps your work for the other officers. Drafts never reach raiders or Discord."),
           p("Click a raid's **lock**, at the right of its heading, to lock it in. The lock turns gold, and nobody can change the raid until someone clicks the lock again to unlock it. Locking in is how you say a raid is ready. Raiders keep what's published while it's unlocked."),
           p("The raid's ··· menu has **Publish and post now**: it shows the raid to raiders and posts it to Discord now, locked in or not."),
-          p("**Publish night** publishes every locked-in raid at once and leaves the rest out. Published raids show on the site straight away, where raiders can sign in, and post in Discord below the schedule post 24 hours before the night."),
+          p("**Publish night** publishes every locked-in raid at once and leaves the rest out. Published raids show on the site straight away, where raiders can sign in, and post in Discord below the schedule post 24 hours before the night. Every published night's posts stay up together, in the order the raids happen: a night or raid that comes sooner than ones already posted goes above them, and the bot posts those again below it, quietly."),
           h("When someone calls out"),
           p("Someone who calls out leaves every raid that night, and a locked-in raid shows the gap. Unlock it to fill the spot, then publish again: the Discord post is edited with a **Changed** line."),
           tip("If the team has no schedule post, lineups can't go to Discord. Choose its channel in Settings."),

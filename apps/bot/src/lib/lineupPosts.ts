@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, type Client } from "discord.js";
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, MessageFlags, PermissionFlagsBits, type Client } from "discord.js";
 import { onChange } from "@ready-check/core/changes.js";
 import { appEmoji } from "@ready-check/core/emojis.js";
 import type { SpecRole } from "@ready-check/core/generated/prisma/client.js";
@@ -10,12 +10,13 @@ import {
   prepareLineupPosts,
   recordLineupPost,
   setLineupPostDrawn,
+  type LineupPostNight,
   type LineupPostPlan,
   type LineupPostRaid,
   type PostChange,
   type StalePost,
 } from "@ready-check/core/lineupPosts.js";
-import { raidTime } from "@ready-check/core/time.js";
+import { discordTime, raidTime } from "@ready-check/core/time.js";
 import { frontPage } from "../commands/site.js";
 import { escapeName } from "./escape.js";
 import { REDRAW_MS, TICK_MS } from "./schedulePosts.js";
@@ -31,11 +32,16 @@ import { REDRAW_MS, TICK_MS } from "./schedulePosts.js";
 // class icon and a tank or healer mark for what they play tonight, OS when
 // it's their off-spec. Names are roster mains' first names (full names where
 // two share one), escaped, never a Discord name or mention, and nothing pings.
-// Publishing again edits posts in place with a Changed line; a new raid or a
-// new order deletes and posts again from the change on, as Discord can't move
-// a message. Posts come down an hour after the night ends, at once when it's
-// cancelled, and before the next night's go up; a restart's first sweep
-// deletes any that were missed, as core keeps every post's row.
+// Publishing again edits posts in place with a Changed line. Every published
+// night's posts stay up together, in the order the raids happen (owner,
+// 2027-01-01): a new raid, a new order or a night that goes in before ones
+// already up deletes and posts again from the first out of place on, as
+// Discord can't move a message, and those posted again are silent and keep
+// their Changed line. Posts come down an hour after their night ends, and at
+// once when it's cancelled; a restart's first sweep deletes any that were
+// missed, as core keeps every post's row. A round stopped halfway (a
+// restart, an error) is finished by the next, which posts from the first
+// out of place again.
 
 /** How often every team's posts are checked, so they go up 24 hours before and come down an hour after on time. */
 export const LINEUP_TICK_MS = 60 * 1000;
@@ -43,6 +49,7 @@ export const LINEUP_TICK_MS = 60 * 1000;
 /** Every word the posts show. Names passed in are escaped by the caller; the author and footer are plain text, which Discord never formats. */
 export const LINEUP_TEXT = {
   author: (team: string) => `${team.toUpperCase()} · LINEUP`,
+  when: (date: string, fromNow: string) => `**${date}** · ${fromNow}`,
   counts: (filled: number, size: number, tanks: number, healers: number, damage: number) => `**${filled}/${size}** · Tanks ${tanks} · Healers ${healers} · Damage ${damage}`,
   changed: (lines: string[]) => `**Changed:** ${lines.join(" · ")}`,
   swap: (name: string, other: string, group: number) => `${name} in for ${other} (group ${group})`,
@@ -133,8 +140,23 @@ export function embedLength(e: EmbedBuilder): number {
   return (d.title?.length ?? 0) + (d.description?.length ?? 0) + (d.author?.name.length ?? 0) + (d.footer?.text.length ?? 0) + (d.fields ?? []).reduce((n, f) => n + f.name.length + f.value.length, 0);
 }
 
+/** What a post draws besides its raid: the team, its night, and when that night was published. */
+export interface PostContext {
+  teamName: string;
+  raidersSignIn: boolean;
+  night: Pick<LineupPostNight, "id" | "startsAt" | "endsAt" | "kind">;
+  publishedAt: Date | null;
+  publishedBy: string | null;
+}
+
+/** A raid's post's context, from the plan it's in. */
+export function postContext(plan: Pick<LineupPostPlan, "teamName" | "raidersSignIn" | "nights">, raid: LineupPostRaid): PostContext {
+  const night = plan.nights.find((n) => n.id === raid.nightId)!;
+  return { teamName: plan.teamName, raidersSignIn: plan.raidersSignIn, night, publishedAt: night.publishedAt, publishedBy: night.publishedBy };
+}
+
 /** One raid's post. `site` is the site's front page, for Full lineup; none, or raiders can't sign in, and there's no link. */
-export function drawLineupPost(plan: Pick<LineupPostPlan, "teamName" | "night" | "publishedAt" | "publishedBy" | "raidersSignIn">, raid: LineupPostRaid, site = frontPage()): LineupPayload {
+export function drawLineupPost(plan: PostContext, raid: LineupPostRaid, site = frontPage()): LineupPayload {
   for (const fit of FITS) {
     const drawn = drawFitted(plan, raid, site, fit);
     if (embedLength(drawn.embeds[0]!) <= EMBED_MAX) return drawn;
@@ -142,8 +164,8 @@ export function drawLineupPost(plan: Pick<LineupPostPlan, "teamName" | "night" |
   return drawFitted(plan, raid, site, FITS.at(-1)!);
 }
 
-function drawFitted(plan: Pick<LineupPostPlan, "teamName" | "night" | "publishedAt" | "publishedBy" | "raidersSignIn">, raid: LineupPostRaid, site: string | undefined, fit: Fit): LineupPayload {
-  const night = plan.night!;
+function drawFitted(plan: PostContext, raid: LineupPostRaid, site: string | undefined, fit: Fit): LineupPayload {
+  const night = plan.night;
   const filled = raid.spots.filter((s) => s.person);
   const names = [
     ...filled.map((s) => s.person!.name),
@@ -153,7 +175,8 @@ function drawFitted(plan: Pick<LineupPostPlan, "teamName" | "night" | "published
   ];
   const short = shortNames(names);
   const count = (r: SpecRole) => filled.filter((s) => s.person!.role === r).length;
-  const description = [raidTime(night.startsAt), LINEUP_TEXT.counts(filled.length, raid.size, count("TANK"), count("HEALER"), count("DAMAGE"))];
+  // The date stands out, as several nights may be up with raids of the same name (Discord design).
+  const description = [LINEUP_TEXT.when(raidTime(night.startsAt), discordTime(night.startsAt, "R")), LINEUP_TEXT.counts(filled.length, raid.size, count("TANK"), count("HEALER"), count("DAMAGE"))];
   if (raid.changes.length) {
     const lines = raid.changes.slice(0, CHANGES_SHOWN).map((c) => changeLine(c, short));
     if (raid.changes.length > CHANGES_SHOWN) lines.push(LINEUP_TEXT.andMore(raid.changes.length - CHANGES_SHOWN));
@@ -201,7 +224,22 @@ export const lineupKey = (p: LineupPayload): string =>
 interface Channel {
   guildId?: string;
   send(payload: unknown): Promise<{ id: string; delete(): Promise<unknown> }>;
-  messages: { fetch(id: string): Promise<{ edit(p: unknown): Promise<unknown>; delete(): Promise<unknown> }> };
+  messages: { fetch(id: string | { message: string; force: boolean }): Promise<{ edit(p: unknown): Promise<unknown>; delete(): Promise<unknown> }> };
+  /** discord.js's text channels have it; a channel without it is taken as postable. */
+  permissionsFor?(member: unknown): { has(bit: bigint): boolean } | null;
+  guild?: { members?: { me?: unknown } };
+}
+
+/**
+ * Whether the bot can post a lineup there now: View, Send and Embed Links.
+ * Checked before posts are deleted to be posted again lower down, so a bot
+ * that lost them never wipes posts it can't put back (engineering review).
+ */
+function canPost(channel: Channel): boolean {
+  const me = channel.guild?.members?.me;
+  if (typeof channel.permissionsFor !== "function" || !me) return true;
+  const perms = channel.permissionsFor(me);
+  return !!perms && [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks].every((bit) => perms.has(bit));
 }
 
 const codeOf = (err: unknown): unknown => (err && typeof err === "object" && "code" in err ? err.code : undefined);
@@ -267,10 +305,10 @@ async function reconcile(client: Client, teamId: string, check: boolean): Promis
     plan = await prepareLineupPosts(teamId);
     if (plan?.stale.length) return;
   }
-  if (!plan?.night || !plan.channelId || !plan.scheduleMessageId || !plan.raids.length) return;
+  if (!plan?.nights.length || !plan.channelId || !plan.scheduleMessageId || !plan.raids.length) return;
   const channel = await channelIn(client, plan.channelId, plan.serverId);
   if (!channel || channel === "gone") return;
-  // Posts must sit below the schedule post and in the night's order. The
+  // Posts must sit below the schedule post and in the order the raids happen. The
   // first that doesn't (new, moved, reposted schedule post, deleted by hand)
   // and every one after it are posted again.
   let floor = BigInt(plan.scheduleMessageId);
@@ -283,32 +321,56 @@ async function reconcile(client: Client, teamId: string, check: boolean): Promis
     } else broken = true;
   }
   let cleared = true;
+  const postable = canPost(channel);
   for (const raid of plan.raids) {
     if (keep.has(raid.rowId) || !raid.messageId) continue;
+    // Nothing comes down to be posted again while nothing could replace it.
+    if (!postable) {
+      cleared = false;
+      break;
+    }
     if (await deleteMessage(client, { channelId: raid.channelId, serverId: plan.serverId, messageId: raid.messageId })) await forgetLineupPostMessage(raid.rowId, raid.messageId);
     else cleared = false;
   }
   for (const raid of plan.raids) {
-    const payload = drawLineupPost(plan, raid);
+    const payload = drawLineupPost(postContext(plan, raid), raid);
     const key = lineupKey(payload);
     if (keep.has(raid.rowId)) {
       if (raid.drawn === key && !check) continue;
-      const message = await channel.messages.fetch(raid.messageId!).catch((err: unknown) => (isUnknownMessage(err) ? "gone" : null));
-      if (message === "gone") {
+      // The check asks Discord itself: with no message intent, discord.js's cache never hears of a delete.
+      const message = await channel.messages
+        .fetch(check ? { message: raid.messageId!, force: true } : raid.messageId!)
+        .catch((err: unknown) => (isUnknownMessage(err) ? "gone" : null));
+      const goneByHand = async () => {
         // Deleted by hand: this one and those after it go up again on the next round.
         await forgetLineupPostMessage(raid.rowId, raid.messageId!);
         queueLineupPosts(client, teamId, 0);
-        return;
-      }
+      };
+      if (message === "gone") return goneByHand();
       if (!message || raid.drawn === key) continue;
-      await message.edit(payload);
+      try {
+        await message.edit(payload);
+      } catch (err) {
+        // A cached message Discord no longer has: gone, not a round that fails for good.
+        if (isUnknownMessage(err)) return goneByHand();
+        throw err;
+      }
       await setLineupPostDrawn(raid.rowId, raid.messageId!, key);
       continue;
     }
     // A post out of place that couldn't be deleted yet: nothing goes up after it until it has.
     if (!cleared) return;
-    const sent = await channel.send(payload);
-    if (!(await recordLineupPost(raid.rowId, plan.channelId, sent.id, key))) {
+    // One posted again to keep the order notifies nobody: it isn't news.
+    const sent = await channel.send(raid.postedBefore ? { ...payload, flags: MessageFlags.SuppressNotifications } : payload);
+    let recorded: boolean;
+    try {
+      recorded = await recordLineupPost(raid.rowId, plan.channelId, sent.id, key);
+    } catch (err) {
+      // Unrecorded, it would be sent again next round beside this one (engineering review).
+      await sent.delete().catch(() => undefined);
+      throw err;
+    }
+    if (!recorded) {
       // Its row changed meanwhile (another round posted it, or it went stale).
       await sent.delete().catch(() => undefined);
       return;

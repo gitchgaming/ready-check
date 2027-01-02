@@ -16,13 +16,14 @@ import type { NightKind, SpecRole, SpecSlot, WowClass } from "./generated/prisma
 // draft. A spot whose person isn't in tonight any more (called out, off the
 // team, forgotten) is drawn as Open, with no name.
 //
-// One night at a time per team: the earliest published night that hasn't
-// ended, once its posts may go up, or else the one that ended less than an
-// hour ago. So the night before's posts come down before the next night's go
-// up, and a night's posts stay until an hour after it ends (nightOver). A
-// cancelled night, a raid taken off or cancelled, a removed team, a channel
-// with no schedule post and a changed channel all leave their posts stale,
-// for the bot to delete.
+// Every night at once (owner, 2027-01-01): each published night with a raid
+// due keeps its posts until an hour after it ends (nightOver), and the posts
+// sit in the order the raids happen, night by night (by start), each night's
+// raids in its published order. A night or raid added before ones already up
+// goes in its place: the bot posts again, below it, only those that must
+// move. A cancelled night, a raid taken off or cancelled, a removed team, a
+// channel with no schedule post and a changed channel all leave their posts
+// stale, for the bot to delete.
 
 /** A spot as a post takes it in: ids, group, slot and spec only. */
 export interface PostedSpot {
@@ -66,6 +67,8 @@ export interface LineupPostSpot {
 
 export interface LineupPostRaid {
   rowId: string;
+  /** The night it's on: one of the plan's nights. */
+  nightId: string;
   raidId: string;
   channelId: string;
   messageId: string | null;
@@ -85,6 +88,18 @@ export interface LineupPostRaid {
   changes: PostChange[];
   /** When this raid was last published, and by whom (null: the night's). */
   published: { at: Date; by: string | null } | null;
+  /** It has been up before (its night's postedRaidIds): posting it again, to keep the order, is silent. */
+  postedBefore: boolean;
+}
+
+/** A night with posts up or going up, and when it was last published and by whom. */
+export interface LineupPostNight {
+  id: string;
+  startsAt: Date;
+  endsAt: Date;
+  kind: NightKind;
+  publishedAt: Date | null;
+  publishedBy: string | null;
 }
 
 export interface StalePost {
@@ -104,10 +119,9 @@ export interface LineupPostPlan {
   scheduleMessageId: string | null;
   /** Whether the Full lineup link may show: raiders can sign in to the site. */
   raidersSignIn: boolean;
-  night: { id: string; startsAt: Date; endsAt: Date; kind: NightKind } | null;
-  publishedAt: Date | null;
-  publishedBy: string | null;
-  /** In the night's published order: the order the posts go in. */
+  /** Every night shown, soonest first. */
+  nights: LineupPostNight[];
+  /** The order the posts go in: night by night, soonest first, each in its published order. */
   raids: LineupPostRaid[];
   /** Posts to delete first. */
   stale: StalePost[];
@@ -185,21 +199,20 @@ export function raidDue(l: DueLineup, raidId: string, startsAt: Date, now: Date)
 
 const DUE_SELECT = { publishedOrder: true, finalRaidIds: true, postNightAt: true, postRaidIds: true, postedRaidIds: true } as const;
 
-/** The night a team's channel shows now: the earliest with a raid due that isn't over, else the one that just ended. */
-async function nightToShow(teamId: string, now: Date, db: Tx | typeof prisma = prisma) {
+/** The nights a team's channel shows now, soonest first: each with a raid due (and someone placed in it) that isn't over. */
+async function nightsToShow(teamId: string, now: Date, db: Tx | typeof prisma = prisma) {
   const nights = await db.raidNight.findMany({
     where: { teamId, removedAt: null, cancelledAt: null, startsAt: { gte: new Date(now.getTime() - 2 * 24 * 3600_000) }, lineup: { publishedAt: { not: null } } },
-    orderBy: { startsAt: "asc" },
+    orderBy: [{ startsAt: "asc" }, { id: "asc" }],
     select: { id: true, startsAt: true, lengthMinutes: true, lineup: { select: DUE_SELECT } },
   });
-  // Only a raid with someone published in it gets a post, so only such a raid holds the channel.
+  // Only a raid with someone published in it gets a post.
   const placed = new Set(
     (await db.lineupSpot.findMany({ where: { raidNightId: { in: nights.map((n) => n.id) }, published: true, group: { gt: 0 } }, select: { raidNightId: true, raidId: true }, distinct: ["raidNightId", "raidId"] })).map(
       (s) => `${s.raidNightId}:${s.raidId}`,
     ),
   );
-  const open = nights.filter((n) => !nightOver(n, now) && n.lineup!.publishedOrder.some((id) => placed.has(`${n.id}:${id}`) && raidDue(n.lineup!, id, n.startsAt, now)));
-  return open.find((n) => endsAt(n) > now) ?? open.at(-1) ?? null;
+  return nights.filter((n) => !nightOver(n, now) && n.lineup!.publishedOrder.some((id) => placed.has(`${n.id}:${id}`) && raidDue(n.lineup!, id, n.startsAt, now)));
 }
 
 /**
@@ -225,140 +238,146 @@ export async function prepareLineupPosts(teamId: string, now = new Date()): Prom
     raidersSignIn: featureOn("raidersOnSite") && team.guild.raidersSignIn,
   };
   const postable = !team.removedAt && team.channelId && team.messageId;
-  const shown = postable ? await nightToShow(teamId, now) : null;
-  const night = shown ? await loadNight(prisma, shown.id) : null;
-  if (!night?.lineup?.publishedAt || night.cancelledAt || night.removedAt) return { ...EMPTY, ...base, stale: stale(() => false) };
-  const lineup = night.lineup;
-  const inOrder = sheetRaids(night).filter((r) => lineup.publishedOrder.includes(r.id));
-  const cards = lineupCards(inOrder, lineup.publishedOrder);
-  // Cards as the whole night groups them, drafts included: a card's bench waits for all of them.
-  const fullCards = lineupCards(sheetRaids(night), lineup.raidOrder);
-  const due = new Set(inOrder.map((r) => r.id).filter((id) => raidDue(lineup, id, night.startsAt, now)));
-  const spots = await prisma.lineupSpot.findMany({ where: { raidNightId: night.id, raidId: { in: inOrder.map((r) => r.id) }, published: true } });
-  // A raid published with nobody placed in it has nothing to post (subs alone aren't a lineup).
-  const ordered = cards.flatMap((c) => c.raidIds).filter((id) => due.has(id) && spots.some((s) => s.raidId === id && !isSub(s)));
-  const planned = new Set(ordered);
-  const isPlanned = (r: (typeof rows)[number]) => r.raidNightId === night.id && planned.has(r.raidId) && r.channelId === team.channelId && r.serverId === team.guild.serverId;
-  const version = lineup.publishedVersion ?? lineup.version;
-  const snapOf = (raidId: string): PostedSpot[] =>
-    spots
-      .filter((s) => s.raidId === raidId)
-      .map((s) => ({ personId: s.personId, group: s.group, slot: s.slot, spec: s.spec }))
-      .sort(bySpot);
-  // Keep each planned raid's row: new, or moved on to this publish.
+  const shown = postable ? await nightsToShow(teamId, now) : [];
   const kept = new Map<string, (typeof rows)[number]>();
-  for (const raidId of ordered) {
-    const row = rows.find((r) => r.raidNightId === night.id && r.raidId === raidId);
-    if (row && !isPlanned(row)) continue; // stale: deleted first, then made again
-    const snap = snapOf(raidId);
-    if (!row) {
-      const made = await prisma.lineupPost.upsert({
-        where: { raidNightId_raidId: { raidNightId: night.id, raidId } },
-        create: { guildId: team.guildId, teamId, raidNightId: night.id, raidId, serverId: team.guild.serverId, channelId: team.channelId!, version, spots: snap as never },
-        update: {},
-      });
-      kept.set(raidId, made);
-    } else if (row.version !== version) {
-      const diff = lineupChanges(readSnap(row.spots), snap);
-      // A publish that left this raid as it was keeps the Changed line it had.
-      const moved = await prisma.lineupPost.update({ where: { id: row.id }, data: { version, spots: snap as never, ...(diff.length ? { changes: diff as never } : {}) } });
-      kept.set(raidId, moved);
-    } else kept.set(raidId, row);
-  }
-  const changesOf = new Map([...kept].map(([raidId, r]) => [raidId, readChanges(r.changes)]));
-  const mentioned = [...changesOf.values()].flatMap((cs) => cs.flatMap((c) => (c.kind === "swap" ? [c.personId, c.otherId] : [c.personId])));
-  const { byPerson, forgotten } = await nightPeople(night, [...new Set([...spots.map((s) => s.personId), ...mentioned])], now);
-  const nameFor = (personId: string) => (forgotten.has(personId) ? null : (byPerson.get(personId)?.person.name ?? null));
-  const isIn = (personId: string) => byPerson.get(personId)?.state === "IN" && !forgotten.has(personId) && !!byPerson.get(personId)?.person.name;
-  // Only someone still approved here is named as who went out or was replaced; left, archived or gone, they're left out.
-  const stillHere = new Set(
-    (await prisma.guildMember.findMany({ where: { guildId: night.guildId, personId: { in: [...new Set(mentioned)] }, status: "APPROVED" }, select: { personId: true } })).map((m) => m.personId),
-  );
-  const nameIfHere = (personId: string) => (stillHere.has(personId) ? nameFor(personId) : null);
-  const raidById = new Map(inOrder.map((r) => [r.id, r]));
-  const publishedOf = raidPublished(lineup.raidPublished);
   const raids: LineupPostRaid[] = [];
-  for (const raidId of ordered) {
-    const row = kept.get(raidId);
-    if (!row) continue;
-    const raid = raidById.get(raidId)!;
-    const card = cards.find((c) => c.raidIds.includes(raidId))!;
-    const lastOfCard = ordered.filter((id) => card.raidIds.includes(id)).at(-1) === raidId;
-    let bench: LineupPostRaid["bench"] = null;
-    // The bench goes up only once every raid of its card is published and due,
-    // so nobody reads as benched while a raid still being built may have them.
-    const fullCard = fullCards.find((c) => c.raidIds.includes(raidId));
-    const cardDone = !!fullCard && fullCard.raidIds.every((id) => due.has(id));
-    if (lastOfCard && cardDone) {
-      const placed = new Set(spots.filter((s) => fullCard.raidIds.includes(s.raidId)).map((s) => s.personId));
-      const people = [...byPerson.entries()]
-        .filter(([personId]) => isIn(personId) && !placed.has(personId))
-        .map(([, p]) => ({ name: p.person.name!, wowClass: p.person.wowClass, role: p.person.role }));
-      if (people.length) bench = { label: card.short, people };
+  const nights: LineupPostNight[] = [];
+  for (const shownNight of shown) {
+    const night = await loadNight(prisma, shownNight.id);
+    if (!night?.lineup?.publishedAt || night.cancelledAt || night.removedAt) continue;
+    const byRaid = new Map<string, (typeof rows)[number]>();
+    const lineup = night.lineup;
+    const inOrder = sheetRaids(night).filter((r) => lineup.publishedOrder.includes(r.id));
+    const cards = lineupCards(inOrder, lineup.publishedOrder);
+    // Cards as the whole night groups them, drafts included: a card's bench waits for all of them.
+    const fullCards = lineupCards(sheetRaids(night), lineup.raidOrder);
+    const due = new Set(inOrder.map((r) => r.id).filter((id) => raidDue(lineup, id, night.startsAt, now)));
+    const spots = await prisma.lineupSpot.findMany({ where: { raidNightId: night.id, raidId: { in: inOrder.map((r) => r.id) }, published: true } });
+    // A raid published with nobody placed in it has nothing to post (subs alone aren't a lineup).
+    const ordered = cards.flatMap((c) => c.raidIds).filter((id) => due.has(id) && spots.some((s) => s.raidId === id && !isSub(s)));
+    const planned = new Set(ordered);
+    const isPlanned = (r: (typeof rows)[number]) => r.raidNightId === night.id && planned.has(r.raidId) && r.channelId === team.channelId && r.serverId === team.guild.serverId;
+    const version = lineup.publishedVersion ?? lineup.version;
+    const snapOf = (raidId: string): PostedSpot[] =>
+      spots
+        .filter((s) => s.raidId === raidId)
+        .map((s) => ({ personId: s.personId, group: s.group, slot: s.slot, spec: s.spec }))
+        .sort(bySpot);
+    // Keep each planned raid's row: new, or moved on to this publish.
+    for (const raidId of ordered) {
+      const row = rows.find((r) => r.raidNightId === night.id && r.raidId === raidId);
+      if (row && !isPlanned(row)) continue; // stale: deleted first, then made again
+      const snap = snapOf(raidId);
+      if (!row) {
+        const made = await prisma.lineupPost.upsert({
+          where: { raidNightId_raidId: { raidNightId: night.id, raidId } },
+          create: { guildId: team.guildId, teamId, raidNightId: night.id, raidId, serverId: team.guild.serverId, channelId: team.channelId!, version, spots: snap as never },
+          update: {},
+        });
+        kept.set(made.id, made);
+        byRaid.set(raidId, made);
+      } else if (row.version !== version) {
+        const diff = lineupChanges(readSnap(row.spots), snap);
+        // A publish that left this raid as it was keeps the Changed line it had.
+        const moved = await prisma.lineupPost.update({ where: { id: row.id }, data: { version, spots: snap as never, ...(diff.length ? { changes: diff as never } : {}) } });
+        kept.set(moved.id, moved);
+        byRaid.set(raidId, moved);
+      } else {
+        kept.set(row.id, row);
+        byRaid.set(raidId, row);
+      }
     }
-    // Who came in, moved or switched spec is named only while they're in tonight (else their spot reads Open).
-    const changes = changesOf.get(raidId)!.flatMap((c): PostChange[] => {
-      if (c.kind === "out") {
-        const name = nameIfHere(c.personId);
-        return name ? [{ kind: "out", name }] : [];
+    const changesOf = new Map([...byRaid].map(([raidId, r]) => [raidId, readChanges(r.changes)]));
+    const mentioned = [...changesOf.values()].flatMap((cs) => cs.flatMap((c) => (c.kind === "swap" ? [c.personId, c.otherId] : [c.personId])));
+    const { byPerson, forgotten } = await nightPeople(night, [...new Set([...spots.map((s) => s.personId), ...mentioned])], now);
+    const nameFor = (personId: string) => (forgotten.has(personId) ? null : (byPerson.get(personId)?.person.name ?? null));
+    const isIn = (personId: string) => byPerson.get(personId)?.state === "IN" && !forgotten.has(personId) && !!byPerson.get(personId)?.person.name;
+    // Only someone still approved here is named as who went out or was replaced; left, archived or gone, they're left out.
+    const stillHere = new Set(
+      (await prisma.guildMember.findMany({ where: { guildId: night.guildId, personId: { in: [...new Set(mentioned)] }, status: "APPROVED" }, select: { personId: true } })).map((m) => m.personId),
+    );
+    const nameIfHere = (personId: string) => (stillHere.has(personId) ? nameFor(personId) : null);
+    const raidById = new Map(inOrder.map((r) => [r.id, r]));
+    const publishedOf = raidPublished(lineup.raidPublished);
+    for (const raidId of ordered) {
+      const row = byRaid.get(raidId);
+      if (!row) continue;
+      const raid = raidById.get(raidId)!;
+      const card = cards.find((c) => c.raidIds.includes(raidId))!;
+      const lastOfCard = ordered.filter((id) => card.raidIds.includes(id)).at(-1) === raidId;
+      let bench: LineupPostRaid["bench"] = null;
+      // The bench goes up only once every raid of its card is published and due,
+      // so nobody reads as benched while a raid still being built may have them.
+      const fullCard = fullCards.find((c) => c.raidIds.includes(raidId));
+      const cardDone = !!fullCard && fullCard.raidIds.every((id) => due.has(id));
+      if (lastOfCard && cardDone) {
+        const placed = new Set(spots.filter((s) => fullCard.raidIds.includes(s.raidId)).map((s) => s.personId));
+        const people = [...byPerson.entries()]
+          .filter(([personId]) => isIn(personId) && !placed.has(personId))
+          .map(([, p]) => ({ name: p.person.name!, wowClass: p.person.wowClass, role: p.person.role }));
+        if (people.length) bench = { label: card.short, people };
       }
-      if (!isIn(c.personId)) return [];
-      const name = nameFor(c.personId)!;
-      switch (c.kind) {
-        case "swap": {
-          const other = nameIfHere(c.otherId);
-          return [other ? { kind: "swap", name, other, group: c.group } : { kind: "in", name, group: c.group }];
+      // Who came in, moved or switched spec is named only while they're in tonight (else their spot reads Open).
+      const changes = changesOf.get(raidId)!.flatMap((c): PostChange[] => {
+        if (c.kind === "out") {
+          const name = nameIfHere(c.personId);
+          return name ? [{ kind: "out", name }] : [];
         }
-        case "in":
-        case "moved":
-          return Number.isInteger(c.group) ? [{ kind: c.kind, name, group: c.group }] : [];
-        case "spec":
-          return [{ kind: "spec", name, os: c.os === true }];
-        default:
-          return [];
-      }
-    });
-    raids.push({
-      rowId: row.id,
-      raidId,
-      channelId: row.channelId,
-      messageId: row.messageId,
-      drawn: row.drawn,
-      name: raid.name,
-      label: raid.label,
-      size: raid.size,
-      groups: raid.groups,
-      subs: raid.subs
-        ? spots
-            .filter((s) => s.raidId === raidId && isSub(s) && isIn(s.personId))
-            .sort(bySpot)
-            .map((s) => {
-              const p = byPerson.get(s.personId)!.person;
-              return { name: p.name!, wowClass: p.wowClass, role: p.role };
-            })
-        : [],
-      spots: spots
-        .filter((s) => s.raidId === raidId && !isSub(s))
-        .sort(bySpot)
-        .map((s) => {
-          if (!isIn(s.personId)) return { group: s.group, slot: s.slot, person: null };
-          const p = byPerson.get(s.personId)!.person;
-          const os = s.spec === "OFF" && !!p.offSpec;
-          return { group: s.group, slot: s.slot, person: { name: p.name!, wowClass: p.wowClass, role: os && p.offRole ? p.offRole : p.role, os } };
-        }),
-      bench,
-      changes,
-      published: publishedOf.has(raidId) ? { at: publishedOf.get(raidId)!.at, by: await nameOf(team.guildId, publishedOf.get(raidId)!.byId) } : null,
-    });
+        if (!isIn(c.personId)) return [];
+        const name = nameFor(c.personId)!;
+        switch (c.kind) {
+          case "swap": {
+            const other = nameIfHere(c.otherId);
+            return [other ? { kind: "swap", name, other, group: c.group } : { kind: "in", name, group: c.group }];
+          }
+          case "in":
+          case "moved":
+            return Number.isInteger(c.group) ? [{ kind: c.kind, name, group: c.group }] : [];
+          case "spec":
+            return [{ kind: "spec", name, os: c.os === true }];
+          default:
+            return [];
+        }
+      });
+      raids.push({
+        rowId: row.id,
+        nightId: night.id,
+        raidId,
+        channelId: row.channelId,
+        messageId: row.messageId,
+        drawn: row.drawn,
+        name: raid.name,
+        label: raid.label,
+        size: raid.size,
+        groups: raid.groups,
+        subs: raid.subs
+          ? spots
+              .filter((s) => s.raidId === raidId && isSub(s) && isIn(s.personId))
+              .sort(bySpot)
+              .map((s) => {
+                const p = byPerson.get(s.personId)!.person;
+                return { name: p.name!, wowClass: p.wowClass, role: p.role };
+              })
+          : [],
+        spots: spots
+          .filter((s) => s.raidId === raidId && !isSub(s))
+          .sort(bySpot)
+          .map((s) => {
+            if (!isIn(s.personId)) return { group: s.group, slot: s.slot, person: null };
+            const p = byPerson.get(s.personId)!.person;
+            const os = s.spec === "OFF" && !!p.offSpec;
+            return { group: s.group, slot: s.slot, person: { name: p.name!, wowClass: p.wowClass, role: os && p.offRole ? p.offRole : p.role, os } };
+          }),
+        bench,
+        changes,
+        published: publishedOf.has(raidId) ? { at: publishedOf.get(raidId)!.at, by: await nameOf(team.guildId, publishedOf.get(raidId)!.byId) } : null,
+        postedBefore: lineup.postedRaidIds.includes(raidId),
+      });
+    }
+    if (byRaid.size)
+      nights.push({ id: night.id, startsAt: night.startsAt, endsAt: endsAt(night), kind: night.kind, publishedAt: lineup.publishedAt, publishedBy: await nameOf(team.guildId, lineup.publishedById) });
   }
-  return {
-    ...base,
-    night: { id: night.id, startsAt: night.startsAt, endsAt: endsAt(night), kind: night.kind },
-    publishedAt: lineup.publishedAt,
-    publishedBy: await nameOf(team.guildId, lineup.publishedById),
-    raids,
-    stale: stale((r) => kept.get(r.raidId)?.id === r.id),
-  };
+  return { ...base, nights, raids, stale: stale((r) => kept.has(r.id)) };
 }
 
 /** NightLineup.raidPublished (raidId → { at, byId }), read defensively. */
@@ -380,9 +399,7 @@ const EMPTY = {
   channelId: null,
   scheduleMessageId: null,
   raidersSignIn: false,
-  night: null,
-  publishedAt: null,
-  publishedBy: null,
+  nights: [],
   raids: [],
 } satisfies Partial<LineupPostPlan>;
 
@@ -445,7 +462,7 @@ export class PostNowRefused extends Error {
   }
 }
 
-export type LineupDiscordBlocker = "no_schedule_post" | "other_night_up" | "cancelled" | "over";
+export type LineupDiscordBlocker = "no_schedule_post" | "cancelled" | "over";
 
 export interface LineupDiscord {
   /** Why nothing of this night can go up now, whatever is published. */
@@ -469,10 +486,6 @@ async function discordState(db: Tx | typeof prisma, raidNightId: string, now: Da
   if (night.cancelledAt) blocker = "cancelled";
   else if (nightOver(night, now)) blocker = "over";
   else if (!team || team.removedAt || !team.channelId || !team.messageId) blocker = "no_schedule_post";
-  else {
-    const shown = await nightToShow(night.teamId, now, db);
-    if (shown && shown.id !== night.id && shown.startsAt < night.startsAt) blocker = "other_night_up";
-  }
   const order = l?.raidOrder.length ? l.raidOrder : [];
   const raids = lineupCards(sheetRaids(night), order).flatMap((c) => c.raidIds);
   return {
@@ -529,7 +542,6 @@ export async function postLineupNow(
     const placed = new Set((await tx.lineupSpot.findMany({ where: { raidNightId: id, published: true, group: { gt: 0 } }, select: { raidId: true } })).map((s) => s.raidId));
     if (raidId ? !placed.has(raidId) : !lineup.publishedOrder.some((r) => lineup.finalRaidIds.includes(r) && placed.has(r))) throw new PostNowRefused("nobody_placed");
     const state = await discordState(tx, id, now);
-    // While an earlier night is up, the request is kept: it goes up once that night's posts come down.
     if (state?.blocker === "no_schedule_post") throw new PostNowRefused(state.blocker);
     await tx.nightLineup.update({
       where: { id: lineup.id },
