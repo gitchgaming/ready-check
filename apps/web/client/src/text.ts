@@ -184,7 +184,7 @@ export const text = {
         points: [
           "You never need to sign in: everything a raider does works in Discord.",
           "Signing in sets one cookie that keeps you signed in. It lasts 30 days from when you last used the site, and 90 days at most. Signing out deletes it. A second cookie lasts only the few minutes it takes to sign in.",
-          "Your browser also remembers a few choices on this device, which are never sent to Ready Check: whether lineups show class colors, which parts of a night's page you folded, and which guide you last read (raider, Freelancer, officer or guild leader, for Discord or the website). A lineup you haven't saved is kept until you close the tab.",
+          "Your browser also remembers a few choices on this device, which are never sent to Ready Check: whether lineups show class colors, how you group people on a night's page and the Roster, which parts of a page you folded, and which guide you last read (raider, Freelancer, officer or guild leader, for Discord or the website). A lineup you haven't saved is kept until you close the tab.",
           "Your IP address is used for a moment, in memory, to limit how fast requests come in. It isn't saved, and nothing records the pages you visit.",
           "Everything the website uses, fonts included, comes from Ready Check itself, so no other company learns you visited.",
         ],
@@ -1292,6 +1292,14 @@ export const text = {
           return "Couldn't reach Ready Check. Check your connection and try again.";
         case "bad_input":
           return "That didn't make sense. Check the date, time and raid.";
+        case "stale":
+          return "Someone changed that since. The page now shows who's in.";
+        case "saved_elsewhere":
+          return "They're saved to another copy of this raid this lockout, so they can't have been in this one.";
+        case "too_many":
+          return "That's more people than one raid can have had.";
+        case "not_member":
+          return "They aren't in the guild any more.";
         default:
           return "That didn't work. Try again.";
       }
@@ -1454,7 +1462,7 @@ export const text = {
       noSpot: "Signed up, no spot",
       noSpotHint: "Doesn't count for attendance",
       nobodyHere: "Nobody here.",
-      markLabel: (name: string, raid: string | null, mark: string) => (raid ? `${name}, ${raid}: ${mark.toLowerCase()}` : `${name}: ${mark.toLowerCase()}`),
+      markLabel: (name: string, raid: string | null, mark: string) => `${name}${raid ? `, ${raid}` : ""}: ${String(mark).toLowerCase()}`,
       thatNight: "That night",
       thisRaid: "This raid",
       hints: { countsAgainst: "counts against them", likeCallOut: "like a call-out", doesntCount: "doesn't count" },
@@ -1478,9 +1486,10 @@ export const text = {
       moved: (name: string, raid: string) => `Moved ${name} to ${raid}.`,
       tookOut: (name: string, raid: string) => `Took ${name} out of ${raid}.`,
       added: (name: string, raid: string) => `Put ${name} in ${raid}.`,
-      marked: (name: string, mark: string) => `${name} is ${mark.toLowerCase()} for the night.`,
+      marked: (name: string, mark: string) => `${name} is ${String(mark).toLowerCase()} for the night.`,
       stale: "Someone changed that since. The page now shows who's in.",
       noRaidTab: "No raid",
+      and: (first: string, last: string) => `${first} and ${last}`,
       view: "View",
       mine: {
         inRaids: (raids: string, saved: boolean) => `You were in ${raids}.${saved ? " You're saved." : ""}`,

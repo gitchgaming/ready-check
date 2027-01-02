@@ -52,7 +52,7 @@ export function byRoleOrder(a: NightPerson, b: NightPerson): number {
 }
 
 /** The name with what's typed highlighted (the first match). */
-function Highlight({ words, q }: { words: string; q: string }) {
+export function Highlight({ words, q }: { words: string; q: string }) {
   const t = q.trim();
   if (!t) return <>{words}</>;
   // Accents fold one letter to one, so an index in the folded name is an index in the name.
@@ -109,8 +109,8 @@ export function StateSwitch({ person, data, onSettle, mine = false, fill = false
  * A person's row: their words, then what you can press. The words never get narrower than the name's longest word,
  * so a name only ever wraps between its words: where one doesn't fit beside the control, the control goes under it.
  */
-const NAME_ROW = "flex flex-wrap items-center content-center [&>button]:ml-auto [&>fieldset]:ml-auto";
-const NAME_WORDS = "flex flex-[1_1_0] flex-col";
+export const NAME_ROW = "flex flex-wrap items-center content-center [&>button]:ml-auto [&>fieldset]:ml-auto";
+export const NAME_WORDS = "flex flex-[1_1_0] flex-col";
 
 /** One person: role badge, name in class colour with the rank mark, a 12 px line, and the switch for officers. */
 export function PersonLine({ person, data, expects, onSettle, q, out }: { person: NightPerson; data: NightData; expects: boolean; onSettle: Settle; q: string; out: boolean }) {
@@ -340,13 +340,13 @@ function BenchRow({ person: p, data, onSettle, q }: { person: NightPerson; data:
 }
 
 /** A Freelancer's dashed edge: on the bench, once they're brought in, and on an Optional night (owner, 2027-01-01). */
-const BENCH_EDGE = "border border-dashed border-[#0284c7]";
+export const BENCH_EDGE = "border border-dashed border-[#0284c7]";
 
 /**
  * People with a button each: cards never wider than 340 px, so the button stays beside the name however wide the
  * browser is, and more columns as there's room (owner, 2027-01-01).
  */
-const PEOPLE_CARDS = "grid grid-cols-[repeat(auto-fill,minmax(min(100%,288px),1fr))] gap-2 *:max-w-[340px]";
+export const PEOPLE_CARDS = "grid grid-cols-[repeat(auto-fill,minmax(min(100%,288px),1fr))] gap-2 *:max-w-[340px]";
 
 /** A phone's one column is narrow enough already, so it has ruled lines instead of cards. */
 const useRuledRows = () => !useMedia("(min-width: 440px)");
@@ -383,8 +383,8 @@ export function useOutLast(people: NightPerson[], on: boolean, reset: unknown): 
   return (p) => seen.current.get(rowKey(p)) ?? false;
 }
 
-const classKey = (p: NightPerson) => p.wowClass ?? "~";
-const className_ = (key: string) => (key === "~" ? N.noClass : (N.classGroup[key] ?? key));
+export const classKey = (p: NightPerson) => p.wowClass ?? "~";
+export const className_ = (key: string) => (key === "~" ? N.noClass : (N.classGroup[key] ?? key));
 
 /**
  * The roster (layout B, owner and UX, 2027-01-01): by role, Tanks, Healers and Damage side by side; by class, a
@@ -908,7 +908,7 @@ export function RaidList({ data, settle, controls, inside = false }: { data: Nig
  * saves wait, and only the latest is sent (arrow keys go through every number).
  * The pick shows until the page has its answer.
  */
-function useResultPicks(nightId: string, settle: Settle) {
+export function useResultPicks(nightId: string, settle: Settle) {
   const [picked, setPicked] = useState<ReadonlyMap<string, number | null>>(new Map());
   const wanted = useRef(new Map<string, number | null>());
   const saving = useRef(new Set<string>());

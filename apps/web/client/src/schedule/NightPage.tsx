@@ -25,13 +25,14 @@ import {
   type SpecRole,
 } from "./api.js";
 import { ChangeNightDialog } from "./Changes.js";
+import { StartedNight } from "./StartedNight.js";
 import { LineupButton, LineupNotes } from "../lineup/NightLineup.js";
 import { TakeAttendanceDialog } from "./TakeAttendance.js";
 import { useRaidControls } from "./Lockout.js";
 import { barLevel, type BarLevel, LEVEL_FILL, NightWhen, ToastLine, useToast, wantedOn } from "./parts.js";
 import { RoleBadge } from "../components/RoleBadge.js";
 import { classText } from "../components/classColors.js";
-import { CalledOutLine, NightRoster, OptionalRoster, RaidStrip, RaidsFolded, MySignUp, Results, SearchBox, StateSwitch, matches, nameOf, NIGHT_GROUPINGS, useMedia, useOutLast } from "./NightWho.js";
+import { CalledOutLine, NightRoster, OptionalRoster, RaidStrip, RaidsFolded, MySignUp, SearchBox, StateSwitch, matches, nameOf, NIGHT_GROUPINGS, useMedia, useOutLast } from "./NightWho.js";
 
 // The Night page, layout B (owner and UX, 2027-01-01; build-spec.md in
 // /mnt/project-files/reviews/ux-night-roster/): the roster first. One line
@@ -202,7 +203,8 @@ function LiveNight({ id, raid, who, guildId, control }: { id: string; raid: stri
         ];
   const title = `${dayOf(n.startsAt, zone)}`;
   const ran = n.started && !n.cancelled && n.raids.length !== 0;
-  const results = ran ? <Results data={data} settle={settle} controls={controls} at={raid} openWho={who} onAt={cameAt} /> : null;
+  // Once it has started: who was in each raid, with everyone's mark, in place of who's coming (UX's started-night spec).
+  const started = ran ? <StartedNight data={data} settle={settle} controls={controls} at={raid} onAt={cameAt} phone={phone} /> : null;
   const freelancing = n.mine?.freelancer && <MyFreelancerRow data={data} onSettle={settle} />;
   const myRow = me ? <MyRow person={me} data={data} onSettle={settle} /> : freelancing;
   // The kind and when, then what happened to the night, in muted words on the top line (layout B).
@@ -225,12 +227,12 @@ function LiveNight({ id, raid, who, guildId, control }: { id: string; raid: stri
       {moved && <span className="text-amber-300">{` · ${moved}`}</span>}
     </span>
   );
-  const attendanceButton = data.can.attendance && data.marks && !n.cancelled && expects && (
+  const attendanceButton = !ran && data.can.attendance && data.marks && !n.cancelled && expects && (
     <button type="button" className={`${secondaryClass} min-h-11`} onClick={() => setOpen({ kind: "after" })}>
       {N.after.button}
     </button>
   );
-  const editButton = manage && !n.cancelled && (
+  const editButton = !ran && manage && !n.cancelled && (
     <button type="button" className={`${secondaryClass} min-h-11 ${phone ? "w-full" : ""}`} onClick={() => setOpen({ kind: "change" })}>
       {N.editNight}
     </button>
@@ -290,7 +292,9 @@ function LiveNight({ id, raid, who, guildId, control }: { id: string; raid: stri
           {attendanceButton}
           <LineupNotes data={data} />
         </header>
-        {results ?? <RaidsFolded data={data} settle={settle} controls={controls} />}
+        {started ?? (
+          <>
+        <RaidsFolded data={data} settle={settle} controls={controls} />
         {myRow}
         {off ? (
           <>
@@ -319,6 +323,8 @@ function LiveNight({ id, raid, who, guildId, control }: { id: string; raid: stri
         </section>
         )}
         {roster}
+          </>
+        )}
       </>
     );
   else
@@ -340,9 +346,11 @@ function LiveNight({ id, raid, who, guildId, control }: { id: string; raid: stri
           </div>
           <LineupNotes data={data} />
         </header>
-        {/* Your own card at the right of the raids (or of the results, once the night has started). */}
+        {started ?? (
+          <>
+        {/* Your own card at the right of the raids. */}
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0 flex-[1_1_480px]">{results ?? <RaidStrip data={data} settle={settle} controls={controls} />}</div>
+          <div className="min-w-0 flex-[1_1_480px]"><RaidStrip data={data} settle={settle} controls={controls} /></div>
           {myRow && <div className="ml-auto max-w-full">{myRow}</div>}
         </div>
         <section aria-labelledby="who-title" className="flex min-h-10 flex-wrap items-center gap-x-5 gap-y-2">
@@ -361,6 +369,8 @@ function LiveNight({ id, raid, who, guildId, control }: { id: string; raid: stri
           </div>
         </section>
         {roster}
+          </>
+        )}
       </>
     );
 

@@ -191,17 +191,17 @@ test("site-night-bench", async ({ page, request, baseURL }, info) => {
 });
 
 test("site-take-attendance", async ({ page, request, baseURL }, info) => {
-  const { past } = await lockout(page, request, baseURL!);
-  await page.goto(`/night?id=${past.id}`);
-  await page.getByRole("button", { name: "Take attendance" }).first().click();
-  await expect(page.getByText("Officers only · tap the exceptions").first()).toBeVisible();
+  const { night } = await savedNight(page, request, baseURL!);
+  await page.goto(`/night?id=${night}`);
+  await page.getByRole("button", { name: /: was there$/ }).nth(1).click();
+  await expect(page.getByRole("menuitemradio", { name: /^No-show/ })).toBeVisible();
   await take(page, info, "site-take-attendance");
 });
 
 test("site-results", async ({ page, request, baseURL }, info) => {
-  const { past } = await lockout(page, request, baseURL!);
-  await page.goto(`/night?id=${past.id}`);
-  await expect(page.getByRole("heading", { name: "Results" }).first()).toBeVisible();
+  const { night } = await savedNight(page, request, baseURL!);
+  await page.goto(`/night?id=${night}`);
+  await expect(page.getByRole("heading", { name: "Who was there" })).toBeVisible();
   await take(page, info, "site-results");
 });
 
@@ -297,8 +297,11 @@ test("site-who-was-in", async ({ page, request, baseURL }, info) => {
   const { night, h2 } = await savedNight(page, request, baseURL!);
   expect(await send(page, `/api/dated-raids/${h2.id}/result`, "PUT", { raidNightId: night, bossesDown: 9 })).toBeLessThan(300);
   await page.goto(`/night?id=${night}`);
-  await page.getByRole("region", { name: "Results" }).getByRole("button", { name: `Who was in ${h2.name} (20)` }).click();
-  await expect(page.getByRole("dialog", { name: "Who was in" })).toBeVisible();
+  const tab = page.getByRole("tab", { name: new RegExp(`^${h2.name} \\d+$`) });
+  await page.getByRole("heading", { name: "Who was there" }).waitFor();
+  if ((await tab.count()) !== 0) await tab.click();
+  await page.getByRole("region", { name: `${h2.name} (20)`, exact: true }).getByRole("button", { name: "+ Add someone" }).click();
+  await expect(page.getByRole("dialog", { name: `Add someone to ${h2.name} (20)` })).toBeVisible();
   await take(page, info, "site-who-was-in");
 });
 

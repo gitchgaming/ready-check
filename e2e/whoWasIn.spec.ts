@@ -1,9 +1,9 @@
-// Who's already saved (owner, 2027-01-01): after a night, a raid that killed a
-// boss has Who was in under its result. It starts as the lineup, ticked, with
-// the subs unticked; an officer ticks a sub who came in and unticks a no-show,
-// and someone saved to another copy of the raid is shown locked.
+// Who's already saved (owner, 2027-01-01): after a night, each raid's panel
+// lists who was in it, starting as the lineup, with the subs under it; an
+// officer fills a sub who came in and takes out one who didn't play, and
+// someone in another copy of the raid can't be added.
 import { expect, test, type Page } from "@playwright/test";
-import { apiGet, discord, reset, signInAs } from "./helpers.js";
+import { apiGet, bossPicker, discord, reset, signInAs } from "./helpers.js";
 
 const send = (page: Page, path: string, method: string, body: unknown) =>
   page.evaluate(
@@ -34,51 +34,34 @@ test("an officer checks who was in a raid, with a sub and someone saved elsewher
   expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: sheet.version, order: sheet.raids.map((r) => r.id), spots })).toBe(200);
 
   await page.goto(`/night?id=${night}`);
-  const results = page.getByRole("region", { name: "Results" });
-  await results.getByRole("combobox", { name: "Bosses down in Hyjal Summit 1 (20)" }).selectOption("13");
-  await results.getByRole("combobox", { name: "Bosses down in Hyjal Summit 2 (20)" }).selectOption("13");
-  // Onyxia has no kill yet, so it has no Who was in.
-  await expect(results.getByRole("button", { name: "Who was in Onyxia's Lair (40)" })).toHaveCount(0);
-  await results.getByRole("button", { name: "Who was in Hyjal Summit 2 (20)" }).click();
+  const phone = test.info().project.name === "phone";
+  const h2Panel = page.getByRole("region", { name: "Hyjal Summit 2 (20)", exact: true });
+  await (await bossPicker(page, "Hyjal Summit 1 (20)")).selectOption("13");
+  await (await bossPicker(page, "Hyjal Summit 2 (20)")).selectOption("13");
+  // A kill saves who was in: the panel says so, with its count.
+  await expect(h2Panel.getByText("2 in · saved")).toBeVisible();
+  // The sub who came in after all is Filled; C, who didn't play, is taken out.
+  await h2Panel.getByRole("button", { name: `Filled: put ${d!.name} in a raid` }).click();
+  await page.getByRole("menuitem", { name: "Filled into Hyjal Summit 2 (20)" }).click();
+  await expect(h2Panel.getByText("3 in · saved")).toBeVisible();
+  await h2Panel.getByRole("button", { name: `${c!.name}, Hyjal Summit 2: was there` }).click();
+  await page.getByRole("menuitem", { name: "Take out of this raid" }).click();
+  await expect(h2Panel.getByText("2 in · saved")).toBeVisible();
 
-  const dialog = page.getByRole("dialog", { name: "Who was in" });
-  const box = (p: { name: string }) => dialog.getByRole("checkbox", { name: new RegExp(`^${p.name}`) });
-  await expect(dialog.getByText("2 ticked · raid of 20")).toBeVisible();
-  await expect(box(b!)).toBeChecked();
-  await expect(box(c!)).toBeChecked();
-  await expect(box(d!)).not.toBeChecked();
-  await box(d!).check();
-  await box(c!).uncheck();
-  await expect(dialog.getByText("2 ticked · raid of 20")).toBeVisible();
-
-  // The rest of the team: A is saved to Hyjal 1, so can't be ticked; E can.
-  await dialog.getByRole("button", { name: "+ Add someone from the team" }).click();
-  await expect(box(a!)).toBeDisabled();
-  await expect(dialog.getByText(/Saved to Hyjal Summit 1/)).toBeVisible();
-  await box(e!).check();
-  await expect(dialog.getByText("3 ticked · raid of 20")).toBeVisible();
-  await dialog.getByRole("button", { name: "Save" }).click();
-  await expect(dialog).toHaveCount(0);
-
-  // Opened again, it holds what was saved. Back to the lineup only sets the ticks back; Save sends it.
-  await results.getByRole("button", { name: "Who was in Hyjal Summit 2 (20)" }).click();
-  await expect(box(d!)).toBeChecked();
-  await expect(box(c!)).not.toBeChecked();
-  await expect(box(e!)).toBeChecked();
-  await dialog.getByRole("button", { name: "Back to the lineup" }).click();
-  await expect(dialog.getByText("2 ticked · raid of 20")).toBeVisible();
-  await expect(box(c!)).toBeChecked();
-  await expect(box(d!)).not.toBeChecked();
-  await dialog.getByRole("button", { name: "Save" }).click();
-  await expect(dialog).toHaveCount(0);
-  await results.getByRole("button", { name: "Who was in Hyjal Summit 2 (20)" }).click();
-  await expect(dialog.getByText("2 ticked · raid of 20")).toBeVisible();
-  await expect(dialog.getByRole("button", { name: "Back to the lineup" })).toHaveCount(0);
-  // The count and the buttons stay in view with the list scrolled.
-  await dialog.getByRole("button", { name: "+ Add someone from the team" }).click();
-  await dialog.evaluate((el) => el.scrollTo(0, el.scrollHeight));
-  await expect(dialog.locator("[data-who-count]")).toBeInViewport();
-  await expect(dialog.getByRole("button", { name: "Save" })).toBeInViewport();
+  // Someone in the other Hyjal that night can't be added here; E, who sat out, can.
+  await h2Panel.getByRole("button", { name: "+ Add someone" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add someone to Hyjal Summit 2 (20)" });
+  await dialog.getByRole("searchbox").fill(a!.name);
+  await expect(dialog.getByText("In Hyjal Summit 1. Move them from there.")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: `Add ${a!.name}` })).toHaveCount(0);
+  await dialog.getByRole("searchbox").fill(e!.name);
+  await dialog.getByRole("button", { name: `Add ${e!.name}` }).click();
+  await expect(h2Panel.getByText("3 in · saved")).toBeVisible();
+  // Opened again, it holds what was saved.
+  await page.reload();
+  if (phone) await page.getByRole("tab", { name: /^Hyjal Summit 2 / }).click();
+  for (const x of [b!, d!, e!]) await expect(h2Panel.getByRole("button", { name: `${x.name}, Hyjal Summit 2: was there` })).toBeVisible();
+  await expect(h2Panel.getByText(c!.name)).toHaveCount(0);
 });
 
 test("on a phone, someone saved to one Hyjal can't be added to the other, and the panel says why", async ({ page, request, baseURL }) => {

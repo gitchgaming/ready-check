@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { discord, reset, signInAs } from "./helpers.js";
+import { bossPicker, discord, reset, signInAs } from "./helpers.js";
 
 // Every menu on the Schedule and Night pages, opened one by one: its items
 // are full rows, none over another, cut short or squeezed to a word a line
@@ -81,7 +81,7 @@ test("every menu on the Schedule and Night pages can be read", async ({ page, re
   const coming = lockout.getByRole("article").filter({ hasText: "Barrow Deeps 1" });
   // A result moves this one on, so its row has the most in it, and nothing offers the night gone by.
   await lockout.getByRole("link", { name: /^Results for / }).click();
-  await page.getByRole("combobox", { name: "Bosses down in Hyjal Summit 2 (20)" }).selectOption("11");
+  await (await bossPicker(page, "Hyjal Summit 2 (20)")).selectOption("11");
   await expect(page.getByText(/^Not finished · to /)).toBeVisible();
   await page.getByRole("link", { name: "← Schedule" }).click();
   await coming.getByRole("button", { name: "Options for Hyjal Summit 2 (20)" }).click();
@@ -99,7 +99,7 @@ test("every menu on the Schedule and Night pages can be read", async ({ page, re
   await page.getByRole("link", { name: "← Schedule" }).click();
 
   await lockout.getByRole("link", { name: /^Results for / }).click();
-  await expect(page.getByRole("region", { name: "Results" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Who was there" })).toBeVisible();
   await checkMenus(page, "Night with results");
   await page.getByRole("link", { name: "← Schedule" }).click();
 

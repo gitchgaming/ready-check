@@ -3,7 +3,7 @@
 // coming, an officer's In/Out switch and Edit night. Then a lockout under way:
 // results, moving a raid, a cancelled night and closing.
 import { expect, test } from "@playwright/test";
-import { discord, reset, signInAs, signInAsMember } from "./helpers.js";
+import { bossPicker, discord, reset, signInAs, signInAsMember } from "./helpers.js";
 
 const shots = (page: import("@playwright/test").Page, name: string) =>
   process.env.SCHEDULE_SHOTS ? page.screenshot({ path: `/tmp/schedule-${name}-${test.info().project.name}.png`, fullPage: true }) : Promise.resolve();
@@ -194,33 +194,30 @@ test("a lockout under way: results move raids on, and a cancelled night's raids 
   await expect(ended.getByText("Ended")).toBeVisible();
   await expect(ended.getByText("Not filled in", { exact: true })).toHaveCount(3);
 
-  // Results: each pick saves, and what's left goes to the next night.
+  // Results: each pick saves, and what's left goes to the next night. Each raid is a panel (a tab on a phone).
   await ended.getByRole("link", { name: /^Results for / }).click();
-  const results = page.getByRole("region", { name: "Results" });
-  const pick = (raid: string, bosses: string) => results.getByRole("combobox", { name: `Bosses down in ${raid}` }).selectOption(bosses);
+  const pick = async (raid: string, bosses: string) => (await bossPicker(page, raid)).selectOption(bosses);
+  const panel = (raid: string) => page.getByRole("region", { name: raid, exact: true });
   await pick("Onyxia's Lair (40)", "1");
+  await expect(panel("Onyxia's Lair (40)").getByText("Cleared")).toBeVisible();
   await pick("Hyjal Summit 1 (20)", "13");
-  await expect(results.getByText("Cleared")).toHaveCount(2);
+  await expect(panel("Hyjal Summit 1 (20)").getByText("Cleared")).toBeVisible();
   // Picks made while one saves: only the last counts, whatever order the answers come in.
   for (const bosses of ["1", "5", "9", "12"]) await pick("Hyjal Summit 2 (20)", bosses);
-  await expect(results.getByRole("combobox", { name: "Bosses down in Hyjal Summit 2 (20)" })).toHaveValue("12");
-  await expect(results.getByText(/^Not finished · to /)).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Bosses down in Hyjal Summit 2 (20)" })).toHaveValue("12");
+  await expect(panel("Hyjal Summit 2 (20)").getByText(/^Not finished · to /)).toBeVisible();
   await shots(page, "results");
-  // Attendance: only the exceptions, each saved as it's tapped.
-  await page.getByRole("button", { name: "Take attendance" }).click();
-  const attendance = page.getByRole("dialog", { name: "Attendance" });
-  await expect(attendance.getByText("0 no-shows")).toBeVisible();
-  const person = attendance.getByRole("group", { name: /^Attendance for / }).last();
-  await person.getByRole("radio", { name: "Excused" }).click();
-  await expect(attendance.getByText(/ is Excused\. They told an officer late, so it counts like a call-out\.$/)).toBeInViewport();
-  await expect(attendance.getByText("1 excused")).toHaveCount(1);
+  // Attendance: with no lineup, the raid takes everyone who was in; then each person's button, saved as it's picked.
+  await panel("Hyjal Summit 2 (20)").getByRole("button", { name: "Add everyone who was in" }).click();
+  const mark = panel("Hyjal Summit 2 (20)").getByRole("button", { name: /, Hyjal Summit 2: was there$/ }).first();
+  const who = ((await mark.getAttribute("aria-label")) ?? "").replace(/, Hyjal Summit 2: was there$/, "");
+  await mark.click();
+  await page.getByRole("menuitemradio", { name: /^Excused/ }).click();
+  await expect(page.getByText("1 excused", { exact: true })).toBeVisible();
   if (process.env.SCHEDULE_SHOTS) await page.screenshot({ path: `/tmp/schedule-attendance-saved-${test.info().project.name}.png` });
-  await attendance.getByRole("button", { name: "Undo" }).click();
-  await expect(attendance.getByText("0 excused")).toHaveCount(1);
-  await attendance.getByRole("button", { name: "Done" }).click();
-  await page.getByRole("button", { name: "Take attendance" }).click();
-  if (process.env.SCHEDULE_SHOTS) await page.screenshot({ path: `/tmp/schedule-attendance-${test.info().project.name}.png` });
-  await attendance.getByRole("button", { name: "Done" }).click();
+  await panel("Hyjal Summit 2 (20)").getByRole("button", { name: `${who}, Hyjal Summit 2: excused` }).click();
+  await page.getByRole("menuitemradio", { name: /^Was there/ }).click();
+  await expect(page.getByText("1 excused", { exact: true })).toHaveCount(0);
   await page.getByRole("link", { name: "← Schedule" }).click();
 
   // The lockout says where it all is.
@@ -304,7 +301,8 @@ test("a lockout under way: results move raids on, and a cancelled night's raids 
   await expect(lockout.getByText("12/13 bosses").locator("visible=true").first()).toBeVisible();
   await expect(lockout.getByRole("button", { name: /^(Options for|Move|Night options)/ })).toHaveCount(0);
   await lockout.getByRole("link", { name: /(PM|AM)/ }).first().click();
-  await expect(page.getByRole("region", { name: "Results" }).getByRole("combobox")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Who was in each raid" })).toBeVisible();
+  await expect(page.getByRole("combobox", { name: /^Bosses down in / })).toHaveCount(0);
 
   // Their own card names them in full on a coming night, beside In / Out or above it.
   await page.getByRole("link", { name: "← Schedule" }).click();
@@ -406,8 +404,8 @@ test("an officer opens a raid's result by pressing the raid", async ({ page, req
 
   // A cleared raid's pill keeps its count, and says it's cleared to a screen reader.
   await page.getByRole("tabpanel", { name: "Past" }).getByRole("region").nth(1).getByRole("link", { name: link("Onyxia's Lair") }).click();
-  await page.getByRole("combobox", { name: "Bosses down in Onyxia's Lair (40)" }).selectOption("1");
-  await expect(page.getByRole("region", { name: "Results" }).getByText("Cleared", { exact: true })).toBeVisible();
+  await (await bossPicker(page, "Onyxia's Lair (40)")).selectOption("1");
+  await expect(page.getByRole("region", { name: "Onyxia's Lair (40)", exact: true }).getByText("Cleared", { exact: true })).toBeVisible();
   await page.goBack();
   await expect(page.getByRole("link", { name: /^Onyxia's Lair \(40\), 1\/1 boss, cleared, change the result for / })).toBeVisible();
 
@@ -446,8 +444,8 @@ test("past lockouts, and moving a raid's usual night", async ({ page, request, b
 
   // Officers can still fill in a result, and Back returns to Past.
   await last.getByRole("link", { name: /^Results for / }).first().click();
-  await page.getByRole("combobox", { name: "Bosses down in Hyjal Summit 1 (20)" }).selectOption("13");
-  await expect(page.getByRole("region", { name: "Results" }).getByText("Cleared")).toBeVisible();
+  await (await bossPicker(page, "Hyjal Summit 1 (20)")).selectOption("13");
+  await expect(page.getByRole("region", { name: "Hyjal Summit 1 (20)", exact: true }).getByText("Cleared")).toBeVisible();
   await page.getByRole("link", { name: "← Schedule" }).click();
   await expect(last.getByText("2 nights · 1/5 cleared")).toBeVisible();
   await shots(page, "past");
