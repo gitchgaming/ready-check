@@ -694,14 +694,22 @@ function specLine(place: RosterPlace): string {
  */
 const ROSTER_CARDS = "grid grid-cols-[repeat(auto-fill,minmax(min(100%,288px),1fr))] gap-2 *:max-w-[340px] max-[439px]:*:max-w-none";
 
-/** Scrolls the page so a card sits between the top bar and the strip's real top. */
+/**
+ * Scrolls the page so a card sits between what covers the top (the top bar, and on a phone its section's sticky
+ * heading) and the strip's real top. Where it can't fit (320 px), its top stays in view, as the name is there (QA).
+ */
 function revealCard(key: string) {
-  const card = document.querySelector(`[data-quick="${key}"]`)?.getBoundingClientRect();
+  const el = document.querySelector(`[data-quick="${key}"]`);
+  const card = el?.getBoundingClientRect();
+  if (!el || !card) return;
   const stripTop = document.querySelector(".bottom-strip")?.getBoundingClientRect().top ?? innerHeight;
-  const headerBottom = document.querySelector("body header")?.getBoundingClientRect().bottom ?? 0;
-  if (!card) return;
-  if (card.bottom > stripTop - 8) scrollBy({ top: card.bottom - stripTop + 12 });
-  else if (card.top < headerBottom + 8) scrollBy({ top: card.top - headerBottom - 12 });
+  let coverBottom = document.querySelector("body header")?.getBoundingClientRect().bottom ?? 0;
+  const head = el.closest("section")?.querySelector("h4");
+  // Once the page scrolls to the card, its heading sticks under the top bar: count its height there, stuck or not yet.
+  if (head && getComputedStyle(head).position === "sticky") coverBottom += head.getBoundingClientRect().height;
+  const room = stripTop - coverBottom;
+  if (card.top < coverBottom + 8 || card.height + 16 > room) scrollBy({ top: card.top - coverBottom - 8 });
+  else if (card.bottom > stripTop - 8) scrollBy({ top: card.bottom - stripTop + 12 });
 }
 
 /** The quick look's name for a card: their place, else their membership. */

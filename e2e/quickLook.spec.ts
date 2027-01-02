@@ -163,10 +163,42 @@ test("the picked card, even the last one, ends up above the drawer, not under it
       await page.waitForTimeout(500);
       const box = (await card.boundingBox())!;
       const top = (await strip(page).boundingBox())!.y;
-      expect(box.y + box.height, `${size.width}px`).toBeLessThanOrEqual(top + 1);
+      // Above the strip where it fits; where it can't (a small phone), its top, with the name, in view.
+      const onTop = await card.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + 3);
+        return !!hit && el.contains(hit);
+      });
+      expect(onTop, `${size.width}px`).toBe(true);
+      if (size.height >= 780) expect(box.y + box.height, `${size.width}px`).toBeLessThanOrEqual(top + 1);
       await page.keyboard.press("Escape");
       await page.keyboard.press("Escape");
       await page.keyboard.press("Escape");
+    }
+  }
+});
+
+test("stepping back on a phone never leaves the card under its sticky heading (QA)", async ({ page, request, baseURL }) => {
+  test.skip(!phone(), "phones only: the headings stick there");
+  await reset(request, baseURL!);
+  await signInAs(page, "officer", "/roster");
+  for (const size of [{ width: 390, height: 780 }, { width: 320, height: 568 }]) {
+    await page.setViewportSize(size);
+    await page.goto("/roster");
+    await page.locator("[data-quick] > button").nth(24).click();
+    const s = strip(page);
+    await expect(s.getByRole("heading", { name: "Attendance" })).toBeVisible();
+    for (let i = 0; i < 4; i++) {
+      await s.getByRole("button", { name: "Previous person" }).click();
+      await page.waitForTimeout(600);
+      const card = page.locator('[data-quick] > button[aria-pressed="true"]');
+      // The top edge of the card, where the name is, is the card itself, not a heading or the strip.
+      const onTop = await card.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + 3);
+        return !!hit && el.contains(hit);
+      });
+      expect(onTop, `${size.width}px, step ${i + 1}`).toBe(true);
     }
   }
 });
