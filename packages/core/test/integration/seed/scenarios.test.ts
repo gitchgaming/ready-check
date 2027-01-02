@@ -126,9 +126,10 @@ describe("loading a scenario", { timeout: 30_000 }, () => {
     const second = await load("night-started");
     expect((await prisma.raidNight.findUniqueOrThrow({ where: { id: first.night.id } })).removedAt).not.toBeNull();
     expect(second.cleared.nights).toBe(1);
-    expect(second.cleared.ghosts).toBeGreaterThan(40);
+    expect(second.cleared.ghosts).toBe(first.ghosts);
     const cleared = await clearScenario(directory, as(officer), { guildId: guild.id }, STAGING, NO_LOCK);
     expect(cleared.nights).toBe(1);
+    expect(cleared.ghosts).toBe(second.ghosts);
     expect(await prisma.raid.count({ where: { raidNightId: second.night.id, removedAt: null } })).toBe(0);
     expect(await prisma.guildMember.count({ where: { guildId: guild.id, status: "APPROVED", person: { isTest: true, forgottenAt: null } } })).toBe(0);
     expect((await prisma.raidNight.findUniqueOrThrow({ where: { id: own.id } })).removedAt).toBeNull();

@@ -171,7 +171,8 @@ export async function loadScenario(
     if (err instanceof ScenarioBlocked) await clearScenario(directory, actor, { guildId: guild.id }, env, lockPath);
     throw err;
   }
-  const ghosts = await prisma.guildMember.count({ where: { guildId: guild.id, status: "APPROVED", person: { isTest: true, forgottenAt: null } } });
+  // Counted as Clear counts them (removeGhosts), so the two replies agree (QA).
+  const ghosts = await prisma.person.count({ where: { isTest: true, forgottenAt: null, guildMembers: { some: { guildId: guild.id } } } });
   return { scenario: input.scenario, guildName: guild.name, teamName: team.name, night, ghosts, cleared };
 }
 
