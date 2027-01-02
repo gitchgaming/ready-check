@@ -1,7 +1,7 @@
 // The Roster's quick look (UX's drawer spec, the owner 2027-01-02): a strip along the foot of the Roster, opening
 // halfway on a pick and all the way on More; attendance for the guild, notes and history for officers.
 import { expect, test, type Page } from "@playwright/test";
-import { discord, reset, rosterPanel, signInAs, signInAsMember } from "./helpers.js";
+import { apiGet, discord, reset, rosterPanel, signInAs, signInAsMember } from "./helpers.js";
 
 const SHOTS = !!process.env.QUICK_SHOTS;
 const phone = () => test.info().project.name === "phone";
@@ -29,6 +29,11 @@ test("an officer picks someone: halfway with the summary, then everything, stepp
   const box = (await s.boundingBox())!;
   expect(box.height).toBeLessThan(page.viewportSize()!.height * 0.75);
   if (SHOTS) await page.screenshot({ path: `/tmp/quick-half-${test.info().project.name}.png` });
+  if (phone()) {
+    // Above the tab bar, never behind it (QA).
+    const bar = (await page.getByRole("navigation", { name: "Pages" }).boundingBox())!;
+    expect(Math.round(box.y + box.height)).toBeLessThanOrEqual(Math.round(bar.y) + 1);
+  }
   await s.getByRole("button", { name: "Show everything" }).first().click();
   await expect(s.getByRole("heading", { name: "Place history" })).toBeVisible();
   await expect(s.getByRole("button", { name: "Edit note" })).toBeVisible();
@@ -67,4 +72,72 @@ test("a Raider sees anyone's attendance, never their note or history, and no pla
   await s.getByRole("button", { name: "Show everything" }).first().click();
   await expect(s.getByRole("heading", { name: "Place history" })).toHaveCount(0);
   await expect(s.getByText("Review due")).toHaveCount(0);
+});
+
+const keyOf = async (card: ReturnType<typeof cardsIn>) => (await card.locator("xpath=..").getAttribute("data-quick"))!;
+const quickOf = async (page: Page, key: string) => (await apiGet(page, `/api/places/${key}/quick`)).body as { note: { text: string } | null };
+
+test("a half-written note stays with its person, across ‹ ›, until it's saved on them (Security, UX, Engineering)", async ({ page, request, baseURL }) => {
+  await reset(request, baseURL!);
+  await signInAs(page, "officer", "/roster");
+  const a = cardsIn(page, "Damage").first();
+  const [aKey, bKey] = [await keyOf(a), await keyOf(cardsIn(page, "Damage").nth(1))];
+  const s = strip(page);
+  // Both loaded once, then back on A.
+  await a.click();
+  await s.getByRole("button", { name: "Next person" }).click();
+  await expect(cardsIn(page, "Damage").nth(1)).toHaveAttribute("aria-pressed", "true");
+  await s.getByRole("button", { name: "Previous person" }).click();
+  await expect(a).toHaveAttribute("aria-pressed", "true");
+  await s.getByRole("button", { name: "Show everything" }).first().click();
+  await s.getByRole("button", { name: "Edit note" }).click();
+  await s.getByRole("textbox", { name: "Officer note" }).fill("Only for the first one");
+  // On to B: their own note, not A's draft.
+  await s.getByRole("button", { name: "Next person" }).click();
+  await expect(s.getByRole("textbox", { name: "Officer note" })).toHaveCount(0);
+  await expect(s.getByText("Only for the first one")).toHaveCount(0);
+  // Back to A: the draft is still open, and saves on A.
+  await s.getByRole("button", { name: "Previous person" }).click();
+  await expect(s.getByRole("textbox", { name: "Officer note" })).toHaveValue("Only for the first one");
+  await s.getByRole("button", { name: "Save note" }).click();
+  await expect(s.getByText("Note saved")).toBeVisible();
+  expect((await quickOf(page, aKey)).note?.text).toBe("Only for the first one");
+  expect((await quickOf(page, bKey)).note).toBeNull();
+});
+
+test("a Saved with name opens that person, and a change elsewhere reaches the open quick look (Engineering)", async ({ page, browser, request, baseURL }) => {
+  const { guildIds } = await reset(request, baseURL!);
+  await discord(request, baseURL!, { op: "lockoutUnderWay" });
+  await signInAs(page, "officer", `/roster?guild=${guildIds.main}`);
+  const { teams } = (await apiGet(page, `/api/guilds/${guildIds.main}/teams`)).body as { teams: { id: string; name: string }[] };
+  const teamId = teams.find((t) => t.name === "Main Raid")!.id;
+  const { weeks } = (await apiGet(page, `/api/teams/${teamId}/schedule`)).body as { weeks: { nights: { id: string; started: boolean; raids: unknown[] }[] }[] };
+  const night = weeks.flatMap((w) => w.nights).find((n) => n.started && n.raids.length === 3)!.id;
+  const sheet = (await apiGet(page, `/api/raid-nights/${night}/lineup`)).body as { version: number; raids: { id: string; instance: string }[]; people: { key: string; name: string }[] };
+  const ony = sheet.raids.find((r) => r.instance === "ONY")!;
+  // Ten of the team in Onyxia's Lair, published, with a boss down: they're saved with each other.
+  const spots = sheet.people.slice(0, 10).map((x, i) => ({ raidId: ony.id, group: 1 + Math.floor(i / 5), slot: (i % 5) + 1, key: x.key, spec: "MAIN" }));
+  expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: sheet.version, order: sheet.raids.map((r) => r.id), spots, publishRaids: [ony.id] })).toBe(200);
+  expect(await send(page, `/api/dated-raids/${ony.id}/result`, "PUT", { raidNightId: night, bossesDown: 1 })).toBe(200);
+  const who = (await apiGet(page, `/api/raid-nights/${night}`)).body as { people: { name: string; teamMemberId: string | null; memberId: string | null }[] };
+  const saved = sheet.people.slice(0, 10).map((x) => who.people.find((p) => p.name === x.name)).filter((p) => p?.teamMemberId);
+  await page.goto(`/roster?guild=${guildIds.main}`);
+  const first = page.locator(`[data-quick="${saved[0]!.teamMemberId}"] > button`);
+  await first.click();
+  const s = strip(page);
+  await expect(s.getByText("With 9 others")).toBeVisible();
+  await s.getByRole("button", { name: "Show everything" }).first().click();
+  if (SHOTS) await page.screenshot({ path: `/tmp/quick-saves-${test.info().project.name}.png` });
+  const other = s.getByRole("button", { name: /^Quick look at / }).first();
+  const otherName = ((await other.getAttribute("aria-label")) ?? "").replace("Quick look at ", "");
+  await other.click();
+  await expect(s.locator("[aria-live]").getByText(otherName)).toBeVisible();
+  // Another officer writes a note on them: the open quick look shows it.
+  const key = (await page.locator('[data-quick] > button[aria-pressed="true"]').locator("xpath=..").getAttribute("data-quick"))!;
+  const leader = await browser.newContext({ baseURL });
+  const theirs = await leader.newPage();
+  await signInAs(theirs, "leader", "/roster");
+  expect(await send(theirs, `/api/places/${key}/note`, "PUT", { text: "Written by the leader" })).toBe(200);
+  await expect(s.getByText("Written by the leader")).toBeVisible({ timeout: 10_000 });
+  await leader.close();
 });

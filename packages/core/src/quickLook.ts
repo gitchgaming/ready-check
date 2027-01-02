@@ -24,8 +24,10 @@ export interface QuickLookSave {
   size: number;
   down: number | null;
   bosses: number | null;
-  /** The others saved to it this lockout, by their character's name, A to Z. */
-  with: { memberId: string; name: string }[];
+  /** The start of the night it last killed a boss on. */
+  at: Date | null;
+  /** The others saved to it this lockout, by their character, A to Z. */
+  with: { memberId: string; placeIds: string[]; firstName: string; lastName: string; class: WowClass }[];
 }
 
 export interface QuickLook {
@@ -127,13 +129,15 @@ async function savesOf(guildId: string, clock: Parameters<typeof weekStartOf>[0]
   const raidIds = [...new Set(mine.map((s) => s.raidId))];
   const others = all.filter((s) => raidIds.includes(s.raidId) && s.personId !== personId);
   const [raids, characters] = await Promise.all([
-    prisma.raid.findMany({ where: { id: { in: raidIds } }, select: { id: true, size: true, instance: true, runs: { select: { bossesDown: true } } } }),
-    prisma.character.findMany({ where: { id: { in: others.map((o) => o.characterId) } }, select: { id: true, firstName: true, lastName: true, person: { select: { forgottenAt: true } } } }),
+    prisma.raid.findMany({ where: { id: { in: raidIds } }, select: { id: true, size: true, instance: true, runs: { select: { bossesDown: true, night: { select: { startsAt: true } } } } } }),
+    prisma.character.findMany({ where: { id: { in: others.map((o) => o.characterId) } }, select: { id: true, firstName: true, lastName: true, class: true, person: { select: { forgottenAt: true } } } }),
   ]);
   // A name opens that person's quick look, by their membership here (never a person id).
   const members = await prisma.guildMember.findMany({ where: { guildId, status: "APPROVED", personId: { in: others.map((o) => o.personId) } }, select: { id: true, personId: true } });
   const memberOf = new Map(members.map((m) => [m.personId, m.id]));
-  const nameOf = new Map(characters.filter((c) => !c.person.forgottenAt).map((c) => [c.id, `${c.firstName} ${c.lastName}`]));
+  // And their live places on this guild's teams, so the Roster can step to them by the card it shows.
+  const places = await prisma.teamMember.findMany({ where: { personId: { in: members.map((m) => m.personId) }, endedAt: null, team: { guildId, removedAt: null } }, select: { id: true, personId: true } });
+  const nameOf = new Map(characters.filter((c) => !c.person.forgottenAt).map((c) => [c.id, c]));
   const seen = new Set<string>();
   const out: QuickLookSave[] = [];
   for (const s of mine) {
@@ -141,6 +145,7 @@ async function savesOf(guildId: string, clock: Parameters<typeof weekStartOf>[0]
     seen.add(s.raidId);
     const raid = raids.find((r) => r.id === s.raidId)!;
     const downs = raid.runs.map((r) => r.bossesDown).filter((d): d is number => d !== null);
+    const kills = raid.runs.filter((r) => (r.bossesDown ?? 0) > 0).map((r) => r.night.startsAt.getTime());
     out.push({
       raidId: s.raidId,
       name: s.raidName,
@@ -148,10 +153,14 @@ async function savesOf(guildId: string, clock: Parameters<typeof weekStartOf>[0]
       size: raid.size,
       down: downs.length ? Math.max(...downs) : null,
       bosses: bossTotal(raid.instance),
+      at: kills.length ? new Date(Math.max(...kills)) : null,
       with: others
         .filter((o) => o.raidId === s.raidId && nameOf.has(o.characterId) && memberOf.has(o.personId))
-        .map((o) => ({ memberId: memberOf.get(o.personId)!, name: nameOf.get(o.characterId)! }))
-        .sort((a, b) => a.name.localeCompare(b.name)),
+        .map((o) => {
+          const c = nameOf.get(o.characterId)!;
+          return { memberId: memberOf.get(o.personId)!, placeIds: places.filter((p) => p.personId === o.personId).map((p) => p.id), firstName: c.firstName, lastName: c.lastName, class: c.class };
+        })
+        .sort((a, b) => `${a.firstName} ${a.lastName}`.localeCompare(`${b.firstName} ${b.lastName}`)),
     });
   }
   return out;

@@ -128,7 +128,10 @@ export async function openPlayer(page: Page, group: "Tanks" | "Healers" | "Damag
   const name = (await row.locator("span.font-semibold").first().textContent())!;
   // A card opens the quick look; its Open page → goes to the player page.
   await row.click();
-  await page.getByRole("region", { name: "Quick look" }).getByRole("link", { name: "Open page →" }).click();
+  const open = page.getByRole("region", { name: "Quick look" }).getByRole("link", { name: "Open page →" });
+  // On a phone it's under the cards, inside the drawer's own scroll.
+  await open.scrollIntoViewIfNeeded();
+  await open.click();
   await expect(page.getByRole("heading", { name, level: 2 })).toBeVisible();
   return name;
 }

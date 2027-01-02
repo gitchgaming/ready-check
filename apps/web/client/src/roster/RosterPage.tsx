@@ -17,7 +17,7 @@ import { altLine } from "./wording.js";
 import { GroupBySwitch, RosterPanels, useGrouping, type PanelSection } from "../components/RosterPanels.js";
 import { useDismiss } from "../components/useDismiss.js";
 import { useMedia } from "../schedule/NightWho.js";
-import { QuickLook, type QuickPerson } from "./QuickLook.js";
+import { focusOn, QuickLook, type QuickPerson } from "./QuickLook.js";
 import { StripSpace, type StripLevel } from "../components/BottomStrip.js";
 
 // E6.1: a team's roster, for officers (roster.view) until E10. The guild and
@@ -350,7 +350,8 @@ function TeamRoster({ guildId, teamId, control, teamChoice, view }: { guildId: s
   const titles = new Map<string, string>();
   if (grouping === "role") ROLES.forEach((role) => titles.set(role, T.roleGroup[role]));
   else if (grouping === "rank") RANKS.forEach((rank) => titles.set(rank, T.tiles[RANK_TILE[rank]](2)));
-  const quickPeople: QuickPerson[] = sections.flatMap((sec) =>
+  // A folded section has no cards to outline, so ‹ › skip it (UX).
+  const quickPeople: QuickPerson[] = sections.filter((sec) => !folded.includes(sec.key)).flatMap((sec) =>
     sec.items
       .filter((p) => p.teamMemberId || p.memberId)
       .map((p) => ({
@@ -361,17 +362,19 @@ function TeamRoster({ guildId, teamId, control, teamChoice, view }: { guildId: s
         section: titles.get(sec.key) ?? (sec.key === "~" ? T.noCharacter : T.classPlural(className(sec.key))),
       })),
   );
-  const pick = (key: string | null) => {
+  const pick = (key: string | null, byKeyboard = false) => {
     setPicked(key);
     if (key === null) return;
     if (level === "closed") setLevel("half");
+    // Opened from the keyboard: focus goes to the strip, or its buttons are 40 tabs away (UX).
+    if (byKeyboard) setTimeout(() => focusOn('[data-strip-button="more"], [data-strip-button="less"]'), 50);
     // The picked card scrolls into view above the drawer.
     requestAnimationFrame(() => document.querySelector(`[data-quick="${key}"]`)?.scrollIntoView({ block: "nearest" }));
   };
   const quick = placed.length > 0 && (
     <>
       <StripSpace />
-      <QuickLook people={quickPeople} picked={picked} level={level} onPick={pick} onLevel={setLevel} phone={phone} />
+      <QuickLook guildId={guildId} people={quickPeople} picked={picked} level={level} onPick={pick} onLevel={setLevel} phone={phone} />
     </>
   );
   const toggle = (key: string) => setFolded((f) => (f.includes(key) ? f.filter((k) => k !== key) : [...f, key]));
@@ -401,7 +404,7 @@ function TeamRoster({ guildId, teamId, control, teamChoice, view }: { guildId: s
       sections={sections}
       shape={grouping === "role" ? "row" : grouping === "class" ? "rows" : RANK_SHAPE}
       least={1}
-      item={(place) => <RosterRow key={place.teamMemberId ?? place.personId} place={place} sharedFirstNames={sharedFirstNames} picked={picked === quickKey(place)} onPick={() => pick(quickKey(place))} />}
+      item={(place) => <RosterRow key={place.teamMemberId ?? place.personId} place={place} sharedFirstNames={sharedFirstNames} picked={picked === quickKey(place)} onPick={(byKeyboard) => pick(quickKey(place), byKeyboard)} />}
       stackedList={ROSTER_CARDS}
       fold={{ closed: folded, toggle, ids: foldIds, always: true }}
       stickyHeads={phone}
@@ -676,7 +679,7 @@ const ROSTER_CARDS = "grid grid-cols-[repeat(auto-fill,minmax(min(100%,288px),1f
 const quickKey = (p: RosterPlace) => p.teamMemberId ?? p.memberId ?? p.personId;
 
 /** One person, as a card: pressing it opens the quick look (everyone who sees the Roster; officers reach the player page from there). */
-function RosterRow({ place, sharedFirstNames, picked, onPick }: { place: RosterPlace; sharedFirstNames: Set<string>; picked: boolean; onPick: () => void }) {
+function RosterRow({ place, sharedFirstNames, picked, onPick }: { place: RosterPlace; sharedFirstNames: Set<string>; picked: boolean; onPick: (byKeyboard: boolean) => void }) {
   const main = mainOf(place);
   const name = nameOf(place);
   const alts = siteFeatures().alts && main ? place.characters.filter((c) => c !== main) : [];
@@ -709,7 +712,7 @@ function RosterRow({ place, sharedFirstNames, picked, onPick }: { place: RosterP
   return (
     <li data-quick={quickKey(place)} className="scroll-mb-[62dvh]">
       {place.teamMemberId || place.memberId ? (
-        <button type="button" aria-pressed={picked} onClick={onPick} className={`${card} cursor-pointer hover:bg-zinc-900`}>
+        <button type="button" aria-pressed={picked} onClick={(e) => onPick(e.detail === 0)} className={`${card} cursor-pointer hover:bg-zinc-900`}>
           {inner}
         </button>
       ) : (
