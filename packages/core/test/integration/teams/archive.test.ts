@@ -181,6 +181,20 @@ describe("removing an approved member archives them", () => {
     expect(await prisma.characterNameClaim.findFirst({ where: { guildId: guild.id, characterId: healbot.id } })).toMatchObject({ nameKey: "healbot stormborn", keptNameKey: null });
   });
 
+  it("two of their characters that swapped names while archived can still ask to join (QA)", async () => {
+    await archive();
+    const thrallgrim = await prisma.character.findFirstOrThrow({ where: { personId: p.thrall.id, firstName: "Thrallgrim" } });
+    const healbot = await prisma.character.findFirstOrThrow({ where: { personId: p.thrall.id, firstName: "Healbot" } });
+    await editCharacter(directory, as(p.thrall), thrallgrim.id, { firstName: "Swapping", lastName: "Stormborn" });
+    await editCharacter(directory, as(p.thrall), healbot.id, { firstName: "Thrallgrim", lastName: "Stormborn" });
+    await editCharacter(directory, as(p.thrall), thrallgrim.id, { firstName: "Healbot", lastName: "Stormborn" });
+    await requestToJoin(directory, as(p.thrall), { guildId: guild.id, fromServerId: SERVER, commitment: "EVERY_RAID" });
+    expect(await prisma.characterNameClaim.findFirst({ where: { guildId: guild.id, characterId: healbot.id } })).toMatchObject({ nameKey: "thrallgrim stormborn", keptNameKey: "healbot stormborn" });
+    await withdrawRequest(directory, as(p.thrall), guild.id);
+    expect(await prisma.characterNameClaim.findFirst({ where: { guildId: guild.id, characterId: thrallgrim.id } })).toMatchObject({ nameKey: "thrallgrim stormborn", keptNameKey: null });
+    expect(await prisma.characterNameClaim.findFirst({ where: { guildId: guild.id, characterId: healbot.id } })).toMatchObject({ nameKey: "healbot stormborn", keptNameKey: null });
+  });
+
   it("approved from the Archive, a rename's kept name is forgotten", async () => {
     await archive();
     const healbot = await prisma.character.findFirstOrThrow({ where: { personId: p.thrall.id, firstName: "Healbot" } });
