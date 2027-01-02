@@ -14,7 +14,11 @@ import type { NightKind } from "./generated/prisma/client.js";
 //   that was on or ran),
 // - their sign-up still stood (cancelling before the night leaves nothing),
 // - and they were put in the lineup: a published spot, not a sub, in a raid
-//   that ran that night.
+//   that ran that night, as the lineup stood when the night began. The first
+//   publish after the start saves that (NightLineup.startSpots, lineups.ts),
+//   so swapping someone out for a no-show keeps theirs counting, and a lineup
+//   first published after the start puts nobody in. Until then the published
+//   spots are still the start's.
 //
 // Not signing up never counts, nor does Excused (a sign-up can't be Excused).
 // This is only the rule: the attendance card, the sign-up card and the
@@ -58,6 +62,7 @@ export async function countedSignUpNoShows(
           weekStart: true,
           raids: { where: { removedAt: null }, select: { id: true, cancelledAt: true, closedAt: true, satOutNightId: true } },
           runs: { select: { raidId: true } },
+          lineup: { select: { startSpots: true } },
         },
       },
     },
@@ -74,13 +79,19 @@ export async function countedSignUpNoShows(
   ]);
   const key = (nightId: string, personId: string) => `${nightId}:${personId}`;
   const upBy = new Map(ups.map((u) => [key(u.raidNightId, u.personId), u]));
+  /** The night's placed spots at its start: the saved ones once a publish after the start has saved them, else today's. */
+  const placed = (night: (typeof held)[number]["night"], personId: string): { raidId: string }[] => {
+    const saved = night.lineup?.startSpots;
+    if (Array.isArray(saved)) return (saved as { raidId?: unknown; personId?: unknown }[]).filter((s) => s.personId === personId && typeof s.raidId === "string") as { raidId: string }[];
+    return spots.filter((s) => s.raidNightId === night.id && s.personId === personId);
+  };
   return held
     .filter((m) => {
       const up = upBy.get(key(m.raidNightId, m.personId));
       // On a Mandatory night a sign-up stays on the bench until brought in.
       if (!up || (m.night.kind === "MANDATORY" && !up.broughtInAt)) return false;
       const ran = new Set([...m.night.raids.filter((r) => !raidOff(r, m.night)).map((r) => r.id), ...m.night.runs.map((r) => r.raidId)]);
-      return spots.some((s) => s.raidNightId === m.raidNightId && s.personId === m.personId && ran.has(s.raidId));
+      return placed(m.night, m.personId).some((s) => ran.has(s.raidId));
     })
     .map((m) => ({ raidNightId: m.raidNightId, personId: m.personId, teamId: m.night.teamId, kind: m.night.kind, startsAt: m.night.startsAt, weekStart: m.night.weekStart }))
     .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime() || a.raidNightId.localeCompare(b.raidNightId));

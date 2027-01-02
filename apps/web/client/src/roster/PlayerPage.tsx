@@ -1,6 +1,6 @@
 import { classText } from "../components/classColors.js";
 import { RankPill, rankOf } from "../components/RankBadge.js";
-import { AttendanceCard } from "../components/AttendanceCard.js";
+import { AttendanceCard, NightDate } from "../components/AttendanceCard.js";
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -247,9 +247,7 @@ function SignUpsCard({ data, zone }: { data: SignUpsData; zone: string }) {
           <ol aria-label={P.signUps} className="grid grid-cols-8 gap-1">
             {data.nights.map((n) => (
               <li key={n.id} aria-label={text.attendance.square(shortDate(n.startsAt, zone), uncounted(n) ? P.noShowUncounted : (P.signUpStates[n.state] ?? n.state))} className={`flex flex-col items-center gap-[3px] rounded-lg border py-1.5 ${uncounted(n) ? UNCOUNTED_SQUARE : SIGN_UP_SQUARE[n.state]}`}>
-                <span aria-hidden="true" className="text-[11px] text-muted">
-                  {shortDate(n.startsAt, zone)}
-                </span>
+                <NightDate iso={n.startsAt} zone={zone} />
                 <span aria-hidden="true" className="text-[11px] font-bold">
                   {uncounted(n) ? P.noShowUncountedShort : P.signUpShort[n.state]}
                 </span>

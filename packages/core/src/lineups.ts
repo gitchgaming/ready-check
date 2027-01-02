@@ -798,6 +798,11 @@ export async function saveLineup(
       }
     }
     const published = finalOrder.filter((r) => toPublish.has(r));
+    // The first publish after the start keeps the lineup as it stood then, so whose no-show counts never moves with it.
+    const startSpots =
+      published.length && night.startsAt <= now && lineup.startSpots === null
+        ? await tx.lineupSpot.findMany({ where: { raidNightId: id, published: true, group: { not: SUB_GROUP } }, select: { raidId: true, personId: true }, orderBy: [{ raidId: "asc" }, { personId: "asc" }] })
+        : undefined;
     if (published.length) {
       await tx.lineupSpot.deleteMany({ where: { raidNightId: id, raidId: { in: published }, published: true } });
       const pub = rows.filter((r) => toPublish.has(r.raidId));
@@ -817,6 +822,7 @@ export async function saveLineup(
         version: lineup.version + 1,
         finalRaidIds: final,
         raidFinal,
+        ...(startSpots ? { startSpots } : {}),
         ...(published.length
           ? { publishedOrder: finalOrder.filter((r) => publishedNow.has(r)), raidPublished, publishedAt: now, publishedById: person?.id ?? null, publishedVersion: lineup.version + 1 }
           : {}),

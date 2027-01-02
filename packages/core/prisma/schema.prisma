@@ -966,6 +966,10 @@ model NightLineup {
   postRaidIds    String[]  @default([]) @db.Uuid
   /// Raids whose post has been up in Discord, which stay due (un-finalling never takes one down).
   postedRaidIds  String[]  @default([]) @db.Uuid
+  /// The published spots, subs left out, as they stood when the night began: [{ raidId, personId }].
+  /// Saved by the first publish after the start (empty if nothing was published by then), so a
+  /// later edit never changes whose no-show counts (countedNoShows.ts). Null until then.
+  startSpots     Json?
 
   guild Guild     @relation(fields: [guildId], references: [id], onDelete: Cascade)
   team  Team      @relation(fields: [teamId, guildId], references: [id, guildId], onDelete: Cascade)

@@ -502,7 +502,7 @@ export const GUIDE_SECTIONS: Section[] = [
           p("A player's page shows their characters and specs, the teams they're on, their coming nights and their **attendance card**. Only officers can see it."),
           shot("site-player", "A player's page."),
           h("The attendance card"),
-          p("The last four lockouts, and the time since they joined the team: every Mandatory night that ran, as **there**, **called out**, **excused** or **no-show**, and each Optional night where they signed up, were put in the lineup and didn't come (**Opt NS**). **Showed up** is the nights they were there out of those nights, so coming to an Optional night never makes up for missing a Mandatory one."),
+          p("The last four lockouts, and the time since they joined the team: every Mandatory night that ran, as **there**, **called out**, **excused** or **no-show**, and each Optional night where they signed up, were put in the lineup and didn't come (a dashed **NS**). **Showed up** is the nights they were there out of those nights, so coming to an Optional night never makes up for missing a Mandatory one."),
           h("The officer note"),
           p("A note about the player that only your guild's officers see. It never reaches Discord."),
         ],

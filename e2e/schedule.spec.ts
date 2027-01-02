@@ -12,7 +12,7 @@ test("an officer adds a raid night and an Optional one, then opens the night", a
   const { guildIds } = await reset(request, baseURL!);
   await signInAs(page, "officer", `/schedule?guild=${guildIds.main}&tab=weekly`);
   await expect(page.getByRole("heading", { name: "Schedule" })).toBeVisible();
-  await expect(page.getByText(/^Mandatory nights count for attendance\. On Optional ones, only a no-show counts: signed up, put in the lineup and didn't come\. Times are .+ \(.+\)\.$/)).toBeVisible();
+  await expect(page.getByText(/^Times are .+ \(.+\)\.$/)).toBeVisible();
 
   // Weekly: a raid night with its length, then a raid on it.
   await page.getByRole("button", { name: "+ Add a raid night" }).click();

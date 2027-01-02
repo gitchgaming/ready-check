@@ -732,11 +732,14 @@ Vite 8 with Tailwind 4, in the bot's own process.
   uses): a No-show marked on a sign-up (anyone on an Optional night, a
   Freelancer brought in on a Mandatory one) counts only when the night was
   held, the sign-up still stood, and they had a published spot that isn't a
-  sub in a raid that ran that night. Not signing up, cancelling before the
+  sub in a raid that ran that night, as the lineup stood at the start: the
+  first publish after the start saves it (`NightLineup.startSpots`, empty if
+  nothing was published by then), so a later swap never moves whose no-show
+  counts, and a lineup first published after the start counts nobody. Not signing up, cancelling before the
   start and subs never count. The attendance card adds the team's Optional
-  nights only as counted no-shows ("Opt NS"), so coming to one never makes up
+  nights only as counted no-shows (NS with a dashed edge), so coming to one never makes up
   for a missed raid night; the sign-up card counts only those
-  (`counted` per night, the rest grey "ns"); the lineup's Last 4 weeks counts
+  (`counted` per night, the rest a grey "–"); the lineup's Last 4 weeks counts
   place marks plus these. Still officers only.
 - **What raiders see** (piece 6). `night.view` (rule `officerOrSiteMember`)
   lets the guild's approved members, where raiders may sign in, and officers see its schedule and a night's
