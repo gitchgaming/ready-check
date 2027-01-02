@@ -1,7 +1,7 @@
 // The spec's Home, at both sizes: the greeting, Next night, Needs you and
 // Your next nights, and the menu to the roster and back.
 import { expect, test } from "@playwright/test";
-import { GUILD, menuLink, reset, signInAs } from "./helpers.js";
+import { GUILD, menuLink, reset, signInAs, rosterOf } from "./helpers.js";
 
 test("an officer's home: greeting, the guild, Needs you with the waiting requests, and the roster and back", async ({ page, request, baseURL }) => {
   await reset(request, baseURL!);
@@ -17,7 +17,7 @@ test("an officer's home: greeting, the guild, Needs you with the waiting request
   await expect(page.getByText("6 people are waiting, oldest first.")).toBeVisible();
   await (await menuLink(page, "Roster")).click();
   await expect(page.getByRole("heading", { name: "Roster", level: 2 })).toBeVisible();
-  await expect(page.getByText("Main Raid", { exact: true }).first()).toBeVisible();
+  await expect(rosterOf(page, "Main Raid")).toBeVisible();
   await (await menuLink(page, "Home")).click();
   await expect(needs).toBeVisible();
 });

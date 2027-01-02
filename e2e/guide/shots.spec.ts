@@ -2,7 +2,7 @@
 // Test Guild, its Main Raid and its seeded pool): each test is one shot,
 // taken at desktop and phone size. Run with `npm run guide:shots`.
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
-import { CHANNEL, apiGet, discord, openPlayer, reset, signInAs, signInAsMember, tile } from "../helpers.js";
+import { CHANNEL, apiGet, discord, openPlayer, reset, signInAs, signInAsMember, tile, pickTeam, pickTile, rosterPanel } from "../helpers.js";
 import { fillLineup } from "./fillLineup.js";
 import { saveShot } from "./save.js";
 
@@ -93,7 +93,7 @@ test("site-requests", async ({ page, request, baseURL }, info) => {
 test("site-roster", async ({ page, request, baseURL }, info) => {
   await world(page, request, baseURL!);
   await signInAs(page, "officer", "/roster");
-  await expect(tile(page, "Raiders")).toBeVisible();
+  await expect(rosterPanel(page, "Damage")).toBeVisible();
   await take(page, info, "site-roster");
 });
 
@@ -119,8 +119,8 @@ test("site-player", async ({ page, request, baseURL }, info) => {
 test("site-archive", async ({ page, request, baseURL }, info) => {
   await world(page, request, baseURL!);
   await signInAs(page, "officer", "/roster");
-  await page.getByLabel("Team").selectOption({ label: "Alt Raid (9)" });
-  await tile(page, "Raiders").click();
+  await pickTeam(page, "Alt Raid (9)");
+  await pickTile(page, "Raiders");
   await openPlayer(page);
   await page.getByRole("button", { name: "Remove from guild" }).click();
   await page.getByRole("form", { name: /from the guild$/ }).getByRole("button", { name: /from the guild$/ }).click();
@@ -174,7 +174,7 @@ test("site-night-optional", async ({ page, request, baseURL }, info) => {
   await signInAs(page, "officer");
   const night = await extraNight(page, await teamOf(page, guildIds.main), "OFF_NIGHT", 6);
   await page.goto(`/night?id=${night}`);
-  await expect(page.getByText("Who signed up").first()).toBeVisible();
+  await expect(page.getByRole("button", { name: /^(Sign up|Remove) / }).first()).toBeVisible();
   await take(page, info, "site-night-optional");
 });
 

@@ -1,6 +1,6 @@
 // E6.3: the requests page, at both sizes, against E5's seed (6 waiting).
 import { expect, test } from "@playwright/test";
-import { backToList, discord, reset, signInAs, openRequest, requestItems, menuLink, tile } from "./helpers.js";
+import { backToList, discord, reset, signInAs, openRequest, requestItems, menuLink, tile, openFilters } from "./helpers.js";
 
 
 test("the menu shows Requests with its count, and opens the queue oldest first", async ({ page, request, baseURL }) => {
@@ -38,6 +38,7 @@ test("approve onto Main Raid as a Trial: the line takes focus, and the roster ga
   await expect(page.getByText("Waiting · 5", { exact: true })).toHaveCount(1);
   await expect(line).toBeVisible();
   await (await menuLink(page, "Roster")).click();
+  await openFilters(page);
   await expect(tile(page, "Trials")).toHaveAccessibleName("6 Trials");
 });
 
@@ -58,6 +59,7 @@ test("approve as Freelancer: no team to pick, and the Roster gains one", async (
   await expect(page.getByText(`${name} approved as Freelancer. We'll let them know.`)).toBeVisible();
   expect(sent[0]).toMatchObject({ type: "FREE_LANCER", teamId: null });
   await (await menuLink(page, "Roster")).click();
+  await openFilters(page);
   await expect(tile(page, "Freelancers")).toHaveAccessibleName("8 Freelancers");
 });
 
