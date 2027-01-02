@@ -180,7 +180,7 @@ export function BuffDock({ raids, bench, phone, dragging }: { raids: DockRaid[];
   const place = litMissing ? D.missingAt : picked ? D.coveredAt : D.at;
   // A missing Blessing that the Paladins here do give, to some classes only (UX): say who goes without, so its lit givers don't read as a contradiction.
   const short = litMissing && litId && picked?.buffs.blessings && litId in picked.buffs.blessings.short ? picked.buffs.blessings.short[litId as Blessing] : [];
-  const words = lit && found ? (short.length ? D.shortAt(listNames(short.map(classWord)), at + 1, order.length) : place(at + 1, order.length)) : lit ? "" : picked ? D.missingCount(missing) : D.hint;
+  const words = lit && found ? (short.length ? (phone ? D.shortPhone(listNames(short.map(classWord))) : D.shortAt(listNames(short.map(classWord)), at + 1, order.length)) : place(at + 1, order.length)) : lit ? "" : picked ? D.missingCount(missing) : D.hint;
   // The heading already says Buffs, so the stepper doesn't say it again (UX).
   const name = lit ? lit.name : D.pickBuff;
   const arrow = "grid size-11 shrink-0 place-items-center rounded-full text-lg text-zinc-200 hover:bg-zinc-800";
@@ -190,12 +190,12 @@ export function BuffDock({ raids, bench, phone, dragging }: { raids: DockRaid[];
       <button type="button" aria-label={D.previous} onClick={() => step(-1)} className={arrow}>
         ‹
       </button>
-      <span className={`flex min-w-0 flex-col items-center px-1 leading-tight ${phone ? "flex-1" : "w-[180px] min-[1100px]:w-[220px]"}`}>
-        <span className={`max-w-full truncate font-semibold ${lit && litMissing ? "text-[#ffe08a]" : "text-zinc-100"}`} data-dock-buff>
+      <span className={`flex min-w-0 flex-col items-center px-1 leading-tight ${phone ? "flex-1" : "w-[132px] min-[900px]:w-[180px] min-[1100px]:w-[220px]"}`}>
+        <span className={`max-w-full font-semibold ${phone ? "line-clamp-2 text-center break-words" : "truncate"} ${lit && litMissing ? "text-[#ffe08a]" : "text-zinc-100"}`} data-dock-buff>
           {name}
         </span>
         {/* Who goes without a Blessing wraps to a second line rather than being cut (UX). */}
-        <span className={`max-w-full text-xs text-zinc-400 ${short.length ? "line-clamp-2 text-center" : "truncate"}`} data-dock-where>
+        <span className={`max-w-full text-xs text-zinc-400 ${short.length ? `${phone ? "line-clamp-3" : "line-clamp-2"} text-center` : "truncate"}`} data-dock-where>
           {words}
         </span>
       </span>
