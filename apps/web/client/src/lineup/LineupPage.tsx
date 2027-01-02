@@ -9,6 +9,7 @@ import { text, listNames } from "../text.js";
 import { clockOf, dayOf, rangeOf, shortDate, zoneName } from "../schedule/api.js";
 import { sizeTile } from "../schedule/parts.js";
 import { useMedia } from "../schedule/NightWho.js";
+import { PlayerCardBody } from "./PlayerCard.js";
 import { getSheet, isSub, postNow, saveSheet, SUB_GROUP, undoLockSheet, type LineupCard, type LineupPerson, type LineupRaid, type Refetch, type SavedTo, type RaidPublishState, type SaveMode, type SheetData, type SpecRole, type Spot, type SpotSpec } from "./api.js";
 import {
   bench,
@@ -355,6 +356,31 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
   }
 
   const [lockedHit, setLockedHit] = useState<string | null>(null);
+  // The player card's space (desktop): a locked raid's line takes it at the height the picked person's card had, so nothing moves (UX).
+  const cardSpace = useRef<HTMLDivElement>(null);
+  const keptHeight = useRef(0);
+  useLayoutEffect(() => {
+    const el = cardSpace.current;
+    if (!el) return;
+    const keep = () => {
+      if (el.querySelector("[data-selection]") && !el.querySelector("[data-locked-note]")) keptHeight.current = el.getBoundingClientRect().height;
+    };
+    const seen = new ResizeObserver(keep);
+    seen.observe(el);
+    keep();
+    return () => seen.disconnect();
+  });
+  useLayoutEffect(() => {
+    const el = cardSpace.current;
+    if (!el) return;
+    const picked = !!el.querySelector("[data-selection]");
+    const locked = !!el.querySelector("[data-locked-note]");
+    if (locked && !picked && keptHeight.current) el.style.setProperty("height", `${keptHeight.current}px`);
+    else {
+      el.style.removeProperty("height");
+      if (!picked) keptHeight.current = 0;
+    }
+  });
   const finalRef = useRef(data.final);
   finalRef.current = data.final;
   const apply = useCallback(
@@ -882,8 +908,18 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
             classColors={classColors} setClassColors={(on) => { setClassColors(on); localStorage.setItem(COLORS_KEY, on ? "1" : "0"); }} />
           <div className="grid min-h-0 flex-1 grid-cols-[267px_minmax(0,1fr)] items-stretch gap-3 min-[1800px]:grid-cols-[511px_minmax(0,1fr)] min-[3000px]:grid-cols-[755px_minmax(0,1fr)]">
             <div className="@container flex min-h-0 flex-col gap-3">
-              <div className="h-[98px] shrink-0 @[420px]:h-[68px]" data-player-card>
-                {playerCard}
+              {/* Nobody picked, a fixed height; someone picked, as tall as their card, pushing the Bench down (the owner, 2027-01-02). */}
+              {/* A locked raid's line shows over a picked person's card, in its space, so nothing moves (UX). On a short
+                  screen the card scrolls inside, so the Bench always keeps room for four people. */}
+              <div ref={cardSpace} className={pickedPerson ? "relative max-h-[max(98px,calc(100dvh-620px))] shrink-0 overflow-y-auto rounded-xl" : "h-[98px] shrink-0 @[420px]:h-[68px]"} data-player-card>
+                {pickedPerson && lockedLine ? (
+                  <>
+                    <div className="invisible" aria-hidden="true">{pickedCard}</div>
+                    <div className="absolute inset-0">{lockedCard}</div>
+                  </>
+                ) : (
+                  playerCard
+                )}
               </div>
               <BenchPanel {...shared} filter={filter} cls={cls} press={pressBenchPill} outPeople={outPeople} when={when} />
             </div>
@@ -1143,7 +1179,7 @@ function Cards({ cards, current, onPick, reorder, setReorder, onMove, sheet, ctx
       {/* The raid tabs, Change order right beside the last one, then the view buttons at the far right (layout B, the owner).
           The tabs narrow before they reach the buttons, then scroll sideways in their own part. */}
       <div ref={row} className="flex h-[68px] items-stretch gap-2 overflow-hidden">
-      <div role="group" aria-label={T.cardsLabel} className="grid h-full min-w-0 flex-initial auto-cols-[minmax(180px,380px)] grid-rows-[100%] grid-flow-col gap-2 overflow-x-auto">
+      <div role="group" aria-label={T.cardsLabel} className="grid h-full min-w-0 flex-initial auto-cols-[minmax(216px,380px)] grid-rows-[100%] grid-flow-col gap-2 overflow-x-auto">
         {cards.map((c) => {
           const f = cardFill(sheet, ctx, c);
           const on = c.key === current;
@@ -1439,14 +1475,11 @@ function SelectionBox({ data, sheet, card, person, pick, setPick, apply, ctx, wh
   });
   // Saved to another copy of the raid they're in: the full line the plate shortens.
   const keptOut = raid ? savedElsewhere(person, raid) : undefined;
-  const a = person.attendance;
-  const day = (iso: string | null) => (iso ? shortDate(iso, data.timezone) : "");
-  // Two lines, as tall as the raid cards (UX): who and where with Done, then attendance on one line; the full words are its tooltip.
-  const full = a.held === 0 ? T.attNoNights : [T.attHeading(a.held), `${T.satOut}: ${a.satOut === null ? T.attNotYet : a.satOut ? T.attLast(a.satOut, day(a.satOutLast)) : T.attNone}`, `${T.noShows}: ${a.noShows ? T.attNoShow(a.noShows, day(a.noShowLast)) : T.attNone}`, `${T.calledOutAtt}: ${a.calledOut ? T.attToldUs(a.calledOut) : T.attNone}`].join(". ");
   return (
     // The player card above the Bench (layout B): the name in class color, never squeezed away; where the
     // column is narrow, where they are goes on its own line. This also fixes QA's 0 px name at 1100 and 1280.
-    <div className="flex h-full flex-col justify-center gap-1 overflow-hidden rounded-xl border border-accent bg-surface px-3 py-2 text-[13px]" aria-live="polite" data-selection>
+    <div className="flex flex-col gap-1 overflow-hidden rounded-xl border border-accent bg-surface px-3 py-2 text-[13px]" data-selection>
+      <h2 className="text-[10.5px] font-bold tracking-[0.06em] text-indigo-300 uppercase">{T.playerCard.heading}</h2>
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 @[420px]:flex-nowrap">
         <strong className={`min-w-[5rem] shrink truncate @[420px]:max-w-[50%] @[420px]:shrink-0 ${classText(person.wowClass)}`} data-selection-name>
           {person.name ?? T.noName}
@@ -1467,25 +1500,8 @@ function SelectionBox({ data, sheet, card, person, pick, setPick, apply, ctx, wh
           </button>
         </span>
       </div>
-      {/* Attendance always shows, with plain zeros on a clean record, so an empty box never looks like missing data (the owner). */}
-      <p className="truncate text-xs text-zinc-300" title={full} aria-label={`${T.attLabel}: ${full}`} data-attendance>
-        {a.held === 0 ? (
-          T.attNoNights
-        ) : (
-          <>
-            <span className="text-muted">{T.attShort.prefix}</span>{" "}
-            <span className={a.noShows ? "rounded bg-[#7f1d1d] px-1 font-semibold text-white" : ""}>{T.attShort.noShows(a.noShows)}</span>
-            {T.attShort.dot}
-            {T.attShort.calledOut(a.calledOut)}
-            {a.satOut !== null && (
-              <>
-                {T.attShort.dot}
-                <span className={a.satOut >= 2 ? "text-[#fcd34d]" : ""}>{T.attShort.satOut(a.satOut)}</span>
-              </>
-            )}
-          </>
-        )}
-      </p>
+      {/* The player card (the owner, 2027-01-02): attendance, saves and the officer note, from the player page's answer. */}
+      <PlayerCardBody person={person} teamId={data.teamId} raids={data.raids} zone={data.timezone} />
       {void when}
     </div>
   );
@@ -1531,8 +1547,8 @@ function CardArea(props: Shared) {
   );
 }
 
-/** A raid tab's narrowest before the tabs scroll. */
-const TAB_MIN = 180;
+/** A raid tab's narrowest before the tabs scroll: wide enough for its two chips whole (UX: a chip is never cut). */
+const TAB_MIN = 216;
 
 export function ColorsButton({ classColors, setClassColors, compact = false }: { classColors: boolean; setClassColors: (on: boolean) => void; compact?: boolean }) {
   // Never shown as pressed: it says what it switches to (the canvas).
@@ -1999,6 +2015,11 @@ function PhonePersonPanel(props: PanelProps & { slot: number | null; swap: (slot
     <BottomSheet open={!!spot && !!p} title={p?.name ?? T.noName} sub={g === SUB_GROUP ? T.subWord : T.group(g)} onClose={props.close} back={props.back} top={props.top}>
       {spot && p && (
         <>
+          {/* The player card at the top of their sheet (the owner, 2027-01-02), as on a computer. */}
+          <section aria-labelledby={`pc-${p.key}`} className="flex flex-col gap-1 rounded-xl border border-line-strong bg-ground px-3 py-2.5" data-pc-sheet>
+            <h3 id={`pc-${p.key}`} className="text-[10.5px] font-bold tracking-[0.06em] text-indigo-300 uppercase">{T.playerCard.heading}</h3>
+            <PlayerCardBody person={p} teamId={props.data.teamId} raids={props.data.raids} zone={props.data.timezone} />
+          </section>
           <div role="radiogroup" aria-label={T.playsHereAs} className="grid grid-cols-2 gap-1.5">
             {(["MAIN", "OFF"] as SpotSpec[]).filter((s) => s === "MAIN" || p.offSpec).map((s) => {
               const on = spot.spec === s;
@@ -2350,7 +2371,9 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
       setGroup(1);
     }
   };
-  const lit = h?.light && h.light.kind !== "bench" ? lightName(h.light) : null;
+  // The floating chip shows only while the buffs strip is folded: open, the strip's own stepper and ✕ say it (UX).
+  const stripOpen = !!useDock()?.open;
+  const lit = h?.light && h.light.kind !== "bench" && !stripOpen ? lightName(h.light) : null;
   const many = raid.groups > 4;
   return (
     <div className="flex flex-col gap-3">

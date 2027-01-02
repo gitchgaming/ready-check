@@ -1,10 +1,10 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useHighlight } from "./highlight.js";
-import { BUFFS, canGive, type BlessingPlan, type Buff, type BuffCount } from "./buffList.js";
+import { BUFFS, canGive, type Blessing, type BlessingPlan, type Buff, type BuffCount } from "./buffList.js";
 import { classWord } from "./buffWords.js";
 import { classText } from "../components/classColors.js";
-import { text } from "../text.js";
+import { listNames, text } from "../text.js";
 import type { LineupPerson } from "./api.js";
 import { firstName } from "./sheet.js";
 
@@ -177,9 +177,11 @@ export function BuffDock({ raids, bench, phone, dragging }: { raids: DockRaid[];
   const found = at !== -1;
   const litMissing = !!picked && found && missing - at > 0;
   const place = litMissing ? D.missingAt : picked ? D.coveredAt : D.at;
-  const words = lit && found ? place(at + 1, order.length) : lit ? "" : picked ? D.missingCount(missing) : D.hint;
-  // On a phone the heading sits on its own row above, so the stepper doesn't say Buffs again.
-  const name = lit ? lit.name : picked || phone ? D.pickBuff : D.title;
+  // A missing Blessing that the Paladins here do give, to some classes only (UX): say who goes without, so its lit givers don't read as a contradiction.
+  const short = litMissing && litId && picked?.buffs.blessings && litId in picked.buffs.blessings.short ? picked.buffs.blessings.short[litId as Blessing] : [];
+  const words = lit && found ? (short.length ? D.shortAt(listNames(short.map(classWord)), at + 1, order.length) : place(at + 1, order.length)) : lit ? "" : picked ? D.missingCount(missing) : D.hint;
+  // The heading already says Buffs, so the stepper doesn't say it again (UX).
+  const name = lit ? lit.name : D.pickBuff;
   const arrow = "grid size-11 shrink-0 place-items-center rounded-full text-lg text-zinc-200 hover:bg-zinc-800";
   const stepper = (
     <div className="flex min-w-0 items-center gap-1" data-dock-stepper>
@@ -242,7 +244,7 @@ export function BuffDock({ raids, bench, phone, dragging }: { raids: DockRaid[];
     </div>
   );
   return createPortal(
-    <div ref={box} role="region" aria-label={D.region} data-dock data-open={dock.open ? "" : undefined} className={`buffs-dock fixed right-0 flex flex-col border-t border-line-strong bg-zinc-900 shadow-[0_-10px_40px_rgba(0,0,0,.55)] ${phone ? "z-[29] h-[42dvh]" : "right-4 z-[45] h-[max(260px,36vh)] rounded-t-2xl border-x"}`}>
+    <div ref={box} role="region" aria-label={D.region} data-dock data-phone={phone ? "" : undefined} data-open={dock.open ? "" : undefined} className={`buffs-dock fixed right-0 flex flex-col border-t border-line-strong bg-zinc-900 shadow-[0_-10px_40px_rgba(0,0,0,.55)] ${phone ? "z-[29] h-[42dvh]" : "right-4 z-[45] h-[max(260px,36vh)] rounded-t-2xl border-x"}`}>
       <div ref={head} className={`flex shrink-0 gap-3 border-b border-line ${phone ? "flex-col px-2 pt-1" : "items-center justify-between px-3 py-1"}`}>
         <div className="flex min-w-0 items-center gap-2 px-1">
           <h2 className="shrink-0 text-[15px] font-bold">{D.title}</h2>

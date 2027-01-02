@@ -1989,6 +1989,23 @@ export const text = {
     missing: (n: number) => `${n} missing`,
     allCovered: "All covered",
     // One line per raid under its groups, and All buffs at its right (the fluid layout, the owner, 2027-01-02).
+    // The player card at the top of the Bench (the owner, 2027-01-02): officers only, as the page is.
+    playerCard: {
+      heading: "Player card",
+      loading: "Loading their attendance…",
+      failed: "Their attendance didn't load.",
+      showedUp: (p: number | null) => (p === null ? "No raid nights yet" : `${p}%`),
+      showedUpLabel: (p: number | null, held: number) => (p === null ? "No raid nights held in the last 4 lockout weeks" : `Showed up ${p}% of ${held} raid nights, last 4 lockout weeks`),
+      counts: (noShows: number, excused: number, calledOut: number) => `${noShows} no-show · ${excused} excused · ${calledOut} called out · last 4 lockouts`,
+      satOut: (n: number) => ` · sat out ${n}`,
+      saved: "Saved",
+      notSaved: "Not saved to anything this lockout",
+      note: "Officer note",
+      noNote: "No note yet.",
+      more: "More ▾",
+      less: "Less ▴",
+      open: "Open player page ›",
+    },
     buffsLine: {
       nobody: "Nobody placed yet",
       none: "No buffs missing",
@@ -2013,6 +2030,8 @@ export const text = {
       pickBuff: "Pick a buff",
       missingCount: (n: number) => (n === 0 ? "No buffs missing" : `${n} missing`),
       missingAt: (at: number, of: number) => `Missing · ${at} of ${of}`,
+      // A Blessing the Paladins here give, but not to every class: who goes without (the lit Paladins do bring it).
+      shortAt: (classes: string, at: number, of: number) => `Not enough Paladins: ${classes} go without · ${at} of ${of}`,
       coveredAt: (at: number, of: number) => `Covered · ${at} of ${of}`,
       at: (at: number, of: number) => `${at} of ${of}`,
       covered: "covered",

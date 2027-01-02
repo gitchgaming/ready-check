@@ -111,10 +111,10 @@ for (const size of [
     else expect(hy2.y).toBeGreaterThan(hy1.y + hy1.height - 1);
     await namesWhole(page);
     await shot(page, `${n}-hyjal`);
-    // A long Bench with someone picked: the Bench stays put.
+    // A long Bench with someone picked: the player card pushes it down (the owner, 2027-01-02).
     await page.locator("[data-bench-row]").first().click();
     await expect(page.locator("[data-selection]")).toBeVisible();
-    expect((await box(page, "[data-bench-drop]")).y).toBe(bench.y);
+    expect((await box(page, "[data-bench-drop]")).y).toBeGreaterThan(bench.y);
     await shot(page, `${n}-hyjal-bench-picked`);
     await page.locator("[data-selection]").getByRole("button", { name: "Done" }).click();
 
@@ -134,10 +134,10 @@ for (const size of [
     await namesWhole(page);
     await shot(page, `${n}-barrow-nobody-picked`);
 
-    // Picking someone placed: the Bench doesn't move, and the name always shows (QA: 0 px at 1100 and 1280).
+    // Picking someone placed: the card grows over the Bench, and the name always shows (QA: 0 px at 1100 and 1280).
     await page.getByRole("region", { name: /^Barrow Deeps 4 \(10\)$/ }).getByRole("button", { name: /^Select / }).first().click();
     await expect(page.locator("[data-selection]")).toBeVisible();
-    expect((await box(page, "[data-bench-drop]")).y).toBe(bench.y);
+    expect((await box(page, "[data-bench-drop]")).y).toBeGreaterThan(bench.y);
     const name = await box(page, "[data-selection-name]");
     expect(name.width).toBeGreaterThan(60);
     await expect(page.locator("[data-selection]").getByRole("button", { name: /^Take out of/ })).toBeVisible();

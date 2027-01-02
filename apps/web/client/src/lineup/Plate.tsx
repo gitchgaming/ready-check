@@ -80,7 +80,7 @@ export function PlateBody({ person: p, spec, stale, onSpec, large = false, clash
   const full = p.name ?? first;
   // The words on the right: their state, where the other copy of them is, or their spec. No class word anywhere: the colour says it (the owner).
   const words = stale && p.state !== "IN" ? T.plateState[p.state] : clash;
-  const level = useFitLevel({ full, first, spec: words ?? specName, short: words ?? specAt(specName, 2, T.specShort) });
+  const level = useFitLevel({ full, first, spec: words ?? specName, short: words ?? specAt(specName, 2, T.specShort), specMayGo: !words });
   const refs = level.refs;
   return (
     <>
@@ -97,7 +97,7 @@ export function PlateBody({ person: p, spec, stale, onSpec, large = false, clash
         )}
       </span>
       <span ref={refs.spec} className={`plate-spec shrink-0 text-right whitespace-nowrap ${large ? "text-sm" : "text-xs"} ${stale ? "text-red-300" : "text-zinc-400"}`} data-spec>
-        {words ?? specAt(specName, level.at, T.specShort)}
+        {words ?? (level.at === 4 ? "" : specAt(specName, level.at, T.specShort))}
       </span>
       {extra}
       <span className={`relative z-[1] inline-flex shrink-0 items-center ${large ? "gap-1" : "gap-[2px] @max-[229px]:gap-0"}`}>
@@ -118,7 +118,7 @@ export function PlateBody({ person: p, spec, stale, onSpec, large = false, clash
  * The room is the name's box plus the words on the right (the box takes
  * whatever the badges leave), so it's the same at every level.
  */
-function useFitLevel(texts: { full: string; first: string; spec: string; short: string }) {
+function useFitLevel(texts: { full: string; first: string; spec: string; short: string; specMayGo: boolean }) {
   const box = useRef<HTMLSpanElement>(null);
   const name = useRef<HTMLSpanElement>(null);
   const mark = useRef<HTMLSpanElement>(null);
@@ -144,13 +144,13 @@ function useFitLevel(texts: { full: string; first: string; spec: string; short: 
       if (mark.current) markWidth.current = mark.current.getBoundingClientRect().width;
       const room = b.getBoundingClientRect().width + s.getBoundingClientRect().width;
       if (room <= 0) return;
-      setOwn(fitLevel({ full: textWidth(texts.full, n), first: textWidth(texts.first, n), spec: textWidth(texts.spec, s), short: textWidth(texts.short, s), mark: markWidth.current }, room));
+      setOwn(fitLevel({ full: textWidth(texts.full, n), first: textWidth(texts.first, n), spec: textWidth(texts.spec, s), short: textWidth(texts.short, s), mark: markWidth.current }, room, texts.specMayGo));
     };
     measure();
     const watch = new ResizeObserver(measure);
     watch.observe(b.closest(".plate") ?? b);
     return () => watch.disconnect();
-  }, [texts.full, texts.first, texts.spec, texts.short, font]);
+  }, [texts.full, texts.first, texts.spec, texts.short, texts.specMayGo, font]);
   // Last names show only where every plate on the card fits them (the owner).
   const report = card?.report;
   useEffect(() => {

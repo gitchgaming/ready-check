@@ -187,6 +187,8 @@ button {
 }
 .buffs-dock[data-ready] { transition: transform 0.3s ease-out; }
 .buffs-dock[data-open] { transform: none; }
+/* Phones show one drawer at a time (the owner, 2027-01-02): a sheet hides the strip until it closes. */
+body:has(.sheet-panel) .buffs-dock[data-phone] { visibility: hidden; }
 /* A raid picked in it: two soft pulses, then an outline drawn inside its border, so the cards' scrolling edge never clips it (the owner). */
 @keyframes buffs-pulse { 50% { box-shadow: inset 0 0 0 8px rgb(129 140 248 / 0.4); } }
 .buffs-picked { outline: 2px solid #818cf8; outline-offset: -2px; scroll-margin-top: 4px; animation: buffs-pulse 0.65s ease-in-out 0.25s 2; }

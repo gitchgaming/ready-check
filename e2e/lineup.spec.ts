@@ -286,7 +286,7 @@ test("by keyboard, Enter on a benched person places them and focus returns to th
   await expect(page.locator(":focus")).toHaveAttribute("aria-label", /^Select /);
 });
 
-test("a picked person's card sits above the Bench, never moves it, and always shows their attendance (layout B)", async ({ page, request, baseURL }) => {
+test("a picked person's player card sits above the Bench, pushes it down, and always shows their attendance", async ({ page, request, baseURL }) => {
   test.skip(isPhone(page), "The desktop's box.");
   const { guildIds } = await reset(request, baseURL!);
   await signInAs(page, "officer");
@@ -298,21 +298,19 @@ test("a picked person's card sits above the Bench, never moves it, and always sh
   await benchRegion.locator("[data-bench-row]").first().click();
   const picked = page.locator("[data-selection]");
   await expect(picked).toBeVisible();
-  // Above the Bench, and picking moved nothing.
-  expect((await picked.boundingBox())!.y + (await picked.boundingBox())!.height).toBeLessThanOrEqual(before!.y);
-  expect(await benchRegion.boundingBox()).toEqual(before);
-  const box = page.locator("[data-attendance]");
-  await expect(box).toBeVisible();
-  // Either the rows, with a plain "None" where nothing happened, or a line saying no raid nights were held yet: never empty.
-  await expect(box).toHaveText(/(Last 4 weeks: \d+ no-shows? · \d+ called out)|(No raid nights held)/);
-  // It fills the player card's space: 98 px where the Bench column is under 420 px wide (the build spec).
+  // Above the Bench, which it pushes down (the owner, 2027-01-02), and headed Player card.
+  await expect(picked.getByRole("heading", { name: "Player card" })).toBeVisible();
+  await expect(picked.locator("[data-pc-pct]")).toBeVisible();
+  const bench = (await benchRegion.boundingBox())!;
+  const space = (await page.locator("[data-player-card]").boundingBox())!;
+  expect(space.y + space.height).toBeLessThanOrEqual(bench.y);
+  expect(bench.y).toBeGreaterThanOrEqual(before!.y);
   const mine = (await picked.boundingBox())!;
-  expect(Math.round(mine.height)).toBe(98);
   // As wide as the Bench's one-plate column (267 px under 1800, the fluid layout).
   expect(mine.width).toBeGreaterThanOrEqual(260);
 });
 
-test("the Bench and the raids never move when someone is picked, switched or let go, at every desktop size", async ({ page, request, baseURL }) => {
+test("the raids never move when someone is picked, switched or let go, and the Bench comes back, at every desktop size", async ({ page, request, baseURL }) => {
   test.skip(isPhone(page), "The desktop's top row.");
   const { guildIds } = await reset(request, baseURL!);
   await signInAs(page, "officer");
@@ -324,8 +322,9 @@ test("the Bench and the raids never move when someone is picked, switched or let
     const raid = page.getByRole("region", { name: /^\w.* \(\d+\)$/ }).first();
     await expect(bench.locator("[data-bench-row]").first()).toBeVisible();
     const cards = page.getByRole("group", { name: /raids/i }).first().getByRole("button");
-    // The Bench, the raids, every raid card and Change order: nothing moves (the owner).
-    const where = async () => [await bench.boundingBox(), await raid.boundingBox(), ...(await cards.evaluateAll((els) => els.map((e) => { const r = (e as unknown as { getBoundingClientRect(): { x: number; y: number; width: number; height: number } }).getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; }))), await page.getByRole("button", { name: "Change order" }).boundingBox()];
+    // The raids, every raid card and Change order: nothing moves (the owner). The player card pushes only the Bench down (2027-01-02).
+    const benchAt = await bench.boundingBox();
+    const where = async () => [await raid.boundingBox(), ...(await cards.evaluateAll((els) => els.map((e) => { const r = (e as unknown as { getBoundingClientRect(): { x: number; y: number; width: number; height: number } }).getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; }))), await page.getByRole("button", { name: "Change order" }).boundingBox()];
     const still = await where();
     // Every raid card's text fits: nothing wraps into being cut (UX, at 1280 with all three cards).
     for (const cut of await cards.evaluateAll((els) => els.map((e) => { const el = e as unknown as { scrollHeight: number; clientHeight: number; textContent: string }; return el.scrollHeight > el.clientHeight + 1 ? el.textContent : ""; }))) expect(cut, `${w}: card text cut`).toBe("");
@@ -338,6 +337,7 @@ test("the Bench and the raids never move when someone is picked, switched or let
     await page.getByRole("button", { name: "Done" }).click();
     await expect(page.locator("[data-selection]")).toHaveCount(0);
     expect(await where(), `${w}: done`).toEqual(still);
+    expect(await bench.boundingBox(), `${w}: the Bench back where it was`).toEqual(benchAt);
   }
 });
 
@@ -711,6 +711,7 @@ test("on a short 1280 × 720 screen, picking someone still leaves at least four 
   await page.goto(`/lineup?night=${night}`);
   await page.locator("[data-bench-row]").first().click();
   await expect(page.getByRole("button", { name: "Done" })).toBeVisible();
+  await expect(page.locator("[data-selection] [data-pc-pct]")).toBeVisible();
   const scroller = page.getByRole("region", { name: /^Bench for/ }).locator("[data-bench-row]").first().locator("xpath=ancestor::div[@tabindex='0'][1]");
   const box = (await scroller.boundingBox())!;
   const rows = await page.locator("[data-bench-row]").evaluateAll((els, b) => els.filter((e) => {
@@ -982,6 +983,8 @@ test("the lock publishes a raid, Undo takes it back, and ··· locks in and pos
     await page.getByRole("region", { name: /^Bench for/ }).locator("[data-bench-row]").first().click();
     const open = page.getByRole("button", { name: /^Open spot 1, Onyxia's Lair, group 1$/ });
     await expect(open).toHaveText("Open");
+    // Their card has loaded, so it's as tall as it will be.
+    await expect(page.locator("[data-selection] [data-pc-counts]")).toBeVisible();
     // The line shows in the picked person's space: nothing on the sheet moves (UX, the owner).
     const where = async () => [await page.getByRole("region", { name: /^Bench for/ }).boundingBox(), await page.getByRole("region", { name: /^Onyxia's Lair \(40\)$/ }).boundingBox()];
     const still = await where();

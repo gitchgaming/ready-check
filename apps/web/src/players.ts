@@ -53,7 +53,7 @@ function refusal(c: Context, err: unknown) {
 /** The two ways to name a player: their place on a team, or a Freelancer's membership of the guild. */
 const REFS = [
   { path: "/api/places/:teamMemberId", ref: (c: Context) => ({ teamMemberId: idParam(c, "teamMemberId") }), target: placeTarget, note: placeNoteTarget },
-  { path: "/api/members/:memberId", ref: (c: Context) => ({ memberId: idParam(c, "memberId") }), target: memberTarget, note: memberNoteTarget },
+  { path: "/api/members/:memberId", ref: (c: Context) => ({ memberId: idParam(c, "memberId"), teamId: c.req.query("team") }), target: memberTarget, note: memberNoteTarget },
 ] as const;
 
 export function playerRoutes(app: Hono): void {

@@ -58,14 +58,20 @@ describe("group columns inside a card", () => {
 
 describe("names on plates", () => {
   const w = { full: 120, first: 50, spec: 70, short: 30, mark: 19 };
-  it("drops the last name, then shortens the spec, then the rank mark", () => {
+  it("drops the last name, then shortens the spec, then the rank mark, then the spec", () => {
     expect(fitLevel(w, 209)).toBe(0);
     expect(fitLevel(w, 208)).toBe(1);
     expect(fitLevel(w, 139)).toBe(1);
     expect(fitLevel(w, 138)).toBe(2);
     expect(fitLevel(w, 99)).toBe(2);
     expect(fitLevel(w, 98)).toBe(3);
-    expect(fitLevel(w, 10)).toBe(3);
+    expect(fitLevel(w, 80)).toBe(3);
+    expect(fitLevel(w, 79)).toBe(4);
+    expect(fitLevel(w, 10)).toBe(4);
+  });
+  it("keeps words that aren't a spec (Called out), at the rank mark's step at most", () => {
+    expect(fitLevel(w, 79, false)).toBe(3);
+    expect(fitLevel(w, 10, false)).toBe(3);
   });
   it("shows last names on a card only where every plate there fits them; the rest is each plate's own", () => {
     expect(levelOnCard(0, true)).toBe(0);

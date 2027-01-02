@@ -44,7 +44,7 @@ test("on a computer the strip runs from the Bench's edge to the page's, and Show
   await expect(list).toHaveAttribute("inert", "");
   const folded = await dock.boundingBox();
   expect(900 - folded!.y).toBeLessThanOrEqual(80);
-  await expect(dock.locator("[data-dock-buff]")).toHaveText("Buffs");
+  await expect(dock.locator("[data-dock-buff]")).toHaveText("Pick a buff");
   await expect(dock.locator("[data-dock-where]")).toHaveText("Light up who brings each one");
   await shot(page, "1440-folded");
   const toggle = dock.locator("[data-dock-toggle]");
@@ -217,17 +217,6 @@ test("on a phone the strip sits above the Undo / Save bar, and each missing buff
   await page.waitForTimeout(300);
   const line = (await page.locator("[data-buffs-line]").last().boundingBox())!;
   expect(line.y + line.height).toBeLessThanOrEqual((await dock.boundingBox())!.y + 1);
-  // A tapped person's sheet sits over the strip, so nothing of the strip covers its foot.
-  await page.mouse.wheel(0, -20_000);
-  await page.locator("[data-groups] [data-nm]").first().click();
-  const sheet = page.getByRole("dialog");
-  await expect(sheet).toBeVisible();
-  const foot = (await sheet.boundingBox())!;
-  const onTop = await page.evaluate(([x, y]) => {
-    const d = (globalThis as unknown as { document: { elementFromPoint(x: number, y: number): { closest(s: string): unknown } | null } }).document;
-    return !!d.elementFromPoint(x!, y!)?.closest('[role="dialog"]');
-  }, [foot.x + foot.width / 2, foot.y + foot.height - 30]);
-  expect(onTop).toBe(true);
 });
 
 // Names on plates (the owner, 2027-01-02): a card shows last names only where every plate on it fits them, so neighbours
