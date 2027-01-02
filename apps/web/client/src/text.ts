@@ -1314,6 +1314,8 @@ export const text = {
     ofThoseIn: (roles: string) => `Of those in: ${roles}.`,
     /** Under the bar while fewer are in than the target (40 on a raid night): "2 short of 40." */
     short: (missing: number, size: number) => `${missing} short of ${size}.`,
+    /** An Optional night: "2 short", as "8/10" beside it already says of what (UX). */
+    shortOff: (missing: number) => `${missing} short`,
     countIn: (n: number) => `${n} in`,
     /** A role's heading on a raid night: "7 in · 1 out", or "7 in" with nobody out. */
     countInOut: (n: number, out: number) => (out === 0 ? `${n} in` : `${n} in · ${out} out`),

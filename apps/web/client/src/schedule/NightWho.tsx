@@ -200,7 +200,7 @@ export function SearchBox({ q, setQ, shown, of, wide }: { q: string; setQ: (q: s
             <span aria-hidden="true">×</span>
           </button>
         ) : (
-          <kbd aria-hidden="true" className="mr-2 rounded border border-line-strong px-1.5 text-xs text-muted">
+          <kbd aria-hidden="true" className="mr-2 max-lg:hidden pointer-coarse:hidden rounded border border-line-strong px-1.5 text-xs text-muted">
             {N.searchKey}
           </kbd>
         )}
@@ -705,7 +705,7 @@ export function OptionalRoster({
     const sections: PanelSection<NightPerson>[] = flat
       ? [{ key: "up", label: N.signedUpTitle, heading: null, items: list.filter((p) => matches(p, q)).sort(byClass), size: list.length, empty: null }]
       : groups(list, grouping === "role");
-    return <RosterPanels bare sections={sections} shape={grouping === "role" ? "row" : "rows"} item={row} stackedList={ruled ? "flex flex-col" : PEOPLE_CARDS} />;
+    return <RosterPanels bare headClass="px-3 pt-2 pb-2" sections={sections} shape={grouping === "role" ? "row" : "rows"} item={row} stackedList={ruled ? "flex flex-col" : PEOPLE_CARDS} />;
   };
   const upBox = (
     <section aria-labelledby="up-title" className="flex flex-col rounded-[14px] border border-line-strong bg-surface px-1.5 pt-3 pb-1.5">

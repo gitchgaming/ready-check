@@ -240,7 +240,7 @@ function LiveNight({ id, raid, who, guildId, control }: { id: string; raid: stri
       {benched.length !== 0 && <span className="text-[#7dd3fc]">{` · ${N.onBench(benched.length)}`}</span>}
     </p>
   );
-  const short = target !== null && level !== "full" && level !== null && <span className={`text-[13px] font-semibold whitespace-nowrap ${LEVEL_TEXT[level]}`}>{N.short(target - counts.yes, target)}</span>;
+  const short = target !== null && level !== "full" && level !== null && <span className={`text-[13px] font-semibold whitespace-nowrap ${LEVEL_TEXT[level]}`}>{off ? N.shortOff(target - counts.yes) : N.short(target - counts.yes, target)}</span>;
   const bar = <Bar part={counts.yes} whole={target ?? counts.everyone} bench={n.started ? 0 : benched.length} level={level} off={off} />;
   const groupBy = <GroupBySwitch quiet choices={NIGHT_GROUPINGS.map((g) => ({ value: g, label: text.rosterPanels.grouping[g] }))} grouping={grouping} onChange={setGrouping} />;
   // Called out is one line on a raid night; an Optional night's Not signed up is a panel under the roster.
@@ -415,7 +415,7 @@ function MyRow({ person, data, onSettle }: { person: NightPerson; data: NightDat
         <span className="min-w-0">
           <RankedName rank={rankOf(person.type, person.lead)} className={`font-medium ${classText(person.wowClass)}`}>{`${nameOf(person)} · ${N.you}`}</RankedName>
         </span>
-        <span role="status" className={`${mineState} ${waiting ? "text-sky-300" : yes ? "text-green-300" : "text-amber-300"}`}>{state}</span>
+        <span role="status" className={`${mineState} ${waiting ? "text-sky-300" : yes ? "text-green-300" : off ? "text-muted" : "text-amber-300"}`}>{state}</span>
       </div>
       {canChange && (
         // Inside the card, full width under the words on phones, never pinned over the page (UX).
@@ -478,7 +478,10 @@ function ViewMenu({ children }: { children: ReactNode }) {
       <button ref={button} type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen((o) => !o)} className={`${secondaryClass} min-h-11 gap-1`}>
         {N.view} <span aria-hidden="true">▾</span>
       </button>
-      <div ref={panel} id={id} hidden={!open} className="absolute top-full right-0 z-20 mt-1.5 rounded-[12px] border border-line-strong bg-surface p-3 shadow-xl">
+      <div ref={panel} id={id} hidden={!open} className="absolute top-full right-0 z-20 mt-1.5 flex flex-col gap-2 rounded-[12px] border border-line-strong bg-surface p-3 shadow-xl">
+        <p aria-hidden="true" className="text-xs font-bold tracking-[0.05em] text-muted uppercase">
+          {text.rosterPanels.groupBy}
+        </p>
         {children}
       </div>
     </div>

@@ -139,10 +139,10 @@ export function RosterPanels<T>({
         className={`${bare ? "flex min-w-0 flex-col" : PANEL} scroll-mt-28 ${columns !== null ? `panel-cols-${columns}` : ""}`}
       >
         {s.heading === null ? <div className="pt-3" /> : head}
-        {!closed && (
+        {!closed && !(s.items.length === 0 && s.empty === null) && (
           <div id={listId} className="px-3 pb-3">
             {s.items.length === 0 ? (
-              s.empty !== null && <p className="text-sm text-muted">{s.empty}</p>
+              <p className="text-sm text-muted">{s.empty}</p>
             ) : (
               <ul className={columns === null ? stackedList : `grid gap-2 grid-cols-${columns} ${down ? `read-down-${rows}` : ""}`}>{s.items.map(item)}</ul>
             )}
@@ -159,7 +159,8 @@ export function RosterPanels<T>({
   );
 
   let body: ReactNode;
-  if (layout.stacked) body = <div className="flex min-w-0 flex-col gap-3">{sections.map((s) => panel(s, null, rowsOf(s.size, 1)))}</div>;
+  // Bare sections sit closer, about 20 px from one list to the next heading (UX).
+  if (layout.stacked) body = <div className={`flex min-w-0 flex-col ${bare ? "" : "gap-3"}`}>{sections.map((s) => panel(s, null, rowsOf(s.size, 1)))}</div>;
   else
     body = (
       <div className="flex min-w-0 flex-col gap-3">
