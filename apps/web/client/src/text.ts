@@ -1313,7 +1313,6 @@ export const text = {
     whoOff: "Who signed up",
     roles: (tanks: number, healers: number, damage: number) =>
       `${tanks} Tank${tanks === 1 ? "" : "s"} · ${healers} Healer${healers === 1 ? "" : "s"} · ${damage} Damage`,
-    ofThoseIn: (roles: string) => `Of those in: ${roles}.`,
     /** Under the bar while fewer are in than the target (40 on a raid night): "2 short of 40." */
     short: (missing: number, size: number) => `${missing} short of ${size}.`,
     /** An Optional night: "2 short", as "8/10" beside it already says of what (UX). */
@@ -1356,7 +1355,6 @@ export const text = {
     view: "View",
     outShort: "Out",
     byYou: "by you",
-    nobodyOut: "Nobody has called out.",
     bench: {
       title: "Bench",
       section: (role: string, n: number) => `Bench: ${role}, ${n}`,

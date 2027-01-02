@@ -115,6 +115,34 @@ test("on an Optional night, everyone has one button: Sign up moves them to their
     else await expect(add).toBeFocused();
   }
 });
+// Engineering: the tab is chosen once as the night loads, so signing people up one after another keeps the officer's place.
+test("on a phone, an Optional night with nobody signed up stays on Not signed up while an officer signs several up", async ({ page, request, baseURL }) => {
+  test.skip(test.info().project.name !== "phone", "the tabs are a phone's");
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  await page.goto(`/night?id=${await nightWithBench(page, guildIds.main, "OFF_NIGHT")}`);
+  const tab = (name: RegExp) => page.getByRole("tab", { name });
+  const removes = page.getByRole("button", { name: /^Remove .+'s sign-up$/ });
+  await expect(removes).toHaveCount(3);
+  for (let left = 3; left > 0; left--) {
+    const name = (await removes.first().getAttribute("aria-label"))!.replace(/^Remove (.+)'s sign-up$/, "$1");
+    await removes.first().click();
+    await expect(page.getByText(`Removed ${name}'s sign-up`, { exact: true })).toBeVisible();
+    await expect(removes).toHaveCount(left - 1);
+  }
+  await page.reload();
+  await expect(tab(/^Not signed up/)).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tabpanel")).toBeVisible();
+  const add = page.getByRole("tabpanel").getByRole("button", { name: /^Sign up / });
+  for (let i = 0; i < 2; i++) {
+    const name = (await add.first().getAttribute("aria-label"))!.slice("Sign up ".length);
+    await add.first().click();
+    await expect(page.getByText(`Signed up ${name}`, { exact: true })).toBeVisible();
+    await expect(tab(/^Not signed up/)).toHaveAttribute("aria-selected", "true");
+  }
+  await expect(removes).toHaveCount(0);
+});
+
 test("an Undo that's refused says why", async ({ page, request, baseURL }) => {
   const { guildIds } = await reset(request, baseURL!);
   await signInAs(page, "officer");

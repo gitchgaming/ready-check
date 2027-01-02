@@ -101,8 +101,11 @@ function LiveNight({ id, raid, who, guildId, control }: { id: string; raid: stri
   const cameAt = () => void navigate({ to: PAGES.night, search: { id }, replace: true, resetScroll: false });
   const phone = !useMedia("(min-width: 1024px)");
   const [grouping, setGrouping] = useGrouping("rc-night-group", NIGHT_GROUPINGS);
-  // Phones, on an Optional night: which box the tabs show (null until one is pressed).
-  const [tab, setTab] = useState<"up" | "not" | null>(null);
+  // Phones, on an Optional night: which box the tabs show, for this night.
+  const [tabOf, setTabOf] = useState<{ id: string; tab: "up" | "not" }>();
+  const tab = tabOf?.id === id ? tabOf.tab : null;
+  const setTab = (t: "up" | "not") => setTabOf({ id, tab: t });
+  const tabsId = useId();
   const result = night.data;
   const refresh = () => queries.invalidateQueries({ queryKey: key });
   // A change's toast; a cancel's comes with Undo, which restores it.
@@ -146,7 +149,8 @@ function LiveNight({ id, raid, who, guildId, control }: { id: string; raid: stri
     settle: (sent, done, undo) => settle(sent, done, undo),
   });
   // Those out go last as the page opened, and again when the grouping changes (owner, 2027-01-01).
-  const outLast = useOutLast(loaded?.people ?? [], loaded?.night.kind === "MANDATORY", grouping);
+  // Reset on a new grouping, and when Edit night changes the night's kind.
+  const outLast = useOutLast(loaded?.people ?? [], loaded?.night.kind === "MANDATORY", `${grouping} ${loaded?.night.kind}`);
   useEffect(() => {
     if (result?.status === "signedOut") control.signedOut();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -245,10 +249,19 @@ function LiveNight({ id, raid, who, guildId, control }: { id: string; raid: stri
   const groupBy = <GroupBySwitch quiet choices={NIGHT_GROUPINGS.map((g) => ({ value: g, label: text.rosterPanels.grouping[g] }))} grouping={grouping} onChange={setGrouping} />;
   // Called out is one line on a raid night; an Optional night's Not signed up is a panel under the roster.
   const outLine = !off && <CalledOutLine people={notIn} onShow={(p) => !matches(p, q) && setQ("")} />;
-  // It opens on Signed up, or on Not signed up while nobody has.
-  const shownTab = tab ?? (inPeople.length > 0 ? "up" : "not");
+  // It opens on Signed up, or on Not signed up while nobody has, chosen once as the night loads, so a sign-up
+  // (this page's or a live one) never moves the officer to the other tab (Engineering).
+  const firstTab = inPeople.length > 0 ? "up" : "not";
+  if (off && tab === null) setTab(firstTab);
+  const shownTab = tab ?? firstTab;
   const roster = off ? (
-    <OptionalRoster signedUp={inPeople} notUp={notIn} data={data} expects={expects} onSettle={settle} q={q} grouping={grouping} only={phone ? shownTab : undefined} />
+    phone ? (
+      <div role="tabpanel" id={`${tabsId}-panel`} aria-labelledby={`${tabsId}-${shownTab}`}>
+        <OptionalRoster signedUp={inPeople} notUp={notIn} data={data} expects={expects} onSettle={settle} q={q} grouping={grouping} only={shownTab} />
+      </div>
+    ) : (
+      <OptionalRoster signedUp={inPeople} notUp={notIn} data={data} expects={expects} onSettle={settle} q={q} grouping={grouping} />
+    )
   ) : (
     <NightRoster people={others} data={data} expects={expects} onSettle={settle} q={q} grouping={grouping} outLast={outLast} phone={phone} bench={withBench ? benched : undefined} />
   );
@@ -281,7 +294,7 @@ function LiveNight({ id, raid, who, guildId, control }: { id: string; raid: stri
         {myRow}
         {off ? (
           <>
-            <UpTabs tab={shownTab} onTab={setTab} up={<span className={level ? LEVEL_TEXT[level] : "text-indigo-200"}>{target !== null ? N.countOf(counts.yes, target) : counts.yes}</span>} notUp={notIn.length} />
+            <UpTabs id={tabsId} tab={shownTab} onTab={setTab} up={<span className={level ? LEVEL_TEXT[level] : "text-indigo-200"}>{target !== null ? N.countOf(counts.yes, target) : counts.yes}</span>} notUp={notIn.length} />
             <div className="flex items-center gap-2.5">
               <div className="min-w-0 flex-1">{search}</div>
               <ViewMenu>{groupBy}</ViewMenu>
@@ -454,15 +467,15 @@ function Bar({ part, whole, bench, level, off }: { part: number; whole: number; 
 }
 
 /** Phones, on an Optional night: the two boxes as tabs, in place of the count and bar's card. */
-function UpTabs({ tab, onTab, up, notUp }: { tab: "up" | "not"; onTab: (t: "up" | "not") => void; up: ReactNode; notUp: number }) {
+function UpTabs({ id, tab, onTab, up, notUp }: { id: string; tab: "up" | "not"; onTab: (t: "up" | "not") => void; up: ReactNode; notUp: number }) {
   const tabClass = (on: boolean) =>
     `flex min-h-12 flex-1 items-center justify-center gap-1.5 border-b-2 text-[15px] font-semibold ${on ? "border-indigo-400 text-zinc-100" : "border-transparent text-muted"}`;
   return (
     <div role="tablist" aria-label={N.upTabs} className="flex border-b border-line">
-      <button type="button" role="tab" aria-selected={tab === "up"} onClick={() => onTab("up")} className={tabClass(tab === "up")}>
+      <button type="button" role="tab" id={`${id}-up`} aria-controls={`${id}-panel`} aria-selected={tab === "up"} onClick={() => onTab("up")} className={tabClass(tab === "up")}>
         {N.signedUpTitle} {up}
       </button>
-      <button type="button" role="tab" aria-selected={tab === "not"} onClick={() => onTab("not")} className={tabClass(tab === "not")}>
+      <button type="button" role="tab" id={`${id}-not`} aria-controls={`${id}-panel`} aria-selected={tab === "not"} onClick={() => onTab("not")} className={tabClass(tab === "not")}>
         {N.notSignedUpTitle} <span className="text-muted">{notUp}</span>
       </button>
     </div>
