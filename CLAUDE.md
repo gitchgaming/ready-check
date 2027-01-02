@@ -991,7 +991,7 @@ Vite 8 with Tailwind 4, in the bot's own process.
   Freelancer too; a list that is all one rank (Home's Trials due) needn't repeat it. Leader and officer come only
   from the guild's mapped roles (core's `mappedLevels`, Guild Leader over
   Officer; `RosterEntry.lead`, `PlayerPage.lead`, `WaitingRequest.lead`),
-  replace the Raider pill, count as Raiders, and have their own Roster tiles (Guild Leader, Officers).
+  replace the Raider pill, count as Raiders (except on the Roster's Raiders tile and Rank panel), and have their own Roster tiles (Guild Leader, Officers).
   Someone holding a mapped role starts as a Raider on Approve (both doors)
   and is always approved at once when they ask (read from the cache as they
   ask, none while it's cold; `byRole: true` in the audit row); asking again keeps `confirmedAsOfficerAt`.

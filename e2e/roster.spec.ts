@@ -113,6 +113,8 @@ test("the tiles filter the panels, search narrows them, and a class goes with a 
   await expect(cards(page)).toHaveCount(46);
   await page.getByLabel("Find someone by name").fill("zzzz");
   await expect(page.getByText("No one matches.")).toBeVisible();
+  // The count is read out as the search changes (Engineering).
+  await expect(page.getByRole("status").filter({ hasText: / shown$/ })).toHaveText("0 of 46 shown");
   // No Manage buttons: each card is one link to the player page.
   await page.getByLabel("Find someone by name").fill("");
   await expect(page.getByRole("button", { name: /^Manage / })).toHaveCount(0);
@@ -150,7 +152,7 @@ test("on a phone, View and filter picks a rank or role and a class, and the line
   await expect(drawer).toBeHidden();
   await expect(page.getByRole("button", { name: "Filter 2" })).toBeFocused();
   await expect(page.getByText("Healers · Druids")).toBeVisible();
-  await expect(page.getByText(`${n} of 46`)).toBeVisible();
+  await expect(page.getByText(`${n} of 46`, { exact: true })).toBeVisible();
   await expect(cards(page)).toHaveCount(n);
   await page.getByRole("button", { name: "Clear" }).click();
   await expect(cards(page)).toHaveCount(46);
@@ -160,6 +162,29 @@ test("on a phone, View and filter picks a rank or role and a class, and the line
   await page.keyboard.press("Escape");
   await expect(page.getByText("Main Raid · by rank")).toBeVisible();
   await expect(page.getByRole("region", { name: /^Raiders, \d+$/ })).toBeVisible();
+});
+
+// Engineering: Show N and the line count what shows, search included; a change of team keeps the sheet and its picks.
+test("on a phone, Show N and the filter line count the search too, and a change of team keeps the sheet open", async ({ page, request, baseURL }) => {
+  test.skip(!isPhone(), "the sheet is a phone's");
+  await reset(request, baseURL!);
+  await signInAs(page, "officer", "/roster");
+  await expect(rosterOf(page, "Main Raid")).toBeVisible();
+  await page.getByLabel("Find someone by name").fill("gr");
+  await openFilters(page);
+  const drawer = page.getByRole("dialog", { name: "View and filter" });
+  await tile(page, "Damage").click();
+  const n = await cards(page).count();
+  await expect(drawer.getByRole("button", { name: `Show ${n}`, exact: true })).toBeVisible();
+  await page.getByLabel("Team").selectOption({ label: "Alt Raid (9)" });
+  await expect(rosterOf(page, "Alt Raid")).toBeAttached();
+  await expect(drawer).toBeVisible();
+  await expect(tile(page, "Damage")).toHaveAttribute("aria-pressed", "true");
+  await drawer.getByRole("button", { name: /^Show / }).click();
+  await expect(drawer).toBeHidden();
+  await expect(page.getByRole("button", { name: "Filter 1" })).toBeFocused();
+  await expect(page.getByText(new RegExp(`^${await cards(page).count()} of \\d+$`))).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: / shown$/ })).toHaveText(new RegExp(`^${await cards(page).count()} of \\d+ shown$`));
 });
 
 test("cards stay 280 to 340 px wide at any width, with no sideways scroll", async ({ page, request, baseURL }) => {

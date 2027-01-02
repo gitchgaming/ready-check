@@ -1,5 +1,5 @@
 import { CLASS_TINT, classBg, classText } from "../components/classColors.js";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode, type Ref } from "react";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Gate, type GateControl } from "../App.js";
@@ -112,6 +112,12 @@ function Picker({ label, value, options, onChange, hideLabel = false }: { label:
 
 function GuildRoster({ guildId, teamId, control }: { guildId: string; teamId: string | undefined; control: GateControl }) {
   const navigate = useNavigate({ from: "/roster" });
+  // Kept across a change of team, so the phone's sheet stays open with its picks (Engineering).
+  const [tile, setTile] = useState<Tile>("everyone");
+  const [query, setQuery] = useState("");
+  const [cls, setCls] = useState<string | null>(null);
+  const [drawer, setDrawer] = useState(false);
+  const view: RosterView = { tile, setTile, query, setQuery, cls, setCls, drawer, setDrawer };
   const teams = useQuery({ queryKey: ["guild", guildId, "teams"], queryFn: () => getTeams(guildId) });
   useGateOn(teams.data, control, true);
   const result = teams.data;
@@ -143,7 +149,7 @@ function GuildRoster({ guildId, teamId, control }: { guildId: string; teamId: st
       }
     : null;
   return known ? (
-    <TeamRoster key={picked} guildId={guildId} teamId={picked} control={control} teamChoice={teamChoice} />
+    <TeamRoster key={picked} guildId={guildId} teamId={picked} control={control} teamChoice={teamChoice} view={view} />
   ) : (
     <>
       {header}
@@ -254,19 +260,29 @@ function ClassPill({ c, count: n, on, onPress, fill = false }: { c: string | nul
   );
 }
 
-function TeamRoster({ guildId, teamId, control, teamChoice }: { guildId: string; teamId: string; control: GateControl; teamChoice: TeamChoice }) {
+/** The page's filters and the phone's sheet, held by GuildRoster so a change of team keeps them. */
+type RosterView = {
+  tile: Tile;
+  setTile: (t: Tile) => void;
+  query: string;
+  setQuery: (q: string) => void;
+  cls: string | null;
+  setCls: (c: string | null) => void;
+  drawer: boolean;
+  setDrawer: (open: boolean) => void;
+};
+
+function TeamRoster({ guildId, teamId, control, teamChoice, view }: { guildId: string; teamId: string; control: GateControl; teamChoice: TeamChoice; view: RosterView }) {
   const [adding, setAdding] = useState(false);
   const addPanel = useId();
   const [last, setLast] = useState<LastChange | null>(null);
-  const [tile, setTile] = useState<Tile>("everyone");
-  const [query, setQuery] = useState("");
-  const [cls, setCls] = useState<string | null>(null);
+  const { tile, setTile, query, setQuery, cls, setCls, drawer, setDrawer } = view;
   const [folded, setFolded] = useState<string[]>([]);
   const [grouping, setGrouping] = useGrouping("rc-roster-group", ROSTER_GROUPINGS);
-  const [drawer, setDrawer] = useState(false);
   const phone = !useMedia("(min-width: 1024px)");
   const searchId = useId();
   const foldIds = useId();
+  const filterButton = useRef<HTMLButtonElement>(null);
   const roster = useQuery({ queryKey: ["guild", guildId, "roster", teamId], queryFn: () => getRoster(teamId) });
   useGateOn(roster.data, control, true);
   const result = roster.data;
@@ -363,6 +379,12 @@ function TeamRoster({ guildId, teamId, control, teamChoice }: { guildId: string;
       {last && <UndoLine key={`${last.kind}-${last.at}`} guildId={guildId} change={last} onDone={() => undefined} />}
     </>
   );
+  // How many match, read out as filters and the search change (Engineering): always there, filled only while filtering.
+  const status = (
+    <p role="status" className="sr-only">
+      {picks > 0 || needle ? T.matchCount(shown.length, placed.length) : ""}
+    </p>
+  );
   const add = canManage && <AddButton open={adding} panelId={addPanel} onToggle={() => setAdding(!adding)} />;
 
   if (phone)
@@ -381,21 +403,28 @@ function TeamRoster({ guildId, teamId, control, teamChoice }: { guildId: string;
         {addForm}
         <div className="flex gap-2">
           {search}
-          <FilterButton picks={picks} open={drawer} onOpen={() => setDrawer(true)} />
+          <FilterButton ref={filterButton} picks={picks} open={drawer} onOpen={() => setDrawer(true)} />
         </div>
         {picks > 0 && (
-          <p className="flex min-h-11 items-center gap-2 text-sm" aria-live="polite">
+          <p className="flex min-h-11 items-center gap-2 text-sm">
             <span className="font-semibold">{filterWords}</span>
-            <span className="text-muted">{T.ofTotal(filtered.length, placed.length)}</span>
+            <span className="text-muted">{T.ofTotal(shown.length, placed.length)}</span>
             <button type="button" onClick={clear} className="ml-auto inline-flex min-h-11 items-center px-1 font-semibold text-indigo-300">
               {T.clear}
             </button>
           </p>
         )}
+        {status}
         {panels}
         {canManage && <ArchiveCard guildId={guildId} className="flex" />}
         {drawer && (
-          <FilterDrawer onClose={() => setDrawer(false)} onClear={clear} showing={filtered.length} of={placed.length}>
+          <FilterDrawer
+            onClose={() => {
+              setDrawer(false);
+              // After a change of team the sheet reopened in a new page, so the browser has no Filter to go back to.
+              requestAnimationFrame(() => filterButton.current?.focus());
+            }}
+            onClear={clear} showing={shown.length} of={placed.length}>
             {teamChoice && (
               <label className="flex items-center justify-between gap-3 text-sm text-zinc-300">
                 {T.teamLabel}
@@ -475,15 +504,18 @@ function TeamRoster({ guildId, teamId, control, teamChoice }: { guildId: string;
           {search}
         </div>
       </div>
+      {status}
       {panels}
     </section>
   );
 }
 
 /** Phones: Filter, indigo with the number of picks once there are any. */
-function FilterButton({ picks, open, onOpen }: { picks: number; open: boolean; onOpen: () => void }) {
+type FilterButtonProps = { picks: number; open: boolean; onOpen(): void; ref: Ref<HTMLButtonElement> };
+function FilterButton({ picks, open, onOpen, ref }: FilterButtonProps) {
   return (
     <button
+      ref={ref}
       type="button"
       aria-haspopup="dialog"
       aria-expanded={open}

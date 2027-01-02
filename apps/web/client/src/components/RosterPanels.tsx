@@ -133,7 +133,7 @@ export function RosterPanels<T>({
     layout = stacksLayout(kept.map((st) => st.at), kept.findIndex((st) => st.i === shape.grow), sizes, main);
   }
 
-  /** `columns` null: stacked, full width. `width` false: a panel inside a stack, which sizes the stack instead. */
+  /** `columns` null: stacked, full width. `sized` false: a panel inside a stack, which sizes the stack instead. */
   const panel = (s: PanelSection<T>, columns: number | null, rows: number, sized = true) => {
     const closed = fold?.closed.includes(s.key) ?? false;
     const listId = fold ? `${fold.ids}-${s.key}` : undefined;

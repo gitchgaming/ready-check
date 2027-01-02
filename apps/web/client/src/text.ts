@@ -522,6 +522,8 @@ export const text = {
     teamBy: (team: string, grouping: string) => `${team} · by ${String(grouping).toLowerCase()}`,
     /** With a filter on: "4 of 55". */
     ofTotal: (n: number, of: number) => `${n} of ${of}`,
+    /** Read out as the filters or the search change. */
+    matchCount: (n: number, of: number) => `${n} of ${of} shown`,
     clear: "Clear",
     filter: "Filter",
     filterCount: (n: number) => `Filter ${n}`,
