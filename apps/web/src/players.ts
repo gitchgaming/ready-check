@@ -53,7 +53,7 @@ function refusal(c: Context, err: unknown) {
 /** The two ways to name a player: their place on a team, or a Freelancer's membership of the guild. */
 const REFS = [
   { path: "/api/places/:teamMemberId", ref: (c: Context) => ({ teamMemberId: idParam(c, "teamMemberId") }), target: placeTarget, note: placeNoteTarget },
-  { path: "/api/members/:memberId", ref: (c: Context) => ({ memberId: idParam(c, "memberId") }), target: memberTarget, note: memberNoteTarget },
+  { path: "/api/members/:memberId", ref: (c: Context) => ({ memberId: idParam(c, "memberId"), teamId: c.req.query("team") }), target: memberTarget, note: memberNoteTarget },
 ] as const;
 
 export function playerRoutes(app: Hono): void {
@@ -83,7 +83,8 @@ export function playerRoutes(app: Hono): void {
         const body: unknown = await c.req.json().catch(() => undefined);
         if (!body || typeof body !== "object" || Array.isArray(body)) return c.json({ error: "bad_request" }, 400);
         try {
-          return c.json(await setOfficerNote(siteContext(c).directory, actorFor(signedIn(c)), { ...ref(c), text: (body as Record<string, unknown>).text }));
+          // ?team= is only for reading (the Lineup's card): a note goes on the place the membership names (engineering).
+          return c.json(await setOfficerNote(siteContext(c).directory, actorFor(signedIn(c)), { ...ref(c), teamId: undefined, text: (body as Record<string, unknown>).text }));
         } catch (err) {
           return refusal(c, err);
         }

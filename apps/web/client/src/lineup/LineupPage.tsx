@@ -9,6 +9,7 @@ import { text, listNames } from "../text.js";
 import { clockOf, dayOf, rangeOf, shortDate, zoneName } from "../schedule/api.js";
 import { sizeTile } from "../schedule/parts.js";
 import { useMedia } from "../schedule/NightWho.js";
+import { PlayerCardBody } from "./PlayerCard.js";
 import { getSheet, isSub, postNow, saveSheet, SUB_GROUP, undoLockSheet, type LineupCard, type LineupPerson, type LineupRaid, type Refetch, type SavedTo, type RaidPublishState, type SaveMode, type SheetData, type SpecRole, type Spot, type SpotSpec } from "./api.js";
 import {
   bench,
@@ -44,7 +45,9 @@ import {
 } from "./sheet.js";
 import { PlateBody, plateClass, RoleGlyph } from "./Plate.js";
 import { classBg, classText } from "../components/classColors.js";
-import { GroupBuffs, RaidBuffs } from "./Buffs.js";
+import { BuffDock, BuffsLine, DockContext, useDock, type Dock, type DockRaid } from "./BuffDock.js";
+import { cardsPerRow, cardWidth, groupCols } from "./cardLayout.js";
+import { CardFitContext, useCardFitValue } from "./cardFit.js";
 import { badgeLit, HighlightContext, lights, pressBench, sameLight, useHighlight, type BenchPick, type Light, type LightOf } from "./highlight.js";
 import { tokenCounts, tokenSlots } from "./tierTokens.js";
 import { RaidHeadRow, TokenHeaders } from "./TokenLine.js";
@@ -241,7 +244,6 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
   const { filter, cls } = benchPick;
   const [light, setLight] = useState<Light | null>(null);
   const [classColors, setClassColors] = useState(() => typeof localStorage !== "undefined" && localStorage.getItem(COLORS_KEY) === "1");
-  const [showBuffs, setShowBuffs] = useState(false);
   const [reorder, setReorder] = useState(false);
   const [saving, setSaving] = useState<"draft" | "publish" | "raid" | null>(null);
   const [banner, setBanner] = useState<Banner>(() => (restored.sheet ? { tone: "info", words: restored.changed.length ? `${T.restored} ${T.restoredChanged(listNames(restored.changed))}` : T.restored } : restored.dropped ? { tone: "info", words: T.restoreDropped } : null));
@@ -261,10 +263,18 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
     setLight(next.light);
   };
   const [dragging, setDragging] = useState<{ key: string; at?: At } | null>(null);
-  const desktop = useMedia("(min-width: 1024px)");
+  const desktop = useMedia("(min-width: 820px)");
 
   const cards = useMemo(() => orderedCards(data.cards, sheet.order), [data.cards, sheet.order]);
   const card = cards.find((c) => c.key === cardKey) ?? cards[0];
+  // The buffs strip: the raid picked in it, and whether its panel is up (the fluid layout, the owner). Leaving the tab drops the pick.
+  const [dockRaid, setDockRaid] = useState<string | null>(null);
+  const [dockOpen, setDockOpen] = useState(false);
+  useEffect(() => setDockRaid(null), [card?.key]);
+  const dock: Dock = useMemo(() => ({ raidId: dockRaid, open: dockOpen, pick: setDockRaid, setOpen: setDockOpen }), [dockRaid, dockOpen]);
+  // Escape goes to the strip first while it has a raid picked or its panel up (it steps back one thing at a time).
+  const dockBusy = useRef(false);
+  dockBusy.current = dockRaid !== null || dockOpen;
   const dirty = !sameSheet(sheet, base);
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
@@ -346,6 +356,37 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
   }
 
   const [lockedHit, setLockedHit] = useState<string | null>(null);
+  // The player card's space (desktop): a locked raid's line takes it at the height the picked person's card had, so nothing moves (UX).
+  const cardSpace = useRef<HTMLDivElement>(null);
+  // On a short screen the Bench's column scrolls under a tall card; letting go puts it back, so the Bench returns where it was.
+  const benchColumn = useRef<HTMLDivElement>(null);
+  const anyPick = !!pick;
+  useLayoutEffect(() => {
+    if (!anyPick && benchColumn.current) benchColumn.current.scrollTop = 0;
+  }, [anyPick]);
+  const keptHeight = useRef(0);
+  useLayoutEffect(() => {
+    const el = cardSpace.current;
+    if (!el) return;
+    const keep = () => {
+      if (el.querySelector("[data-selection]") && !el.querySelector("[data-locked-note]")) keptHeight.current = el.getBoundingClientRect().height;
+    };
+    const seen = new ResizeObserver(keep);
+    seen.observe(el);
+    keep();
+    return () => seen.disconnect();
+  });
+  useLayoutEffect(() => {
+    const el = cardSpace.current;
+    if (!el) return;
+    const picked = !!el.querySelector("[data-selection]");
+    const locked = !!el.querySelector("[data-locked-note]");
+    if (locked && !picked && keptHeight.current) el.style.setProperty("height", `${keptHeight.current}px`);
+    else {
+      el.style.removeProperty("height");
+      if (!picked) keptHeight.current = 0;
+    }
+  });
   const finalRef = useRef(data.final);
   finalRef.current = data.final;
   const apply = useCallback(
@@ -401,7 +442,7 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === "z") {
         e.preventDefault();
         undo();
-      } else if (e.key === "Escape") letGo();
+      } else if (e.key === "Escape" && !dockBusy.current) letGo();
     };
     // Capture, so a menu or panel that Escape closes is still open when this looks (engineering review).
     window.addEventListener("keydown", onKey, true);
@@ -723,7 +764,7 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
   // "Lock in both?" is a question, not an error, so it's amber, and it stays until it's answered.
   const bannerTone = banner?.retry ? "border-amber-500 bg-[#2a2212] text-amber-100" : banner?.tone === "problem" ? "border-red-500 bg-[#2a1515]" : banner?.tone === "done" ? "border-green-800 bg-[#0f2e1a] text-green-200" : "border-accent-line bg-[#1b1d3a]";
   const bannerLine = banner && (
-    <div role={banner.quiet ? undefined : banner.tone === "problem" && !banner.retry ? "alert" : "status"} data-banner className={`z-40 flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2 text-sm shadow-[0_8px_28px_rgba(0,0,0,0.55)] ${desktop ? "fixed bottom-6 left-1/2 w-max max-w-[min(880px,calc(100vw-2rem))] -translate-x-1/2" : `absolute inset-x-3 bottom-full ${light ? "mb-[3.75rem]" : "mb-2"}`} ${bannerTone}`}>
+    <div role={banner.quiet ? undefined : banner.tone === "problem" && !banner.retry ? "alert" : "status"} data-banner className={`z-40 flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2 text-sm shadow-[0_8px_28px_rgba(0,0,0,0.55)] ${desktop ? "fixed bottom-[calc(var(--dock-space,0px)+1.5rem)] left-1/2 z-50 w-max max-w-[min(880px,calc(100vw-2rem))] -translate-x-1/2" : `absolute inset-x-3 bottom-full ${light ? "mb-[calc(var(--dock-space,0px)+3.75rem)]" : "mb-[calc(var(--dock-space,0px)+0.5rem)]"}`} ${bannerTone}`}>
       <span className="grow">{banner.words}</span>
       {banner.who && <WhoLink saved={banner.who} />}
       {banner.undoLock && (
@@ -793,7 +834,7 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
         {buttons}
         {!data.night.cancelled && (
           <>
-            <span className="mx-1 h-8 w-px bg-line-strong" aria-hidden="true" />
+            <span className="mx-1 h-8 w-px bg-line-strong max-[1000px]:hidden" aria-hidden="true" />
             <StatusLines data={data} published={published} postWhen={when(data.postAt)} />
           </>
         )}
@@ -825,7 +866,7 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
       </button>
     </div>
   );
-  const shared = { data, sheet, cards, card: card!, ctx, pick, setPick, pickPerson, placeAt, placeFirstOpen, apply, personOf, classColors, showBuffs, dragging, say: (words: string) => setBanner({ tone: "info", words }), base, busy: saving !== null, raidAction, when, phone: !desktop, hitLocked: (raidId: string) => { setLockedHit(raidId); setAnnounce(T.lockedNote(data.raids.find((r) => r.id === raidId)?.name ?? "")); } };
+  const shared = { data, sheet, cards, card: card!, ctx, pick, setPick, pickPerson, placeAt, placeFirstOpen, apply, personOf, classColors, dragging, say: (words: string) => setBanner({ tone: "info", words }), base, busy: saving !== null, raidAction, when, phone: !desktop, hitLocked: (raidId: string) => { setLockedHit(raidId); setAnnounce(T.lockedNote(data.raids.find((r) => r.id === raidId)?.name ?? "")); } };
   // The player card above the Bench (layout B, the owner): the locked-in line, the picked person, or a dashed
   // box saying what to do. Its space is always there, at a fixed height, so picking never moves the Bench.
   const nobodyCard = (
@@ -834,12 +875,17 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
     </p>
   );
   const lockedCard = <div className="flex h-full items-center [&>*]:w-full">{lockedLine}</div>;
+  const dockRaids: DockRaid[] = card!.raidIds.flatMap((id) => {
+    const r = data.raids.find((x) => x.id === id);
+    return r ? [{ id: r.id, label: r.label, short: card!.raidIds.length > 1 ? shortRaid(r.name, card!.short) : card!.short, buffs: buffsOf(sheet, data.people, r) }] : [];
+  });
   const pickedCard = pickedPerson ? <SelectionBox {...shared} person={pickedPerson} when={when} /> : nobodyCard;
   const playerCard = lockedLine ? lockedCard : pickedCard;
 
   return (
     <HighlightContext.Provider value={highlight}>
-    <div className={`flex flex-col gap-3 ${desktop ? "-mt-7 -mb-10 h-[calc(100dvh-5.75rem)] min-h-[560px]" : "pb-[calc(5.5rem+env(safe-area-inset-bottom))]"} ${classColors ? "class-plates" : ""} ${light ? "focusing" : ""}`}>
+    <DockContext.Provider value={dock}>
+    <div className={`flex flex-col gap-3 ${desktop ? "-mt-3 lg:-mt-7 -mb-10 h-[calc(100dvh-5.75rem)] min-h-[560px]" : "pb-[calc(5.5rem+var(--dock-space,0px)+env(safe-area-inset-bottom))]"} ${classColors ? "class-plates" : ""} ${light ? "focusing" : ""}`}>
       <p className="sr-only" role="status" aria-live="polite">
         {announce}
       </p>
@@ -868,11 +914,21 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
         >
           <Cards cards={cards} current={card!.key} onPick={(k) => { setCardKey(k); setPick(null); setBenchPick({ filter: "ALL", cls: null }); setLight((l) => (l?.kind === "bench" ? null : l)); }} reorder={reorder} setReorder={setReorder} onMove={(k, by) => apply(moveCard(sheet, data.cards, k, by))} sheet={sheet} ctx={ctx}
             statusFor={(id) => statusOf({ data, sheet, base }, id)}
-            classColors={classColors} setClassColors={(on) => { setClassColors(on); localStorage.setItem(COLORS_KEY, on ? "1" : "0"); }} showBuffs={showBuffs} setShowBuffs={setShowBuffs} />
-          <div className="grid min-h-0 flex-1 grid-cols-[324px_minmax(0,1fr)] items-stretch gap-3 min-[2200px]:grid-cols-[560px_minmax(0,1fr)] min-[3000px]:grid-cols-[820px_minmax(0,1fr)]">
-            <div className="@container flex min-h-0 flex-col gap-3">
-              <div className="h-[98px] shrink-0 @[420px]:h-[68px]" data-player-card>
-                {playerCard}
+            classColors={classColors} setClassColors={(on) => { setClassColors(on); localStorage.setItem(COLORS_KEY, on ? "1" : "0"); }} />
+          <div className="grid min-h-0 flex-1 grid-cols-[267px_minmax(0,1fr)] items-stretch gap-3 min-[1800px]:grid-cols-[511px_minmax(0,1fr)] min-[3000px]:grid-cols-[755px_minmax(0,1fr)]">
+            <div ref={benchColumn} className="@container flex min-h-0 flex-col gap-3 overflow-y-auto" data-bench-column>
+              {/* Nobody picked, a fixed height; someone picked, as tall as their card, pushing the Bench down (the owner, 2027-01-02). */}
+              {/* A locked raid's line shows over a picked person's card, in its space, so nothing moves (UX). The card is
+                  never cut (QA): on a short screen the column scrolls, and the Bench keeps room for four people. */}
+              <div ref={cardSpace} className={pickedPerson ? "relative shrink-0" : "h-[98px] shrink-0 @[420px]:h-[68px]"} data-player-card>
+                {pickedPerson && lockedLine ? (
+                  <>
+                    <div className="invisible" aria-hidden="true">{pickedCard}</div>
+                    <div className="absolute inset-0">{lockedCard}</div>
+                  </>
+                ) : (
+                  playerCard
+                )}
               </div>
               <BenchPanel {...shared} filter={filter} cls={cls} press={pressBenchPill} outPeople={outPeople} when={when} />
             </div>
@@ -881,11 +937,11 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
           <DragOverlay dropAnimation={null}>{dragging ? <Ghost person={personOf(dragging.key)} spec={dragging.at ? (spotAt(sheet, dragging.at)?.spec ?? "MAIN") : "MAIN"} /> : null}</DragOverlay>
         </DndContext>
       ) : (
-        <PhoneSheet {...shared} setCardKey={(k) => { setCardKey(k); setPick(null); }} setClassColors={(on) => { setClassColors(on); localStorage.setItem(COLORS_KEY, on ? "1" : "0"); }} setShowBuffs={setShowBuffs} onMove={(k, by) => apply(moveCard(sheet, data.cards, k, by))} reorder={reorder} setReorder={setReorder} />
+        <PhoneSheet {...shared} setCardKey={(k) => { setCardKey(k); setPick(null); }} setClassColors={(on) => { setClassColors(on); localStorage.setItem(COLORS_KEY, on ? "1" : "0"); }} onMove={(k, by) => apply(moveCard(sheet, data.cards, k, by))} reorder={reorder} setReorder={setReorder} />
       )}
       {!desktop && (
-        <div className="fixed inset-x-0 bottom-0 z-30 flex flex-col gap-1.5 border-t border-line bg-ground px-4 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
-          {/* 8 px above the bar, or above the floating class chip when it shows (UX). */}
+        <div data-phone-bar className="fixed inset-x-0 bottom-0 z-30 flex flex-col gap-1.5 border-t border-line bg-ground px-4 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
+          {/* 8 px above the buffs strip, or above the floating class chip when it shows (UX). */}
           {bannerLine}
           {lockedLine}
           <div className="flex items-center gap-2 text-xs">
@@ -897,7 +953,9 @@ function Builder({ first, refetch, control, me }: { first: SheetData; refetch: R
         </div>
       )}
       {!desktop && !data.night.cancelled && <PublishHint data={data} published={published} when={when(data.publishedAt)} postWhen={when(data.postAt)} />}
+      <BuffDock raids={dockRaids} bench={benchOf(sheet, data.people, card!)} phone={!desktop} dragging={!!dragging} />
     </div>
+    </DockContext.Provider>
     </HighlightContext.Provider>
   );
 }
@@ -938,7 +996,7 @@ function StatusLines({ data, published, postWhen }: { data: SheetData; published
   const discordFull = published ? (posted ? T.discordPosted : T.discordAt(postWhen ?? "")) : posted ? T.discordSoon : T.discordWhen(postWhen ?? "");
   const discordShort = published && posted ? T.statusDiscord.posted : posted ? T.statusDiscord.soon : T.statusDiscord.at(postWhen ?? "");
   return (
-    <div className="flex flex-col items-end text-right text-xs leading-[1.35] whitespace-nowrap text-muted" role="note" data-status-lines>
+    <div className="flex flex-col items-end text-right text-xs leading-[1.35] max-[1000px]:hidden whitespace-nowrap text-muted" role="note" data-status-lines>
       <p title={siteFull}>
         <span aria-hidden="true">{data.raidersSee ? (published ? T.statusSite.now : T.statusSite.on) : T.statusSite.off}</span>
         <span className="sr-only">{siteFull}</span>
@@ -976,7 +1034,6 @@ type Shared = {
   apply: (c: Change) => void;
   personOf: (key: string) => LineupPerson | undefined;
   classColors: boolean;
-  showBuffs: boolean;
   dragging: { key: string; at?: At } | null;
   /** A short note above the sheet, such as "Group 2 is full". */
   say: (words: string) => void;
@@ -1001,7 +1058,8 @@ function statusOf(p: Pick2, raidId: string): RaidPublishState {
 type Pick2 = { data: SheetData; sheet: Sheet; base: Sheet };
 
 /** "Warden ✕" always floats just above the bottom bar on a phone, so it never covers a group tab (QA M1; the owner liked it floating). */
-const FLOAT_CHIP = "fixed right-3 bottom-[calc(6rem+env(safe-area-inset-bottom))] z-30 shadow-lg";
+/** 8 px above the buffs strip, which sits on the Undo / Save bar (their heights set by BuffDock, --phone-bar and --dock-space). */
+const FLOAT_CHIP = "fixed right-3 bottom-[calc(var(--phone-bar,6rem)+var(--dock-space,0px)+8px)] z-30 shadow-lg";
 /** What isn't empty space: a click on any of these never lets go of what's picked. */
 const NOT_EMPTY = "button, a, input, select, textarea, label, summary, [role=button], [role=dialog], [role=menu], [role=tab], [role=option], .plate, [data-spot], [data-bench-row], [data-selection], [data-locked-note], header, nav";
 
@@ -1047,7 +1105,7 @@ function RaidControls(props: Shared & { raid: LineupRaid; before?: ReactNode; no
   const off = props.busy || data.night.cancelled;
   return (
     <span className="flex items-center gap-1.5" data-raid-controls={raid.id}>
-      {!props.noStatus && (
+      {!props.noStatus && (status !== "NONE" || props.phone) && (
         <span className={`${chip} whitespace-nowrap ${STATUS_TONE[status]}`} title={T.raidStatusTitle[status]} data-raid-status={status}>
           {T.raidStatus[status]}
         </span>
@@ -1101,15 +1159,36 @@ function cardSize(card: LineupCard, raids: readonly LineupRaid[]) {
   return raids.find((r) => r.id === card.raidIds[0])?.size ?? 40;
 }
 
-function Cards({ cards, current, onPick, reorder, setReorder, onMove, sheet, ctx, statusFor, classColors, setClassColors, showBuffs, setShowBuffs }: { statusFor: (raidId: string) => RaidPublishState; classColors: boolean; setClassColors: (on: boolean) => void; showBuffs: boolean; setShowBuffs: (on: boolean) => void; cards: LineupCard[]; current: string; onPick: (k: string) => void; reorder: boolean; setReorder: (on: boolean) => void; onMove: (k: string, by: -1 | 1) => void; sheet: Sheet; ctx: Shared["ctx"] }) {
+function Cards({ cards, current, onPick, reorder, setReorder, onMove, sheet, ctx, statusFor, classColors, setClassColors }: { statusFor: (raidId: string) => RaidPublishState; classColors: boolean; setClassColors: (on: boolean) => void; cards: LineupCard[]; current: string; onPick: (k: string) => void; reorder: boolean; setReorder: (on: boolean) => void; onMove: (k: string, by: -1 | 1) => void; sheet: Sheet; ctx: Shared["ctx"] }) {
+  // Class colors keeps its words wherever there's room, and folds to its icon only where the raid tabs would otherwise have to scroll (the owner).
+  const row = useRef<HTMLDivElement>(null);
+  const [fold, setFold] = useState(false);
+  const wordsWidth = useRef(0);
+  useLayoutEffect(() => {
+    const el = row.current;
+    if (!el) return;
+    const check = () => {
+      const colors = el.querySelector<HTMLElement>("[data-colors-button]");
+      const order = el.querySelector<HTMLElement>("[data-change-order]");
+      if (!colors) return;
+      if (colors.getAttribute("data-folded") === null) wordsWidth.current = colors.getBoundingClientRect().width;
+      const need = cards.length * TAB_MIN + (cards.length - 1) * 8;
+      const room = el.clientWidth - (order ? order.getBoundingClientRect().width + 8 : 0) - (wordsWidth.current || 140) - 16;
+      setFold(need > room);
+    };
+    check();
+    const seen = new ResizeObserver(check);
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, [cards.length]);
   return (
     <>
       {reorder && <Reorder cards={cards} ctx={ctx} onMove={onMove} done={() => setReorder(false)} />}
       {/* Cards keep their own width and sit at the left, however wide the window (the owner). */}
       {/* The raid tabs, Change order right beside the last one, then the view buttons at the far right (layout B, the owner).
           The tabs narrow before they reach the buttons, then scroll sideways in their own part. */}
-      <div className="flex h-[68px] items-stretch gap-2 overflow-hidden">
-      <div role="group" aria-label={T.cardsLabel} className="grid h-full min-w-0 flex-initial auto-cols-[minmax(180px,380px)] grid-rows-[100%] grid-flow-col gap-2 overflow-x-auto">
+      <div ref={row} className="flex h-[68px] items-stretch gap-2 overflow-hidden">
+      <div role="group" aria-label={T.cardsLabel} className="grid h-full min-w-0 flex-initial auto-cols-[minmax(216px,380px)] grid-rows-[100%] grid-flow-col gap-2 overflow-x-auto">
         {cards.map((c) => {
           const f = cardFill(sheet, ctx, c);
           const on = c.key === current;
@@ -1117,8 +1196,8 @@ function Cards({ cards, current, onPick, reorder, setReorder, onMove, sheet, ctx
             <button key={c.key} type="button" aria-pressed={on} title={f.off > 0 ? T.offSpec(f.off) : undefined} onClick={() => onPick(c.key)} className={`@container flex min-w-0 flex-col items-start gap-1 rounded-xl px-3 py-2 text-left text-sm ${on ? "border-2 border-indigo-400 bg-indigo-950" : "border border-line bg-surface hover:border-line-strong"}`}>
               <span className="flex max-w-full min-w-0 items-center gap-2 font-bold whitespace-nowrap">
                 <SizeTile size={cardSize(c, ctx.raids)} />
-                <span className="truncate">{c.name}</span>
-                {c.raidIds.length > 1 && <span className="shrink-0 font-normal text-zinc-300">{T.cardRaids(c.raidIds.length)}</span>}
+                <span className="truncate" data-card-name>{c.name}</span>
+                {c.raidIds.length > 1 && <span className="hidden shrink-0 font-normal text-zinc-300 @[300px]:inline">{T.cardRaids(c.raidIds.length)}</span>}
               </span>
               <span className="flex gap-1.5 whitespace-nowrap">
                 <span className={`${chip} ${f.placed >= f.size ? "bg-[#1f3a2c] text-[#b7f0cf]" : f.placed === 0 ? "bg-zinc-800 text-zinc-300" : "bg-[#3d331a] text-[#ffe08a]"}`}>
@@ -1143,13 +1222,12 @@ function Cards({ cards, current, onPick, reorder, setReorder, onMove, sheet, ctx
         })}
       </div>
       {cards.length > 1 && (
-        <button type="button" className={`${btnSm} shrink-0 self-center`} aria-expanded={reorder} onClick={() => setReorder(!reorder)}>
+        <button type="button" className={`${btnSm} shrink-0 self-center`} aria-expanded={reorder} onClick={() => setReorder(!reorder)} data-change-order>
           {T.changeOrder}
         </button>
       )}
       <div className="ml-auto flex shrink-0 items-center gap-2 pl-2">
-        <ColorsButton classColors={classColors} setClassColors={setClassColors} compact />
-        <BuffsButton showBuffs={showBuffs} setShowBuffs={setShowBuffs} compact />
+        <ColorsButton classColors={classColors} setClassColors={setClassColors} compact={fold} />
       </div>
       </div>
     </>
@@ -1234,18 +1312,21 @@ function BenchPanel(props: Shared & { filter: BenchFilter; cls: string | null; p
   const classes = [...list.classCounts.keys()].sort((a, b) => (CLASS_WORD[a] ?? a).localeCompare(CLASS_WORD[b] ?? b, "en"));
   const { setNodeRef, isOver } = useDroppable({ id: "bench" });
   const emptyCard = !sheet.spots.some((s) => card.raidIds.includes(s.raidId));
+  const fit = useCardFitValue();
   return (
     // The column takes drops all the way down; the Bench itself is only as tall as what's on it, up to the column, then scrolls (the owner).
-    <div ref={setNodeRef} data-bench-drop className="flex min-h-0 flex-1 flex-col">
-    <section aria-label={T.benchLabel(card.short)} className={`flex max-h-full min-h-0 flex-col gap-2.5 overflow-hidden rounded-[14px] border border-line bg-surface p-3 ${isOver && props.dragging?.at ? "bench-over" : ""}`}>
+    // Its plates choose last names together, like a raid card's (nameFit.ts).
+    <CardFitContext.Provider value={fit}>
+    <div ref={setNodeRef} data-bench-drop className={`flex flex-1 flex-col ${props.phone ? "min-h-0" : "min-h-[420px]"}`}>
+    <section aria-label={T.benchLabel(card.short)} className={`flex max-h-full min-h-0 flex-col gap-2.5 overflow-hidden rounded-[14px] border border-line bg-surface p-2 ${isOver && props.dragging?.at ? "bench-over" : ""}`}>
       <div className="flex items-baseline justify-between gap-2">
         <h3 className="text-[15px] font-bold">{T.bench}</h3>
         <span className="text-[13px] text-muted">{list.total}</span>
       </div>
       <div className="flex shrink-0 flex-wrap gap-1" role="group" aria-label={T.benchFilters}>
         {(["ALL", ...ROLES] as BenchFilter[]).map((f) => (
-          <button key={f} type="button" aria-pressed={filter === f} onClick={() => press({ filter: f })} className={`min-h-8 rounded-full border px-[7px] text-xs font-semibold ${filter === f ? "border-indigo-400 bg-indigo-900 text-white" : `border-line-strong ${f === "ALL" ? "text-zinc-300" : ROLE_FILTER_TEXT[f]}`} ${filter === f && f !== "ALL" && benchLit ? "buff-on" : ""}`}>
-            {`${T.filter[f]} ${list.counts[f]}`}
+          <button key={f} type="button" aria-pressed={filter === f} onClick={() => press({ filter: f })} className={`min-h-8 rounded-full border px-[7px] @max-[419px]:flex-1 text-xs font-semibold ${filter === f ? "border-indigo-400 bg-indigo-900 text-white" : `border-line-strong ${f === "ALL" ? "text-zinc-300" : ROLE_FILTER_TEXT[f]}`} ${filter === f && f !== "ALL" && benchLit ? "buff-on" : ""}`}>
+            {f === "ALL" ? `${T.filter[f]} ${list.counts[f]}` : <span className="inline-flex items-center gap-1"><span className="@[420px]:hidden"><RoleGlyph role={f as never} size={13} /></span><span className="sr-only @[420px]:not-sr-only">{`${T.filter[f]} `}</span>{list.counts[f]}</span>}
           </button>
         ))}
       </div>
@@ -1284,7 +1365,7 @@ function BenchPanel(props: Shared & { filter: BenchFilter; cls: string | null; p
           <div key={`${g.role}${g.os}`} className="flex flex-col gap-[3px]">
             <h4 className="mt-1.5 mb-0.5 text-[11px] font-semibold tracking-[0.06em] text-zinc-400 uppercase">{g.os ? T.benchOs(T.roleWord[g.role], g.people.length) : T.benchMs(T.filter[g.role], g.people.length)}</h4>
             {/* A wide bench gets more columns of plates, never wider plates. */}
-            <div className="grid gap-[3px] [grid-template-columns:repeat(auto-fill,minmax(250px,1fr))]">
+            <div className="grid gap-[3px] [grid-template-columns:repeat(auto-fill,minmax(235px,1fr))]">
               {g.people.map((p) => (
                 <BenchRow key={p.key} person={p} shared={props} />
               ))}
@@ -1297,6 +1378,7 @@ function BenchPanel(props: Shared & { filter: BenchFilter; cls: string | null; p
       <CalledOutList outPeople={outPeople} optional={data.night.kind !== "MANDATORY"} />
     </section>
     </div>
+    </CardFitContext.Provider>
   );
 }
 
@@ -1402,16 +1484,11 @@ function SelectionBox({ data, sheet, card, person, pick, setPick, apply, ctx, wh
   });
   // Saved to another copy of the raid they're in: the full line the plate shortens.
   const keptOut = raid ? savedElsewhere(person, raid) : undefined;
-  const a = person.attendance;
-  const day = (iso: string | null) => (iso ? shortDate(iso, data.timezone) : "");
-  // Two lines, as tall as the raid cards (UX): who and where with Done, then attendance on one line; the full words are its tooltip.
-  // No Mandatory night held, but an Optional no-show counts: the counts still show.
-  const none = a.held === 0 && a.noShows === 0;
-  const full = none ? T.attNoNights : [T.attHeading(a.held), `${T.satOut}: ${a.satOut === null ? T.attNotYet : a.satOut ? T.attLast(a.satOut, day(a.satOutLast)) : T.attNone}`, `${T.noShows}: ${a.noShows ? T.attNoShow(a.noShows, day(a.noShowLast)) : T.attNone}`, `${T.calledOutAtt}: ${a.calledOut ? T.attToldUs(a.calledOut) : T.attNone}`].join(". ");
   return (
     // The player card above the Bench (layout B): the name in class color, never squeezed away; where the
     // column is narrow, where they are goes on its own line. This also fixes QA's 0 px name at 1100 and 1280.
-    <div className="flex h-full flex-col justify-center gap-1 overflow-hidden rounded-xl border border-accent bg-surface px-3 py-2 text-[13px]" aria-live="polite" data-selection>
+    <div className="flex flex-col gap-1 overflow-hidden rounded-xl border border-accent bg-surface px-3 py-2 text-[13px]" data-selection>
+      <h2 className="text-[10.5px] font-bold tracking-[0.06em] text-indigo-300 uppercase">{T.playerCard.heading}</h2>
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 @[420px]:flex-nowrap">
         <strong className={`min-w-[5rem] shrink truncate @[420px]:max-w-[50%] @[420px]:shrink-0 ${classText(person.wowClass)}`} data-selection-name>
           {person.name ?? T.noName}
@@ -1432,32 +1509,15 @@ function SelectionBox({ data, sheet, card, person, pick, setPick, apply, ctx, wh
           </button>
         </span>
       </div>
-      {/* Attendance always shows, with plain zeros on a clean record, so an empty box never looks like missing data (the owner). */}
-      <p className="truncate text-xs text-zinc-300" title={full} aria-label={`${T.attLabel}: ${full}`} data-attendance>
-        {none ? (
-          T.attNoNights
-        ) : (
-          <>
-            <span className="text-muted">{T.attShort.prefix}</span>{" "}
-            <span className={a.noShows ? "rounded bg-[#7f1d1d] px-1 font-semibold text-white" : ""}>{T.attShort.noShows(a.noShows)}</span>
-            {T.attShort.dot}
-            {T.attShort.calledOut(a.calledOut)}
-            {a.satOut !== null && (
-              <>
-                {T.attShort.dot}
-                <span className={a.satOut >= 2 ? "text-[#fcd34d]" : ""}>{T.attShort.satOut(a.satOut)}</span>
-              </>
-            )}
-          </>
-        )}
-      </p>
+      {/* The player card (the owner, 2027-01-02): attendance, saves and the officer note, from the player page's answer. */}
+      <PlayerCardBody person={person} teamId={data.teamId} raids={data.raids} zone={data.timezone} />
       {void when}
     </div>
   );
 }
 
 function CardArea(props: Shared) {
-  const { data, sheet, cards, card, ctx, showBuffs, apply } = props;
+  const { data, sheet, cards, card, ctx, apply } = props;
   const i = cards.findIndex((c) => c.key === card.key);
   const above = i > 0 ? cards[i - 1] : undefined;
   const empty = !sheet.spots.some((s) => card.raidIds.includes(s.raidId));
@@ -1473,8 +1533,12 @@ function CardArea(props: Shared) {
     seen.observe(el);
     return () => seen.disconnect();
   }, []);
+  const groups = raids[0]?.groups ?? 2;
+  const per = cardsPerRow(raids.length, groups, width);
+  const cols = groupCols(groups, cardWidth(width, per), per);
   return (
-    <section aria-label={card.name} className="relative flex min-h-0 min-w-0 flex-col gap-2.5 overflow-y-auto overscroll-contain pr-1">
+    // Room at the foot for the buffs strip or its open panel, so the last row can always be scrolled up out from under it (--dock-space, set by BuffDock).
+    <section aria-label={card.name} className="relative flex min-h-0 min-w-0 flex-col gap-2.5 overflow-y-auto overscroll-contain pr-1 pb-[calc(var(--dock-space,0px)+16px)]" data-card-scroll>
       {above && empty && fillOffered(data.raids, above, card) && (
         <div className="flex justify-end px-1">
           <button type="button" className={btn} title={T.fillTitle} onClick={() => apply(keepLocked(sheet, fill(sheet, ctx, above, card), data.final))}>
@@ -1482,60 +1546,37 @@ function CardArea(props: Shared) {
           </button>
         </div>
       )}
-      {/* Cards keep their size by raid (the owner): a column per group, every column the same width; spare room stays at the right. */}
-      <div ref={area} className="flex flex-wrap content-start items-start gap-2.5" data-raid-cards>
+      {/* Every card the same width, together filling the row (the owner, 2027-01-02; cardLayout.ts). */}
+      <div ref={area} className={`grid content-start items-start gap-2.5 ${ROW_COLS[per] ?? ROW_COLS[1]}`} data-raid-cards data-per-row={per}>
         {raids.map((raid) => (
-          <RaidCard key={`${raid.id}${showBuffs}`} raid={raid} cols={columnsFor(raid.groups, width)} {...props} />
+          <RaidCard key={raid.id} raid={raid} cols={cols} {...props} />
         ))}
       </div>
     </section>
   );
 }
 
-/** Under 1600 px the raid row's view buttons are icons, with their names as tooltips and labels (layout B). */
-const COMPACT_LABEL = "max-[1599px]:sr-only";
+/** A raid tab's narrowest before the tabs scroll: wide enough for its two chips whole (UX: a chip is never cut). */
+const TAB_MIN = 216;
 
 export function ColorsButton({ classColors, setClassColors, compact = false }: { classColors: boolean; setClassColors: (on: boolean) => void; compact?: boolean }) {
   // Never shown as pressed: it says what it switches to (the canvas).
   return (
-    <button type="button" className={`${btnSm} ${compact ? "max-[1599px]:min-w-9 max-[1599px]:justify-center max-[1599px]:px-2" : ""}`} title={compact ? `${classColors ? T.roleColors : T.classColors}. ${T.colorsTitle}` : T.colorsTitle} onClick={() => setClassColors(!classColors)}>
+    <button type="button" className={`${btnSm} ${compact ? "min-w-9 justify-center px-2" : ""}`} title={compact ? `${classColors ? T.roleColors : T.classColors}. ${T.colorsTitle}` : T.colorsTitle} onClick={() => setClassColors(!classColors)} data-colors-button data-folded={compact ? "" : undefined}>
       <svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M10 2.5a7.5 7.5 0 1 0 0 15c1 0 1.6-.7 1.6-1.5 0-1.2-1-1.4-1-2.4 0-.8.6-1.4 1.5-1.4h1.6a3.8 3.8 0 0 0 3.8-3.8C17.5 5.3 14.2 2.5 10 2.5z" />
         <circle cx="6.5" cy="9" r=".9" />
         <circle cx="9" cy="6" r=".9" />
         <circle cx="12.8" cy="6.6" r=".9" />
       </svg>
-      <span className={compact ? COMPACT_LABEL : ""}>{classColors ? T.roleColors : T.classColors}</span>
+      <span className={compact ? "sr-only" : ""}>{classColors ? T.roleColors : T.classColors}</span>
     </button>
   );
 }
 
-function BuffsButton({ showBuffs, setShowBuffs, compact = false }: { showBuffs: boolean; setShowBuffs: (on: boolean) => void; compact?: boolean }) {
-  return (
-    <button type="button" className={`${btnSm} ${showBuffs ? "border-indigo-400 bg-indigo-900" : ""} ${compact ? "max-[1599px]:min-w-9 max-[1599px]:justify-center max-[1599px]:px-2" : ""}`} title={compact ? (showBuffs ? T.hideBuffs : T.showBuffs) : undefined} aria-pressed={showBuffs} onClick={() => setShowBuffs(!showBuffs)}>
-      <svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M10 2.5l1.9 4.6 4.6 1.9-4.6 1.9L10 15.5l-1.9-4.6L3.5 9l4.6-1.9z" />
-      </svg>
-      <span className={compact ? COMPACT_LABEL : ""}>{showBuffs ? T.hideBuffs : T.showBuffs}</span>
-    </button>
-  );
-}
-
-/** Each group column's width, the same on every card (the owner: a 10 is 2 columns, a 20 is 4, a 40 is 8). */
-const GROUP_COL = 232;
-const GROUP_GAP = 6;
-/** A card's padding and border, both sides. */
-const CARD_EDGE = 22;
-const cardWidth = (cols: number) => cols * GROUP_COL + (cols - 1) * GROUP_GAP + CARD_EDGE;
-/** A card that doesn't fit halves its columns (8, then 4 + 4, then 2 × 4), never 6 + 2 or sideways scrolling.
- * A 20 always takes 2 columns (2 over 2), so two sit side by side where a 20 of 4 would leave space at the right (the owner, 2027-01-01). */
-export const MAX_COLS: Record<number, number> = { 4: 2 };
-export function columnsFor(groups: number, room: number): number {
-  let cols = Math.min(groups, MAX_COLS[groups] ?? groups);
-  while (room > 0 && cols > 2 && cols % 2 === 0 && cardWidth(cols) > room) cols /= 2;
-  return cols;
-}
-const GROUP_COLS: Record<number, string> = { 1: "grid-cols-[232px]", 2: "grid-cols-[repeat(2,232px)]", 4: "grid-cols-[repeat(4,232px)]", 8: "grid-cols-[repeat(8,232px)]" };
+/** Cards per row, and group columns inside a card, as classes (the security policy allows no style attributes). */
+const ROW_COLS: Record<number, string> = { 1: "grid-cols-1", 2: "grid-cols-2", 3: "grid-cols-3", 4: "grid-cols-4", 5: "grid-cols-5", 6: "grid-cols-6", 7: "grid-cols-7", 8: "grid-cols-8" };
+const GROUP_COLS: Record<number, string> = { 1: "grid-cols-1", 2: "grid-cols-2", 4: "grid-cols-4", 8: "grid-cols-8" };
 
 /** The small role symbol before a raid card's role count: UX recommends it, the owner's pick is pending. Flip to true to show it. */
 const ROLE_SYMBOL_ON_COUNTS = false;
@@ -1592,13 +1633,23 @@ function TakeOutSavedChip({ raid, sheet, data, apply, large = false }: { sheet: 
 const countedIn = (sheet: Sheet, people: readonly LineupPerson[], raid: LineupRaid) => sheet.spots.filter((s) => s.raidId === raid.id && counted(people, s, [raid])).length;
 
 function RaidCard(props: Shared & { raid: LineupRaid; cols: number }) {
-  const { raid, sheet, data, showBuffs, cols } = props;
+  const { raid, sheet, data, cols } = props;
   const count = countedIn(sheet, data.people, raid);
   const buffs = buffsOf(sheet, data.people, raid);
   const twice = clashes(sheet, data.cards, props.card);
+  const fit = useCardFitValue();
+  const picked = useDock()?.raidId === raid.id;
+  const me = useRef<HTMLElement>(null);
+  // Picked in the buffs strip: scrolled to the top of the cards, two soft pulses, then an outline while it's picked (the owner). No smooth scroll under Reduce Motion.
+  useEffect(() => {
+    if (!picked) return;
+    me.current?.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  }, [picked]);
   return (
-    // As wide as its groups, and no wider: everything else takes the card's width (w-0 min-w-full), so a long line wraps or is cut, never widening it.
-    <section aria-label={raid.label} className="flex w-max max-w-full flex-col gap-1.5 rounded-[14px] border border-line bg-surface px-2.5 py-2" data-raid-card={raid.id} data-cols={cols}>
+    // As wide as its place in the row: everything else takes the card's width (w-0 min-w-full), so a long line wraps or is cut, never widening it.
+    <CardFitContext.Provider value={fit}>
+    <section ref={me} aria-label={raid.label} className={`flex min-w-0 flex-col gap-1.5 rounded-[14px] border border-line bg-surface px-2.5 py-2 ${picked ? "buffs-picked" : ""}`} data-raid-card={raid.id} data-cols={cols} data-picked={picked ? "" : undefined}>
+      {/* The title row: name, then the role counts and x/20, then ··· and the lock (moved up from the token row, the owner, 2027-01-02). */}
       <div className="flex w-0 min-w-full flex-wrap items-center justify-between gap-1.5">
         <h3 className="text-[15px] font-bold">{raid.label}</h3>
         <span className="ml-auto flex items-center gap-1.5">
@@ -1608,7 +1659,10 @@ function RaidCard(props: Shared & { raid: LineupRaid; cols: number }) {
               <>
                 <SavedChip raid={raid} data={data} />
                 <TakeOutSavedChip raid={raid} sheet={sheet} data={data} apply={props.apply} />
-                <span className={`${chip} ${count >= raid.size ? "bg-[#1f3a2c] text-[#b7f0cf]" : "bg-[#3d331a] text-[#ffe08a]"}`}>{T.of(count, raid.size)}</span>
+                <RoleCounts raid={raid} sheet={sheet} people={data.people} />
+                <span className={`${chip} ${count >= raid.size ? "bg-[#1f3a2c] text-[#b7f0cf]" : "bg-[#3d331a] text-[#ffe08a]"}`} data-raid-count>
+                  {T.of(count, raid.size)}
+                </span>
               </>
             }
           />
@@ -1618,17 +1672,16 @@ function RaidCard(props: Shared & { raid: LineupRaid; cols: number }) {
         <LockedLines {...props} />
       </div>
       <div className="w-0 min-w-full">
-        <RaidHeadRow roles={<RoleCounts raid={raid} sheet={sheet} people={data.people} />} {...tokensOf(sheet, data.people, raid)} />
+        <RaidHeadRow roles={null} {...tokensOf(sheet, data.people, raid)} />
       </div>
-      {/* Groups read across, then down (1 to 4, then 5 to 8). */}
-      <div className={`grid gap-1.5 ${GROUP_COLS[cols] ?? GROUP_COLS[2]}`}>
+      {/* Groups read across, then down (1 to 4, then 5 to 8). No boxes round them (calmer, the owner). */}
+      <div data-groups className={`grid gap-1.5 ${GROUP_COLS[cols] ?? GROUP_COLS[2]}`}>
         {Array.from({ length: raid.groups }, (_, g) => (
-          <div key={g} className="flex min-w-0 flex-col gap-[3px] rounded-lg border border-line bg-bar p-[5px]">
+          <div key={g} className="flex min-w-0 flex-col gap-[3px]" data-group={g + 1}>
             <h4 className="mb-px text-[10px] font-semibold tracking-[0.06em] text-zinc-400 uppercase">{T.group(g + 1)}</h4>
             {[1, 2, 3, 4, 5].map((slot) => (
               <Slot key={slot} {...props} at={{ raidId: raid.id, group: g + 1, slot }} raid={raid} clash={twice} />
             ))}
-            <GroupBuffs buffs={buffs.groups[g] ?? []} open={showBuffs} />
           </div>
         ))}
       </div>
@@ -1638,11 +1691,15 @@ function RaidCard(props: Shared & { raid: LineupRaid; cols: number }) {
         </div>
       )}
       <div className="w-0 min-w-full">
-        <RaidBuffs missing={buffs.missing} present={buffs.present} placed={buffs.placed} blessings={buffs.blessings} open={showBuffs} />
+        <BuffsLine raidId={raid.id} label={raid.label} buffs={buffs} />
       </div>
     </section>
+    </CardFitContext.Provider>
   );
 }
+
+/** Who's in tonight and on none of this card's raids: the Bench, as All buffs names it on the phone. */
+const benchOf = (sheet: Sheet, people: readonly LineupPerson[], card: LineupCard) => people.filter((p) => p.state === "IN" && !spotOn(sheet, card, p.key));
 
 /**
  * A raid's Subs under its groups (owner, 2027-01-01): people left over who may
@@ -1650,27 +1707,36 @@ function RaidCard(props: Shared & { raid: LineupRaid; cols: number }) {
  * spot: onto an open spot places them, onto someone placed swaps the two.
  * The last box takes the next sub. They never count.
  */
-function SubsStrip(props: Shared & { raid: LineupRaid; clash: Set<string> }) {
+function SubsStrip(props: Shared & { raid: LineupRaid; clash: Set<string>; cols: number }) {
   const { raid, sheet } = props;
   const subs = subsOf(sheet, raid.id);
   const next = nextSubSlot(sheet, raid.id);
+  const heading = (
+    <h4 className="mr-1 shrink-0 text-[10px] font-semibold tracking-[0.06em] text-zinc-400 uppercase" title={T.subsNote}>
+      {subs.length ? `${T.subs} · ${subs.length}` : T.subs}
+      <span className="sr-only">{`, ${T.subsNote}`}</span>
+    </h4>
+  );
+  const nextBox = next !== undefined && <Slot {...props} at={{ raidId: raid.id, group: SUB_GROUP, slot: next }} raid={raid} clash={props.clash} />;
+  // With nobody on it, one line: the label, then the next one's box. With subs, they line up under the groups' columns (the fluid layout); what subs don't count is the label's tooltip.
+  if (!subs.length)
+    return (
+      <div role="group" aria-label={T.subsStrip(raid.name, 0)} className="flex items-center gap-1.5 border-t border-line pt-2" data-subs={raid.id}>
+        {heading}
+        <div className="min-w-0 flex-1">{nextBox}</div>
+      </div>
+    );
   return (
-    // One line that wraps (layout B): the label, the subs, then the next one's box; what subs don't count is the label's tooltip.
-    <div role="group" aria-label={T.subsStrip(raid.name, subs.length)} className="flex flex-wrap items-center gap-1.5 border-t border-line pt-2" data-subs={raid.id}>
-      <h4 className="mr-1 shrink-0 text-[10px] font-semibold tracking-[0.06em] text-zinc-400 uppercase" title={T.subsNote}>
-        {subs.length ? `${T.subs} · ${subs.length}` : T.subs}
-        <span className="sr-only">{`, ${T.subsNote}`}</span>
-      </h4>
-      {subs.map((s) => (
-        <div key={s.slot} className="w-[190px] min-w-0">
-          <Slot {...props} at={{ raidId: raid.id, group: SUB_GROUP, slot: s.slot }} raid={raid} clash={props.clash} />
-        </div>
-      ))}
-      {next !== undefined && (
-        <div className={subs.length ? "w-[190px] min-w-0" : "min-w-0 flex-1"}>
-          <Slot {...props} at={{ raidId: raid.id, group: SUB_GROUP, slot: next }} raid={raid} clash={props.clash} />
-        </div>
-      )}
+    <div role="group" aria-label={T.subsStrip(raid.name, subs.length)} className="flex flex-col gap-[3px] border-t border-line pt-2" data-subs={raid.id}>
+      {heading}
+      <div className={`grid gap-x-1.5 gap-y-[3px] ${GROUP_COLS[props.cols] ?? GROUP_COLS[2]}`}>
+        {subs.map((s) => (
+          <div key={s.slot} className="min-w-0">
+            <Slot {...props} at={{ raidId: raid.id, group: SUB_GROUP, slot: s.slot }} raid={raid} clash={props.clash} />
+          </div>
+        ))}
+        {nextBox && <div className="min-w-0">{nextBox}</div>}
+      </div>
     </div>
   );
 }
@@ -1772,7 +1838,7 @@ function Slot(props: Shared & { at: At; raid: LineupRaid; clash: Set<string> }) 
         type="button"
         onClick={() => pick && props.placeAt(at)}
         aria-label={isSub(at) ? (offer ? T.addSubHere(firstName(picked)) : T.addSubLabel(raid.name)) : offer ? T.placeHere(firstName(picked)) : T.openSpot(raid.name, at.group, at.slot)}
-        className={`flex min-h-[30px] w-full items-center rounded-[5px] border border-dashed px-2 text-left text-xs ${offer ? "border-indigo-400 text-indigo-200" : "border-zinc-700 text-zinc-400"} ${drop.isOver && !held ? "drop-over" : ""}`}
+        className={`flex min-h-[34px] w-full items-center rounded-[5px] border border-dashed px-2 text-left text-xs ${offer ? "border-indigo-400 text-indigo-200" : "border-zinc-700 text-zinc-400"} ${drop.isOver && !held ? "drop-over" : ""}`}
       >
         {isSub(at) ? (offer ? T.addSubHere(firstName(picked)) : T.addSub) : offer ? T.placeHere(firstName(picked)) : T.open}
       </button>
@@ -1793,7 +1859,7 @@ function Slot(props: Shared & { at: At; raid: LineupRaid; clash: Set<string> }) 
       className={`relative ${plateClass({ person, spec: spot.spec, stale, picked: isPicked, lifted: drag.isDragging, lit, badgeLit: !!ringed })} ${isSub(at) ? "border-dashed" : ""} ${keptOut ? "outline-2 -outline-offset-2 outline-red-500" : ""} ${drop.isOver && !drag.isDragging ? "drop-over" : ""}`}
     >
       <button type="button" onClick={() => props.pickPerson(spot.key, at)} aria-pressed={isPicked} aria-label={T.selectPlate(person.name ?? T.noName)} data-spot={spotKey(at)} className="absolute inset-0 rounded-[5px]" />
-      <PlateBody person={person} spec={spot.spec} ringed={ringed} stale={stale} whole={!!keptOut} clash={keptOut && person.state === "IN" ? T.savedShort(savedShortName(keptOut, data.cards)) : props.clash.has(person.key) && person.state === "IN" ? alsoIn(sheet, data.raids, data.cards, props.at, person.key) : undefined} onSpec={(spec) => apply(setSpec(sheet, data.people, spot, spec))} />
+      <PlateBody person={person} spec={spot.spec} ringed={ringed} stale={stale} clash={keptOut && person.state === "IN" ? T.savedShort(savedShortName(keptOut, data.cards)) : props.clash.has(person.key) && person.state === "IN" ? alsoIn(sheet, data.raids, data.cards, props.at, person.key) : undefined} onSpec={(spec) => apply(setSpec(sheet, data.people, spot, spec))} />
     </div>
   );
 }
@@ -1958,6 +2024,11 @@ function PhonePersonPanel(props: PanelProps & { slot: number | null; swap: (slot
     <BottomSheet open={!!spot && !!p} title={p?.name ?? T.noName} sub={g === SUB_GROUP ? T.subWord : T.group(g)} onClose={props.close} back={props.back} top={props.top}>
       {spot && p && (
         <>
+          {/* The player card at the top of their sheet (the owner, 2027-01-02), as on a computer. */}
+          <section aria-labelledby={`pc-${p.key}`} className="flex flex-col gap-1 rounded-xl border border-line-strong bg-ground px-3 py-2.5" data-pc-sheet>
+            <h3 id={`pc-${p.key}`} className="text-[10.5px] font-bold tracking-[0.06em] text-indigo-300 uppercase">{T.playerCard.heading}</h3>
+            <PlayerCardBody person={p} teamId={props.data.teamId} raids={props.data.raids} zone={props.data.timezone} />
+          </section>
           <div role="radiogroup" aria-label={T.playsHereAs} className="grid grid-cols-2 gap-1.5">
             {(["MAIN", "OFF"] as SpotSpec[]).filter((s) => s === "MAIN" || p.offSpec).map((s) => {
               const on = spot.spec === s;
@@ -2194,8 +2265,9 @@ export function BottomSheet({ open, title, sub, aside, pinned, onClose, back, to
   );
 }
 
-function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassColors: (on: boolean) => void; setShowBuffs: (on: boolean) => void; onMove: (k: string, by: -1 | 1) => void; reorder: boolean; setReorder: (on: boolean) => void }) {
-  const { data, sheet, cards, card, ctx, pick, setPick, apply, personOf, classColors, setClassColors, showBuffs, setShowBuffs } = props;
+function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassColors: (on: boolean) => void; onMove: (k: string, by: -1 | 1) => void; reorder: boolean; setReorder: (on: boolean) => void }) {
+  const groupFit = useCardFitValue();
+  const { data, sheet, cards, card, ctx, pick, setPick, apply, personOf, classColors, setClassColors } = props;
   const raids = card.raidIds.map((id) => data.raids.find((r) => r.id === id)!).filter(Boolean);
   const [raidId, setRaidId] = useState(raids[0]?.id ?? "");
   const raid = raids.find((r) => r.id === raidId) ?? raids[0]!;
@@ -2310,7 +2382,9 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
       setGroup(1);
     }
   };
-  const lit = h?.light && h.light.kind !== "bench" ? lightName(h.light) : null;
+  // The floating chip shows only while the buffs strip is folded: open, the strip's own stepper and ✕ say it (UX).
+  const stripOpen = !!useDock()?.open;
+  const lit = h?.light && h.light.kind !== "bench" && !stripOpen ? lightName(h.light) : null;
   const many = raid.groups > 4;
   return (
     <div className="flex flex-col gap-3">
@@ -2334,7 +2408,6 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
           items={[
             ...(cards.length > 1 ? [{ label: T.changeOrder, run: () => props.setReorder(!props.reorder) }] : []),
             { label: classColors ? T.roleColors : T.classColors, run: () => setClassColors(!classColors) },
-            { label: showBuffs ? T.hideBuffs : T.showBuffs, run: () => setShowBuffs(!showBuffs) },
           ]}
         />
       </div>
@@ -2366,7 +2439,6 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
         <div>
           <TokenHeaders {...tokensOf(sheet, data.people, raid)} large />
         </div>
-        <RaidBuffs key={String(showBuffs)} missing={buffs.missing} present={buffs.present} placed={buffs.placed} blessings={buffs.blessings} open={showBuffs} />
       </BottomSheet>
       <p role="status" className={full ? "text-sm text-amber-200" : "sr-only"}>
         {full ?? ""}
@@ -2412,6 +2484,8 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
             </button>
           </div>
         </div>
+        {/* The group on screen is one card for names (engineering). */}
+        <CardFitContext.Provider value={groupFit}>
         {spots.map(({ slot, spot }) => {
           const p = spot ? personOf(spot.key) : undefined;
           if (!spot || !p) {
@@ -2432,10 +2506,11 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
           return (
             <div key={slot} data-saved-elsewhere={keptOut ? "" : undefined} className={`relative ${plateClass({ person: p, spec: spot.spec, stale, picked: isPicked, large: true, lit: !!h && lights(h.light, h.bench, p, spotPlays(p, spot)), badgeLit: !!h && !!badgeLit(h.light, h.bench, p, spot.spec) })} ${subView ? "border-dashed" : ""} ${keptOut ? "outline-2 -outline-offset-2 outline-red-500" : ""}`}>
               <button type="button" aria-haspopup="dialog" aria-label={keptOut ? `${T.selectPlate(p.name ?? T.noName)}, ${T.savedTo(keptOut.raidName)}` : T.selectPlate(p.name ?? T.noName)} onClick={(e) => open({ kind: "person", slot }, e.currentTarget)} data-spot={spotKey(at)} className="absolute inset-0 rounded-[5px]" />
-              <PlateBody person={p} spec={spot.spec} ringed={h ? badgeLit(h.light, h.bench, p, spot.spec) : null} stale={stale} whole={!!keptOut} clash={keptOut && p.state === "IN" ? T.savedShort(savedShortName(keptOut, data.cards)) : twice.has(p.key) && p.state === "IN" ? alsoIn(sheet, data.raids, data.cards, spot, p.key) : undefined} large onSpec={(s) => apply(setSpec(sheet, data.people, spot, s))} />
+              <PlateBody person={p} spec={spot.spec} ringed={h ? badgeLit(h.light, h.bench, p, spot.spec) : null} stale={stale} clash={keptOut && p.state === "IN" ? T.savedShort(savedShortName(keptOut, data.cards)) : twice.has(p.key) && p.state === "IN" ? alsoIn(sheet, data.raids, data.cards, spot, p.key) : undefined} large onSpec={(s) => apply(setSpec(sheet, data.people, spot, s))} />
             </div>
           );
         })}
+        </CardFitContext.Provider>
         {subView && nextSub !== undefined && (
           <button type="button" aria-haspopup="dialog" aria-label={T.addSubLabel(raid.name)} onClick={(e) => open({ kind: "bench", slot: nextSub }, e.currentTarget)} className="flex min-h-12 items-center gap-2 rounded-lg border border-dashed border-zinc-600 px-3 text-left text-sm text-zinc-300 hover:border-zinc-400">
             {T.addSub}
@@ -2452,7 +2527,11 @@ function PhoneSheet(props: Shared & { setCardKey: (k: string) => void; setClassC
         <PhoneBenchPanel {...props} raid={raid} g={g} panel={panel?.kind === "bench" ? panel : null} setSlot={(slot) => setPanel({ kind: "bench", slot })} openPerson={(slot) => setPanel({ kind: "person", slot })} close={() => setPanel(null)} back={opener} top={topRow} filter={filter} setFilter={setFilter} cls={cls} setCls={setCls} add={add} outPeople={outPeople} said={said} blocked={blocked} />
         <PhonePersonPanel {...props} raid={raid} g={g} slot={panel?.kind === "person" ? panel.slot : null} close={() => setPanel(null)} back={opener} top={topRow} swap={(slot) => setPanel({ kind: "bench", slot, swap: true })} swapIn={(slot) => setPanel({ kind: "swapin", slot })} toSubs={toSubs} moving={moving} setMoving={setMoving} moveTo={moveTo} full={full} />
         <PhoneSwapInPanel {...props} raid={raid} g={g} slot={panel?.kind === "swapin" ? panel.slot : null} close={() => setPanel(null)} back={opener} top={topRow} pickOut={swapIn} />
-        {!subView && <GroupBuffs key={String(showBuffs)} buffs={buffs.groups[g - 1] ?? []} open={showBuffs} />}
+        {!subView && (
+          <div className="border-t border-line pt-1">
+            <BuffsLine phone raidId={raid.id} label={raid.label} buffs={buffs} />
+          </div>
+        )}
       </section>
     </div>
   );

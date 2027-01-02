@@ -250,7 +250,7 @@ const states = (guild: string): State[] => [
       const desktop = (page.viewportSize()?.width ?? 0) >= 1024;
       if (desktop) {
         await page.getByRole("region", { name: /^Bench for/ }).getByRole("button", { pressed: false }).first().click();
-        await page.getByRole("button", { name: "Show buffs" }).click();
+        await page.locator("[data-dock-toggle]").click();
         // Class colors on, so the spec's contrast on the brightest tints is checked too.
         await page.getByRole("button", { name: "Class colors" }).click();
       } else await page.getByRole("button", { name: /^Select / }).first().click();

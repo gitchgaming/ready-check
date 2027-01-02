@@ -143,6 +143,8 @@ export type PlayerData = {
 /** The API's name for a player: their place, or a Freelancer's membership. */
 export type PlayerRef = { id?: string; member?: string };
 export const playerPath = (ref: PlayerRef) => (ref.id ? `/api/places/${encodeURIComponent(ref.id)}` : `/api/members/${encodeURIComponent(ref.member ?? "")}`);
+/** The Lineup page's player card: someone by their membership, their place on that team first. */
+export const getPlayerOnTeam = (memberId: string, teamId: string) => fetchApiOrMissing<PlayerData>(`/api/members/${encodeURIComponent(memberId)}/player?team=${encodeURIComponent(teamId)}`);
 export const getPlayer = (ref: PlayerRef): Promise<ApiResult<PlayerData> | { status: "notFound" }> => fetchApiOrMissing<PlayerData>(`${playerPath(ref)}/player`);
 
 // The Archive (member.reinstate): who an officer removed, one of them, and Reinstate.

@@ -8,6 +8,7 @@ import { text } from "../text.js";
 import { clockOf, dayOf, shortDate, zoneName } from "../schedule/api.js";
 import { getPublished, type LineupPerson, type PublishedData } from "./api.js";
 import { PlateBody, plateClass } from "./Plate.js";
+import { CardFitContext, useCardFitValue } from "./cardFit.js";
 import { ColorsButton, groupsWidth } from "./LineupPage.js";
 import { GroupBuffs, RaidBuffs } from "./Buffs.js";
 import { groupBuffs, raidBuffs, type Played, type WowClass } from "./buffList.js";
@@ -59,6 +60,7 @@ export function ReadOnlyLineup({ nightId, raidId, control }: { nightId: string; 
 }
 
 function Board({ data, nightId }: { data: PublishedData; nightId: string }) {
+  const fit = useCardFitValue();
   const [classColors, setClassColors] = useState(() => typeof localStorage !== "undefined" && localStorage.getItem(COLORS_KEY) === "1");
   const zone = data.timezone;
   const when = `${shortDate(data.publishedAt, zone)}, ${clockOf(data.publishedAt, zone)} ${zoneName(zone)}`;
@@ -94,6 +96,8 @@ function Board({ data, nightId }: { data: PublishedData; nightId: string }) {
           <strong>{T.readOnly.you}</strong> · {T.where(data.raid.name, me.group)}
         </p>
       )}
+      {/* One card: last names on every plate or none, as on the officers' sheet (engineering). */}
+      <CardFitContext.Provider value={fit}>
       <section aria-label={data.raid.label} className="flex flex-col gap-2 rounded-[14px] border border-line bg-surface p-2.5">
       <div className="flex flex-wrap items-center justify-between gap-1.5">
         <h3 className="text-[15px] font-bold">{data.raid.label}</h3>
@@ -147,6 +151,7 @@ function Board({ data, nightId }: { data: PublishedData; nightId: string }) {
       )}
       <RaidBuffs missing={raidWide.missing} present={raidWide.present} placed={placed} blessings={raidWide.blessings} open={false} />
       </section>
+      </CardFitContext.Provider>
     </div>
   );
 }

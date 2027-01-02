@@ -183,7 +183,7 @@ export const text = {
         points: [
           "You never need to sign in: everything a raider does works in Discord.",
           "Signing in sets one cookie that keeps you signed in. It lasts 30 days from when you last used the site, and 90 days at most. Signing out deletes it. A second cookie lasts only the few minutes it takes to sign in.",
-          "Your browser also remembers a few choices on this device, which are never sent to Ready Check: whether lineups show class colors, which parts of a night's page you folded, and which guide you last read (raider, Freelancer, officer or guild leader, for Discord or the website). A lineup you haven't saved is kept until you close the tab.",
+          "Your browser also remembers a few choices on this device, which are never sent to Ready Check: whether lineups show class colors, how you group people on a night's page and the Roster, which parts of a page you folded or shortened, such as the Lineup's player card, and which guide you last read (raider, Freelancer, officer or guild leader, for Discord or the website). A lineup you haven't saved is kept until you close the tab.",
           "Your IP address is used for a moment, in memory, to limit how fast requests come in. It isn't saved, and nothing records the pages you visit.",
           "Everything the website uses, fonts included, comes from Ready Check itself, so no other company learns you visited.",
         ],
@@ -2035,6 +2035,67 @@ export const text = {
     utilityCount: (n: number) => (n ? `${n} in the raid` : "None yet"),
     missing: (n: number) => `${n} missing`,
     allCovered: "All covered",
+    // One line per raid under its groups, and All buffs at its right (the fluid layout, the owner, 2027-01-02).
+    // The player card at the top of the Bench (the owner, 2027-01-02): officers only, as the page is.
+    playerCard: {
+      heading: "Player card",
+      loading: "Loading their attendance…",
+      failed: "Their attendance didn't load.",
+      showedUp: (p: number | null) => (p === null ? "No raid nights yet" : `${p}%`),
+      showedUpLabel: (p: number | null, held: number) => (p === null ? "No raid nights held in the last 4 lockout weeks" : `Showed up ${p}% of ${held} raid nights, last 4 lockout weeks`),
+      counts: (noShows: number, excused: number, calledOut: number) => `${noShows} no-show · ${excused} excused · ${calledOut} called out · last 4 lockouts`,
+      satOut: (n: number) => ` · sat out ${n}`,
+      optionalNight: " (Optional night, in the lineup)",
+      // A Freelancer has no place, so no attendance: what they signed up for instead, over the same 4 lockouts.
+      freelancer: (signedUp: number, noShows: number) => `Freelancer · signed up for ${signedUp} night${signedUp === 1 ? "" : "s"} · ${noShows} no-show${noShows === 1 ? "" : "s"} · last 4 lockouts`,
+      saved: "Saved",
+      notSaved: "Not saved to anything this lockout",
+      note: "Officer note",
+      noNote: "No note yet.",
+      more: "More ▾",
+      less: "Less ▴",
+      open: "Open player page ›",
+    },
+    buffsLine: {
+      nobody: "Nobody placed yet",
+      none: "No buffs missing",
+      missing: "Missing",
+      list: (names: string, more: number) => (more > 0 ? `${names} and ${more} more` : names),
+      open: "All buffs",
+      openLabel: (raid: string) => `All buffs, ${raid}`,
+    },
+    // The buffs strip along the foot of the page, which slides up into the list (the owner, 2027-01-02).
+    buffsDock: {
+      title: "Buffs",
+      region: "Buffs",
+      which: "Which raid",
+      allRaids: "All raids",
+      listComma: ", ",
+      missingWord: " missing",
+      previous: "Previous buff",
+      next: "Next buff",
+      show: "Show ▴",
+      hide: "Hide ▾",
+      off: "Turn off the light",
+      hint: "Light up who brings each one",
+      pickBuff: "Pick a buff",
+      missingCount: (n: number) => (n === 0 ? "No buffs missing" : `${n} missing`),
+      missingAt: (at: number, of: number) => `Missing · ${at} of ${of}`,
+      // A Blessing the Paladins here give, but not to every class: who goes without (the lit Paladins do bring it).
+      shortAt: (classes: string, at: number, of: number) => `Not enough Paladins: ${classes} go without · ${at} of ${of}`,
+      coveredAt: (at: number, of: number) => `Covered · ${at} of ${of}`,
+      at: (at: number, of: number) => `${at} of ${of}`,
+      covered: "covered",
+      resistances: "Resistances",
+      groups: "Group buffs",
+      // On the phone the Bench isn't in sight, so each missing buff names who there could bring it.
+      bench: (names: string, more: number) => `Bench: ${names}${more > 0 ? ` +${more}` : ""}`,
+      benchNobody: "Nobody on the Bench",
+      blessingsLabel: "Greater Blessings: one row per class, one column per Paladin",
+      lit: (buff: string) => `Lit: ${buff}`,
+      // After the buff's own name, for screen readers, so the name starts with what shows (WCAG 2.5.3).
+      givers: (n: number) => `: light everyone who can bring it (${n === 0 ? "nobody tonight" : `${n} tonight`})`,
+    },
     nobodyPlaced: "Nobody placed",
     more: (n: number) => `+${n} more`,
     present: "Present",
@@ -2067,6 +2128,8 @@ export const text = {
     roleWord: { TANK: "Tank", HEALER: "Healer", DAMAGE: "Damage" },
     noName: "Someone who left",
     noSpec: "No spec set",
+    // A spec's short name, for a plate too narrow for the whole one (the owner: "Resto short for Restoration"). Feral is always Bear or Cat.
+    specShort: { "Feral (bear)": "Bear", "Feral (cat)": "Cat", Restoration: "Resto", "Beast Mastery": "BM", Marksmanship: "MM", Survival: "Surv", Protection: "Prot", Retribution: "Ret", Discipline: "Disc", Assassination: "Assa", Elemental: "Ele", Enhancement: "Enh", Affliction: "Affli", Demonology: "Demo", Destruction: "Destro" } as Record<string, string>,
     // What changed (Undo's line and the announcements).
     step: {
       place: (name: string, raid: string, group: number) => (group === 0 ? `${name} is a sub for ${raid}` : `${name} into ${raid}, group ${group}`),
