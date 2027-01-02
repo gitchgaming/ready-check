@@ -813,10 +813,7 @@ export async function saveLineup(
     }
     const published = finalOrder.filter((r) => toPublish.has(r));
     // The first publish after the start keeps the lineup as it stood then, so whose no-show counts never moves with it.
-    const startSpots =
-      published.length && night.startsAt <= now && lineup.startSpots === null
-        ? await tx.lineupSpot.findMany({ where: { raidNightId: id, published: true, group: { not: SUB_GROUP } }, select: { raidId: true, personId: true }, orderBy: [{ raidId: "asc" }, { personId: "asc" }] })
-        : undefined;
+    const startSpots = published.length ? await startSpotsToSave(tx, night, lineup, now) : undefined;
     if (published.length) {
       await tx.lineupSpot.deleteMany({ where: { raidNightId: id, raidId: { in: published }, published: true } });
       const pub = rows.filter((r) => toPublish.has(r.raidId));
@@ -883,6 +880,16 @@ export async function saveLineup(
  * the raid is unlocked with its draft as it is (UX). Refused as `undo_gone`
  * once that time is up, or once the raid was unlocked or published again.
  */
+/**
+ * The published spots (subs left out) to keep as NightLineup.startSpots, read before a change to them
+ * after the night began, when none are kept yet: so whose no-show counts never moves with a later
+ * publish or Undo (countedNoShows.ts). Undefined when there's nothing to save.
+ */
+async function startSpotsToSave(tx: Tx, night: { id: string; startsAt: Date }, lineup: { startSpots: unknown }, now: Date) {
+  if (night.startsAt > now || lineup.startSpots !== null) return undefined;
+  return tx.lineupSpot.findMany({ where: { raidNightId: night.id, published: true, group: { not: SUB_GROUP } }, select: { raidId: true, personId: true }, orderBy: [{ raidId: "asc" }, { personId: "asc" }] });
+}
+
 export async function undoLock(directory: MemberDirectory, actor: Actor, input: { raidNightId: unknown; raidId: unknown; version: unknown }, now = new Date()): Promise<SaveResult> {
   const id = asUuid(input.raidNightId);
   const raidId = asUuid(input.raidId);
@@ -921,6 +928,8 @@ export async function undoLock(directory: MemberDirectory, actor: Actor, input: 
       const names = await Promise.all([...new Set(clash.map((x) => x.personId))].map((p) => nameOf(team.guildId, p, tx)));
       throw new LineupRefused("undo_clash", { names: names.map((n) => n || "Someone"), raidIds: [...new Set(clash.map((x) => x.raidId))] });
     }
+    // An Undo after the start changes what raiders saw then, so the start's lineup is kept first.
+    const startSpots = await startSpotsToSave(tx, night, lineup, now);
     await tx.lineupSpot.deleteMany({ where: { raidNightId: id, raidId, published: true } });
     if (before?.spots.length) {
       await tx.lineupSpot.createMany({ data: before.spots.map((x) => ({ guildId: team.guildId, teamId: team.id, raidNightId: id, raidId, personId: x.personId, group: x.group, slot: x.slot, spec: x.spec, published: true })) });
@@ -937,6 +946,7 @@ export async function undoLock(directory: MemberDirectory, actor: Actor, input: 
         finalRaidIds: lineup.finalRaidIds.filter((r) => r !== raidId),
         raidFinal,
         lockUndo: restUndo,
+        ...(startSpots ? { startSpots } : {}),
         raidPublished,
         publishedOrder,
         publishedAt: latest,
