@@ -285,6 +285,26 @@ test("by keyboard, Enter on a benched person places them and focus returns to th
   await expect(page.locator(":focus")).toHaveAttribute("aria-label", /^Select /);
 });
 
+test("a picked person's name always shows, even with a long place beside it, at 1100 and 1280 (QA)", async ({ page, request, baseURL }) => {
+  test.skip(isPhone(page), "The desktop's box.");
+  const { guildIds } = await reset(request, baseURL!);
+  await signInAs(page, "officer");
+  const { night } = await lineupNight(page, guildIds.main);
+  type S = { raids: { id: string; instance: string }[]; people: { key: string }[] };
+  const sheet = (await apiGet(page, `/api/raid-nights/${night}/lineup`)).body as S;
+  // The same people in Onyxia and Hyjal 1, so the box says where else they are tonight.
+  const spots = [sheet.raids.find((r) => r.instance === "ONY")!, sheet.raids.find((r) => r.instance === "HYJAL")!].flatMap((r) => sheet.people.slice(0, 5).map((p, i) => ({ raidId: r.id, group: 1, slot: i + 1, key: p.key, spec: "MAIN" })));
+  expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: 0, order: sheet.raids.map((r) => r.id), spots })).toBe(200);
+  for (const w of [1100, 1280]) {
+    await page.setViewportSize({ width: w, height: 760 });
+    await page.goto(`/lineup?night=${night}`);
+    await page.getByRole("button", { name: /^Hyjal Summit/ }).click();
+    await page.getByRole("region", { name: /^Hyjal Summit 1 \(20\)$/ }).getByRole("button", { name: /^Select / }).first().click();
+    await expect(page.locator("[data-selection]")).toContainText("Elsewhere tonight");
+    expect((await page.locator("[data-selection-name]").boundingBox())!.width, `${w}`).toBeGreaterThan(60);
+  }
+});
+
 test("a picked person's box sits beside the raid cards, never over the Bench, and always shows their attendance", async ({ page, request, baseURL }) => {
   test.skip(isPhone(page), "The desktop's box.");
   const { guildIds } = await reset(request, baseURL!);

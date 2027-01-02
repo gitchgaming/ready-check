@@ -1249,9 +1249,9 @@ function SelectionBox({ data, sheet, card, person, pick, setPick, apply, ctx, wh
   return (
     <div className="flex w-[320px] shrink-0 flex-col justify-center gap-1 overflow-hidden rounded-xl min-[1440px]:w-[440px] border border-accent bg-surface px-3 py-2 text-[13px]" aria-live="polite" data-selection>
       <div className="flex min-w-0 items-center gap-1">
-        {/* The name shortens first, so where they are always shows (UX). */}
-        <strong className="min-w-0 shrink truncate">{person.name ?? T.noName}</strong>
-        <span className="min-w-0 shrink-[0.2] truncate">
+        {/* Where they are shortens first, and the name keeps at least 5rem, so it never disappears (QA: 0 px at 1100 and 1280). */}
+        <strong className="min-w-[5rem] shrink truncate" data-selection-name>{person.name ?? T.noName}</strong>
+        <span className="min-w-0 shrink-[3] truncate">
           {T.placeDot}
           {spot && raid ? T.where(raid.name, spot.group) : T.benchWord}
           {others.length ? `. ${T.elsewhere(listNames(others))}` : ""}
