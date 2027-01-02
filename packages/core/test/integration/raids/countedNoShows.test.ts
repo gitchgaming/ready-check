@@ -11,7 +11,7 @@ import { addRaid, addWeeklyNight, addWeeklyRaid } from "@ready-check/core/raidNi
 import { setBroughtIn, setSignUp, setSignUpFor } from "@ready-check/core/callOuts.js";
 import { attendanceCard, setNightMark, signUpCard } from "@ready-check/core/nightMarks.js";
 import { countedSignUpNoShows } from "@ready-check/core/countedNoShows.js";
-import { lineupSheet, saveLineup, SUB_GROUP } from "@ready-check/core/lineups.js";
+import { lineupSheet, saveLineup, SUB_GROUP, undoLock } from "@ready-check/core/lineups.js";
 import type { Guild, GuildMember, Person, RaidNight, Team, TeamMember } from "@ready-check/core/generated/prisma/client.js";
 import { makeCharacter, makeForeverTeam, makeGuild, makeGuildMember, makeGuildRole, makePerson, makeTeamMember, resetForever } from "../../../../../test/forever.js";
 import { FakeDirectory } from "../access/directory.js";
@@ -162,6 +162,24 @@ describe("a no-show on an Optional night", () => {
     await noShow(thu, { memberId: finnMember.id });
     expect(await counted()).toEqual([rae.id]);
     expect((await attendanceCard(raePlace.id))!).toMatchObject({ noShows: 1 });
+  });
+
+  it("keeps the lineup as it stood at the start through a lock's Undo just after it", async () => {
+    await raeUp(thu);
+    await setSignUp(directory, as(finn), { raidNightId: thu.id, on: true });
+    // Locked in (so published) a minute before the start, with Rae in it.
+    vi.setSystemTime(new Date(thu.startsAt.getTime() - 60_000));
+    const sheet = await lineupSheet(directory, as(officer), { raidNightId: thu.id });
+    const raidId = sheet.raids[0]!.id;
+    const locked = await saveLineup(directory, as(officer), { raidNightId: thu.id, version: sheet.version, order: [raidId], spots: [{ raidId, group: 1, slot: 1, key: raeMember.id, spec: "MAIN" }], finalOn: [raidId] });
+    // Undone a minute after it: raiders see nothing again, but the start had Rae.
+    vi.setSystemTime(new Date(thu.startsAt.getTime() + 60_000));
+    await undoLock(directory, as(officer), { raidNightId: thu.id, raidId, version: locked.version });
+    expect(await prisma.nightLineup.findUniqueOrThrow({ where: { raidNightId: thu.id } })).toMatchObject({ startSpots: [{ raidId, personId: rae.id }] });
+    await publish(thu, [finnMember]);
+    await noShow(thu, { teamMemberId: raePlace.id });
+    await noShow(thu, { memberId: finnMember.id });
+    expect((await countedSignUpNoShows({ teamId: team.id, personIds: [rae.id, finn.id] })).map((n) => n.personId)).toEqual([rae.id]);
   });
 
   it("counts nobody from a lineup first published after the night started", async () => {
