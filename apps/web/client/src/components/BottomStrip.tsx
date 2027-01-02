@@ -47,7 +47,8 @@ export function BottomStrip({ label, level, phone, head, children }: { label: st
       el.style.setProperty("--strip-bottom", `${barH}px`);
       body.current?.style.setProperty("--strip-body", `${height}px`);
       // Room under the page for the strip as it is closed or halfway; all the way covers the page anyway.
-      if (level !== "full") root.style.setProperty("--strip-space", `${headH + height + 16}px`);
+      // The tab bar too: the page's own bottom padding is for it, and a card must reach past the bar and the strip.
+      if (level !== "full") root.style.setProperty("--strip-space", `${headH + height + barH + 16}px`);
     };
     place();
     const watch = new ResizeObserver(place);
