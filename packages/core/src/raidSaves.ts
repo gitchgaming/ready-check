@@ -28,6 +28,8 @@ export const SAVE_REFUSALS = {
   not_found: "That raid or night doesn't exist any more.",
   not_started: "That night hasn't started yet.",
   no_result: "Fill in the raid's bosses for that night first.",
+  raid_cancelled: "That raid was cancelled, so nobody was in it.",
+  night_cancelled: "That night was cancelled, so nobody was in its raids.",
   saved_elsewhere: "Someone on the list is saved to another copy of this raid this lockout.",
   not_member: "Someone on the list isn't in the guild.",
   too_many: "That's more people than one raid can have had.",
@@ -322,11 +324,12 @@ async function loadRun(db: Db, raidId: string, raidNightId: string) {
       title: true,
       number: true,
       removedAt: true,
+      cancelledAt: true,
       runs: { select: { id: true, raidId: true, raidNightId: true, bossesDown: true, whoSetAt: true, night: { select: { startsAt: true } }, players: { select: { personId: true, characterId: true } } } },
     },
   });
   if (!raid || raid.removedAt) throw new SaveRefused("not_found");
-  const night = await db.raidNight.findUnique({ where: { id: raidNightId }, select: { id: true, teamId: true, startsAt: true, removedAt: true } });
+  const night = await db.raidNight.findUnique({ where: { id: raidNightId }, select: { id: true, teamId: true, startsAt: true, removedAt: true, cancelledAt: true } });
   if (!night || night.teamId !== raid.teamId || night.removedAt) throw new SaveRefused("not_found");
   if (night.startsAt > new Date()) throw new SaveRefused("not_started");
   // The list can be set before any bosses are in (UX's started-night page): a raid still on its
@@ -366,8 +369,9 @@ export async function whoWasIn(directory: MemberDirectory, actor: Actor, input: 
     const now = played.get(p.personId);
     if (now && p.characterId !== now.characterId) played.set(p.personId, { ...now, characterId: p.characterId });
   }
+  // Where else people are saved reads drafts too (a kill with only a draft lineup), so only officers get it (Security).
   const elsewhere = new Map(
-    (await lockoutSaves(prisma, raid.guildId, raid.weekStart, { instance: raid.instance, forTeamId: raid.teamId })).filter((s) => s.raidId !== raid.id).map((s) => [s.characterId, s.raidName]),
+    manage ? (await lockoutSaves(prisma, raid.guildId, raid.weekStart, { instance: raid.instance, forTeamId: raid.teamId })).filter((s) => s.raidId !== raid.id).map((s) => [s.characterId, s.raidName]) : [],
   );
   const members = await prisma.guildMember.findMany({ where: { guildId: raid.guildId, personId: { in: everyone } }, select: { id: true, personId: true } });
   const keyOf = new Map(members.map((m) => [m.personId, m.id]));
@@ -412,6 +416,10 @@ export async function setWhoWasIn(directory: MemberDirectory, actor: Actor, inpu
     await lockNights(tx, [raidNightId]);
     await lockRaid(tx, raidId);
     const { raid, night, run } = await loadRun(tx, raidId, raidNightId);
+    // As setRaidResult: a cancelled raid, or a raid on a cancelled night with nothing kept from before, had nobody in
+    // it, and setting a list would make a run that counts the night as held.
+    if (raid.cancelledAt) throw new SaveRefused("raid_cancelled");
+    if (night.cancelledAt && !run.id) throw new SaveRefused("night_cancelled");
     const before = { count: run.whoSetAt ? run.players.length : (await defaultWho(tx, raidNightId, raidId)).length, edited: run.whoSetAt !== null };
     if (keys === null) {
       if (!run.whoSetAt) throw new NothingToChange(null);

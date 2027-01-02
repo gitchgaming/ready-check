@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { setFeatures } from "@ready-check/core/features.js";
 import { prisma } from "@ready-check/core/db.js";
 import { AccessDenied, type Actor } from "@ready-check/core/accessControl.js";
-import { addWeeklyNight, addWeeklyRaid } from "@ready-check/core/raidNights.js";
+import { addWeeklyNight, addWeeklyRaid, cancelNight, cancelRaid } from "@ready-check/core/raidNights.js";
 import { setRaidResult } from "@ready-check/core/raidResults.js";
 import { lineupSheet, LineupRefused, saveLineup, SUB_GROUP, type SheetSpot } from "@ready-check/core/lineups.js";
 import { killRuns, lockoutSaves, savesOf, SaveRefused, setWhoWasIn, whoWasIn } from "@ready-check/core/raidSaves.js";
@@ -174,6 +174,36 @@ describe("Who was in", () => {
     expect((await whoWasIn(directory, as(rae), { raidId: h1, raidNightId: wed.id })).people).toEqual([]);
     expect(await refused(whoWasIn(directory, { kind: "agent", officer }, { raidId: h1, raidNightId: wed.id }))).toBe("passed");
     expect(await refused(whoWasIn(directory, as(officer), { raidId: "nope", raidNightId: wed.id }))).toBe("not_found");
+  });
+
+  // Security: where else someone is saved reads drafts too, so a raider never gets it.
+  it("tells a raider nothing of where someone is saved, as that can come from a draft lineup", async () => {
+    // Hyjal 1 killed a boss with only its draft (Aldo in it); Aldo is also in Hyjal 2's published lineup.
+    await prisma.lineupSpot.deleteMany({ where: { raidNightId: wed.id, raidId: h1, published: true } });
+    await prisma.lineupSpot.create({ data: { guildId: guild.id, teamId: team.id, raidNightId: wed.id, raidId: h2, personId: people[0]!.person.id, group: 1, slot: 3, spec: "MAIN", published: true } });
+    await result(h1, 5);
+    const officers = await whoWasIn(directory, as(officer), { raidId: h2, raidNightId: wed.id });
+    expect(officers.people.find((p) => p.name === "Aldo Vale")).toMatchObject({ savedTo: "Hyjal Summit 1" });
+    await prisma.guild.update({ where: { id: guild.id }, data: { raidersSignIn: true } });
+    setFeatures({ raidersOnSite: true });
+    onTestFinished(() => setFeatures());
+    const raider = await whoWasIn(directory, as(people[7]!.person), { raidId: h2, raidNightId: wed.id });
+    expect(raider.people.find((p) => p.name === "Aldo Vale")).toBeDefined();
+    expect(raider.people.map((p) => p.savedTo)).toEqual(raider.people.map(() => null));
+    expect(JSON.stringify(raider)).not.toContain("Hyjal Summit 1");
+  });
+
+  // Security: as setRaidResult, a list on a cancelled raid or night would make a run that counts the night as held.
+  it("refuses a list for a cancelled raid, or a raid on a cancelled night", async () => {
+    vi.setSystemTime(BEFORE);
+    await cancelRaid(directory, as(officer), h1);
+    vi.setSystemTime(AFTER);
+    expect(await refused(setWho(h1, [0]))).toBe("raid_cancelled");
+    vi.setSystemTime(BEFORE);
+    await cancelNight(directory, as(officer), wed.id);
+    vi.setSystemTime(AFTER);
+    expect(await refused(setWho(h2, [4]))).toBe("night_cancelled");
+    expect(await prisma.raidRun.count({ where: { raidNightId: wed.id } })).toBe(0);
   });
 
   it("refuses someone outside the guild, and a list that can't be read", async () => {

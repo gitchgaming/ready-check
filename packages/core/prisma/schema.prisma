@@ -865,7 +865,7 @@ model NightMark {
   raidNightId  String        @db.Uuid
   // Null for a mark on a sign-up: a no-show counts for attendance only when
   // they were in the lineup, and Excused is only for them (countedNoShows.ts;
-  // rule night_mark_sign_up went with 20270122000000_sign_up_excused).
+  // rule night_mark_sign_up went with 20270123000000_sign_up_excused).
   teamMemberId String?       @db.Uuid
   personId     String        @db.Uuid
   mark         NightMarkKind

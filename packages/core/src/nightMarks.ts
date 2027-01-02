@@ -15,12 +15,13 @@ import type { Guild, NightKind, NightMarkKind } from "./generated/prisma/client.
 // called out): No-show, or Excused (told an officer late; counts like a
 // call-out). Was there is the default and stores nothing, so a normal night
 // needs no taps. Each mark is one audited change; its Undo sets the mark it
-// names. Officers only: nothing here is ever sent to a Raider, even about
-// themselves. Forget me deletes them.
+// names. Only officers set them; they're the guild's to see (the owner,
+// 2027-01-02), and who set one (markedById) never leaves core. Forget me
+// deletes them.
 //
-// Someone who signed up can be marked No-show too, never Excused: anyone on
-// an Optional night, and on a Mandatory one a Freelancer an officer brought
-// in. That mark has no place. It counts for attendance only when they were put
+// Someone who signed up can be marked too: anyone on an Optional night, and
+// on a Mandatory one a Freelancer an officer brought in; Excused only if they
+// were in the published lineup at the start (inStartLineup). That mark has no place. It counts for attendance only when they were put
 // in the lineup that night (countedNoShows.ts, owner 2027-01-01); it shows on
 // the person (signUpCard) either way.
 //
@@ -165,7 +166,8 @@ const pct = (there: number, of: number) => (of === 0 ? null : Math.round((there 
 const CARD_CHAIN_MAX = 20;
 
 /**
- * A place's attendance card. Callers check attendance.manage on its team first: it's officers only.
+ * A place's attendance card: the guild's to see (the owner, 2027-01-02). The player page reads it for officers and
+ * My character for the person themselves.
  * A place that Reinstate started carries on from the one the archive ended
  * (continuesId, archive.ts): the card reads each of them over its own time on
  * the team, so the nights they were away count neither as there nor missed.
@@ -251,7 +253,7 @@ export interface SignUpCard {
 
 /**
  * A person's sign-ups in a guild: Optional nights, and Mandatory ones while
- * they were a Freelancer. Callers check attendance.manage first: officers only.
+ * they were a Freelancer. The player page reads it, for officers.
  */
 export async function signUpCard(guild: Guild, personId: string, now = new Date()): Promise<SignUpCard> {
   const from = DateTime.fromJSDate(weekStartOf(guild, now)).minus({ weeks: CARD_WEEKS - 1 }).toJSDate();

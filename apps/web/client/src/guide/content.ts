@@ -646,7 +646,7 @@ export const GUIDE_SECTIONS: Section[] = [
           p("Once a Mandatory night has started, open it and press **Take attendance**. Everyone who was in is listed as **Was there**. Tap only the exceptions:"),
           list("**No-show**: they were in but didn't come. For someone who signed up, it counts for attendance only if they were in the lineup.", "**Excused**: they told an officer late. It counts like a call-out."),
           shot("site-take-attendance", "Take attendance: tap the exceptions."),
-          p("A normal night needs no taps. Each tap saves at once, with Undo. Raiders never see these marks, not even their own."),
+          p("A normal night needs no taps. Each tap saves at once, with Undo. Everyone in the guild who can sign in sees the marks, and their own attendance on My character; only officers set them."),
         ],
         related: ["player-page", "raid-results"],
       },

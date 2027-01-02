@@ -159,7 +159,7 @@ export const text = {
           "Your place: which team you're on as a Raider or Trial, or that you're a Freelancer, and a Trial's review date.",
           "Marks after a raid night, such as a no-show or excused.",
           "Whether they brought you in from the bench, and the lineups they build.",
-          "Who was in each raid on a night it killed a boss, by character, so the lineup can show who's already saved to it until the weekly reset.",
+          "Who was in each raid on a night, by character, so the lineup can show who's already saved to it until the weekly reset.",
           "Notes about a character, which only that guild's officers see.",
           "If they remove you from the guild, their reason and your place in the Archive: the teams you were on and your characters' names as they were then (so nobody else in the guild can take them). An officer can bring you back, and you can ask to join again.",
         ],
