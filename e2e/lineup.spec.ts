@@ -85,7 +85,8 @@ test("an officer opens the lineup from the Night page, places people, saves a dr
     await expect(page.getByText("2/20").first()).toBeVisible();
   }
   await expect(page.getByText("Unsaved changes")).toBeVisible();
-  if (!isPhone(page)) await expect(page.getByText(/^Last change: /)).toBeVisible();
+  // The last change is Undo's tooltip (layout B has no line for it).
+  if (!isPhone(page)) await expect(page.getByRole("button", { name: "Undo", exact: true })).toHaveAttribute("title", /^Undo: /);
   await page.getByRole("button", { name: "Save draft" }).click();
   await expect(page.getByRole("alert")).toHaveCount(0);
   await expect(page.getByRole("status").filter({ hasText: /^Draft saved$/ })).toBeVisible();
@@ -285,7 +286,7 @@ test("by keyboard, Enter on a benched person places them and focus returns to th
   await expect(page.locator(":focus")).toHaveAttribute("aria-label", /^Select /);
 });
 
-test("a picked person's box sits beside the raid cards, never over the Bench, and always shows their attendance", async ({ page, request, baseURL }) => {
+test("a picked person's card sits above the Bench, never moves it, and always shows their attendance (layout B)", async ({ page, request, baseURL }) => {
   test.skip(isPhone(page), "The desktop's box.");
   const { guildIds } = await reset(request, baseURL!);
   await signInAs(page, "officer");
@@ -304,11 +305,10 @@ test("a picked person's box sits beside the raid cards, never over the Bench, an
   await expect(box).toBeVisible();
   // Either the rows, with a plain "None" where nothing happened, or a line saying no raid nights were held yet: never empty.
   await expect(box).toHaveText(/(Last 4 weeks: \d+ no-shows? · \d+ called out)|(No raid nights held)/);
-  // As tall as the raid cards, tops and bottoms level (UX).
-  const card = (await page.getByRole("group", { name: /raids/i }).first().getByRole("button").first().boundingBox())!;
+  // It fills the player card's space: 98 px where the Bench column is under 420 px wide (the build spec).
   const mine = (await picked.boundingBox())!;
-  expect(Math.abs(mine.y - card.y)).toBeLessThanOrEqual(1);
-  expect(Math.abs(mine.height - card.height)).toBeLessThanOrEqual(1);
+  expect(Math.round(mine.height)).toBe(98);
+  expect(mine.width).toBeGreaterThan(300);
 });
 
 test("the Bench and the raids never move when someone is picked, switched or let go, at every desktop size", async ({ page, request, baseURL }) => {
