@@ -83,7 +83,7 @@ test("every menu on the Schedule and Night pages can be read", async ({ page, re
   await lockout.getByRole("link", { name: /^Results for / }).click();
   await page.getByRole("combobox", { name: "Bosses down in Hyjal Summit 2 (20)" }).selectOption("11");
   await expect(page.getByText(/^Not finished · to /)).toBeVisible();
-  await page.getByRole("link", { name: "← Back to schedule" }).click();
+  await page.getByRole("link", { name: "← Schedule" }).click();
   await coming.getByRole("button", { name: "Options for Hyjal Summit 2 (20)" }).click();
   await expect(page.getByRole("menuitem")).toHaveText(["Move to a new night…", "Close for this lockout"]);
   await page.keyboard.press("Escape");
@@ -92,13 +92,16 @@ test("every menu on the Schedule and Night pages can be read", async ({ page, re
   // A raid's menu on a night still to come has the most in it: from 1280 px in a strip of chips.
   await coming.getByRole("link", { name: /(PM|AM)/ }).click();
   await expect(page.getByRole("region", { name: "Raids this night" })).toBeVisible();
+  // A phone folds the raids into one line (layout B).
+  const folded = page.getByRole("region", { name: "Raids this night" }).getByRole("button", { expanded: false });
+  if (test.info().project.name === "phone") await folded.click();
   await checkMenus(page, "Night to come");
-  await page.getByRole("link", { name: "← Back to schedule" }).click();
+  await page.getByRole("link", { name: "← Schedule" }).click();
 
   await lockout.getByRole("link", { name: /^Results for / }).click();
   await expect(page.getByRole("region", { name: "Results" })).toBeVisible();
   await checkMenus(page, "Night with results");
-  await page.getByRole("link", { name: "← Back to schedule" }).click();
+  await page.getByRole("link", { name: "← Schedule" }).click();
 
   await coming.getByRole("button", { name: /^Night options for / }).click();
   await page.getByRole("menuitem", { name: "Cancel night" }).click();

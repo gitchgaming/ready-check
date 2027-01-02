@@ -142,7 +142,8 @@ const states = (guild: string): State[] => [
       await expect(page.getByRole("heading", { name: "Who's coming" })).toBeVisible();
       for (let i = 0; i < 3; i++) {
         await page.locator("section[data-role]").getByRole("group", { name: /'s attendance$/ }).filter({ has: page.getByRole("radio", { name: "In", checked: true }) }).first().getByRole("radio", { name: "Out" }).click();
-        await expect(page.getByRole("region", { name: /^Called out/ }).getByRole("button")).toHaveCount(i + 1);
+        // The count, as the names may not fit beside it at 1280 px ("Show 2" then opens them).
+        await expect(page.getByRole("heading", { name: `Called out ${i + 1}`, exact: true })).toBeVisible();
       }
     },
   },

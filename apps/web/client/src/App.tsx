@@ -84,6 +84,7 @@ export function Gate({
   wide = false,
   focus = false,
   bare = false,
+  tight = false,
   signedOutPage,
 }: {
   open: (person: Person, control: GateControl) => ReactNode;
@@ -97,6 +98,8 @@ export function Gate({
   focus?: boolean;
   /** The page draws its own frame (the setup wizard's header, stepper and footer). */
   bare?: boolean;
+  /** 14 px above the page and 12 px between its parts, so more of it fits on one screen (the Night page, layout B; UX, 2027-01-01). */
+  tight?: boolean;
 }) {
   const [session, setSession] = useState<SessionState>({ status: "loading" });
   // Each load remounts the view, so the officer home fetches again.
@@ -166,7 +169,7 @@ export function Gate({
   if (session.status === "open" && bare) return chrome(content);
   if (session.status === "open")
     return chrome(
-      <Shell person={session.person} pages={session.pages} waiting={session.waiting} pill={session.pill} setup={session.setup} narrow={narrow} wide={wide} focus={focus}>
+      <Shell person={session.person} pages={session.pages} waiting={session.waiting} pill={session.pill} setup={session.setup} narrow={narrow} wide={wide} tight={tight} focus={focus}>
         {content}
       </Shell>,
     );
@@ -598,6 +601,7 @@ function Shell({
   setup: firstSetup = null,
   narrow,
   wide = false,
+  tight = false,
   focus,
   children,
 }: {
@@ -608,6 +612,7 @@ function Shell({
   setup?: SetupNext | null;
   narrow: boolean;
   wide?: boolean;
+  tight?: boolean;
   focus: boolean;
   children: ReactNode;
 }) {
@@ -668,7 +673,7 @@ function Shell({
         {/* Before any guild exists, Home's Start setup card is the one prompt there (UX, 2026-12-30). */}
         {setup && !focus && !viewing && !(path === PAGES.home && setup.guildId === null) && <SetupBanner next={setup} />}
         <SetupProvider value={focus ? null : setup}>
-        <main className={`mx-auto flex w-full min-w-0 flex-col gap-6 px-4 pt-6 lg:px-10 lg:pt-10 ${menu ? "pb-[calc(7rem+env(safe-area-inset-bottom))] lg:pb-14" : "pb-14"} ${narrow ? "max-w-[880px]" : wide ? "max-w-[1040px] xl:max-w-none" : "max-w-[1040px]"}`}>
+        <main className={`mx-auto flex w-full min-w-0 flex-col px-4 lg:px-10 ${tight ? "gap-3 pt-3.5" : "gap-6 pt-6 lg:pt-10"} ${menu ? "pb-[calc(7rem+env(safe-area-inset-bottom))] lg:pb-14" : "pb-14"} ${narrow ? "max-w-[880px]" : wide ? "max-w-[1040px] xl:max-w-none" : "max-w-[1040px]"}`}>
           {children}
         </main>
         </SetupProvider>
