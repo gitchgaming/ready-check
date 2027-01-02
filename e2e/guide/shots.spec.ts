@@ -191,8 +191,11 @@ test("site-night-bench", async ({ page, request, baseURL }, info) => {
 });
 
 test("site-take-attendance", async ({ page, request, baseURL }, info) => {
-  const { night } = await savedNight(page, request, baseURL!);
+  const { night, h1 } = await savedNight(page, request, baseURL!);
   await page.goto(`/night?id=${night}`);
+  await page.getByRole("heading", { name: "Who was there" }).waitFor();
+  const tab = page.getByRole("tab", { name: new RegExp(`^${h1.name} \\d+$`) });
+  if ((await tab.count()) !== 0) await tab.click();
   await page.getByRole("button", { name: /: was there$/ }).nth(1).click();
   await expect(page.getByRole("menuitemradio", { name: /^No-show/ })).toBeVisible();
   await take(page, info, "site-take-attendance");
