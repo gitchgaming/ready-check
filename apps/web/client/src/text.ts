@@ -734,6 +734,7 @@ export const text = {
       leaders: "Guild Leader roles",
       officers: "Officer roles",
       team: "Team",
+      teams: "Teams",
       joins: "Join requests",
       joinsValue: (channel: string | null, auto: boolean) =>
         `${channel ? `#${channel}` : "Not chosen"}${auto ? ", auto-approve on" : ", officers decide"}`,

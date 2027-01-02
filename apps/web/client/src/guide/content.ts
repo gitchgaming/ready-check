@@ -198,8 +198,8 @@ export const GUIDE_SECTIONS: Section[] = [
         summary: "What each part of your team's schedule post means.",
         roles: ["raider", "freelancer", "officer"],
         minutes: 3,
-        body: [
-          p("Each team has one schedule post in the channel its officers chose. The bot keeps it up to date by itself, so it's always right."),
+        body: (f) => [
+          p(`${f.multipleTeams ? "Each team has one schedule post in the channel its officers chose." : "Your team has one schedule post, in the channel your officers chose."} The bot keeps it up to date by itself, so it's always right.`),
           shot("discord-schedule-post", "A team's schedule post."),
           h("Next up"),
           p("The next night, with its raids, a bar of how many are ready out of 40, the tanks, healers and damage, and who called out. It stays until that night ends."),
@@ -482,13 +482,13 @@ export const GUIDE_SECTIONS: Section[] = [
         summary: "Change someone's place, or remove them from the guild.",
         roles: ["officer", "leader"],
         minutes: 2,
-        body: [
+        body: (f) => [
           h("Make someone a Raider or a Trial"),
           p("On their player page, under **Place on** the team, pick **Raider** or **Trial**. They keep their characters and their place. A new Trial gets a review date four weeks away, and they get a DM."),
           h("Remove from the guild"),
           steps(
             "On their player page, press **Remove from guild**.",
-            "Ready Check lists what it ends: their places on teams and any sign-ups for coming nights.",
+            `Ready Check lists what it ends: ${f.multipleTeams ? "their places on teams" : "their place on the team"} and any sign-ups for coming nights.`,
             "Add a reason if you like, and confirm.",
           ),
           p("An approved member goes to the [Archive](archive), where an officer can reinstate them. Their character names stay theirs in the guild."),
@@ -537,8 +537,8 @@ export const GUIDE_SECTIONS: Section[] = [
         summary: "Coming weeks, the weekly plan, and past lockouts.",
         roles: ["officer", "leader", "raider"],
         minutes: 3,
-        body: [
-          p("**Schedule** shows one team's nights, lockout by lockout. A lockout runs from the weekly reset to the next."),
+        body: (f) => [
+          p(`**Schedule** shows ${f.multipleTeams ? "one team's nights" : "your team's nights"}, lockout by lockout. A lockout runs from the weekly reset to the next.`),
           list(
             "**Coming weeks**: this lockout and the next ones, as a **List** or a **Calendar**. This lockout's raids are listed first, with how many bosses are down.",
             "**Weekly**: the usual nights and raids Ready Check makes each week.",
@@ -704,7 +704,7 @@ export const GUIDE_SECTIONS: Section[] = [
             ["Roles", "Which Discord roles are Guild Leader and Officer. See [Leader and Officer roles](roles)."],
             ["Team", f.multipleTeams ? "Name your first team, like Main Raid." : "Name your team, like Main Raid."],
             ["Join requests", "The officer channel where requests are posted, and whether Raiders are approved automatically."],
-            ["Discord posts", "Optional: where the Ask to join post and each team's schedule post go."],
+            ["Discord posts", `Optional: where the Ask to join post and ${f.multipleTeams ? "each team's" : "your team's"} schedule post go.`],
             ["Raid nights", "Optional: your weekly nights, like Wednesdays at 8:00 PM."],
             ["Raids", "Optional: which raids run on each night."],
             ["Done", "A summary, with Edit beside each step."],
@@ -754,7 +754,7 @@ export const GUIDE_SECTIONS: Section[] = [
       },
       {
         slug: "raid-nights",
-        title: "Teams and weekly raid nights",
+        title: "Weekly raid nights",
         summary: "Set the nights Ready Check makes each week.",
         roles: ["leader", "officer"],
         minutes: 2,

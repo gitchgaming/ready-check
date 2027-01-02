@@ -220,9 +220,9 @@ async function claimGuildIds(tx: Tx, personId: string): Promise<string[]> {
 async function claim(tx: Tx, guildId: string, characterId: string, nameKey: string): Promise<boolean> {
   const before = await tx.characterNameClaim.findUnique({ where: { guildId_characterId: { guildId, characterId } }, select: { nameKey: true, keptNameKey: true } });
   const fromArchive =
-    before !== null &&
     (await tx.guildMember.count({ where: { guildId, archivedAt: { not: null }, person: { characters: { some: { id: characterId } } } } })) > 0;
-  const carried = fromArchive ? (before.keptNameKey ?? before.nameKey) : null;
+  // "" marks a character that had no name here in the Archive, so an ended request takes its claim away (Security).
+  const carried = fromArchive ? (before ? (before.keptNameKey ?? before.nameKey) : "") : null;
   const kept = carried === nameKey ? null : carried;
   await tx.characterNameClaim.deleteMany({ where: { guildId, characterId } });
   const rows = await tx.$queryRaw<{ id: string }[]>`
@@ -271,13 +271,18 @@ export async function releaseNamesSinceArchive(tx: Tx, personId: string, guildId
   await lockPersonCharacters(tx, personId);
   await tx.characterNameClaim.deleteMany({ where: { guildId, character: { personId, createdAt: { gt: archivedAt } } } });
   // A character renamed since gets back the name it had in the Archive, if
-  // it's still free here; if someone took it while the request waited, the
-  // claim goes, as they may not take a new name from the guild (Security).
-  const renamed = await tx.characterNameClaim.findMany({ where: { guildId, character: { personId }, keptNameKey: { not: null } }, select: { id: true, keptNameKey: true } });
+  // it's still free here; if someone took it while the request waited, or it
+  // had none ("", Security), the claim goes, as they may not take a new name
+  // from the guild. All of theirs go first, then each kept name comes back, so
+  // two of their own characters that swapped names both get theirs back.
+  const renamed = await tx.characterNameClaim.findMany({ where: { guildId, character: { personId }, keptNameKey: { not: null } }, select: { characterId: true, keptNameKey: true } });
+  await tx.characterNameClaim.deleteMany({ where: { guildId, character: { personId }, keptNameKey: { not: null } } });
   for (const c of renamed) {
-    const taken = await tx.characterNameClaim.count({ where: { guildId, nameKey: c.keptNameKey!, id: { not: c.id } } });
-    if (taken) await tx.characterNameClaim.delete({ where: { id: c.id } });
-    else await tx.characterNameClaim.update({ where: { id: c.id }, data: { nameKey: c.keptNameKey!, keptNameKey: null } });
+    if (!c.keptNameKey) continue;
+    await tx.$executeRaw`
+      INSERT INTO "CharacterNameClaim" ("id", "guildId", "characterId", "nameKey")
+      VALUES (${randomUUID()}::uuid, ${guildId}::uuid, ${c.characterId}::uuid, ${c.keptNameKey})
+      ON CONFLICT DO NOTHING`;
   }
 }
 

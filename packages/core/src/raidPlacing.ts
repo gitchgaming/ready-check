@@ -27,8 +27,9 @@ export async function keepRunInTx(tx: Tx, raid: Raid & { night: RaidNight }, now
 /** Puts a raid on another night of its lockout, keeping the night it leaves if it ran there. */
 export async function putOnNightInTx(tx: Tx, raid: PlacedRaid, nightId: string, auto: boolean, now: Date): Promise<Raid> {
   await keepRunInTx(tx, raid, now);
-  // Back on a night nobody filled in: it's simply on that night again, so the blank row goes.
-  await tx.raidRun.deleteMany({ where: { raidId: raid.id, raidNightId: nightId, bossesDown: null } });
+  // Back on a night nobody filled in: it's simply on that night again, so the blank row goes,
+  // unless an officer set its Who was in, which a result filled in again brings back (QA).
+  await tx.raidRun.deleteMany({ where: { raidId: raid.id, raidNightId: nightId, bossesDown: null, whoSetAt: null } });
   return tx.raid.update({ where: { id: raid.id }, data: { raidNightId: nightId, autoMoved: auto, version: { increment: 1 } } });
 }
 

@@ -110,7 +110,7 @@ export async function setRaidResult(
       if (movedTo) await putOnNightInTx(tx, raid, movedTo, here, now);
     }
     return {
-      result: { run: bossesDown === null && movedTo === nightId ? null : saved, before, movedTo },
+      result: { run: bossesDown === null && movedTo === nightId && !saved?.whoSetAt ? null : saved, before, movedTo },
       entry: {
         action: "raid.result",
         guildId: team.guildId,

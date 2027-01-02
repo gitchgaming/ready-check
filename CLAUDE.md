@@ -787,7 +787,9 @@ Vite 8 with Tailwind 4, in the bot's own process.
   Security), and a request from the Archive that ends releases the names of
   characters made since (`releaseNamesSinceArchive`) and gives a character
   renamed since its kept name back (`CharacterNameClaim.keptNameKey`, set while
-  the request waits, cleared on approval; gone if someone took it meanwhile). Officers see only
+  the request waits, "" for a character with no name kept here, cleared on
+  approval; gone if someone took it meanwhile). A blank run an officer set Who
+  was in for is never deleted, so filling its result in again brings the list back. Officers see only
   characters with a name kept here, by that kept name. The Privacy page says so. A waiting request removed is still
   `LEFT`, names freed; someone who leaves by themselves is never archived, and
   asks to join again. An archived person may also ask again (the row resets to

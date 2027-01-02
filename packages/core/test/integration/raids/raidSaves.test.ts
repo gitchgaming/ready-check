@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@ready-check/core/db.js";
 import { AccessDenied, type Actor } from "@ready-check/core/accessControl.js";
-import { addWeeklyNight, addWeeklyRaid } from "@ready-check/core/raidNights.js";
+import { addOneOffNight, addWeeklyNight, addWeeklyRaid } from "@ready-check/core/raidNights.js";
 import { setRaidResult } from "@ready-check/core/raidResults.js";
 import { bossTotal } from "@ready-check/core/raidInstances.js";
 import { lineupSheet, LineupRefused, saveLineup, SUB_GROUP, type SheetSpot } from "@ready-check/core/lineups.js";
@@ -128,6 +128,20 @@ describe("Who was in", () => {
     await result(h1, total);
     const w = await who(h1);
     expect(w.edited).toBe(true);
+    expect(await savedNames(h1)).toEqual(["Aldo", "Brumm", "Dorn"]);
+  });
+
+  it("is kept when an unfinished raid's result is cleared, taking it back to its night, and filled in again (engineering)", async () => {
+    // Bosses left: it moves on to the next Mandatory night, and blank brings it back here.
+    const sat = await addOneOffNight(directory, as(officer), { teamId: team.id, date: "2027-01-09", hour: 19, minute: 0 });
+    const moved = await result(h1, 5);
+    expect(moved.movedTo).toBe(sat.id);
+    await setWho(h1, [0, 1, 3]);
+    const cleared = await result(h1, null);
+    expect(cleared.run).toMatchObject({ bossesDown: null });
+    expect(await prisma.raid.findUniqueOrThrow({ where: { id: h1 } })).toMatchObject({ raidNightId: wed.id });
+    await result(h1, 5);
+    expect((await who(h1)).edited).toBe(true);
     expect(await savedNames(h1)).toEqual(["Aldo", "Brumm", "Dorn"]);
   });
 

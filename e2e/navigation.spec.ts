@@ -28,7 +28,7 @@ test("Settings shows each step with Edit, and the Discord posts card", async ({ 
   await (await menuLink(page, "Settings")).click();
   await expect(page.getByRole("heading", { name: "Settings", level: 2 })).toBeVisible();
   // The world's two teams each have their raid nights' row (QA: only the first team's showed).
-  for (const row of ["Guild", "Guild Leader roles", "Officer roles", "Team", "Join requests", "Raid nights, Alt Raid", "Raid nights, Main Raid"]) {
+  for (const row of ["Guild", "Guild Leader roles", "Officer roles", "Teams", "Join requests", "Raid nights, Alt Raid", "Raid nights, Main Raid"]) {
     await expect(page.getByRole("button", { name: new RegExp(`^(Edit|Add): ${row}$`) })).toBeVisible();
   }
   await expect(page.getByRole("heading", { name: "Discord posts", level: 3 })).toBeVisible();
