@@ -1,45 +1,24 @@
-// The Lineup Builder's desktop layout B (the owner, 2027-01-01): a one-line
-// title bar, the raid row with Change order beside the last raid and the view
-// buttons at the right, the player card above the Bench, and raid cards sized
-// by their raid: a column per group of 5, the same width on every card,
-// halving when a card doesn't fit (8, 4 + 4, 2 × 4), never stretched.
+// The Lineup Builder's desktop layout (layout B, the owner, 2027-01-01, made
+// fluid 2027-01-02): a one-line title bar, the raid row with Change order beside
+// the last raid and Class colors at the right, the player card above the Bench,
+// and raid cards of one width filling the row (cardLayout.ts): a 40 alone, the
+// rest as many a row as fit without holes, group columns 8, 4 or 2.
 import { expect, test, type Page } from "@playwright/test";
 import { apiGet, reset, signInAs } from "./helpers.js";
+import { bigNight, send } from "./lineupNights.js";
+import { cardsPerRow, cardWidth, groupCols } from "../apps/web/client/src/lineup/cardLayout.js";
 
 const SHOTS = process.env.LINEUP_SHOTS;
-const send = (page: Page, path: string, method: string, body: unknown) =>
-  page.evaluate(async ([p, m, b]) => (await fetch(p as string, { method: m as string, headers: { "content-type": "application/json" }, body: JSON.stringify(b) })).status, [path, method, body] as const);
 
-/** Each group column, a group's gap, and a card's padding and border: the page's own numbers. */
-const COL = 232;
-const GAP = 6;
-const EDGE = 22;
-const width = (cols: number) => cols * COL + (cols - 1) * GAP + EDGE;
-
-/** A night with Onyxia (40), two Hyjals (20) and four Barrows (10), all filled, nothing published. */
-async function bigNight(page: Page, guildId: string): Promise<string> {
-  const { teams } = (await apiGet(page, `/api/guilds/${guildId}/teams`)).body as { teams: { id: string }[] };
-  const teamId = teams[0]!.id;
-  const date = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
-  for (const instance of ["ONY", "HYJAL", "HYJAL", "BARROW", "BARROW", "BARROW", "BARROW"]) expect(await send(page, `/api/teams/${teamId}/raids`, "POST", { kind: "MANDATORY", date, hour: 20, minute: 0, lengthMinutes: 180, instance })).toBe(201);
-  const { weeks } = (await apiGet(page, `/api/teams/${teamId}/schedule`)).body as { weeks: { nights: { id: string; raids: unknown[] }[] }[] };
-  const night = weeks.flatMap((w) => w.nights).find((n) => n.raids.length === 7)!.id;
-  type S = { raids: { id: string; instance: string }[]; people: { key: string }[] };
-  const sheet = (await apiGet(page, `/api/raid-nights/${night}/lineup`)).body as S;
-  const spots: { raidId: string; group: number; slot: number; key: string; spec: string }[] = [];
-  const fill = (raidId: string, from: number, n: number) => sheet.people.slice(from, from + n).forEach((p, i) => spots.push({ raidId, group: Math.floor(i / 5) + 1, slot: (i % 5) + 1, key: p.key, spec: "MAIN" }));
-  const ony = sheet.raids.find((r) => r.instance === "ONY")!;
-  const [h1, h2] = sheet.raids.filter((r) => r.instance === "HYJAL");
-  fill(ony.id, 0, 38);
-  fill(h1!.id, 0, 18);
-  fill(h2!.id, 18, 12);
-  const barrows = sheet.raids.filter((r) => r.instance === "BARROW");
-  barrows.forEach((b, i) => fill(b.id, i * 9, 9));
-  // Three subs on Barrow 1.
-  sheet.people.slice(36, 39).forEach((p, i) => spots.push({ raidId: barrows[0]!.id, group: 0, slot: i + 1, key: p.key, spec: "MAIN" }));
-  expect(await send(page, `/api/raid-nights/${night}/lineup`, "PUT", { version: 0, order: sheet.raids.map((r) => r.id), spots })).toBe(200);
-  return night;
+/** Every name on a plate shows whole: the longest first name fits at every size (the owner). */
+async function namesWhole(page: Page) {
+  const cut = await page.locator("[data-raid-card] [data-nm] > span:first-child, [data-bench-row] [data-nm] > span:first-child").evaluateAll((els) => (els as unknown as { scrollWidth: number; clientWidth: number; textContent: string | null }[]).filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.textContent));
+  expect(cut).toEqual([]);
+  // No class word on any plate: the colour says it (the owner).
+  const words = await page.locator("[data-raid-card] [data-spec]").allTextContents();
+  for (const w of words) expect(w).not.toMatch(/\b(Warrior|Paladin|Hunter|Rogue|Priest|Shaman|Mage|Warlock|Druid)\b/);
 }
+const near = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThanOrEqual(2);
 
 const box = async (page: Page, selector: string) => (await page.locator(selector).first().boundingBox())!;
 const shot = async (page: Page, name: string) => {
@@ -53,13 +32,15 @@ test.beforeEach(({ page }) => {
 });
 
 for (const size of [
+  { w: 840, h: 900 },
   { w: 1024, h: 760 },
   { w: 1100, h: 760 },
   { w: 1280, h: 800 },
   { w: 1440, h: 800 },
   { w: 2271, h: 1267 },
+  { w: 3440, h: 1440 },
 ]) {
-  test(`at ${size.w} × ${size.h}: one-line title bar, raid row, player card above the Bench, cards sized by raid`, async ({ page, request, baseURL }) => {
+  test(`at ${size.w} × ${size.h}: one-line title bar, raid row, player card above the Bench, cards filling the row`, async ({ page, request, baseURL }) => {
     test.setTimeout(90_000);
     const { guildIds } = await reset(request, baseURL!);
     await signInAs(page, "officer");
@@ -72,23 +53,29 @@ for (const size of [
     // The title bar is one line, with the short status at its right end.
     const bar = await box(page, "[data-title-bar]");
     expect(bar.height).toBeLessThanOrEqual(48);
-    const status = await box(page, "[data-status-lines]");
-    expect(status.x + status.width).toBeGreaterThan(bar.x + bar.width - 4);
-    expect(status.x + status.width).toBeLessThanOrEqual(size.w);
+    // Under 1000 px the status lines go (not decided where else they'd go; the owner).
+    if (size.w >= 1000) {
+      const status = await box(page, "[data-status-lines]");
+      expect(status.x + status.width).toBeGreaterThan(bar.x + bar.width - 4);
+      expect(status.x + status.width).toBeLessThanOrEqual(size.w);
+    } else await expect(page.locator("[data-status-lines]")).toBeHidden();
     await expect(page.getByRole("link", { name: "Back to the night" })).toBeVisible();
     // The night's title is never cut; whole items go first (UX).
     const h2 = page.locator("[data-title-bar] h2");
     expect(await h2.evaluate((el) => (el as unknown as { scrollWidth: number; clientWidth: number }).scrollWidth <= (el as unknown as { clientWidth: number }).clientWidth)).toBe(true);
     await expect(h2).toContainText("PM");
 
-    // The raid row: Change order right beside the last raid tab; the view buttons at the far right, never under the tabs.
+    // The raid row: Change order right beside the last raid tab; Class colors at the far right, never under the tabs. No Show buffs.
     const tabs = page.getByRole("group", { name: /raids on this night|Raids/i }).first();
     const tabsBox = (await tabs.boundingBox())!;
     const order = (await page.getByRole("button", { name: "Change order" }).boundingBox())!;
     expect(order.x - (tabsBox.x + tabsBox.width)).toBeLessThanOrEqual(12);
-    const buffs = (await page.getByRole("button", { name: "Show buffs" }).boundingBox())!;
-    expect(buffs.x).toBeGreaterThan(order.x + order.width);
-    expect(Math.abs(buffs.y + buffs.height / 2 - (order.y + order.height / 2))).toBeLessThanOrEqual(2);
+    const colors = (await page.getByRole("button", { name: /^Class colors/ }).boundingBox())!;
+    expect(colors.x).toBeGreaterThan(order.x + order.width);
+    expect(Math.abs(colors.y + colors.height / 2 - (order.y + order.height / 2))).toBeLessThanOrEqual(2);
+    await expect(page.getByRole("button", { name: /Show buffs/ })).toHaveCount(0);
+    // "· 2 raids" shows only where the tab has room for it, so the raid's name is never cut.
+    for (const name of await page.locator("[data-card-name]").evaluateAll((els) => (els as unknown as { scrollWidth: number; clientWidth: number }[]).map((el) => el.scrollWidth <= el.clientWidth + 1))) expect(name).toBe(true);
 
     // Nobody picked: the player card's dashed box, above the Bench.
     const card = await box(page, "[data-player-card]");
@@ -97,53 +84,60 @@ for (const size of [
     expect(card.y + card.height).toBeLessThanOrEqual(bench.y);
     await shot(page, `${n}-onyxia-nobody-picked`);
 
-    // Onyxia (40): its columns halve until it fits, and it never scrolls sideways.
+    // Onyxia (40): alone, the row's whole width, 8, 4 or 2 columns, the most that fit; never sideways scrolling.
     const area = await box(page, "[data-raid-cards]");
     const ony = page.locator("[data-raid-card]").first();
-    const onyCols = Number(await ony.getAttribute("data-cols"));
-    expect([2, 4, 8]).toContain(onyCols);
-    const onyBox = (await ony.boundingBox())!;
-    expect(Math.round(onyBox.width)).toBe(width(onyCols));
-    expect(onyBox.width).toBeLessThanOrEqual(area.width + 1);
-    if (onyCols < 8) expect(width(onyCols * 2)).toBeGreaterThan(area.width);
-    if (size.w === 2271) {
-      // The owner's window: a 4 + 4 Onyxia shows down to its buffs without scrolling.
-      const raidBuffs = (await ony.getByRole("button", { name: /^Raid buffs/ }).boundingBox())!;
-      expect(raidBuffs.y + raidBuffs.height).toBeLessThanOrEqual(size.h);
+    expect(Number(await ony.getAttribute("data-cols"))).toBe(groupCols(8, area.width, 1));
+    if (size.w === 2271) expect(Number(await ony.getAttribute("data-cols"))).toBe(4);
+    near((await ony.boundingBox())!.width, area.width);
+    expect(await page.locator("html").evaluate((el) => (el as unknown as { scrollWidth: number }).scrollWidth)).toBeLessThanOrEqual(size.w);
+    if (size.w >= 2271) {
+      // The owner's window: a 4 + 4 Onyxia shows down to its buffs line without scrolling.
+      const line = await box(page, "[data-raid-card] [data-buffs-line]");
+      expect(line.y + line.height).toBeLessThanOrEqual(size.h);
     }
+    await namesWhole(page);
 
-    // Hyjal (20): always 2 columns, 2 over 2, and the two side by side wherever both fit (the owner).
+    // Hyjal (20): the two the same width, side by side wherever both fit in 2 columns, else one a row.
     await page.getByRole("button", { name: /^Hyjal Summit/ }).click();
+    const per = cardsPerRow(2, 4, area.width);
+    expect(per).toBe(size.w >= 1280 ? 2 : 1);
     const hyjal = page.locator("[data-raid-card]").first();
-    const hCols = Number(await hyjal.getAttribute("data-cols"));
-    expect(hCols).toBe(2);
-    expect(Math.round((await hyjal.boundingBox())!.width)).toBe(width(2));
+    expect(Number(await hyjal.getAttribute("data-cols"))).toBe(groupCols(4, cardWidth(area.width, per), per));
     const [hy1, hy2] = [(await hyjal.boundingBox())!, (await page.locator("[data-raid-card]").nth(1).boundingBox())!];
-    if (2 * width(2) + 10 <= area.width) expect(Math.round(hy2.y)).toBe(Math.round(hy1.y));
+    near(hy1.width, hy2.width);
+    near(hy1.width, cardWidth(area.width, per));
+    if (per === 2) near(hy2.y, hy1.y);
     else expect(hy2.y).toBeGreaterThan(hy1.y + hy1.height - 1);
+    await namesWhole(page);
     await shot(page, `${n}-hyjal`);
-    // A long Bench with someone picked: the Bench stays put.
+    // A long Bench with someone picked: the player card pushes it down (the owner, 2027-01-02).
     await page.locator("[data-bench-row]").first().click();
     await expect(page.locator("[data-selection]")).toBeVisible();
-    expect((await box(page, "[data-bench-drop]")).y).toBe(bench.y);
+    expect((await box(page, "[data-bench-drop]")).y).toBeGreaterThan(bench.y);
     await shot(page, `${n}-hyjal-bench-picked`);
     await page.locator("[data-selection]").getByRole("button", { name: "Done" }).click();
 
-    // Barrow (10): 2 columns, the same width as every other card's, never stretched.
+    // Barrow (10): four of one width, as many a row as fit with no holes (4 at 3440, 2 + 2 from 1280, one a row below).
     await page.getByRole("button", { name: /^Barrow Deeps/ }).click();
     const barrows = page.locator("[data-raid-card]");
     await expect(barrows).toHaveCount(4);
-    for (let i = 0; i < 4; i++) expect(Math.round((await barrows.nth(i).boundingBox())!.width)).toBe(width(2));
-    // Subs on one line: the label, the three subs and the next box share a row where they fit.
+    const perB = cardsPerRow(4, 2, area.width);
+    expect(Number(await page.locator("[data-raid-cards]").getAttribute("data-per-row"))).toBe(perB);
+    for (let i = 0; i < 4; i++) near((await barrows.nth(i).boundingBox())!.width, cardWidth(area.width, perB));
+    const tops = new Set(await Promise.all([0, 1, 2, 3].map(async (i) => Math.round((await barrows.nth(i).boundingBox())!.y / 4))));
+    expect(tops.size).toBe(Math.ceil(4 / perB));
+    // Subs under the groups' columns: the label, then the three subs and the next box, two a row.
     const subs = page.locator("[data-subs]").first();
     await expect(subs.getByRole("heading")).toHaveAttribute("title", "not in counts, tokens or buffs");
-    expect((await subs.boundingBox())!.height).toBeLessThanOrEqual(90);
+    expect((await subs.boundingBox())!.height).toBeLessThanOrEqual(110);
+    await namesWhole(page);
     await shot(page, `${n}-barrow-nobody-picked`);
 
-    // Picking someone placed: the Bench doesn't move, and the name always shows (QA: 0 px at 1100 and 1280).
+    // Picking someone placed: the card grows over the Bench, and the name always shows (QA: 0 px at 1100 and 1280).
     await page.getByRole("region", { name: /^Barrow Deeps 4 \(10\)$/ }).getByRole("button", { name: /^Select / }).first().click();
     await expect(page.locator("[data-selection]")).toBeVisible();
-    expect((await box(page, "[data-bench-drop]")).y).toBe(bench.y);
+    expect((await box(page, "[data-bench-drop]")).y).toBeGreaterThan(bench.y);
     const name = await box(page, "[data-selection-name]");
     expect(name.width).toBeGreaterThan(60);
     await expect(page.locator("[data-selection]").getByRole("button", { name: /^Take out of/ })).toBeVisible();

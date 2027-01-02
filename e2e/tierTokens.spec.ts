@@ -36,7 +36,7 @@ test("a raid's tier tokens light who can use them, and only one thing is lit at 
   const night = await barrowNight(page, guildIds.main);
   await page.goto(`/lineup?night=${night}`);
   const raid = page.getByRole("region", { name: "Barrow Deeps 1 (10)" });
-  // On the line under the title, with Show buffs closed: roles, tokens, then the slots (the owner).
+  // On the line under the title: tokens, then the slots (the owner); the role counts are on the title row.
   await expect(raid.getByRole("group", { name: "Tier tokens: Gloves, Legs" })).toBeVisible();
   await expect(raid.getByText("Gloves, Legs", { exact: true }).first()).toBeVisible();
   const warden = raid.getByRole("button", { name: /^Warden \d+/ });
@@ -64,8 +64,8 @@ test("a raid's tier tokens light who can use them, and only one thing is lit at 
   await expect(benchHealers).toHaveAttribute("aria-pressed", "true");
   await expect(benchHealers).toHaveClass(/buff-on/);
   await expect(page.getByRole("button", { name: /^\d+ healers?\./, pressed: true })).toHaveCount(0);
-  await page.getByRole("button", { name: "Show buffs" }).click();
-  const fortitude = raid.getByRole("button", { name: /^Power Word: Fortitude: light everyone/ }).first();
+  await page.locator("[data-dock-toggle]").click();
+  const fortitude = page.getByRole("region", { name: "Buffs", exact: true }).getByRole("button", { name: /^Power Word: Fortitude: light everyone/ }).first();
   await fortitude.click();
   await expect(fortitude).toHaveAttribute("aria-pressed", "true");
   await expect(benchHealers).toHaveAttribute("aria-pressed", "true");
@@ -97,7 +97,7 @@ async function hyjalNight(page: Page, guildId: string): Promise<string> {
   return night;
 }
 
-test("a 498 px Hyjal card keeps its tokens and roles on one row, the slots on two small lines", async ({ page, request, baseURL }) => {
+test("a 498 px Hyjal card keeps its tokens on one row and its role counts on the title row", async ({ page, request, baseURL }) => {
   test.skip(isPhone(page), "The desktop's cards.");
   const { guildIds } = await reset(request, baseURL!);
   await signInAs(page, "officer");
@@ -109,24 +109,25 @@ test("a 498 px Hyjal card keeps its tokens and roles on one row, the slots on tw
   await expect(raid.getByRole("button", { name: /^(Harbinger|Warden) \d\d/ }).first()).toBeVisible();
   await raid.evaluate((el) => { el.style.width = "498px"; el.style.flex = "none"; });
   const slots = tokens.getByText("Shoulders, Chest, Boots", { exact: true });
-  // Three slots at 498 px go on two 11 px lines, whole, and the row keeps its height.
-  await expect.poll(() => slots.evaluate((el) => el.ownerDocument.defaultView!.getComputedStyle(el).fontSize)).toBe("11px");
   const card = (await raid.boundingBox())!;
-  const pills = await raid.getByRole("button", { name: /^(\d+ (tanks?|healers?|damage dealers?)\.|Harbinger|Sentinel|Warden)/ }).all();
-  expect(pills).toHaveLength(6);
-  const boxes = await Promise.all(pills.map((p) => p.boundingBox()));
-  // One row: role circles 24 px, token headers 28 px, centred on one line, all inside the card, the circles at the far right.
+  // The token row: the slots, then three two-digit token headers on one line, all inside the card.
+  const heads = await Promise.all((await raid.getByRole("button", { name: /^(Harbinger|Sentinel|Warden)/ }).all()).map((p) => p.boundingBox()));
+  expect(heads).toHaveLength(3);
   const mid = (b: { y: number; height: number }) => b.y + b.height / 2;
-  for (const [i, b] of boxes.entries()) {
-    expect(Math.round(b!.height)).toBe(i < 3 ? 28 : 24);
-    expect(Math.abs(mid(b!) - mid(boxes[0]!))).toBeLessThan(1.5);
+  for (const b of heads) {
+    expect(Math.abs(mid(b!) - mid(heads[0]!))).toBeLessThan(1.5);
     expect(b!.x + b!.width).toBeLessThanOrEqual(card.x + card.width - 8);
   }
-  expect(boxes[2]!.x + boxes[2]!.width).toBeLessThan(boxes[3]!.x);
   const s = (await slots.boundingBox())!;
-  expect(s.height).toBeGreaterThan(20);
-  expect(s.height).toBeLessThanOrEqual(28);
-  expect(s.x + s.width).toBeLessThanOrEqual(boxes[0]!.x);
+  expect(s.x + s.width).toBeLessThanOrEqual(heads[0]!.x);
+  // The role counts moved up to the title row (the owner, 2027-01-02), before the total.
+  const roles = await Promise.all((await raid.getByRole("button", { name: /^\d+ (tanks?|healers?|damage dealers?)\./ }).all()).map((p) => p.boundingBox()));
+  expect(roles).toHaveLength(3);
+  const total = (await raid.locator("[data-raid-count]").boundingBox())!;
+  for (const b of roles) {
+    expect(b!.y + b!.height).toBeLessThanOrEqual(heads[0]!.y);
+    expect(b!.x).toBeLessThan(total.x);
+  }
   // Selected: a soft grey background, not the white ring.
   const warden = raid.getByRole("button", { name: /^Warden \d+/ });
   await warden.click();
@@ -154,7 +155,7 @@ test("tier token screenshots for review", async ({ page, request, baseURL }) => 
     if (!isPhone(page)) {
       const bench = page.getByRole("region", { name: /^Bench for/ });
       await bench.getByRole("button", { name: /^Healers \d+/ }).click();
-      await page.getByRole("button", { name: "Show buffs" }).click();
+      await page.locator("[data-dock-toggle]").click();
       await page.getByRole("button", { name: /^Power Word: Fortitude: light everyone/ }).first().click();
       await page.waitForTimeout(3000);
       await page.screenshot({ path: `${SHOTS}/tokens-${s.n}-filter-and-buff.png` });

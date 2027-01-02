@@ -61,7 +61,8 @@ export interface PlayerPage {
 }
 
 /** Who the page is about: a place on a team, or a Freelancer's membership of the guild. */
-export type PlayerRef = { teamMemberId: unknown } | { memberId: unknown };
+/** A membership may name a team (the Lineup page's): their place on it comes first. */
+export type PlayerRef = { teamMemberId: unknown } | { memberId: unknown; teamId?: unknown };
 
 interface Found {
   guildId: string;
@@ -77,11 +78,11 @@ async function find(ref: PlayerRef): Promise<Found> {
     const memberId = asUuid(ref.memberId);
     const member = await prisma.guildMember.findUnique({ where: { id: memberId }, select: { guildId: true, personId: true, status: true } });
     if (member?.status !== "APPROVED") throw new PlayerNotFound();
-    const place = await prisma.teamMember.findFirst({
-      where: { personId: member.personId, endedAt: null, team: { guildId: member.guildId, removedAt: null } },
-      orderBy: [{ addedAt: "asc" }, { id: "asc" }],
-      select: { id: true },
-    });
+    const live = { personId: member.personId, endedAt: null, team: { guildId: member.guildId, removedAt: null } };
+    const teamId = typeof ref.teamId === "string" && UUID.test(ref.teamId) ? ref.teamId : null;
+    const place =
+      (teamId && (await prisma.teamMember.findFirst({ where: { ...live, teamId }, select: { id: true } }))) ||
+      (await prisma.teamMember.findFirst({ where: live, orderBy: [{ addedAt: "asc" }, { id: "asc" }], select: { id: true } }));
     return { guildId: member.guildId, personId: member.personId, target: { guildId: member.guildId, memberId }, placeId: place?.id ?? null };
   }
   const id = asUuid(ref.teamMemberId);
