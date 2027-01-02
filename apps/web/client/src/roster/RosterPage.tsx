@@ -288,8 +288,8 @@ function TeamRoster({ guildId, teamId, control, teamChoice, view }: { guildId: s
   // The quick look: who's picked, and how far its drawer is open (UX's drawer spec).
   const [picked, setPicked] = useState<string | null>(null);
   const [level, setLevel] = useState<StripLevel>("closed");
-  // The picked card stays in view above the drawer as the drawer takes its height (QA): each time it changes size,
-  // and once its slide is over.
+  // The picked card stays in view above the drawer as the drawer takes its height (QA), but only just after a pick or
+  // a change of level: a live update later never pulls the page back to it (UX).
   useEffect(() => {
     const strip = document.querySelector(".bottom-strip");
     if (!picked || !strip) return;
@@ -300,11 +300,14 @@ function TeamRoster({ guildId, teamId, control, teamChoice, view }: { guildId: s
       timer = setTimeout(() => revealCard(picked), 320);
     });
     watch.observe(strip);
+    // Long enough for the quick look to load and slide.
+    const stop = setTimeout(() => watch.disconnect(), 1500);
     return () => {
       watch.disconnect();
       clearTimeout(timer);
+      clearTimeout(stop);
     };
-  }, [picked]);
+  }, [picked, level]);
   const roster = useQuery({ queryKey: ["guild", guildId, "roster", teamId], queryFn: () => getRoster(teamId) });
   useGateOn(roster.data, control, true);
   const result = roster.data;
