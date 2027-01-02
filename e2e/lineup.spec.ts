@@ -155,11 +155,11 @@ test("on a phone, a placed person's panel swaps them, moves them to another grou
   await expect(page.getByRole("button", { name: `Select ${other}` })).toBeVisible();
   await expect(page.getByRole("button", { name: "Group 2", pressed: true })).toBeVisible();
   await expect(open).toHaveCount(4);
-  // Take out: focus goes back to their spot, never the page's top (QA).
+  // Take out: focus goes back to the group's tab, never the page's top (QA).
   await page.getByRole("button", { name: `Select ${other}` }).click();
   await dialog.getByRole("button", { name: /^Take out of/ }).click();
   await expect(open).toHaveCount(5);
-  await expect.poll(() => page.evaluate(() => { const el = (globalThis as unknown as { document: { activeElement: { tagName: string; getAttribute(n: string): string | null } | null } }).document.activeElement; return el ? `${el.tagName}:${el.getAttribute("aria-label") ?? el.getAttribute("data-group-tab") ?? ""}` : ""; })).toMatch(/^BUTTON:(Open spot|Group|\S)/);
+  await expect.poll(() => page.evaluate(() => { const el = (globalThis as unknown as { document: { activeElement: { tagName: string; getAttribute(n: string): string | null } | null } }).document.activeElement; return el ? `${el.tagName}:${el.getAttribute("aria-label") ?? el.getAttribute("data-group-tab") ?? ""}` : ""; })).toMatch(/^BUTTON:Group \d$/);
   // A grey OS badge on the Bench adds them playing their OS; focus goes back to the open spot's place.
   await page.getByRole("button", { name: "Group 1" }).click();
   await open.first().click();
