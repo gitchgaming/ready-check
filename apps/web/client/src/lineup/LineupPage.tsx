@@ -1370,7 +1370,7 @@ function SelectionBox({ data, sheet, card, person, pick, setPick, apply, ctx, wh
     // column is narrow, where they are goes on its own line. This also fixes QA's 0 px name at 1100 and 1280.
     <div className="flex h-full flex-col justify-center gap-1 overflow-hidden rounded-xl border border-accent bg-surface px-3 py-2 text-[13px]" aria-live="polite" data-selection>
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 @[420px]:flex-nowrap">
-        <strong className={`min-w-[5rem] shrink truncate ${classText(person.wowClass)}`} data-selection-name>
+        <strong className={`min-w-[5rem] shrink truncate @[420px]:max-w-[50%] @[420px]:shrink-0 ${classText(person.wowClass)}`} data-selection-name>
           {person.name ?? T.noName}
         </strong>
         <span className="order-last min-w-0 basis-full truncate text-zinc-300 @[420px]:order-none @[420px]:shrink-[3] @[420px]:basis-auto" data-selection-where>
